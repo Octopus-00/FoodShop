@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Go
+api/bin/
+api/tmp/
+
+# Logs
+*.log
+
+# Local migration backups
+api/migrations_backup_before_runner/
+
+# IDE
+.idea/
+.vscode/
+
+# Angular / Node (à venir)
+node_modules/
+dist/
+.angular/
+
+# Migration backups
+api/migrations/*.backup

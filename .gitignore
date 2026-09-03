@@ -1,29 +1,47 @@
+# Lecture pédagogique : # commence un commentaire, les lignes vides sont ignorées.
+# Git applique ces motifs aux fichiers non suivis : ils ne retirent pas les fichiers déjà versionnés.
+# Ces règles ne suppriment aucun fichier et n’empêchent pas le programme de le lire.
 # macOS
+# Métadonnées Finder créées par macOS, sans utilité pour les sources.
 .DS_Store
 
 # Environment / secrets
+# Configuration locale : ignorer ce nom à tous les niveaux sous ce dossier.
 .env
+# * représente zéro ou plusieurs caractères (sans traverser /) : .env.local, etc.
 .env.*
+# ! réinclut ce modèle malgré .env.* ; il doit contenir des exemples sans secrets.
 !.env.example
 
 # Go
+# / final cible un dossier et son contenu ; ce chemin part de la racine du dépôt.
+# Emplacement des exécutables compilés.
 api/bin/
+# Fichiers temporaires de l’API.
 api/tmp/
 
 # Logs
+# Journaux : tous les noms terminés par .log sous cette arborescence.
 *.log
 
 # Local migration backups
+# Copies locales conservées avant la mise en place du Runner.
 api/migrations_backup_before_runner/
 
 # IDE
+# Paramètres locaux des IDE JetBrains ; motif de dossier valable à plusieurs niveaux.
 .idea/
+# Paramètres locaux de Visual Studio Code.
 .vscode/
 
 # Angular / Node (à venir)
+# Dépendances Node installées par les outils, à reconstruire plutôt qu’à versionner.
 node_modules/
+# Sorties de compilation frontend.
 dist/
+# Cache et fichiers de travail Angular ; ces règles anticipent le frontend.
 .angular/
 
 # Migration backups
+# Sauvegardes directement dans api/migrations ; les sources .sql restent suivies.
 api/migrations/*.backup

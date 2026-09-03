@@ -1,11 +1,24 @@
+// module donne l’identité du module : les imports internes commencent par foodshop/api.
+// Ce fichier est situé à la racine du module Go, dans api.
 module foodshop/api
 
+// Version minimale de Go déclarée ; ce n’est pas une commande à exécuter.
 go 1.25.1
 
+// require regroupe les modules requis et leurs versions (majeure.mineure.corrective).
+// Les versions participent à la sélection des modules, pas à une installation par ce texte seul.
+// // indirect marque normalement une dépendance non importée directement par FoodShop.
+// Les outils Go entretiennent ces déclarations ; aucune version n’est changée ici.
 require (
+	// Lecture des fichiers de mots de passe PostgreSQL par la chaîne de dépendances.
 	github.com/jackc/pgpassfile v1.0.0 // indirect
+	// Configuration des services PostgreSQL ; pseudo-version : base, date UTC, identifiant de commit.
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
+	// Pilote PostgreSQL ; /v5 distingue cette version majeure du module.
+	// Le code FoodShop l’importe directement, malgré l’annotation indirect actuelle, conservée.
 	github.com/jackc/pgx/v5 v5.10.0 // indirect
+	// Charge .env ; import direct dans les deux main.go, annotation indirect conservée ici aussi.
 	github.com/joho/godotenv v1.5.1 // indirect
+	// Traitement de texte utilisé indirectement ; bibliothèque extérieure au module FoodShop.
 	golang.org/x/text v0.29.0 // indirect
 )

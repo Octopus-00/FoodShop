@@ -1,1 +1,5 @@
+# Règle locale au dossier api/cmd/server et à ses descendants.
+# # introduit un commentaire ; .env est un nom exact, son point n’est pas un opérateur.
+# Cette règle répète déjà celle du .gitignore racine : elle est actuellement redondante.
+# Elle ne décide pas où godotenv.Load recherche .env et n’affecte pas les fichiers déjà suivis.
 .env

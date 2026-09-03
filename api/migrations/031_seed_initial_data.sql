@@ -1,3 +1,14 @@
+-- Lecture pédagogique — insérer les données initiales de fonctionnement.
+-- Dépendances : 019_store_settings.sql, 020_delivery_days.sql, 021_store_hours.sql,
+-- 015_tax_categories.sql et 022_crate_types.sql créent les tables destinataires.
+-- INSERT INTO nom (colonnes) choisit les colonnes ; VALUES fournit les valeurs dans le même ordre.
+-- Plusieurs parenthèses séparées par des virgules insèrent plusieurs lignes.
+-- Les colonnes omises utilisent leur DEFAULT, notamment identifiants et dates de création.
+-- Les apostrophes délimitent du texte ou des valeurs converties en TIME ; TRUE/FALSE sont des BOOLEAN.
+-- NULL représente une valeur absente, ici les horaires des jours fermés.
+-- Les taux sont des décimaux et les valeurs de caisses sont des entiers en centimes.
+-- Ces INSERT ne sont pas des mises à jour : les rejouer peut dupliquer des lignes ou violer UNIQUE.
+-- Le Runner évite normalement ce rejeu grâce au nom de version dans schema_migrations.
 
 -- =========================================================
 -- 1. Paramètres du magasin

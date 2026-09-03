@@ -2,10 +2,11 @@
 // Connect est utilisée par les deux exécutables sous api/cmd.
 package database
 
-// Packages standards : context fournit un contexte ; fmt formate le texte.
+// Packages standards : context fournit un contexte ; net et net/url construisent le DSN.
 import (
 	"context"
-	"fmt"
+	"net"
+	"net/url"
 
 	// Package interne : le type Config est défini dans api/internal/config/config.go.
 	"foodshop/api/internal/config"
@@ -19,20 +20,8 @@ import (
 // Le pointeur partage la connexion sans copier son état ; l’appelant devra la fermer.
 // error est une interface Go ; nil signifie ici aucune erreur signalée.
 func Connect(cfg config.Config) (*pgx.Conn, error) {
-	// dsn est la chaîne de connexion ; := déclare la variable et déduit son type string.
-	// Sprintf retourne une chaîne sans l’afficher : chaque %s reçoit un argument dans l’ordre.
-	// cfg.DBHost, par exemple, sélectionne un champ de la structure cfg.
-	// Cette chaîne contient les identifiants : elle ne doit pas être journalisée.
-	// La construction actuelle n’échappe pas les caractères spéciaux des composants URL.
-	dsn := fmt.Sprintf(
-		"postgres://%s:%s@%s:%s/%s?sslmode=%s",
-		cfg.DBUser,
-		cfg.DBPassword,
-		cfg.DBHost,
-		cfg.DBPort,
-		cfg.DBName,
-		cfg.DBSSLMode,
-	)
+	// DSN commun à la connexion dédiée et au pool HTTP ; ne jamais le journaliser.
+	dsn := connectionString(cfg)
 
 	// pgx.Connect reçoit le contexte et la chaîne, puis retourne connexion et erreur.
 	// Background retourne un context.Context sans délai ni annulation ; il ne crée pas de tâche.
@@ -47,4 +36,15 @@ func Connect(cfg config.Config) (*pgx.Conn, error) {
 	// En cas de succès, retourner la connexion et l’absence d’erreur.
 	// Aucun serveur HTTP ni migration n’est démarré dans cette fonction.
 	return conn, nil
+}
+
+// connectionString centralise le DSN. url.UserPassword et URL échappent les
+// caractères spéciaux des identifiants ; JoinHostPort prend aussi en charge IPv6.
+func connectionString(cfg config.Config) string {
+	u := url.URL{Scheme: "postgres", User: url.UserPassword(cfg.DBUser, cfg.DBPassword),
+		Host: net.JoinHostPort(cfg.DBHost, cfg.DBPort), Path: "/" + cfg.DBName}
+	q := url.Values{}
+	q.Set("sslmode", cfg.DBSSLMode)
+	u.RawQuery = q.Encode()
+	return u.String()
 }

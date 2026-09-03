@@ -5,6 +5,7 @@ package config
 // import référence les packages utilisés : os appartient à la bibliothèque standard.
 // Il donne ici accès aux variables d’environnement du processus.
 import (
+	"errors"
 	"os"
 )
 
@@ -38,5 +39,23 @@ func Load() Config {
 		DBPassword: os.Getenv("DB_PASSWORD"),
 		DBName:     os.Getenv("DB_NAME"),
 		DBSSLMode:  os.Getenv("DB_SSLMODE"),
+	}
+}
+
+// LoadCookieSecure concerne uniquement le serveur HTTP, pas le Runner.
+// LookupEnv distingue absence et valeur vide. La valeur par défaut est sûre ;
+// false doit être explicitement fourni pour le développement HTTP local.
+func LoadCookieSecure() (bool, error) {
+	value, present := os.LookupEnv("COOKIE_SECURE")
+	if !present {
+		return true, nil
+	}
+	switch value {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, errors.New("COOKIE_SECURE doit valoir exactement true ou false")
 	}
 }

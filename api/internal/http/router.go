@@ -3,12 +3,16 @@
 package http
 
 // net/http est la bibliothèque standard ; le nom http désigne cet import dans ce fichier.
-import "net/http"
+import (
+	"net/http"
 
-// NewRouter, appelée par api/cmd/server/main.go, ne reçoit aucun argument.
+	"foodshop/api/internal/auth"
+)
+
+// NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
 // Elle retourne un *http.ServeMux : pointeur vers un routeur de la bibliothèque standard.
 // Ce type satisfait l’interface http.Handler grâce à sa méthode ServeHTTP.
-func NewRouter() *http.ServeMux {
+func NewRouter(authHandler *auth.Handler) *http.ServeMux {
 	// := crée mux et lui affecte le routeur vide retourné par NewServeMux.
 	// Le point sélectionne une fonction du package, puis une méthode sur mux ci-dessous.
 	mux := http.NewServeMux()
@@ -18,6 +22,9 @@ func NewRouter() *http.ServeMux {
 	// Le motif GET accepte aussi HEAD selon net/http ; POST recevra 405 Method Not Allowed.
 	mux.HandleFunc("GET /health", HealthHandler)
 
-	// return transmet le routeur à l’appelant, qui le donne à http.ListenAndServe.
+	// Le motif impose POST ; ServeMux fournit 405 et Allow pour les autres méthodes.
+	mux.HandleFunc("POST /auth/login", authHandler.Login)
+
+	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux
 }

@@ -22,3 +22,15 @@ require (
 	// Traitement de texte utilisé indirectement ; bibliothèque extérieure au module FoodShop.
 	golang.org/x/text v0.29.0 // indirect
 )
+
+require (
+	// Dépendance directe : Argon2id pour le hachage des mots de passe.
+	golang.org/x/crypto v0.42.0
+	// Dépendance transitive de x/crypto pour les capacités du système.
+	golang.org/x/sys v0.36.0 // indirect
+)
+
+require (
+	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	golang.org/x/sync v0.17.0 // indirect
+)

@@ -1,226 +1,246 @@
 # Cycle d'authentification FoodShop
 
-Ce document décrit l'implémentation validée au commit
-`092103d31e633e3ab1e3b4a55cbacabde7f4d9c7`.
-FoodShop utilise des sessions serveur stockées dans PostgreSQL, sans JWT.
+FoodShop utilise des sessions serveur stockées dans PostgreSQL, sans JWT. Ce
+document décrit la connexion, la lecture de l'identité, la protection CSRF des
+opérations mutantes et la déconnexion.
 
 ## Vue d'ensemble
 
-Le schéma se lit de haut en bas. Il représente une connexion réussie, suivie
-d'une consultation de l'identité, puis d'une déconnexion réussie.
+### Login
 
 ```text
-POST /auth/login
-  |
-  v
-Authentification : utilisateur + Argon2id + compte actif
-  |
-  v
-Creation d'une session PostgreSQL
-  |
-  v
-Cookie HttpOnly envoye au navigateur + reponse 200
-  |
-  v
-GET /auth/me avec le cookie
-  |
-  v
-Validation de session -> identite dans le contexte -> reponse 200
-  |
-  v
-POST /auth/logout avec le cookie
-  |
-  v
-Revocation PostgreSQL -> revoked_at renseigne
-  |
-  v
-Suppression du cookie -> 204 No Content
-  |
-  v
-Reutilisation manuelle de l'ancien token
-  |
-  v
-GET /auth/me -> session revoquee -> 401 Unauthorized
+Browser
+  │ POST /auth/login
+  ▼
+Auth Handler
+  │ Authenticate
+  ▼
+Auth Service
+  │ vérification Argon2id et compte actif
+  ▼
+Session Service
+  ├─ génère un secret de session
+  ├─ génère un secret CSRF indépendant
+  └─ SHA-256 des octets bruts ───────► PostgreSQL
+                                        ├─ sessions.token_hash
+                                        └─ sessions.csrf_token_hash
+  │
+  ▼
+Response 200
+  ├─ cookie session HttpOnly
+  └─ cookie CSRF non-HttpOnly
+```
+
+### Mutation authentifiée
+
+```text
+Angular
+  ├─ cookie session envoyé automatiquement
+  └─ X-CSRF-Token lu depuis le cookie CSRF
+          │
+          ▼
+RequireMutationAuthentication
+          │
+          ▼
+ValidateWithCSRF
+  session valide → CSRF valide → Touch
+          │
+          ▼
+Identity dans le contexte → Handler
+```
+
+### Logout
+
+```text
+POST /auth/logout
+  ├─ cookie session
+  └─ X-CSRF-Token
+          │
+          ▼
+RevokeWithCSRF
+  session connue → CSRF valide → revoke
+          │
+          ▼
+revoked_at renseigné
+          │
+          ▼
+204 + suppression des deux cookies
+          │
+          ▼
+ancien cookie sur GET /auth/me → 401 Unauthorized
 ```
 
 ## POST /auth/login : ouvrir une session
 
-La route est publique. Le handler vérifie le JSON d'entrée contenant les champs
-`email` et `password`, puis appelle le service d'authentification.
+Le handler valide le JSON `email` et `password`. Le repository recherche
+l'utilisateur, puis `auth.Service.Authenticate` vérifie avec Argon2id le mot de
+passe et exige un compte actif. Utilisateur absent, mot de passe incorrect et
+compte inactif partagent `401 invalid_credentials`.
 
-1. `users.Repository.FindByEmail` recherche l'utilisateur dans `users` avec une
-   requête SQL paramétrée. L'email n'est pas normalisé par le repository.
-2. `auth.Service.Authenticate` appelle le vérificateur `auth.VerifyPassword`.
-   Celui-ci vérifie le mot de passe reçu contre `password_hash` avec Argon2id.
-3. Le service exige un utilisateur existant, un mot de passe correct et un compte
-   `active = true`. Ces trois causes de refus partagent la réponse publique
-   `401 invalid_credentials`. Un utilisateur absent déclenche une vérification
-   contre une empreinte factice pour réduire les différences évidentes de coût.
-4. Après authentification, le handler appelle `sessions.Service.Create` avec
-   l'identifiant utilisateur. Le service génère un token de session aléatoire de
-   32 octets et transmet son hash SHA-256 au repository pour stockage PostgreSQL.
-5. La session commence avec `created_at = last_seen_at`, `revoked_at = NULL` et
-   `expires_at = created_at + 8 heures`. Cette durée est une limite absolue :
-   l'activité ne repousse pas `expires_at`.
-6. Seulement après la persistance, le handler émet le cookie HttpOnly et une
-   réponse JSON 200. Le JSON contient `user` avec `id` sous forme de chaîne,
-   `email`, `first_name`, `last_name`, `role` et `customer_type`.
+Après authentification, `sessions.Service.Create` génère avec `crypto/rand` deux
+secrets indépendants de 32 octets : session et CSRF. Il stocke leurs empreintes
+SHA-256 dans PostgreSQL. Seulement après la persistance réussie, le handler émet
+les deux cookies et écrit 200.
 
-Le token de session est encodé en Base64URL sans remplissage pour le cookie.
-Il n'apparaît pas dans le JSON, qui ne contient ni mot de passe ni hash.
-La réponse porte `Cache-Control: no-store`.
+La session commence avec `created_at = last_seen_at`, `revoked_at = NULL` et
+`expires_at = created_at + 8 heures`. Son inactivité maximale est de 30 minutes.
+Les secrets utilisent Base64URL Raw, sans padding, pour leur transport.
 
-Le service génère aussi un secret CSRF indépendant et stocke son hash dans
-`csrf_token_hash`. Le handler Login ne transmet pas ce secret au client ; sa
-présence en base ne signifie pas qu'une protection CSRF complète est en place.
+Le JSON contient uniquement `user`, avec `id`, `email`, `first_name`,
+`last_name`, `role` et `customer_type`. Il ne contient aucun token, mot de passe,
+hash ou expiration. La réponse porte `Cache-Control: no-store`.
 
-## Cookie : conserver la référence de session
+## Cookies
 
-Le navigateur conserve le token dans un cookie. `auth.CookieConfig.Name()`
-centralise le nom utilisé par Login, le middleware et Logout.
+| Attribut | Session, production | CSRF, production |
+|---|---|---|
+| Nom | `__Host-foodshop_session` | `__Host-foodshop_csrf` |
+| `HttpOnly` | `true` | `false` |
+| `Secure` | `true` | `true` |
+| `SameSite` | `Lax` | `Lax` |
+| `Path` | `/` | `/` |
+| `Domain` | absent | absent |
+| `Expires` | expiration de la session | même expiration |
 
-### Production
+Le cookie session est HttpOnly afin que JavaScript ne lise pas le secret
+d'authentification. Le cookie CSRF ne l'est pas : Angular doit lire sa valeur et
+la recopier dans `X-CSRF-Token`.
 
-| Attribut | Valeur et rôle |
-|---|---|
-| Nom | `__Host-foodshop_session` |
-| `HttpOnly` | Empêche la lecture du cookie par JavaScript |
-| `Secure` | Réserve son envoi à HTTPS |
-| `SameSite` | `Lax`, limite certains envois intersites |
-| `Path` | `/`, couvre les chemins de l'application |
-| `Domain` | Absent, cookie limité à l'hôte qui l'émet |
-| `Expires` | Date d'expiration renvoyée par le service de sessions |
-
-La configuration par défaut conserve ce mode sécurisé.
-
-### Mode local explicite
-
-Uniquement lorsque `CookieConfig.LocalHTTP` est explicitement activé, le nom
-devient `foodshop_session` et `Secure=false`. `HttpOnly`, `SameSite=Lax`, `Path=/`
-et l'absence de Domain sont conservés. Ce mode n'est pas déduit automatiquement
-du protocole de la requête.
+Le préfixe `__Host-` exige `Secure`, `Path=/` et aucun `Domain`. En mode
+`CookieConfig{LocalHTTP: true}`, les noms deviennent `foodshop_session` et
+`foodshop_csrf`, avec `Secure=false`. Les autres attributs restent identiques.
+`SameSite=Lax` est une défense complémentaire et ne remplace pas le contrôle CSRF.
 
 ## Navigateur, API et PostgreSQL
 
 ```text
-Navigateur                 API Go                         PostgreSQL
------------                ------                         ----------
-Cookie HttpOnly   <------  Token genere au Login
-token en Base64URL         |
-                          +-- SHA-256 des octets bruts --> sessions.token_hash
+Navigateur                         API Go                       PostgreSQL
+-----------                       ------                       ----------
+secret session brut ─────────────► décodage Base64URL ──┐
+                                                        ├─ SHA-256 ──► token_hash
+secret CSRF brut ────────────────► décodage Base64URL ──┘            ► csrf_token_hash
 
-Cookie            ------> Decodage puis SHA-256     ----> Recherche par hash
-                          Validation / revocation   <---- Etat de la session
-JSON ou           <------ Reponse HTTP
-suppression cookie
+cookie session automatique ─────► recherche de session par hash
+X-CSRF-Token explicite ──────────► comparaison constante avec csrf_token_hash
 ```
 
-Le secret original est conservé côté client sous forme encodée dans le cookie.
-L'API le manipule temporairement en mémoire pour l'émettre, le valider ou le
-révoquer ; PostgreSQL conserve son hash, jamais le token original. Base64URL est
-un encodage réversible, tandis que SHA-256 produit l'empreinte utilisée pour la
-recherche. Le hash est calculé sur les octets décodés, pas sur le texte Base64URL.
+PostgreSQL ne conserve jamais les secrets bruts. `sessions.token_hash` et
+`sessions.csrf_token_hash` contiennent chacun le SHA-256 des octets bruts du
+secret correspondant. Le hash ne porte pas sur le texte Base64URL.
+
+Le décodage exige une représentation Base64URL Raw canonique : taille et alphabet
+exacts, aucun padding, aucune normalisation ni `TrimSpace`. La comparaison des
+empreintes de même taille utilise `subtle.ConstantTimeCompare`. Les erreurs ne
+reprennent ni secret ni détail sensible du pilote.
 
 ## GET /auth/me : lire l'identité courante
 
-Le routeur protège cette route avec `RequireAuthentication`. Le middleware exige
-exactement un cookie du nom attendu, avec une valeur non vide, puis appelle
-`sessions.Service.Validate`.
+GET et HEAD `/auth/me` passent par `RequireAuthentication`. Le middleware exige
+exactement un cookie session non vide, appelle `sessions.Service.Validate`, puis
+place une `sessions.Identity` dans le contexte.
 
-La validation contrôle le format canonique du token, retrouve la session par son
-hash et vérifie notamment qu'elle n'est pas révoquée, que l'utilisateur est actif,
-que l'expiration absolue n'est pas atteinte et que l'inactivité reste inférieure
-à 30 minutes.
+`Validate` contrôle la forme canonique, la révocation, la limite absolue de huit
+heures, l'inactivité de trente minutes et l'utilisateur actif. `TouchIfValid`
+actualise ensuite `last_seen_at` en recontrôlant les états critiques.
 
-Un unique instant `now`, capturé au début de `Validate`, sert aux contrôles
-d'expiration et d'inactivité. `TouchIfValid` recontrôle notamment la révocation et
-l'état actif de l'utilisateur lors de la mise à jour. `GREATEST` empêche
-`last_seen_at` de reculer ; `expires_at` reste inchangé.
+GET et HEAD ne nécessitent pas de CSRF. Un header `X-CSRF-Token` absent ou faux
+ne change rien à `/auth/me`. Une session invalide donne `401 unauthorized` ; une
+panne technique donne `500 internal_error`. Les erreurs utilisent `no-store`.
 
-Après validation et mise à jour conditionnelle réussies, le middleware place une
-`sessions.Identity` dans le contexte de la requête. `Handler.Me` lit cette identité
-avec `IdentityFromContext` et retourne `user` avec `id` en chaîne, `email`, `role`
-et `customer_type`. Il ne relit lui-même ni cookie ni PostgreSQL.
+## Opérations mutantes authentifiées
 
-Une session révoquée reçoit `401 unauthorized`, avec le message générique
-« Authentification requise. ». Une panne technique reçoit une erreur 500
-générique. Ces réponses ne révèlent pas les détails internes et portent
-`Cache-Control: no-store`. Le motif GET accepte également HEAD et conserve la
-protection par le middleware.
+Les futures routes POST, PUT, PATCH ou DELETE authentifiées pourront utiliser
+`RequireMutationAuthentication`. Aucune route métier artificielle n'a été ajoutée.
 
-## POST /auth/logout : révoquer puis supprimer le cookie
+Le middleware exige exactement un cookie session attendu, unique et non vide,
+ainsi qu'une seule valeur `X-CSRF-Token`. Deux valeurs, même identiques, sont
+invalides. La valeur n'est ni normalisée ni remplacée par le cookie CSRF : le
+header constitue la preuve explicite.
 
-Cette route POST appelle directement `Handler.Logout`, volontairement sans
-`RequireAuthentication`. Une session expirée, inactive ou associée à un compte
-désactivé doit aussi pouvoir être révoquée et permettre le nettoyage du cookie.
+`ValidateWithCSRF` capture un seul `now`, puis suit cet ordre : hash et recherche
+de session, règles normales de session et d'utilisateur, vérification CSRF,
+`TouchIfValid` avec le même instant, puis identité.
 
-Le handler lit directement les cookies avec `CookiesNamed(CookieConfig.Name())`.
-Pour un unique cookie non vide, il appelle `sessions.Service.Revoke`. Le service
-décode le token, calcule son hash et appelle `Repository.RevokeByTokenHash`.
+| Situation | Réponse et effet |
+|---|---|
+| Session et CSRF valides | Touch, identité dans le contexte, puis handler |
+| Session invalide, même avec CSRF invalide | `401 unauthorized` |
+| Session valide et CSRF invalide | `403 csrf_invalid`, aucun Touch |
+| Erreur technique | `500 internal_error`, aucun handler |
 
-Le repository renseigne `revoked_at` uniquement si cette colonne est encore NULL.
-La ligne reste présente : seule sa révocation change, sans modifier `created_at`,
-`expires_at` ou `last_seen_at`. Logout n'appelle ni `Validate` ni `TouchIfValid`.
+Les erreurs portent `Cache-Control: no-store`. L'identité et `next` ne sont
+atteints qu'après la validation complète.
 
-Après le retour de Revoke sans erreur technique, le handler émet le cookie de
-suppression puis `204 No Content`, sans corps ni Content-Type, avec
-`Cache-Control: no-store`.
+## POST /auth/logout : révoquer et nettoyer
 
-Le cookie de suppression reprend le nom, le chemin et les attributs du mode
-utilisé. Sa valeur est vide, `MaxAge=-1` produit `Max-Age=0` sur le réseau, et
-`Expires` est fixé au 1er janvier 1970 à 00:00:01 UTC. Aucun ancien token n'est
-réémis.
+Logout est spécial : il n'utilise ni `RequireAuthentication` ni
+`RequireMutationAuthentication`. Une session connue doit pouvoir être révoquée
+même expirée, inactive, liée à un utilisateur désactivé ou déjà révoquée.
+
+Pour un cookie session unique et non vide, le handler appelle directement
+`RevokeWithCSRF`. Cette méthode suit : validation et hash du token session,
+`FindByTokenHash`, vérification CSRF, lecture de l'horloge, puis
+`RevokeByTokenHash`. Elle n'appelle jamais `Validate` ou `TouchIfValid`.
 
 | Situation | Réponse |
 |---|---|
-| Cookie absent, vide ou autre nom uniquement | 204 et suppression défensive du cookie attendu |
-| Token malformé | 204 et suppression |
-| Session inconnue ou déjà révoquée | 204 et suppression |
-| Session expirée ou inactive, compte désactivé | Révocation possible, puis 204 et suppression |
-| Cookies attendus dupliqués, même identiques | 400 `invalid_request`, sans Revoke ni Set-Cookie |
-| Erreur technique de révocation | 500 `internal_error` générique, sans Set-Cookie |
+| Session absente ou cookie vide | `204`, suppression défensive des deux cookies |
+| Token session malformé | `204`, suppression des deux cookies |
+| Cookies session dupliqués | `400 invalid_request`, aucune suppression |
+| Session canonique inconnue | `204`, même si CSRF absent, faux ou dupliqué |
+| Session connue et CSRF invalide | `403 csrf_invalid`, cookies conservés |
+| Session connue et CSRF valide | révocation puis `204`, suppression des deux cookies |
+| Erreur technique | `500 internal_error`, cookies conservés |
 
-Les succès supposent l'absence d'erreur technique. Conserver le cookie lors
-d'une telle erreur permet de réessayer : le serveur n'annonce pas une révocation
-dont il ne peut confirmer le succès.
+La révocation est idempotente : `revoked_at` est renseigné seulement s'il est
+encore NULL. Un second Logout conserve la première date. `created_at`,
+`expires_at` et `last_seen_at` ne changent pas.
 
-La déconnexion est idempotente : la répéter ne réactive pas la session et ne
-remplace pas la première date de révocation. Les méthodes GET, HEAD, PUT et DELETE
-sur cette route reçoivent 405 avec `Allow: POST`, avant l'appel du handler.
+Sur succès, les deux cookies sont supprimés avec une valeur vide, `Path=/`, leurs
+attributs respectifs, `MaxAge=-1` et une expiration passée. La réponse est 204,
+sans corps ni Content-Type, avec `Cache-Control: no-store`.
 
-## Pourquoi supprimer le cookie ne suffit pas
+Supprimer les cookies ne suffit pas : cela nettoie le navigateur, mais une copie
+du token pourrait subsister. `revoked_at` rend cette copie inutilisable et un
+ancien cookie est ensuite refusé par `/auth/me` avec 401.
 
-Supprimer le cookie retire la référence conservée par ce navigateur, mais ne
-change pas la session dans PostgreSQL. Une copie de l'ancien token pourrait
-encore être envoyée manuellement à l'API si la session restait valide.
+## Intégration Angular
 
-Renseigner `revoked_at` permet à la validation serveur de refuser cette copie.
-Après un Logout réussi ayant révoqué la session, réutiliser son ancien token sur
-`GET /auth/me` retourne donc 401 Unauthorized. La suppression du cookie et la
-révocation PostgreSQL remplissent deux rôles complémentaires.
+1. Le navigateur conserve les deux cookies après le Login.
+2. Angular ne peut pas lire le cookie session HttpOnly ; le navigateur l'envoie
+   automatiquement.
+3. Angular lit `foodshop_csrf` en local ou `__Host-foodshop_csrf` en production.
+4. Pour une opération mutante authentifiée, Angular envoie exactement
+   `X-CSRF-Token: <valeur du cookie CSRF>`.
 
-## Limite connue
+L'architecture Angular définitive, notamment un éventuel interceptor, reste à
+décider.
 
-La protection CSRF complète des opérations modifiant l'état n'est pas encore
-implémentée. `POST /auth/logout` modifie bien un état serveur.
+## Limites V1 et évolutions futures
 
-`SameSite=Lax` réduit certains scénarios intersites, mais ne constitue pas la
-protection CSRF définitive de FoodShop. La génération d'un secret CSRF lors de la
-création de session ne remplace pas un contrôle CSRF des requêtes.
+- Le token CSRF reste fixe pendant la session et est partagé entre les onglets.
+- Il n'existe ni `/auth/csrf`, ni rotation, ni récupération automatique.
+- Si le cookie CSRF est perdu alors que la session subsiste, les mutations
+  échouent. Une nouvelle authentification recrée le couple session/CSRF.
+- Aucun contrôle `Origin` ou `Referer` n'est appliqué en V1 ; il pourra compléter
+  la protection plus tard.
+- `SameSite=Lax` complète le contrôle CSRF sans le remplacer.
+- XSS est distinct de CSRF : un script exécuté dans l'origine peut lire le cookie
+  CSRF. Les protections XSS restent nécessaires.
+
+Ces limites sont des choix du périmètre V1.
 
 ## Repères dans le code
 
-Les chemins ci-dessous sont relatifs à la racine du dépôt.
-
 | Fichier | Responsabilité |
 |---|---|
-| `api/internal/http/router.go` | Routes publiques et protection de Me |
-| `api/internal/auth/handler.go` | Login, contrat SessionManager et configuration du cookie |
-| `api/internal/auth/service.go` | Authentification et compte actif |
+| `api/internal/sessions/csrf.go` | Vérification canonique et comparaison CSRF |
+| `api/internal/sessions/service.go` | Création, `ValidateWithCSRF`, `RevokeWithCSRF` |
+| `api/internal/sessions/repository.go` | Recherche, Touch et révocation PostgreSQL |
+| `api/internal/auth/handler.go` | Login et configuration des deux cookies |
+| `api/internal/auth/middleware.go` | Session seule ou validation session avec CSRF |
+| `api/internal/auth/logout.go` | Logout CSRF et suppression des deux cookies |
+| `api/internal/http/router.go` | Routes Health, Login, Logout et Me |
+| `api/migrations/034_create_sessions.sql` | Table sessions et deux empreintes |
 | `api/internal/auth/password.go` | Hachage et vérification Argon2id |
 | `api/internal/users/repository.go` | Recherche utilisateur par email |
-| `api/internal/sessions/service.go` | Création, validation et révocation des sessions |
-| `api/internal/sessions/repository.go` | Lecture, insertion et mises à jour PostgreSQL |
-| `api/internal/auth/middleware.go` | Validation avant accès et identité dans le contexte |
-| `api/internal/auth/me.go` | Réponse contenant l'identité courante |
-| `api/internal/auth/logout.go` | Révocation puis suppression du cookie |

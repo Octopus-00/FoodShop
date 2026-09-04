@@ -27,13 +27,13 @@ type SessionCreator interface {
 	Create(context.Context, int64) (sessions.CreatedSession, error)
 }
 
-// SessionRevoker décrit uniquement la révocation nécessaire au futur Logout.
+// SessionRevoker décrit uniquement la révocation protégée nécessaire à Logout.
 type SessionRevoker interface {
-	Revoke(context.Context, string) error
+	RevokeWithCSRF(context.Context, string, string) error
 }
 
-// SessionManager compose les besoins du Handler : Create pour Login, Revoke
-// pour le futur Logout. Ce contrat reste plus petit que sessions.Service :
+// SessionManager compose les besoins du Handler : Create pour Login, RevokeWithCSRF
+// pour Logout. Ce contrat reste plus petit que sessions.Service :
 // il n'expose ni Validate ni les détails de persistance PostgreSQL.
 type SessionManager interface {
 	SessionCreator
@@ -52,6 +52,14 @@ func (c CookieConfig) Name() string {
 		return "foodshop_session"
 	}
 	return "__Host-foodshop_session"
+}
+
+// CSRFName centralise le nom du cookie lisible par le frontend.
+func (c CookieConfig) CSRFName() string {
+	if c.LocalHTTP {
+		return "foodshop_csrf"
+	}
+	return "__Host-foodshop_csrf"
 }
 
 type Handler struct {
@@ -159,14 +167,20 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		writeLoginError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	name, secure := h.cookie.Name(), !h.cookie.LocalHTTP
-	// HttpOnly empêche la lecture JavaScript ; Secure réserve l'envoi à HTTPS.
-	// SameSite=Lax limite certains envois intersites, sans remplacer le futur CSRF.
-	// Path=/ couvre l'application ; Domain reste vide (cookie limité à l'hôte).
-	// Expires vient du service : aucun now+8h ni MaxAge recalculé dans le Handler.
-	// Token est réservé au cookie. CSRFToken n'est envoyé nulle part à cette étape.
-	http.SetCookie(w, &http.Cookie{Name: name, Value: created.Token, Path: "/",
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: created.ExpiresAt})
+	secure := !h.cookie.LocalHTTP
+	// Les deux cookies sont préparés uniquement après Create réussi, avant toute
+	// écriture de réponse. Aucun appel externe ne sépare leurs émissions.
+	// Secure impose HTTPS en production ; __Host- exige aussi Path=/ sans Domain.
+	// SameSite=Lax ne remplace pas la vérification CSRF des requêtes mutantes.
+	// Expires vient du service pour les deux cookies, sans MaxAge recalculé.
+	sessionCookie := &http.Cookie{Name: h.cookie.Name(), Value: created.Token, Path: "/",
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: created.ExpiresAt}
+	// La session reste inaccessible à JavaScript. Angular pourra lire le cookie
+	// CSRF pour alimenter X-CSRF-Token ; aucun des deux secrets ne va dans le JSON.
+	csrfCookie := &http.Cookie{Name: h.cookie.CSRFName(), Value: created.CSRFToken, Path: "/",
+		HttpOnly: false, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: created.ExpiresAt}
+	http.SetCookie(w, sessionCookie)
+	http.SetCookie(w, csrfCookie)
 	writeLoginJSON(w, http.StatusOK, loginResponse{User: loginUser{
 		ID: strconv.FormatInt(user.ID, 10), Email: user.Email, FirstName: user.FirstName,
 		LastName: user.LastName, Role: user.Role, CustomerType: user.CustomerType,

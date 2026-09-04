@@ -114,6 +114,37 @@ func (s *Service) Revoke(ctx context.Context, token string) error {
 	return nil
 }
 
+// RevokeWithCSRF prépare le Logout sans réutiliser ValidateWithCSRF :
+// expiration, inactivité, révocation antérieure et compte désactivé ne bloquent
+// pas une révocation tardive. Aucune identité ni actualisation d'activité (Touch).
+func (s *Service) RevokeWithCSRF(ctx context.Context, sessionToken string, csrfToken string) error {
+	hash, err := hashSessionToken(sessionToken)
+	if err != nil {
+		return err
+	}
+	record, err := s.repo.FindByTokenHash(ctx, hash[:])
+	if errors.Is(err, ErrSessionNotFound) {
+		// Distinguer l'absence d'un mauvais CSRF permet au futur Logout HTTP
+		// de terminer sans session connue, sans introduire HTTP dans ce package.
+		return ErrSessionNotFound
+	}
+	if err != nil {
+		return sessionServiceError("find for revoke", err)
+	}
+	if err := verifyCSRFToken(csrfToken, record.Session.CSRFTokenHash); err != nil {
+		if errors.Is(err, ErrInvalidCSRFToken) {
+			return ErrInvalidCSRFToken
+		}
+		return sessionServiceError("revoke CSRF", err)
+	}
+	// L'horloge ne sert qu'à revokedAt : elle est lue une fois, après CSRF.
+	// Le repository conserve la première date si la session est déjà révoquée.
+	if err := s.repo.RevokeByTokenHash(ctx, hash[:], s.clock()); err != nil {
+		return sessionServiceError("revoke", err)
+	}
+	return nil
+}
+
 // hashSessionToken partage les règles strictes de Revoke et Validate.
 // Le cookie contient du texte Base64URL ; le secret est constitué des octets
 // décodés. SHA-256 porte sur ces octets pour retrouver le digest créé au login.
@@ -136,17 +167,45 @@ func hashSessionToken(token string) ([32]byte, error) {
 func (s *Service) Validate(ctx context.Context, token string) (Identity, error) {
 	// Un seul instant par appel, même en cas d'échec, rend les frontières cohérentes.
 	now := s.clock()
+	record, hash, err := s.validatedSession(ctx, token, now)
+	if err != nil {
+		return Identity{}, err
+	}
+	return s.touchValidatedSession(ctx, hash, now, record.Identity)
+}
+
+// ValidateWithCSRF conserve les mêmes règles et le même instant logique que
+// Validate. La session est contrôlée avant CSRF pour préserver la priorité des
+// erreurs ; CSRF précède Touch pour qu'un refus ne prolonge jamais l'activité.
+func (s *Service) ValidateWithCSRF(ctx context.Context, sessionToken string, csrfToken string) (Identity, error) {
+	now := s.clock()
+	record, hash, err := s.validatedSession(ctx, sessionToken, now)
+	if err != nil {
+		return Identity{}, err
+	}
+	if err := verifyCSRFToken(csrfToken, record.Session.CSRFTokenHash); err != nil {
+		if errors.Is(err, ErrInvalidCSRFToken) {
+			return Identity{}, ErrInvalidCSRFToken
+		}
+		return Identity{}, sessionServiceError("validate CSRF", err)
+	}
+	return s.touchValidatedSession(ctx, hash, now, record.Identity)
+}
+
+// validatedSession partage lecture et contrôles sans écriture ni lecture
+// d'horloge. Le record reste interne : Identity ne transporte aucun hash CSRF.
+func (s *Service) validatedSession(ctx context.Context, token string, now time.Time) (SessionRecord, [32]byte, error) {
 	hash, err := hashSessionToken(token)
 	if err != nil {
-		return Identity{}, ErrInvalidSession
+		return SessionRecord{}, [32]byte{}, ErrInvalidSession
 	}
 	record, err := s.repo.FindByTokenHash(ctx, hash[:])
 	if errors.Is(err, ErrSessionNotFound) {
-		return Identity{}, ErrInvalidSession
+		return SessionRecord{}, [32]byte{}, ErrInvalidSession
 	}
 	if err != nil {
 		// La cause technique reste accessible avec errors.Is/As, son texte est masqué.
-		return Identity{}, sessionServiceError("validate", err)
+		return SessionRecord{}, [32]byte{}, sessionServiceError("validate", err)
 	}
 	session := record.Session
 	// Ces invariants sont normalement garantis par SQL et le mapping repository.
@@ -155,23 +214,29 @@ func (s *Service) Validate(ctx context.Context, token string) (Identity, error) 
 		!session.ExpiresAt.After(session.CreatedAt) ||
 		session.LastSeenAt.Before(session.CreatedAt) ||
 		!session.LastSeenAt.Before(session.ExpiresAt) {
-		return Identity{}, sessionServiceError("validate", errInconsistentSession)
+		return SessionRecord{}, [32]byte{}, sessionServiceError("validate", errInconsistentSession)
 	}
 	if session.RevokedAt != nil {
-		return Identity{}, ErrInvalidSession
+		return SessionRecord{}, [32]byte{}, ErrInvalidSession
 	}
 	// La limite absolue reste fixe depuis le login ; l'inactivité se mesure depuis
 	// la dernière activité. Before exclut exactement les deux instants limites.
 	if !now.Before(session.ExpiresAt) {
-		return Identity{}, ErrInvalidSession
+		return SessionRecord{}, [32]byte{}, ErrInvalidSession
 	}
 	idleDeadline := session.LastSeenAt.Add(idleTimeout)
 	if !now.Before(idleDeadline) {
-		return Identity{}, ErrInvalidSession
+		return SessionRecord{}, [32]byte{}, ErrInvalidSession
 	}
 	if !record.UserActive {
-		return Identity{}, ErrInvalidSession
+		return SessionRecord{}, [32]byte{}, ErrInvalidSession
 	}
+	return record, hash, nil
+}
+
+// touchValidatedSession ne reçoit que l'identité publique et le hash de session.
+// Les appelants doivent avoir terminé leurs contrôles avant cette écriture.
+func (s *Service) touchValidatedSession(ctx context.Context, hash [32]byte, now time.Time, identity Identity) (Identity, error) {
 	// Le SELECT fournit identité et contrôles lisibles ; l'UPDATE vérifie à nouveau
 	// les conditions critiques pour couvrir un changement entre ces deux opérations.
 	// Le même now sert aux contrôles et à l'écriture, sans relire l'horloge.
@@ -185,7 +250,7 @@ func (s *Service) Validate(ctx context.Context, token string) (Identity, error) 
 		// Absente, révoquée, expirée ou utilisateur inactif : même erreur métier.
 		return Identity{}, ErrInvalidSession
 	}
-	return record.Identity, nil
+	return identity, nil
 }
 
 // Masquer le texte des dépendances évite de recopier des secrets dans Error().

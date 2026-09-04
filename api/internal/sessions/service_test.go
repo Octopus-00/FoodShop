@@ -362,3 +362,258 @@ func TestServiceValidateTouchResults(t *testing.T) {
 		})
 	}
 }
+
+// Cette enveloppe réutilise le double existant et observe l'ordre des appels.
+// La vérification CSRF réelle n'est jamais remplacée par un mock.
+type csrfValidationRepo struct {
+	*sessionRepoDouble
+	events *[]string
+}
+
+func (d *csrfValidationRepo) FindByTokenHash(ctx context.Context, hash []byte) (SessionRecord, error) {
+	*d.events = append(*d.events, "find")
+	return d.sessionRepoDouble.FindByTokenHash(ctx, hash)
+}
+
+func (d *csrfValidationRepo) TouchIfValid(ctx context.Context, hash []byte, now, cutoff time.Time) (bool, error) {
+	*d.events = append(*d.events, "touch")
+	return d.sessionRepoDouble.TouchIfValid(ctx, hash, now, cutoff)
+}
+
+func TestServiceValidateWithCSRF(t *testing.T) {
+	now := time.Date(2026, 9, 4, 12, 0, 0, 123, time.UTC)
+	sessionRaw := bytes.Repeat([]byte{0x41}, 32)
+	sessionToken := base64.RawURLEncoding.EncodeToString(sessionRaw)
+	sessionHash := sha256.Sum256(sessionRaw)
+	csrfRaw := bytes.Repeat([]byte{0x42}, 32)
+	csrfToken := base64.RawURLEncoding.EncodeToString(csrfRaw)
+	csrfHash := sha256.Sum256(csrfRaw)
+	otherToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x43}, 32))
+	technical := &validationFailure{}
+	for _, tc := range []struct {
+		name                       string
+		sessionToken, csrfToken    string
+		change                     func(*SessionRecord)
+		findErr, touchErr, wantErr error
+		touchOK                    bool
+		finds, touches             int
+	}{
+		{name: "A_valid", sessionToken: sessionToken, csrfToken: csrfToken, touchOK: true, finds: 1, touches: 1},
+		// Au niveau service, absent et vide sont tous deux représentés par "".
+		{name: "B_C_absent_empty", sessionToken: sessionToken, finds: 1, wantErr: ErrInvalidCSRFToken},
+		{name: "D_malformed", sessionToken: sessionToken, csrfToken: "!", finds: 1, wantErr: ErrInvalidCSRFToken},
+		{name: "E_wrong_secret", sessionToken: sessionToken, csrfToken: otherToken, finds: 1, wantErr: ErrInvalidCSRFToken},
+		{name: "F_other_session", sessionToken: sessionToken, csrfToken: otherToken, finds: 1, wantErr: ErrInvalidCSRFToken},
+		{name: "G_nil_hash", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.CSRFTokenHash = nil }, finds: 1, wantErr: errInvalidCSRFHash},
+		{name: "H_short_hash", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.CSRFTokenHash = make([]byte, 31) }, finds: 1, wantErr: errInvalidCSRFHash},
+		{name: "I_long_hash", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.CSRFTokenHash = make([]byte, 33) }, finds: 1, wantErr: errInvalidCSRFHash},
+		{name: "J_malformed_session", sessionToken: "!", csrfToken: "!", wantErr: ErrInvalidSession},
+		{name: "K_unknown", sessionToken: sessionToken, csrfToken: "!", findErr: fmt.Errorf("lookup: %w", ErrSessionNotFound), finds: 1, wantErr: ErrInvalidSession},
+		{name: "L_expired", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.Session.ExpiresAt = now }, finds: 1, wantErr: ErrInvalidSession},
+		{name: "M_idle", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.Session.LastSeenAt = now.Add(-30 * time.Minute) }, finds: 1, wantErr: ErrInvalidSession},
+		{name: "N_revoked", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.Session.RevokedAt = &now }, finds: 1, wantErr: ErrInvalidSession},
+		{name: "O_user_inactive", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.UserActive = false }, finds: 1, wantErr: ErrInvalidSession},
+		{name: "P_find_error", sessionToken: sessionToken, csrfToken: "!", findErr: technical, finds: 1, wantErr: technical},
+		{name: "Q_concurrent_change", sessionToken: sessionToken, csrfToken: csrfToken, finds: 1, touches: 1, wantErr: ErrInvalidSession},
+		{name: "R_touch_error", sessionToken: sessionToken, csrfToken: csrfToken, finds: 1, touches: 1, touchErr: technical, wantErr: technical},
+		{name: "inconsistent_session_before_csrf", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.Identity.UserID++ }, finds: 1, wantErr: errInconsistentSession},
+		{name: "inactive_before_invalid_hash", sessionToken: sessionToken, change: func(r *SessionRecord) { r.UserActive = false; r.Session.CSRFTokenHash = nil }, finds: 1, wantErr: ErrInvalidSession},
+		{name: "find_cancelled", sessionToken: sessionToken, findErr: context.Canceled, finds: 1, wantErr: context.Canceled},
+		{name: "touch_deadline", sessionToken: sessionToken, csrfToken: csrfToken, touchErr: context.DeadlineExceeded, finds: 1, touches: 1, wantErr: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := SessionRecord{
+				Session:  Session{UserID: 42, CSRFTokenHash: bytes.Clone(csrfHash[:]), CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
+				Identity: Identity{UserID: 42, Email: "test@example.invalid", Role: "USER", CustomerType: "INDIVIDUAL"}, UserActive: true,
+			}
+			if tc.change != nil {
+				tc.change(&record)
+			}
+			db := &sessionRepoDouble{record: record, err: tc.findErr, touchErr: tc.touchErr, touchOK: tc.touchOK}
+			events := []string{}
+			repo := &csrfValidationRepo{sessionRepoDouble: db, events: &events}
+			clocks := 0
+			svc := NewService(repo, func() time.Time {
+				clocks++
+				events = append(events, "clock")
+				return now.Add(time.Duration(clocks-1) * 24 * time.Hour)
+			}, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			got, err := svc.ValidateWithCSRF(ctx, tc.sessionToken, tc.csrfToken)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatal("erreur ou priorité incorrecte")
+			}
+			if tc.wantErr == nil {
+				if got != record.Identity {
+					t.Fatal("identité incorrecte")
+				}
+			} else if got != (Identity{}) {
+				t.Fatal("identité retournée après échec")
+			}
+			if tc.wantErr != nil && tc.wantErr != ErrInvalidSession && tc.wantErr != ErrInvalidCSRFToken {
+				if err == tc.wantErr || errors.Is(err, ErrInvalidSession) || errors.Is(err, ErrInvalidCSRFToken) {
+					t.Fatal("erreur technique non encapsulée ou convertie")
+				}
+			}
+			if tc.wantErr == technical {
+				var cause *validationFailure
+				if !errors.As(err, &cause) || cause != technical {
+					t.Fatal("cause typée perdue")
+				}
+			}
+			if err != nil {
+				for _, secret := range []string{sessionToken, csrfToken, otherToken, string(csrfHash[:]), fmt.Sprintf("%x", csrfHash), technical.Error()} {
+					if strings.Contains(err.Error(), secret) {
+						t.Fatal("donnée sensible exposée")
+					}
+				}
+			}
+			wantEvents := []string{"clock"}
+			if tc.finds == 1 {
+				wantEvents = append(wantEvents, "find")
+			}
+			if tc.touches == 1 {
+				wantEvents = append(wantEvents, "touch")
+			}
+			if clocks != 1 || !reflect.DeepEqual(events, wantEvents) || db.finds != tc.finds || db.touches != tc.touches {
+				t.Fatal("ordre ou nombre d'appels incorrect")
+			}
+			if tc.finds == 1 && (db.ctx != ctx || !bytes.Equal(db.hash, sessionHash[:])) {
+				t.Fatal("lecture avec mauvais contexte/hash")
+			}
+			if tc.touches == 1 && (db.touchCtx != ctx || !bytes.Equal(db.touchHash, sessionHash[:]) || db.touchNow != now || db.touchCutoff != now.Add(-30*time.Minute)) {
+				t.Fatal("Touch avec mauvais contexte/hash/instant")
+			}
+			if db.creates != 0 || db.revokes != 0 || !reflect.DeepEqual(db.record, record) {
+				t.Fatal("écriture ou mutation inattendue")
+			}
+		})
+	}
+}
+
+// Ce double distingue les erreurs de lecture et de révocation et trace l'ordre.
+// La vérification CSRF reste réelle : ses refus doivent arrêter la trace après Find.
+type csrfRevocationRepo struct {
+	*sessionRepoDouble
+	events    *[]string
+	revokeErr error
+	findCtx   context.Context
+	findHash  []byte
+}
+
+func (d *csrfRevocationRepo) FindByTokenHash(ctx context.Context, hash []byte) (SessionRecord, error) {
+	*d.events = append(*d.events, "find")
+	d.findCtx, d.findHash = ctx, bytes.Clone(hash)
+	return d.sessionRepoDouble.FindByTokenHash(ctx, hash)
+}
+
+func (d *csrfRevocationRepo) RevokeByTokenHash(ctx context.Context, hash []byte, at time.Time) error {
+	*d.events = append(*d.events, "revoke")
+	d.sessionRepoDouble.RevokeByTokenHash(ctx, hash, at)
+	return d.revokeErr
+}
+
+func TestServiceRevokeWithCSRF(t *testing.T) {
+	// Toutes les valeurs sont fictives. Aucun serveur ou SQL réel n'est utilisé.
+	raw := bytes.Repeat([]byte{0x41}, 32)
+	sessionToken := base64.RawURLEncoding.EncodeToString(raw)
+	sessionHash := sha256.Sum256(raw)
+	csrfRaw := make([]byte, 32)
+	csrfToken := base64.RawURLEncoding.EncodeToString(csrfRaw)
+	csrfHash := sha256.Sum256(csrfRaw)
+	other := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 32))
+	now := time.Date(2026, 9, 4, 12, 0, 0, 123, time.UTC)
+	technical := &validationFailure{}
+	for _, tc := range []struct {
+		name                     string
+		sessionToken, csrfToken  string
+		change                   func(*SessionRecord)
+		findErr, revokeErr, want error
+		finds, revokes           int
+	}{
+		{name: "A_success", sessionToken: sessionToken, csrfToken: csrfToken, finds: 1, revokes: 1},
+		// Absent et vide sont tous deux représentés par "" au niveau service.
+		{name: "B_absent", sessionToken: sessionToken, want: ErrInvalidCSRFToken, finds: 1},
+		{name: "C_empty", sessionToken: sessionToken, csrfToken: "", want: ErrInvalidCSRFToken, finds: 1},
+		{name: "D_malformed", sessionToken: sessionToken, csrfToken: "!", want: ErrInvalidCSRFToken, finds: 1},
+		{name: "E_wrong", sessionToken: sessionToken, csrfToken: other, want: ErrInvalidCSRFToken, finds: 1},
+		{name: "F_other_session", sessionToken: sessionToken, csrfToken: other, want: ErrInvalidCSRFToken, finds: 1},
+		{name: "noncanonical", sessionToken: sessionToken, csrfToken: csrfToken[:42] + "B", want: ErrInvalidCSRFToken, finds: 1},
+		{name: "G_nil_hash", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.CSRFTokenHash = nil }, want: errInvalidCSRFHash, finds: 1},
+		{name: "H_short_hash", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.CSRFTokenHash = make([]byte, 31) }, want: errInvalidCSRFHash, finds: 1},
+		{name: "I_long_hash", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.CSRFTokenHash = make([]byte, 33) }, want: errInvalidCSRFHash, finds: 1},
+		{name: "J_malformed_session", sessionToken: "!", want: ErrInvalidSessionToken},
+		{name: "empty_session", want: ErrInvalidSessionToken},
+		{name: "noncanonical_session", sessionToken: csrfToken[:42] + "B", want: ErrInvalidSessionToken},
+		{name: "K_unknown", sessionToken: sessionToken, findErr: fmt.Errorf("lookup: %w", ErrSessionNotFound), want: ErrSessionNotFound, finds: 1},
+		{name: "L_find_error", sessionToken: sessionToken, findErr: technical, want: technical, finds: 1},
+		{name: "M_expired", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.ExpiresAt = now.Add(-time.Second) }, finds: 1, revokes: 1},
+		{name: "N_idle", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.Session.LastSeenAt = now.Add(-31 * time.Minute) }, finds: 1, revokes: 1},
+		{name: "O_inactive_user", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { r.UserActive = false }, finds: 1, revokes: 1},
+		{name: "P_revoked", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { at := now.Add(-time.Minute); r.Session.RevokedAt = &at }, finds: 1, revokes: 1},
+		{name: "Q_revoke_error", sessionToken: sessionToken, csrfToken: csrfToken, revokeErr: technical, want: technical, finds: 1, revokes: 1},
+		{name: "X_no_identity_or_dates", sessionToken: sessionToken, csrfToken: csrfToken, change: func(r *SessionRecord) { *r = SessionRecord{Session: Session{CSRFTokenHash: csrfHash[:]}} }, finds: 1, revokes: 1},
+		{name: "find_cancelled", sessionToken: sessionToken, findErr: context.Canceled, want: context.Canceled, finds: 1},
+		{name: "revoke_deadline", sessionToken: sessionToken, csrfToken: csrfToken, revokeErr: context.DeadlineExceeded, want: context.DeadlineExceeded, finds: 1, revokes: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := SessionRecord{Session: Session{UserID: 42, CSRFTokenHash: bytes.Clone(csrfHash[:]), CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)}, Identity: Identity{UserID: 42}, UserActive: true}
+			if tc.change != nil {
+				tc.change(&record)
+			}
+			db := &sessionRepoDouble{record: record, err: tc.findErr}
+			events := []string{}
+			repo := &csrfRevocationRepo{sessionRepoDouble: db, events: &events, revokeErr: tc.revokeErr}
+			clocks := 0
+			svc := NewService(repo, func() time.Time { clocks++; events = append(events, "clock"); return now }, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			err := svc.RevokeWithCSRF(ctx, tc.sessionToken, tc.csrfToken)
+			if !errors.Is(err, tc.want) {
+				t.Fatal("erreur ou priorité incorrecte")
+			}
+			if tc.want == ErrInvalidSessionToken || tc.want == ErrSessionNotFound || tc.want == ErrInvalidCSRFToken {
+				if err != tc.want {
+					t.Fatal("sentinelle attendue")
+				}
+			} else if tc.want != nil {
+				if err == tc.want || errors.Is(err, ErrInvalidCSRFToken) || errors.Is(err, ErrInvalidSessionToken) || errors.Is(err, ErrSessionNotFound) {
+					t.Fatal("erreur technique non enveloppée ou convertie")
+				}
+			}
+			if tc.want == technical {
+				var cause *validationFailure
+				if !errors.As(err, &cause) || cause != technical {
+					t.Fatal("cause typée perdue")
+				}
+			}
+			if err != nil {
+				for _, secret := range []string{sessionToken, csrfToken, other, string(sessionHash[:]), string(csrfHash[:]), fmt.Sprintf("%x", sessionHash), fmt.Sprintf("%x", csrfHash), technical.Error()} {
+					if strings.Contains(err.Error(), secret) {
+						t.Fatal("donnée sensible exposée")
+					}
+				}
+			}
+			wantEvents := []string{}
+			if tc.finds == 1 {
+				wantEvents = append(wantEvents, "find")
+			}
+			if tc.revokes == 1 {
+				wantEvents = append(wantEvents, "clock", "revoke")
+			}
+			if !reflect.DeepEqual(events, wantEvents) || clocks != tc.revokes || db.finds != tc.finds || db.revokes != tc.revokes {
+				t.Fatal("ordre ou nombre d'appels incorrect")
+			}
+			if tc.finds == 1 && (repo.findCtx != ctx || !bytes.Equal(repo.findHash, sessionHash[:])) {
+				t.Fatal("lecture avec mauvais contexte/hash")
+			}
+			if tc.revokes == 1 && (db.ctx != ctx || !bytes.Equal(db.hash, sessionHash[:]) || db.revoked != now) {
+				t.Fatal("révocation avec mauvais contexte/hash/instant")
+			}
+			if db.touches != 0 || db.creates != 0 || !reflect.DeepEqual(db.record, record) {
+				t.Fatal("Touch, création ou mutation inattendue")
+			}
+		})
+	}
+}

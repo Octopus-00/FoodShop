@@ -127,3 +127,124 @@ func TestIdentityFromContext(t *testing.T) {
 		}
 	}
 }
+
+// Le double ne valide pas la cryptographie : les tests sessions la couvrent.
+// Il vérifie le contrat HTTP et peut retourner une identité partielle avec erreur.
+type csrfValidatorFunc func(context.Context, string, string) (sessions.Identity, error)
+
+func (f csrfValidatorFunc) ValidateWithCSRF(ctx context.Context, token, csrf string) (sessions.Identity, error) {
+	return f(ctx, token, csrf)
+}
+
+var _ CSRFSessionValidator = (*sessions.Service)(nil)
+var _ SessionCreator = (*sessions.Service)(nil)
+var _ SessionRevoker = (*sessions.Service)(nil)
+
+func TestRequireMutationAuthentication(t *testing.T) {
+	const token = "SESSION_SECRET"
+	const csrf = "CSRF_SECRET"
+	identity := sessions.Identity{UserID: 42, Email: "test@example.invalid", Role: "USER", CustomerType: "INDIVIDUAL"}
+	for _, local := range []bool{false, true} {
+		config := CookieConfig{LocalHTTP: local}
+		for _, tc := range []struct {
+			name       string
+			headers    []string
+			wantCSRF   string
+			err        error
+			status     int
+			cookieMode string
+		}{
+			{name: "A_success", headers: []string{csrf}, wantCSRF: csrf, status: 204},
+			{name: "B_invalid_absent", err: sessions.ErrInvalidSession, status: 401},
+			{name: "C_invalid_wrong", headers: []string{"WRONG"}, wantCSRF: "WRONG", err: sessions.ErrInvalidSession, status: 401},
+			{name: "invalid_duplicate", headers: []string{csrf, csrf}, err: sessions.ErrInvalidSession, status: 401},
+			{name: "D_absent", err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "E_empty", headers: []string{""}, err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "F_wrong", headers: []string{"WRONG"}, wantCSRF: "WRONG", err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "G_duplicate_same", headers: []string{csrf, csrf}, err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "H_duplicate_different", headers: []string{csrf, "OTHER"}, err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "I_comma", headers: []string{csrf + ",OTHER"}, wantCSRF: csrf + ",OTHER", err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "J_technical", headers: []string{csrf}, wantCSRF: csrf, err: errors.New("PRIVATE_DETAIL"), status: 500},
+			{name: "K_exact_spaces", headers: []string{" " + csrf + " "}, wantCSRF: " " + csrf + " ", err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "L_no_cookie_fallback", cookieMode: "csrf_correct", err: sessions.ErrInvalidCSRFToken, status: 403},
+			{name: "M_wrong_cookie_valid_header", cookieMode: "csrf_wrong", headers: []string{csrf}, wantCSRF: csrf, status: 204},
+			{name: "session_absent", cookieMode: "absent", status: 401},
+			{name: "session_empty", cookieMode: "empty", status: 401},
+			{name: "session_duplicates", cookieMode: "duplicate", status: 401},
+			{name: "session_wrong_name", cookieMode: "wrong_name", status: 401},
+		} {
+			t.Run(fmt.Sprintf("%t/%s", local, tc.name), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				req := httptest.NewRequest("POST", "/test", nil).WithContext(ctx)
+				req.Header["X-Csrf-Token"] = tc.headers
+				switch tc.cookieMode {
+				case "absent":
+				case "empty":
+					req.AddCookie(&http.Cookie{Name: config.Name()})
+				case "wrong_name":
+					req.AddCookie(&http.Cookie{Name: "wrong_session", Value: token})
+				default:
+					req.AddCookie(&http.Cookie{Name: config.Name(), Value: token})
+				}
+				if tc.cookieMode == "duplicate" {
+					req.AddCookie(&http.Cookie{Name: config.Name(), Value: token})
+				}
+				if tc.cookieMode == "csrf_correct" {
+					req.AddCookie(&http.Cookie{Name: config.CSRFName(), Value: csrf})
+				}
+				if tc.cookieMode == "csrf_wrong" {
+					req.AddCookie(&http.Cookie{Name: config.CSRFName(), Value: "WRONG"})
+				}
+				calls, nextCalls := 0, 0
+				validator := csrfValidatorFunc(func(c context.Context, sessionToken, csrfToken string) (sessions.Identity, error) {
+					calls++
+					if c != ctx || sessionToken != token || csrfToken != tc.wantCSRF {
+						t.Fatal("paramètres transformés")
+					}
+					return identity, tc.err
+				})
+				next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					nextCalls++
+					got, ok := IdentityFromContext(r.Context())
+					if !ok || got != identity || r.Context().Done() != ctx.Done() {
+						t.Fatal("identité ou contexte incorrect")
+					}
+					w.WriteHeader(204)
+				})
+				w := httptest.NewRecorder()
+				RequireMutationAuthentication(validator, config)(next).ServeHTTP(w, req)
+				wantCalls := 1
+				if tc.cookieMode == "absent" || tc.cookieMode == "empty" || tc.cookieMode == "duplicate" || tc.cookieMode == "wrong_name" {
+					wantCalls = 0
+				}
+				wantNext := 0
+				if tc.status == 204 {
+					wantNext = 1
+				}
+				if w.Code != tc.status || calls != wantCalls || nextCalls != wantNext {
+					t.Fatal("statut ou appels incorrects")
+				}
+				if _, ok := IdentityFromContext(ctx); ok {
+					t.Fatal("contexte original modifié")
+				}
+				if len(w.Header().Values("Set-Cookie")) != 0 {
+					t.Fatal("cookie inattendu")
+				}
+				if tc.status != 204 {
+					code, message := "unauthorized", "Authentification requise."
+					if tc.status == 403 {
+						code, message = "csrf_invalid", "Vérification CSRF refusée."
+					}
+					if tc.status == 500 {
+						code, message = "internal_error", "Une erreur interne est survenue."
+					}
+					want := fmt.Sprintf("{\"error\":{\"code\":%q,\"message\":%q}}\n", code, message)
+					if w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/json" {
+						t.Fatal("erreur publique incorrecte")
+					}
+				}
+			})
+		}
+	}
+}

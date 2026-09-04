@@ -23,7 +23,7 @@ func (a *authenticator) Authenticate(context.Context, string, string) (auth.Auth
 
 type creator struct{ t *testing.T }
 
-func (c creator) Revoke(context.Context, string) error {
+func (c creator) RevokeWithCSRF(context.Context, string, string) error {
 	c.t.Fatal("révocation inattendue")
 	return nil
 }
@@ -100,12 +100,15 @@ func TestRouterMe(t *testing.T) {
 			for _, tc := range []struct {
 				name, method                                          string
 				cookie                                                bool
+				csrf                                                  string
 				err                                                   error
 				status, middlewareCalls, validatorCalls, handlerCalls int
 			}{
 				{name: "get_sans_cookie", method: "GET", status: 401, middlewareCalls: 1},
 				{name: "get_invalide", method: "GET", cookie: true, err: sessions.ErrInvalidSession, status: 401, middlewareCalls: 1, validatorCalls: 1},
 				{name: "get_technique", method: "GET", cookie: true, err: errors.New("PRIVATE_DETAIL"), status: 500, middlewareCalls: 1, validatorCalls: 1},
+				{name: "get_csrf_faux", method: "GET", cookie: true, csrf: "WRONG", status: 200, middlewareCalls: 1, validatorCalls: 1, handlerCalls: 1},
+				{name: "head_csrf_faux", method: "HEAD", cookie: true, csrf: "WRONG", status: 200, middlewareCalls: 1, validatorCalls: 1, handlerCalls: 1},
 				{name: "get_valide", method: "GET", cookie: true, status: 200, middlewareCalls: 1, validatorCalls: 1, handlerCalls: 1},
 				{name: "post", method: "POST", cookie: true, status: 405},
 				{name: "put", method: "PUT", cookie: true, status: 405},
@@ -144,6 +147,9 @@ func TestRouterMe(t *testing.T) {
 					}
 					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), observedMiddleware)
 					req := httptest.NewRequest(tc.method, "/auth/me", nil).WithContext(ctx)
+					if tc.csrf != "" {
+						req.Header.Set("X-CSRF-Token", tc.csrf)
+					}
 					if tc.cookie {
 						req.AddCookie(&http.Cookie{Name: cookieConfig.Name(), Value: "test-token"})
 					}
@@ -203,6 +209,7 @@ type logoutManager struct {
 	t     *testing.T
 	calls int
 	token string
+	csrf  string
 	ctx   context.Context
 	err   error
 }
@@ -211,9 +218,9 @@ func (d *logoutManager) Create(context.Context, int64) (sessions.CreatedSession,
 	d.t.Fatal("Create inattendu depuis Logout")
 	return sessions.CreatedSession{}, nil
 }
-func (d *logoutManager) Revoke(ctx context.Context, token string) error {
+func (d *logoutManager) RevokeWithCSRF(ctx context.Context, token string, csrf string) error {
 	d.calls++
-	d.ctx, d.token = ctx, token
+	d.ctx, d.token, d.csrf = ctx, token, csrf
 	return d.err
 }
 
@@ -226,6 +233,8 @@ func TestRouterLogout(t *testing.T) {
 		status, calls int
 	}{
 		{name: "succes", method: "POST", cookies: []string{"foodshop_session=" + token}, status: 204, calls: 1},
+		{name: "csrf_refuse", method: "POST", cookies: []string{"foodshop_session=" + token}, err: sessions.ErrInvalidCSRFToken, status: 403, calls: 1},
+		{name: "inconnue", method: "POST", cookies: []string{"foodshop_session=" + token}, err: sessions.ErrSessionNotFound, status: 204, calls: 1},
 		{name: "sans_cookie", method: "POST", status: 204},
 		{name: "malforme", method: "POST", cookies: []string{"foodshop_session=" + token}, err: sessions.ErrInvalidSessionToken, status: 204, calls: 1},
 		{name: "technique", method: "POST", cookies: []string{"foodshop_session=" + token}, err: errors.New("PRIVATE_LOGOUT_DETAIL"), status: 500, calls: 1},
@@ -251,12 +260,13 @@ func TestRouterLogout(t *testing.T) {
 			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), blocked)
 			req := httptest.NewRequest(tc.method, "/auth/logout", nil).WithContext(ctx)
 			req.Header["Cookie"] = tc.cookies
+			req.Header.Set("X-CSRF-Token", "CSRF_SECRET")
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 			if w.Code != tc.status || manager.calls != tc.calls || middlewareCalls != 0 {
 				t.Fatalf("status=%d Revoke=%d middleware=%d", w.Code, manager.calls, middlewareCalls)
 			}
-			if tc.calls == 1 && (manager.ctx != ctx || manager.token != token) {
+			if tc.calls == 1 && (manager.ctx != ctx || manager.token != token || manager.csrf != "CSRF_SECRET") {
 				t.Fatal("token ou contexte incorrect")
 			}
 			res := w.Result()
@@ -280,7 +290,7 @@ func TestRouterLogout(t *testing.T) {
 					t.Fatal("204 avec body ou Content-Type")
 				}
 				cookies := res.Cookies()
-				if len(cookies) != 1 {
+				if len(cookies) != 2 || len(res.Header.Values("Set-Cookie")) != 2 {
 					t.Fatal("cookie manquant")
 				}
 				c := cookies[0]
@@ -299,6 +309,9 @@ func TestRouterLogout(t *testing.T) {
 					t.Fatal("JSON invalide")
 				}
 				code, message := "internal_error", "Une erreur interne est survenue."
+				if tc.status == 403 {
+					code, message = "csrf_invalid", "Vérification CSRF refusée."
+				}
 				if tc.status == 400 {
 					code, message = "invalid_request", "Requête de déconnexion invalide."
 				}

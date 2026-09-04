@@ -201,7 +201,7 @@ func (d sessionManagerDouble) Create(ctx context.Context, id int64) (sessions.Cr
 	return d.create(ctx, id)
 }
 
-func (d sessionManagerDouble) Revoke(context.Context, string) error {
+func (d sessionManagerDouble) RevokeWithCSRF(context.Context, string, string) error {
 	d.t.Fatal("révocation inattendue depuis Login")
 	return nil
 }
@@ -225,10 +225,10 @@ func (w *writeTracker) Write(p []byte) (int, error) {
 
 func TestLoginSessionCookie(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		fail, local bool
+		name                 string
+		fail, local, partial bool
 	}{
-		{"production", false, false}, {"session_error", true, false}, {"local_explicit", false, true},
+		{"production", false, false, false}, {"session_error", true, false, false}, {"partial_error", true, false, true}, {"local_explicit", false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expires := time.Date(2030, 1, 2, 8, 0, 0, 0, time.UTC)
@@ -239,11 +239,14 @@ func TestLoginSessionCookie(t *testing.T) {
 				return AuthenticatedUser{ID: 42}, nil
 			})
 			creator := newSessionCreator(t, func(context.Context, int64) (sessions.CreatedSession, error) {
-				if !authCalled || w.started || w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != "" {
+				if !authCalled || w.started || w.Body.Len() != 0 || len(w.Header().Values("Set-Cookie")) != 0 {
 					t.Fatal("écriture avant persistance")
 				}
 				result := sessions.CreatedSession{Token: "SESSION_SECRET", CSRFToken: "CSRF_SECRET", ExpiresAt: expires}
 				if tc.fail {
+					if !tc.partial {
+						result = sessions.CreatedSession{}
+					}
 					return result, errors.New("SESSION_SECRET CSRF_SECRET")
 				}
 				return result, nil
@@ -254,7 +257,7 @@ func TestLoginSessionCookie(t *testing.T) {
 			// Response.Cookies parse réellement Set-Cookie pour vérifier ses attributs.
 			cookies := w.Result().Cookies()
 			if tc.fail {
-				if w.Code != 500 || len(cookies) != 0 || strings.Contains(w.Body.String(), "user") {
+				if w.Code != 500 || len(cookies) != 0 || len(w.Header().Values("Set-Cookie")) != 0 || strings.Contains(w.Body.String(), "user") {
 					t.Fatal("succès partiel après échec session")
 				}
 				var got loginErrorResponse
@@ -262,7 +265,7 @@ func TestLoginSessionCookie(t *testing.T) {
 					t.Fatal("erreur publique incorrecte")
 				}
 			} else {
-				if w.Code != 200 || len(cookies) != 1 {
+				if w.Code != 200 || len(cookies) != 2 || len(w.Header().Values("Set-Cookie")) != 2 {
 					t.Fatal("cookie manquant")
 				}
 				c := cookies[0]
@@ -273,8 +276,21 @@ func TestLoginSessionCookie(t *testing.T) {
 				if c.Name != name || c.Value != "SESSION_SECRET" || c.Path != "/" || !c.HttpOnly || c.Secure == tc.local || c.SameSite != http.SameSiteLaxMode || c.Domain != "" || !c.Expires.Equal(expires) || c.MaxAge != 0 {
 					t.Fatal("attribut cookie incorrect")
 				}
-				if strings.Contains(w.Header().Get("Set-Cookie"), "Max-Age") {
-					t.Fatal("MaxAge inattendu")
+				csrf := cookies[1]
+				csrfName := "__Host-foodshop_csrf"
+				if tc.local {
+					csrfName = "foodshop_csrf"
+				}
+				if csrf.Name != csrfName || csrf.Value != "CSRF_SECRET" || csrf.Value == c.Value ||
+					csrf.Path != "/" || csrf.HttpOnly || csrf.Secure == tc.local ||
+					csrf.SameSite != http.SameSiteLaxMode || csrf.Domain != "" ||
+					!csrf.Expires.Equal(expires) || !csrf.Expires.Equal(c.Expires) || csrf.MaxAge != 0 {
+					t.Fatal("attribut cookie CSRF incorrect")
+				}
+				for _, header := range w.Result().Header.Values("Set-Cookie") {
+					if strings.Contains(header, "Max-Age") || strings.Contains(header, "Domain=") {
+						t.Fatal("MaxAge ou Domain inattendu")
+					}
 				}
 			}
 			if w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
@@ -284,9 +300,6 @@ func TestLoginSessionCookie(t *testing.T) {
 				if strings.Contains(w.Body.String(), secret) {
 					t.Fatal("secret dans JSON")
 				}
-			}
-			if strings.Contains(w.Header().Get("Set-Cookie"), "CSRF_SECRET") {
-				t.Fatal("CSRF envoyé")
 			}
 		})
 	}
@@ -298,5 +311,14 @@ func TestCookieConfigName(t *testing.T) {
 	}
 	if (CookieConfig{LocalHTTP: true}).Name() != "foodshop_session" {
 		t.Fatal("nom local incorrect")
+	}
+}
+
+func TestCookieConfigCSRFName(t *testing.T) {
+	if (CookieConfig{}).CSRFName() != "__Host-foodshop_csrf" {
+		t.Fatal("nom CSRF production incorrect")
+	}
+	if (CookieConfig{LocalHTTP: true}).CSRFName() != "foodshop_csrf" {
+		t.Fatal("nom CSRF local incorrect")
 	}
 }

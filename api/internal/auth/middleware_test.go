@@ -248,3 +248,82 @@ func TestRequireMutationAuthentication(t *testing.T) {
 		}
 	}
 }
+
+func TestRequireAdminAllowsExactAdmin(t *testing.T) {
+	identity := sessions.Identity{
+		UserID: 42, Email: "admin-sensitive@example.invalid",
+		Role: "ADMIN", CustomerType: "COMPANY",
+	}
+	ctx := context.WithValue(context.Background(), identityContextKey{}, identity)
+	req := httptest.NewRequest("TRACE", "/admin/test", nil).WithContext(ctx)
+	nextCalls := 0
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalls++
+		got, ok := IdentityFromContext(r.Context())
+		if !ok || got != identity || r.Context() != ctx || r.Method != "TRACE" {
+			t.Fatal("identité, contexte ou méthode modifiés")
+		}
+		w.Header().Set("X-Next", "preserved")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("next body"))
+	})
+	w := httptest.NewRecorder()
+	RequireAdmin(next).ServeHTTP(w, req)
+	if nextCalls != 1 || w.Code != http.StatusCreated || w.Body.String() != "next body" || w.Header().Get("X-Next") != "preserved" {
+		t.Fatal("ADMIN refusé ou réponse du handler suivant modifiée")
+	}
+}
+
+func TestRequireAdminRefusesNonAdminRoles(t *testing.T) {
+	for _, role := range []string{"USER", "EMPLOYEE", "UNKNOWN", "", "SUPERADMIN", "admin"} {
+		t.Run(role, func(t *testing.T) {
+			identity := sessions.Identity{
+				UserID: 9223372036854775807,
+				Email:  "private-role-test@example.invalid", Role: role,
+				CustomerType: "PRIVATE_CUSTOMER_TYPE",
+			}
+			ctx := context.WithValue(context.Background(), identityContextKey{}, identity)
+			req := httptest.NewRequest(http.MethodDelete, "/admin/test", nil).WithContext(ctx)
+			nextCalls := 0
+			w := httptest.NewRecorder()
+			RequireAdmin(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				nextCalls++
+			})).ServeHTTP(w, req)
+
+			want := "{\"error\":{\"code\":\"forbidden\",\"message\":\"Accès interdit.\"}}\n"
+			if nextCalls != 0 || w.Code != http.StatusForbidden || w.Body.String() != want {
+				t.Fatal("rôle non ADMIN incorrectement traité")
+			}
+			if w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("headers forbidden incorrects")
+			}
+			for _, private := range []string{role, identity.Email, identity.CustomerType, fmt.Sprint(identity.UserID), "foodshop_session", "X-CSRF-Token"} {
+				if private != "" && strings.Contains(w.Body.String(), private) {
+					t.Fatal("donnée interne présente dans la réponse")
+				}
+			}
+		})
+	}
+}
+
+func TestRequireAdminWithoutIdentityIsInternalError(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/admin/test", nil)
+	nextCalls := 0
+	w := httptest.NewRecorder()
+	RequireAdmin(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		nextCalls++
+	})).ServeHTTP(w, req)
+
+	want := "{\"error\":{\"code\":\"internal_error\",\"message\":\"Une erreur interne est survenue.\"}}\n"
+	if nextCalls != 0 || w.Code != http.StatusInternalServerError || w.Body.String() != want {
+		t.Fatal("identité absente incorrectement traitée")
+	}
+	if w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("headers internal_error incorrects")
+	}
+	for _, private := range []string{"identity", "ADMIN", "role", "cookie", "session", "csrf"} {
+		if strings.Contains(strings.ToLower(w.Body.String()), strings.ToLower(private)) {
+			t.Fatal("détail interne présent dans la réponse")
+		}
+	}
+}

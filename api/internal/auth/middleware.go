@@ -107,6 +107,38 @@ func RequireMutationAuthentication(validator CSRFSessionValidator, cookieConfig 
 	}
 }
 
+// RequireAdmin réalise l'autorisation après l'authentification : il suppose que
+// RequireAuthentication ou RequireMutationAuthentication a déjà placé Identity
+// dans le contexte. Il ne relit ni session, ni cookie, ni preuve CSRF.
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := IdentityFromContext(r.Context())
+		if !ok {
+			// Une identité absente signale un mauvais assemblage interne des
+			// middlewares, et non une nouvelle occasion de répondre 401.
+			writeAuthorizationError(w, http.StatusInternalServerError)
+			return
+		}
+		// Seule la valeur exacte de l'enum PostgreSQL est autorisée. USER,
+		// EMPLOYEE et toute valeur inconnue reçoivent le même refus public.
+		if identity.Role != "ADMIN" {
+			writeAuthorizationError(w, http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeAuthorizationError(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if status == http.StatusForbidden {
+		writeLoginError(w, status, "forbidden", "Accès interdit.")
+		return
+	}
+	writeLoginError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+}
+
 // 401 regroupe toutes les invalidités normales ; 500 désigne une panne technique.
 // Les causes internes restent privées. Réutiliser le helper JSON de handler.go
 // conserve le contrat d'erreur sans refactoriser Login.

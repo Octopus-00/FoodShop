@@ -171,6 +171,29 @@ de session, règles normales de session et d'utilisateur, vérification CSRF,
 Les erreurs portent `Cache-Control: no-store`. L'identité et `next` ne sont
 atteints qu'après la validation complète.
 
+### Exemple concret : routes administrateur des catégories
+
+Les routes catégories montrent les deux compositions utilisées par le routeur :
+
+```text
+GET /admin/categories
+  → RequireAuthentication
+  → RequireAdmin
+  → Handler List
+
+POST, PUT ou DELETE /admin/categories...
+  → RequireMutationAuthentication
+  → RequireAdmin
+  → Handler Create, Update ou Delete
+```
+
+La composition fixe aussi l'ordre des erreurs publiques. Une session absente ou
+invalide donne `401 unauthorized`. Pour une mutation avec session valide, un
+header CSRF absent ou incorrect donne `403 csrf_invalid` avant l'examen du rôle.
+Lorsque la session et le CSRF sont valides mais que le rôle n'est pas `ADMIN`,
+`RequireAdmin` retourne `403 forbidden`. GET ne demande pas de CSRF, mais exige
+toujours une session valide et le rôle administrateur.
+
 ## POST /auth/logout : révoquer et nettoyer
 
 Logout est spécial : il n'utilise ni `RequireAuthentication` ni

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/categories"
 	"foodshop/api/internal/sessions"
 	"net/http"
 	"net/http/httptest"
@@ -53,12 +54,14 @@ func TestRouter(t *testing.T) {
 				return sessions.Identity{}, nil
 			})
 			middleware := auth.RequireAuthentication(validator, auth.CookieConfig{})
-			router := NewRouter(auth.NewHandler(a, creator{t}, auth.CookieConfig{}), func(next http.Handler) http.Handler {
+			router := NewRouter(auth.NewHandler(a, creator{t}, auth.CookieConfig{}), categories.NewHandler(nil), func(next http.Handler) http.Handler {
 				protected := middleware(next)
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					t.Fatal("middleware atteint sur une route publique ou inconnue")
 					protected.ServeHTTP(w, r)
 				})
+			}, func(http.Handler) http.Handler {
+				return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
 			})
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"email":"nobody@example.com","password":"test"}`))
 			req.Header.Set("Content-Type", "application/json")
@@ -145,7 +148,9 @@ func TestRouterMe(t *testing.T) {
 							protected.ServeHTTP(w, r)
 						})
 					}
-					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), observedMiddleware)
+					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), categories.NewHandler(nil), observedMiddleware, func(http.Handler) http.Handler {
+						return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
+					})
 					req := httptest.NewRequest(tc.method, "/auth/me", nil).WithContext(ctx)
 					if tc.csrf != "" {
 						req.Header.Set("X-CSRF-Token", tc.csrf)
@@ -257,7 +262,9 @@ func TestRouterLogout(t *testing.T) {
 					w.WriteHeader(http.StatusUnauthorized)
 				})
 			}
-			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), blocked)
+			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), categories.NewHandler(nil), blocked, func(http.Handler) http.Handler {
+				return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
+			})
 			req := httptest.NewRequest(tc.method, "/auth/logout", nil).WithContext(ctx)
 			req.Header["Cookie"] = tc.cookies
 			req.Header.Set("X-CSRF-Token", "CSRF_SECRET")
@@ -318,6 +325,196 @@ func TestRouterLogout(t *testing.T) {
 				if !reflect.DeepEqual(got, map[string]any{"error": map[string]any{"code": code, "message": message}}) {
 					t.Fatal("erreur publique incorrecte")
 				}
+			}
+		})
+	}
+}
+
+type categoryServiceDouble struct {
+	listCalls, createCalls, updateCalls, deleteCalls int
+	lastID                                           int64
+}
+
+func (s *categoryServiceDouble) List(context.Context) ([]categories.Category, error) {
+	s.listCalls++
+	return []categories.Category{{ID: 12, Name: "Boissons", Active: true}}, nil
+}
+func (s *categoryServiceDouble) Create(context.Context, string) (categories.Category, error) {
+	s.createCalls++
+	return categories.Category{ID: 12, Name: "Boissons", Active: true}, nil
+}
+func (s *categoryServiceDouble) Update(_ context.Context, id int64, _ string, active bool) (categories.Category, error) {
+	s.updateCalls++
+	s.lastID = id
+	return categories.Category{ID: id, Name: "Boissons", Active: active}, nil
+}
+func (s *categoryServiceDouble) Delete(_ context.Context, id int64) error {
+	s.deleteCalls++
+	s.lastID = id
+	return nil
+}
+
+type categorySessionDouble struct {
+	identity                 sessions.Identity
+	sessionErr, csrfErr      error
+	validateCalls, csrfCalls int
+}
+
+func (v *categorySessionDouble) Validate(context.Context, string) (sessions.Identity, error) {
+	v.validateCalls++
+	return v.identity, v.sessionErr
+}
+func (v *categorySessionDouble) ValidateWithCSRF(_ context.Context, _ string, csrf string) (sessions.Identity, error) {
+	v.csrfCalls++
+	if v.sessionErr != nil {
+		return sessions.Identity{}, v.sessionErr
+	}
+	if csrf != "VALID_CSRF" {
+		return sessions.Identity{}, sessions.ErrInvalidCSRFToken
+	}
+	return v.identity, v.csrfErr
+}
+
+func newCategoryRouter(service *categoryServiceDouble, validator *categorySessionDouble) *http.ServeMux {
+	config := auth.CookieConfig{LocalHTTP: true}
+	return NewRouter(
+		auth.NewHandler(nil, nil, config),
+		categories.NewHandler(service),
+		auth.RequireAuthentication(validator, config),
+		auth.RequireMutationAuthentication(validator, config),
+	)
+}
+
+func categoryRequest(method, path, csrf string) *http.Request {
+	var body *strings.Reader
+	switch method {
+	case http.MethodPost:
+		body = strings.NewReader(`{"name":"Boissons"}`)
+	case http.MethodPut:
+		body = strings.NewReader(`{"name":"Boissons","active":false}`)
+	default:
+		body = strings.NewReader("")
+	}
+	req := httptest.NewRequest(method, path, body)
+	req.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	if csrf != "" {
+		req.Header.Set("X-CSRF-Token", csrf)
+	}
+	if method == http.MethodPost || method == http.MethodPut {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req
+}
+
+func TestRouterCategoriesGetAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, role string
+		sessionErr         error
+		status, calls      int
+	}{
+		{"admin", "GET", "ADMIN", nil, 200, 1},
+		{"admin_without_csrf", "GET", "ADMIN", nil, 200, 1},
+		{"head_admin", "HEAD", "ADMIN", nil, 200, 1},
+		{"user", "GET", "USER", nil, 403, 0},
+		{"employee", "GET", "EMPLOYEE", nil, 403, 0},
+		{"invalid_session", "GET", "", sessions.ErrInvalidSession, 401, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &categoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}, sessionErr: tc.sessionErr}
+			w := httptest.NewRecorder()
+			newCategoryRouter(service, validator).ServeHTTP(w, categoryRequest(tc.method, "/admin/categories", ""))
+			if w.Code != tc.status || service.listCalls != tc.calls || validator.validateCalls != 1 || validator.csrfCalls != 0 {
+				t.Fatal("chaîne GET/HEAD categories incorrecte")
+			}
+			if tc.status == 403 && !strings.Contains(w.Body.String(), `"code":"forbidden"`) {
+				t.Fatal("refus de rôle incorrect")
+			}
+			if tc.status == 401 && !strings.Contains(w.Body.String(), `"code":"unauthorized"`) {
+				t.Fatal("session invalide incorrecte")
+			}
+		})
+	}
+}
+
+func TestRouterCategoriesMutationPriority(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, csrf string
+		sessionErr       error
+		status, calls    int
+		code             string
+	}{
+		{"session_before_csrf", "", "", sessions.ErrInvalidSession, 401, 0, "unauthorized"},
+		{"csrf_before_user", "USER", "WRONG", nil, 403, 0, "csrf_invalid"},
+		{"csrf_absent_admin", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
+		{"user_after_valid_csrf", "USER", "VALID_CSRF", nil, 403, 0, "forbidden"},
+		{"employee_after_valid_csrf", "EMPLOYEE", "VALID_CSRF", nil, 403, 0, "forbidden"},
+		{"admin", "ADMIN", "VALID_CSRF", nil, 201, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &categoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}, sessionErr: tc.sessionErr}
+			w := httptest.NewRecorder()
+			newCategoryRouter(service, validator).ServeHTTP(w, categoryRequest("POST", "/admin/categories", tc.csrf))
+			if w.Code != tc.status || service.createCalls != tc.calls || validator.validateCalls != 0 || validator.csrfCalls != 1 {
+				t.Fatal("priorité mutation categories incorrecte")
+			}
+			if tc.code != "" && !strings.Contains(w.Body.String(), `"code":"`+tc.code+`"`) {
+				t.Fatal("code public incorrect")
+			}
+		})
+	}
+}
+
+func TestRouterCategoriesPutDelete(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		csrf   string
+		status int
+		calls  int
+	}{
+		{"PUT", "VALID_CSRF", 200, 1},
+		{"DELETE", "VALID_CSRF", 204, 1},
+		{"PUT", "", 403, 0},
+		{"DELETE", "", 403, 0},
+	} {
+		t.Run(tc.method+tc.csrf, func(t *testing.T) {
+			service := &categoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: "ADMIN"}}
+			w := httptest.NewRecorder()
+			newCategoryRouter(service, validator).ServeHTTP(w, categoryRequest(tc.method, "/admin/categories/12", tc.csrf))
+			calls := service.updateCalls
+			if tc.method == "DELETE" {
+				calls = service.deleteCalls
+			}
+			if w.Code != tc.status || calls != tc.calls || (tc.calls == 1 && service.lastID != 12) {
+				t.Fatal("route, CSRF ou PathValue PUT/DELETE incorrect")
+			}
+		})
+	}
+}
+
+func TestRouterCategoriesMethodSelection(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, allow string
+		status              int
+	}{
+		{"PUT", "/admin/categories", "GET, HEAD, POST", 405},
+		{"DELETE", "/admin/categories", "GET, HEAD, POST", 405},
+		{"GET", "/admin/categories/12", "DELETE, PUT", 405},
+		{"POST", "/admin/categories/12", "DELETE, PUT", 405},
+		{"GET", "/admin/unknown", "", 404},
+	} {
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			service := &categoryServiceDouble{}
+			validator := &categorySessionDouble{}
+			w := httptest.NewRecorder()
+			newCategoryRouter(service, validator).ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != tc.status || w.Header().Get("Allow") != tc.allow {
+				t.Fatalf("status=%d allow=%q", w.Code, w.Header().Get("Allow"))
+			}
+			if validator.validateCalls != 0 || validator.csrfCalls != 0 || service.listCalls+service.createCalls+service.updateCalls+service.deleteCalls != 0 {
+				t.Fatal("middleware ou handler atteint avant 405/404")
 			}
 		})
 	}

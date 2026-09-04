@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	apihttp "foodshop/api/internal/http"
@@ -74,10 +75,16 @@ func run() error {
 	sessionService := sessions.NewService(sessionRepository, nil, nil)
 	cookieConfig := auth.CookieConfig{LocalHTTP: !secure}
 	authHandler := auth.NewHandler(authService, sessionService, cookieConfig)
+	// Le même pool concurrent alimente la chaîne catégories. Chaque couche reçoit
+	// uniquement sa dépendance : persistance, règles métier, puis protocole HTTP.
+	categoryRepository := categories.NewRepository(pool)
+	categoryService := categories.NewService(categoryRepository)
+	categoryHandler := categories.NewHandler(categoryService)
 	// Login et la validation partagent la même instance de service sessions et
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, requireAuthentication)
+	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
+	router := apihttp.NewRouter(authHandler, categoryHandler, requireAuthentication, requireMutationAuthentication)
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

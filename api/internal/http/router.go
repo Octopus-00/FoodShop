@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/categories"
 )
 
 // NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
@@ -16,7 +17,9 @@ import (
 // configuration des cookies ni les services et connexions PostgreSQL.
 func NewRouter(
 	authHandler *auth.Handler,
+	categoryHandler *categories.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
+	requireMutationAuthentication func(http.Handler) http.Handler,
 ) *http.ServeMux {
 	// := crée mux et lui affecte le routeur vide retourné par NewServeMux.
 	// Le point sélectionne une fonction du package, puis une méthode sur mux ci-dessous.
@@ -38,6 +41,20 @@ func NewRouter(
 	// Seule l'identité courante exige une session validée avant le handler Me.
 	// Le motif GET inclut HEAD : cette méthode traverse aussi le middleware.
 	mux.Handle("GET /auth/me", requireAuthentication(http.HandlerFunc(authHandler.Me)))
+
+	// Le Router reçoit le handler métier déjà assemblé : il ne connaît ni pool,
+	// ni repository, ni service. GET valide la session sans exiger de preuve CSRF.
+	mux.Handle("GET /admin/categories",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.List))))
+
+	// Les mutations valident session puis CSRF avant l'autorisation ADMIN.
+	// RequireAdmin peut ainsi se limiter à l'Identity déposée dans le contexte.
+	mux.Handle("POST /admin/categories",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Create))))
+	mux.Handle("PUT /admin/categories/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Update))))
+	mux.Handle("DELETE /admin/categories/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Delete))))
 
 	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux

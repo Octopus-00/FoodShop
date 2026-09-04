@@ -74,12 +74,16 @@ func run() error {
 	sessionService := sessions.NewService(sessionRepository, nil, nil)
 	cookieConfig := auth.CookieConfig{LocalHTTP: !secure}
 	authHandler := auth.NewHandler(authService, sessionService, cookieConfig)
+	// Login et la validation partagent la même instance de service sessions et
+	// la même configuration : le cookie émis est celui recherché par le middleware.
+	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
+	router := apihttp.NewRouter(authHandler, requireAuthentication)
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {
 		log.Println("Cookie local explicite : foodshop_session, Secure=false")
 	}
-	server := &http.Server{Addr: ":8080", Handler: apihttp.NewRouter(authHandler), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: ":8080", Handler: router, ReadHeaderTimeout: 5 * time.Second}
 	// Listen précède le message : le port est réellement réservé à cet instant.
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {

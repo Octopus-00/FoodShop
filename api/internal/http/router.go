@@ -12,10 +12,16 @@ import (
 // NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
 // Elle retourne un *http.ServeMux : pointeur vers un routeur de la bibliothèque standard.
 // Ce type satisfait l’interface http.Handler grâce à sa méthode ServeHTTP.
-func NewRouter(authHandler *auth.Handler) *http.ServeMux {
+// Le middleware est injecté déjà construit : le routeur ne connaît ni la
+// configuration des cookies ni les services et connexions PostgreSQL.
+func NewRouter(
+	authHandler *auth.Handler,
+	requireAuthentication func(http.Handler) http.Handler,
+) *http.ServeMux {
 	// := crée mux et lui affecte le routeur vide retourné par NewServeMux.
 	// Le point sélectionne une fonction du package, puis une méthode sur mux ci-dessous.
 	mux := http.NewServeMux()
+	// La santé du serveur et la connexion restent accessibles sans session.
 
 	// HandleFunc associe une méthode et un chemin à une fonction ; aucun handler n’est exécuté ici.
 	// HealthHandler est définie dans api/internal/http/health.go.
@@ -24,6 +30,10 @@ func NewRouter(authHandler *auth.Handler) *http.ServeMux {
 
 	// Le motif impose POST ; ServeMux fournit 405 et Allow pour les autres méthodes.
 	mux.HandleFunc("POST /auth/login", authHandler.Login)
+
+	// Seule l'identité courante exige une session validée avant le handler Me.
+	// Le motif GET inclut HEAD : cette méthode traverse aussi le middleware.
+	mux.Handle("GET /auth/me", requireAuthentication(http.HandlerFunc(authHandler.Me)))
 
 	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux

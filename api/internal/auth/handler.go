@@ -32,6 +32,15 @@ type SessionCreator interface {
 // car un cookie __Host- exige Secure, Path=/ et aucun Domain.
 type CookieConfig struct{ LocalHTTP bool }
 
+// Name centralise le nom partagé par Login et le middleware, sans repli implicite
+// vers le cookie local. La configuration vide conserve le nom sécurisé.
+func (c CookieConfig) Name() string {
+	if c.LocalHTTP {
+		return "foodshop_session"
+	}
+	return "__Host-foodshop_session"
+}
+
 type Handler struct {
 	auth     Authenticator
 	sessions SessionCreator
@@ -137,10 +146,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		writeLoginError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	name, secure := "__Host-foodshop_session", true
-	if h.cookie.LocalHTTP {
-		name, secure = "foodshop_session", false
-	}
+	name, secure := h.cookie.Name(), !h.cookie.LocalHTTP
 	// HttpOnly empêche la lecture JavaScript ; Secure réserve l'envoi à HTTPS.
 	// SameSite=Lax limite certains envois intersites, sans remplacer le futur CSRF.
 	// Path=/ couvre l'application ; Domain reste vide (cookie limité à l'hôte).

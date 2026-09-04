@@ -4,6 +4,7 @@ import (
 	"context"
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/sessions"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -32,6 +33,10 @@ func TestRouter(t *testing.T) {
 		{"GET", "/health", 200, ""}, {"HEAD", "/health", 200, ""},
 		{"POST", "/health", 405, "GET, HEAD"}, {"POST", "/auth/login", 401, ""},
 		{"GET", "/auth/login", 405, "POST"}, {"GET", "/unknown", 404, ""},
+		// Aucune route artificielle ou future ne doit apparaître dans le routeur réel.
+		{"GET", "/private", 404, ""}, {"GET", "/protected", 404, ""},
+		{"GET", "/auth/test", 404, ""}, {"GET", "/auth/me", 404, ""},
+		{"POST", "/auth/logout", 404, ""},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
 			a := &authenticator{}
@@ -54,5 +59,66 @@ func TestRouter(t *testing.T) {
 				t.Fatal("health incorrect")
 			}
 		})
+	}
+}
+
+// Ce double satisfait le contrat public du middleware sans accès PostgreSQL.
+type sessionValidatorFunc func(context.Context, string) (sessions.Identity, error)
+
+func (f sessionValidatorFunc) Validate(ctx context.Context, token string) (sessions.Identity, error) {
+	return f(ctx, token)
+}
+
+func TestAuthenticationWiring(t *testing.T) {
+	// Option 2 : l'assemblage protégé existe uniquement dans ce test, sans route.
+	// main branchera la même instance sessions.Service et le même CookieConfig
+	// que Login lorsque la première vraie route protégée sera définie.
+	for _, local := range []bool{false, true} {
+		for _, invalid := range []bool{false, true} {
+			name := "production"
+			if local {
+				name = "local"
+			}
+			if invalid {
+				name += "_invalide"
+			}
+			t.Run(name, func(t *testing.T) {
+				cookieConfig := auth.CookieConfig{LocalHTTP: local}
+				identity := sessions.Identity{UserID: 42, Email: "test@example.invalid", Role: "USER", CustomerType: "INDIVIDUAL"}
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				calls, nextCalls := 0, 0
+				validator := sessionValidatorFunc(func(c context.Context, token string) (sessions.Identity, error) {
+					calls++
+					if c != ctx || token != "test-token" {
+						t.Fatal("contexte ou token incorrect")
+					}
+					if invalid {
+						return sessions.Identity{}, sessions.ErrInvalidSession
+					}
+					return identity, nil
+				})
+				requireAuthentication := auth.RequireAuthentication(validator, cookieConfig)
+				protectedHandler := requireAuthentication(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					nextCalls++
+					got, ok := auth.IdentityFromContext(r.Context())
+					if !ok || got != identity {
+						t.Fatal("identité absente du handler")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				}))
+				req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+				req.AddCookie(&http.Cookie{Name: cookieConfig.Name(), Value: "test-token"})
+				w := httptest.NewRecorder()
+				protectedHandler.ServeHTTP(w, req)
+				wantStatus, wantNext := http.StatusNoContent, 1
+				if invalid {
+					wantStatus, wantNext = http.StatusUnauthorized, 0
+				}
+				if w.Code != wantStatus || calls != 1 || nextCalls != wantNext {
+					t.Fatal("assemblage middleware/handler incorrect")
+				}
+			})
+		}
 	}
 }

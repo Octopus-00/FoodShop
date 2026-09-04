@@ -14,8 +14,16 @@ import (
 // SessionRepository isole les besoins métier du SQL défini dans repository.go.
 // L'interface est satisfaite implicitement par *Repository et les doubles de test.
 type SessionRepository interface {
+	SessionFinder
 	Create(context.Context, Session) error
 	RevokeByTokenHash(context.Context, []byte, time.Time) error
+	TouchIfValid(context.Context, []byte, time.Time, time.Time) (bool, error)
+}
+
+// SessionFinder exprime uniquement la lecture nécessaire à Validate.
+// Son inclusion dans SessionRepository conserve un seul service Create/Revoke/Validate.
+type SessionFinder interface {
+	FindByTokenHash(context.Context, []byte) (SessionRecord, error)
 }
 
 // Clock permet une date fixe en test, sans modifier l'horloge globale.
@@ -33,6 +41,13 @@ type CreatedSession struct {
 
 var ErrInvalidSessionToken = errors.New("invalid session token")
 
+// ErrInvalidSession unifie les invalidités normales sans en révéler la raison.
+// Les pannes techniques et incohérences internes restent des erreurs distinctes.
+var ErrInvalidSession = errors.New("invalid session")
+
+var errInconsistentSession = errors.New("inconsistent session record")
+
+const idleTimeout = 30 * time.Minute
 const tokenBytes = 32
 const absoluteLifetime = 8 * time.Hour
 
@@ -76,7 +91,7 @@ func (s *Service) Create(ctx context.Context, userID int64) (CreatedSession, err
 	session := Session{TokenHash: tokenHash[:], UserID: userID, CSRFTokenHash: csrfHash[:],
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: expires, RevokedAt: nil}
 	// Le repository ne reçoit que les digests de 32 octets. L'inactivité de 30 min
-	// sera vérifiée à la lecture dans une étape future ; last_seen_at n'est pas mis à jour ici.
+	// est vérifiée par Validate ; last_seen_at n'est pas mis à jour ici.
 	if err := s.repo.Create(ctx, session); err != nil {
 		return CreatedSession{}, sessionServiceError("create", err)
 	}
@@ -89,21 +104,88 @@ func (s *Service) Create(ctx context.Context, userID int64) (CreatedSession, err
 // Revoke reçoit la future valeur du cookie et reconstruit le même digest.
 // Une entrée invalide n'atteint ni l'horloge ni le repository.
 func (s *Service) Revoke(ctx context.Context, token string) error {
+	hash, err := hashSessionToken(token)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.RevokeByTokenHash(ctx, hash[:], s.clock()); err != nil {
+		return sessionServiceError("revoke", err)
+	}
+	return nil
+}
+
+// hashSessionToken partage les règles strictes de Revoke et Validate.
+// Le cookie contient du texte Base64URL ; le secret est constitué des octets
+// décodés. SHA-256 porte sur ces octets pour retrouver le digest créé au login.
+func hashSessionToken(token string) ([32]byte, error) {
 	// 32 octets donnent exactement 43 caractères sans padding ; borne avant décodage.
 	if len(token) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
-		return ErrInvalidSessionToken
+		return [32]byte{}, ErrInvalidSessionToken
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	// Strict contrôle les bits inutilisés. Le réencodage impose une représentation
 	// canonique et exclut notamment les retours à la ligne ignorés par le décodeur.
 	if err != nil || len(raw) != tokenBytes || base64.RawURLEncoding.EncodeToString(raw) != token {
-		return ErrInvalidSessionToken
+		return [32]byte{}, ErrInvalidSessionToken
 	}
-	hash := sha256.Sum256(raw)
-	if err := s.repo.RevokeByTokenHash(ctx, hash[:], s.clock()); err != nil {
-		return sessionServiceError("revoke", err)
+	return sha256.Sum256(raw), nil
+}
+
+// Validate lit et contrôle la session, puis actualise son activité sous conditions.
+// L'identité n'est retournée qu'après tous les contrôles.
+func (s *Service) Validate(ctx context.Context, token string) (Identity, error) {
+	// Un seul instant par appel, même en cas d'échec, rend les frontières cohérentes.
+	now := s.clock()
+	hash, err := hashSessionToken(token)
+	if err != nil {
+		return Identity{}, ErrInvalidSession
 	}
-	return nil
+	record, err := s.repo.FindByTokenHash(ctx, hash[:])
+	if errors.Is(err, ErrSessionNotFound) {
+		return Identity{}, ErrInvalidSession
+	}
+	if err != nil {
+		// La cause technique reste accessible avec errors.Is/As, son texte est masqué.
+		return Identity{}, sessionServiceError("validate", err)
+	}
+	session := record.Session
+	// Ces invariants sont normalement garantis par SQL et le mapping repository.
+	// Leur violation est une erreur interne, pas une invalidité normale de session.
+	if record.Identity.UserID != session.UserID ||
+		!session.ExpiresAt.After(session.CreatedAt) ||
+		session.LastSeenAt.Before(session.CreatedAt) ||
+		!session.LastSeenAt.Before(session.ExpiresAt) {
+		return Identity{}, sessionServiceError("validate", errInconsistentSession)
+	}
+	if session.RevokedAt != nil {
+		return Identity{}, ErrInvalidSession
+	}
+	// La limite absolue reste fixe depuis le login ; l'inactivité se mesure depuis
+	// la dernière activité. Before exclut exactement les deux instants limites.
+	if !now.Before(session.ExpiresAt) {
+		return Identity{}, ErrInvalidSession
+	}
+	idleDeadline := session.LastSeenAt.Add(idleTimeout)
+	if !now.Before(idleDeadline) {
+		return Identity{}, ErrInvalidSession
+	}
+	if !record.UserActive {
+		return Identity{}, ErrInvalidSession
+	}
+	// Le SELECT fournit identité et contrôles lisibles ; l'UPDATE vérifie à nouveau
+	// les conditions critiques pour couvrir un changement entre ces deux opérations.
+	// Le même now sert aux contrôles et à l'écriture, sans relire l'horloge.
+	idleCutoff := now.Add(-idleTimeout)
+	ok, err := s.repo.TouchIfValid(ctx, hash[:], now, idleCutoff)
+	if err != nil {
+		// Une panne SQL reste technique et conserve sa cause, sans exposer son texte.
+		return Identity{}, sessionServiceError("touch", err)
+	}
+	if !ok {
+		// Absente, révoquée, expirée ou utilisateur inactif : même erreur métier.
+		return Identity{}, ErrInvalidSession
+	}
+	return record.Identity, nil
 }
 
 // Masquer le texte des dépendances évite de recopier des secrets dans Error().

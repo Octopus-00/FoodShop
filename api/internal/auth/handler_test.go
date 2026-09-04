@@ -276,3 +276,12 @@ func TestLoginSessionCookie(t *testing.T) {
 		})
 	}
 }
+
+func TestCookieConfigName(t *testing.T) {
+	if (CookieConfig{}).Name() != "__Host-foodshop_session" {
+		t.Fatal("nom production incorrect")
+	}
+	if (CookieConfig{LocalHTTP: true}).Name() != "foodshop_session" {
+		t.Fatal("nom local incorrect")
+	}
+}

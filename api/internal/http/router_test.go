@@ -23,6 +23,11 @@ func (a *authenticator) Authenticate(context.Context, string, string) (auth.Auth
 
 type creator struct{ t *testing.T }
 
+func (c creator) Revoke(context.Context, string) error {
+	c.t.Fatal("révocation inattendue")
+	return nil
+}
+
 func (c creator) Create(context.Context, int64) (sessions.CreatedSession, error) {
 	c.t.Fatal("session inattendue")
 	return sessions.CreatedSession{}, nil
@@ -39,7 +44,6 @@ func TestRouter(t *testing.T) {
 		// Aucune route artificielle ou future ne doit apparaître dans le routeur réel.
 		{"GET", "/private", 404, ""}, {"GET", "/protected", 404, ""},
 		{"GET", "/auth/test", 404, ""},
-		{"POST", "/auth/logout", 404, ""},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
 			a := &authenticator{}
@@ -189,6 +193,118 @@ func TestRouterMe(t *testing.T) {
 						t.Fatal("réponse publique incorrecte")
 					}
 				})
+			}
+		})
+	}
+}
+
+// Le double dédié à Logout conserve le double strict de Login inchangé.
+type logoutManager struct {
+	t     *testing.T
+	calls int
+	token string
+	ctx   context.Context
+	err   error
+}
+
+func (d *logoutManager) Create(context.Context, int64) (sessions.CreatedSession, error) {
+	d.t.Fatal("Create inattendu depuis Logout")
+	return sessions.CreatedSession{}, nil
+}
+func (d *logoutManager) Revoke(ctx context.Context, token string) error {
+	d.calls++
+	d.ctx, d.token = ctx, token
+	return d.err
+}
+
+func TestRouterLogout(t *testing.T) {
+	const token = "test-logout-token"
+	for _, tc := range []struct {
+		name, method  string
+		cookies       []string
+		err           error
+		status, calls int
+	}{
+		{name: "succes", method: "POST", cookies: []string{"foodshop_session=" + token}, status: 204, calls: 1},
+		{name: "sans_cookie", method: "POST", status: 204},
+		{name: "malforme", method: "POST", cookies: []string{"foodshop_session=" + token}, err: sessions.ErrInvalidSessionToken, status: 204, calls: 1},
+		{name: "technique", method: "POST", cookies: []string{"foodshop_session=" + token}, err: errors.New("PRIVATE_LOGOUT_DETAIL"), status: 500, calls: 1},
+		{name: "doublons", method: "POST", cookies: []string{"foodshop_session=a; foodshop_session=b"}, status: 400},
+		{name: "doublons_identiques", method: "POST", cookies: []string{"foodshop_session=a; foodshop_session=a"}, status: 400},
+		{name: "get", method: "GET", cookies: []string{"foodshop_session=" + token}, status: 405},
+		{name: "head", method: "HEAD", cookies: []string{"foodshop_session=" + token}, status: 405},
+		{name: "put", method: "PUT", cookies: []string{"foodshop_session=" + token}, status: 405},
+		{name: "delete", method: "DELETE", cookies: []string{"foodshop_session=" + token}, status: 405},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			manager := &logoutManager{t: t, err: tc.err}
+			middlewareCalls := 0
+			// Ce middleware refuserait chaque requête : Logout doit le contourner.
+			blocked := func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					middlewareCalls++
+					w.WriteHeader(http.StatusUnauthorized)
+				})
+			}
+			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), blocked)
+			req := httptest.NewRequest(tc.method, "/auth/logout", nil).WithContext(ctx)
+			req.Header["Cookie"] = tc.cookies
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != tc.status || manager.calls != tc.calls || middlewareCalls != 0 {
+				t.Fatalf("status=%d Revoke=%d middleware=%d", w.Code, manager.calls, middlewareCalls)
+			}
+			if tc.calls == 1 && (manager.ctx != ctx || manager.token != token) {
+				t.Fatal("token ou contexte incorrect")
+			}
+			res := w.Result()
+			defer res.Body.Close()
+			if tc.status == 405 {
+				// Avec un cookie non vide, Logout appellerait Revoke et définirait no-store.
+				// Leur absence, le statut et Allow prouvent le refus préalable de ServeMux.
+				if res.Header.Get("Allow") != "POST" || res.Header.Get("Cache-Control") != "" {
+					t.Fatal("405 incorrect ou handler atteint")
+				}
+				if _, ok := res.Header["Set-Cookie"]; ok {
+					t.Fatal("suppression sur mauvaise méthode")
+				}
+				return
+			}
+			if res.Header.Get("Cache-Control") != "no-store" {
+				t.Fatal("cache autorisé")
+			}
+			if tc.status == 204 {
+				if w.Body.Len() != 0 || res.Header.Get("Content-Type") != "" {
+					t.Fatal("204 avec body ou Content-Type")
+				}
+				cookies := res.Cookies()
+				if len(cookies) != 1 {
+					t.Fatal("cookie manquant")
+				}
+				c := cookies[0]
+				if c.Name != "foodshop_session" || c.Value != "" || c.Path != "/" || !c.HttpOnly || c.Secure || c.SameSite != http.SameSiteLaxMode || c.Domain != "" || c.MaxAge >= 0 || c.Expires.IsZero() {
+					t.Fatal("cookie de suppression incorrect")
+				}
+			} else {
+				if _, ok := res.Header["Set-Cookie"]; ok {
+					t.Fatal("cookie supprimé après erreur")
+				}
+				if res.Header.Get("Content-Type") != "application/json" {
+					t.Fatal("erreur non JSON")
+				}
+				var got map[string]any
+				if json.Unmarshal(w.Body.Bytes(), &got) != nil {
+					t.Fatal("JSON invalide")
+				}
+				code, message := "internal_error", "Une erreur interne est survenue."
+				if tc.status == 400 {
+					code, message = "invalid_request", "Requête de déconnexion invalide."
+				}
+				if !reflect.DeepEqual(got, map[string]any{"error": map[string]any{"code": code, "message": message}}) {
+					t.Fatal("erreur publique incorrecte")
+				}
 			}
 		})
 	}

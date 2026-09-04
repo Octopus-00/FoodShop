@@ -90,7 +90,7 @@ func TestLogin(t *testing.T) {
 			request.ContentLength = -1 // La limite doit fonctionner sans longueur annoncée.
 			recorder := httptest.NewRecorder()
 			sessionCalls := 0
-			creator := sessionCreatorFunc(func(c context.Context, id int64) (sessions.CreatedSession, error) {
+			creator := newSessionCreator(t, func(c context.Context, id int64) (sessions.CreatedSession, error) {
 				sessionCalls++
 				if calls != 1 || c != ctx || id != 9223372036854775807 {
 					t.Fatal("ordre, contexte ou ID incorrect")
@@ -174,7 +174,7 @@ func TestLoginFieldBoundaries(t *testing.T) {
 			t.Fatal("valeur limite transformée")
 		}
 		return AuthenticatedUser{}, nil
-	}), sessionCreatorFunc(func(context.Context, int64) (sessions.CreatedSession, error) {
+	}), newSessionCreator(t, func(context.Context, int64) (sessions.CreatedSession, error) {
 		return sessions.CreatedSession{Token: "test"}, nil
 	}), CookieConfig{})
 	request := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
@@ -186,14 +186,29 @@ func TestLoginFieldBoundaries(t *testing.T) {
 	}
 }
 
-// Le faux SessionCreator n'ouvre aucune connexion PostgreSQL.
-type sessionCreatorFunc func(context.Context, int64) (sessions.CreatedSession, error)
-
-func (f sessionCreatorFunc) Create(ctx context.Context, id int64) (sessions.CreatedSession, error) {
-	return f(ctx, id)
+// Ce double garde Create configurable pour Login et refuse toute révocation.
+// Il satisfait le contrat composé sans ouvrir de connexion PostgreSQL.
+type sessionManagerDouble struct {
+	t      *testing.T
+	create func(context.Context, int64) (sessions.CreatedSession, error)
 }
 
-var _ SessionCreator = (*sessions.Service)(nil)
+func newSessionCreator(t *testing.T, create func(context.Context, int64) (sessions.CreatedSession, error)) sessionManagerDouble {
+	return sessionManagerDouble{t: t, create: create}
+}
+
+func (d sessionManagerDouble) Create(ctx context.Context, id int64) (sessions.CreatedSession, error) {
+	return d.create(ctx, id)
+}
+
+func (d sessionManagerDouble) Revoke(context.Context, string) error {
+	d.t.Fatal("révocation inattendue depuis Login")
+	return nil
+}
+
+// Ces affectations vérifient la compatibilité des méthodes à la compilation.
+var _ SessionManager = (*sessions.Service)(nil)
+var _ SessionManager = sessionManagerDouble{}
 
 // Cette enveloppe détecte une écriture anticipée, même un WriteHeader(200)
 // sans body, que la valeur initiale de NewRecorder ne permet pas de distinguer.
@@ -223,7 +238,7 @@ func TestLoginSessionCookie(t *testing.T) {
 				authCalled = true
 				return AuthenticatedUser{ID: 42}, nil
 			})
-			creator := sessionCreatorFunc(func(context.Context, int64) (sessions.CreatedSession, error) {
+			creator := newSessionCreator(t, func(context.Context, int64) (sessions.CreatedSession, error) {
 				if !authCalled || w.started || w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != "" {
 					t.Fatal("écriture avant persistance")
 				}

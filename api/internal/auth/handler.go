@@ -27,6 +27,19 @@ type SessionCreator interface {
 	Create(context.Context, int64) (sessions.CreatedSession, error)
 }
 
+// SessionRevoker décrit uniquement la révocation nécessaire au futur Logout.
+type SessionRevoker interface {
+	Revoke(context.Context, string) error
+}
+
+// SessionManager compose les besoins du Handler : Create pour Login, Revoke
+// pour le futur Logout. Ce contrat reste plus petit que sessions.Service :
+// il n'expose ni Validate ni les détails de persistance PostgreSQL.
+type SessionManager interface {
+	SessionCreator
+	SessionRevoker
+}
+
 // CookieConfig est sûre par défaut. LocalHTTP doit être activé explicitement,
 // jamais déduit du protocole de la requête. Il change aussi le nom du cookie,
 // car un cookie __Host- exige Secure, Path=/ et aucun Domain.
@@ -43,11 +56,11 @@ func (c CookieConfig) Name() string {
 
 type Handler struct {
 	auth     Authenticator
-	sessions SessionCreator
+	sessions SessionManager
 	cookie   CookieConfig
 }
 
-func NewHandler(auth Authenticator, creator SessionCreator, cookie CookieConfig) *Handler {
+func NewHandler(auth Authenticator, creator SessionManager, cookie CookieConfig) *Handler {
 	return &Handler{auth: auth, sessions: creator, cookie: cookie}
 }
 

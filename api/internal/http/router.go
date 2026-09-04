@@ -31,6 +31,10 @@ func NewRouter(
 	// Le motif impose POST ; ServeMux fournit 405 et Allow pour les autres méthodes.
 	mux.HandleFunc("POST /auth/login", authHandler.Login)
 
+	// Logout révoque directement : une session expirée doit aussi pouvoir
+	// nettoyer son cookie. Aucun RequireAuthentication sur cette route POST.
+	mux.HandleFunc("POST /auth/logout", authHandler.Logout)
+
 	// Seule l'identité courante exige une session validée avant le handler Me.
 	// Le motif GET inclut HEAD : cette méthode traverse aussi le middleware.
 	mux.Handle("GET /auth/me", requireAuthentication(http.HandlerFunc(authHandler.Me)))

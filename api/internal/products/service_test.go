@@ -245,6 +245,16 @@ func TestServiceUpdateValidationAndErrors(t *testing.T) {
 	}
 }
 
+func TestServiceUpdatePreservesPromotionPriceConflict(t *testing.T) {
+	repo := &productRepoDouble{
+		getOut:    products.AdminProduct{Product: products.Product{TaxCategoryID: 3}},
+		updateErr: products.ErrProductPricePromotionConflict,
+	}
+	if _, err := service(repo).Update(context.Background(), 7, validUpdate()); !errors.Is(err, products.ErrProductPricePromotionConflict) || repo.updateCalls != 1 {
+		t.Fatal("conflit prix Promotion perdu par le Service")
+	}
+}
+
 func TestServiceRepositoryErrorMappings(t *testing.T) {
 	for _, tc := range []struct{ cause, want error }{
 		{products.ErrProductReferenceConflict, products.ErrProductReferenceConflict},

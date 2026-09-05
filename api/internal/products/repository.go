@@ -13,6 +13,7 @@ import (
 var (
 	ErrProductNotFound                    = errors.New("product not found")
 	ErrProductReferenceConflict           = errors.New("product reference conflict")
+	ErrProductPricePromotionConflict      = errors.New("product price conflicts with configured promotion")
 	ErrProductCategorySubcategoryMismatch = errors.New("product category and subcategory mismatch")
 	ErrTaxCategoryNotFound                = errors.New("tax category not found")
 	ErrInvalidImageKey                    = errors.New("invalid image storage key")
@@ -205,8 +206,46 @@ LEFT JOIN subcategories AS sc ON sc.id=p.subcategory_id
 LEFT JOIN tax_categories AS tc ON tc.id=p.tax_category_id
 LEFT JOIN stocks AS st ON st.product_id=p.id;`
 
+const lockProductPriceSQL = `SELECT price_cents
+FROM products
+WHERE id=$1
+FOR UPDATE;`
+
+const getConfiguredPromotionPriceSQL = `SELECT promotional_price_cents
+FROM product_promotions
+WHERE product_id=$1;`
+
 func (r *Repository) Update(ctx context.Context, id int64, p UpdateParams) (AdminProduct, error) {
-	product, err := scanAdminProduct(r.db.QueryRow(ctx, updateSQL, id, p.Name, p.Detail,
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return AdminProduct{}, repositoryError("update begin", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// Product est toujours verrouillé avant Promotion, comme dans le chemin
+	// Promotion Upsert. Cet ordre commun évite l'inversion classique de verrous.
+	var currentPrice int32
+	if err = tx.QueryRow(ctx, lockProductPriceSQL, id).Scan(&currentPrice); errors.Is(err, pgx.ErrNoRows) {
+		return AdminProduct{}, ErrProductNotFound
+	} else if err != nil {
+		return AdminProduct{}, repositoryError("update lock product", err)
+	}
+	if p.PriceCents != currentPrice {
+		var promotionPrice int32
+		err = tx.QueryRow(ctx, getConfiguredPromotionPriceSQL, id).Scan(&promotionPrice)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// Aucune configuration Promotion : le prix normal reste libre.
+		case err != nil:
+			return AdminProduct{}, repositoryError("update read promotion", err)
+		case p.PriceCents <= promotionPrice:
+			// Active et les dates sont volontairement absentes de la lecture : toute
+			// configuration persistée protège l'invariant promo < prix normal.
+			return AdminProduct{}, ErrProductPricePromotionConflict
+		}
+	}
+
+	product, err := scanAdminProduct(tx.QueryRow(ctx, updateSQL, id, p.Name, p.Detail,
 		p.CategoryID, p.SubcategoryID, p.PriceCents, p.Unit, p.UnitQuantity,
 		p.UnitContentValue, p.UnitContentUnit, p.WeightKg, p.Origin,
 		p.TaxCategoryID, p.MinimumStock, p.Active))
@@ -215,6 +254,9 @@ func (r *Repository) Update(ctx context.Context, id int64, p UpdateParams) (Admi
 	}
 	if err != nil {
 		return AdminProduct{}, mapWriteError("update", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return AdminProduct{}, repositoryError("update commit", err)
 	}
 	return product, nil
 }
@@ -390,6 +432,7 @@ func mapWriteError(operation string, cause error) error {
 		{"23505", "products_reference_ci_uidx", ErrProductReferenceConflict},
 		{"23503", "fk_product_category_subcategory", ErrProductCategorySubcategoryMismatch},
 		{"23503", "fk_product_tax_category", ErrTaxCategoryNotFound},
+		{"23514", "chk_product_promotion_below_product_price", ErrProductPricePromotionConflict},
 	} {
 		if isConstraint(cause, mapping.code, mapping.constraint) {
 			return semanticError(operation, mapping.kind, cause)

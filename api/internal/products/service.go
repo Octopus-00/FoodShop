@@ -580,6 +580,8 @@ func mapServiceError(operation string, err error) error {
 		return ErrProductNotFound
 	case errors.Is(err, ErrProductReferenceConflict):
 		return ErrProductReferenceConflict
+	case errors.Is(err, ErrProductPricePromotionConflict):
+		return ErrProductPricePromotionConflict
 	case errors.Is(err, ErrProductCategorySubcategoryMismatch):
 		return ErrCategorySubcategoryMismatch
 	case errors.Is(err, ErrTaxCategoryNotFound):

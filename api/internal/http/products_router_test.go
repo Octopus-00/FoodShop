@@ -14,6 +14,7 @@ import (
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/products"
+	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/subcategories"
 )
@@ -67,7 +68,7 @@ func (s *productServiceDouble) GetImage(context.Context, int64) (products.Produc
 func newProductRouter(service *productServiceDouble, validator *categorySessionDouble) *http.ServeMux {
 	config := auth.CookieConfig{LocalHTTP: true}
 	return NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		products.NewHandler(service), auth.RequireAuthentication(validator, config),
+		products.NewHandler(service), promotions.NewHandler(nil), auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config))
 }
 
@@ -187,10 +188,12 @@ func TestRouterProductsPreservesHandlerStatuses(t *testing.T) {
 		{"POST", "/admin/products", products.ValidationError{Field: "name", Reason: "bad"}, 400},
 		{"GET", "/admin/products/12", products.ErrProductNotFound, 404},
 		{"POST", "/admin/products", products.ErrProductReferenceConflict, 409},
+		{"PUT", "/admin/products/12", products.ErrProductPricePromotionConflict, 409},
 		{"GET", "/admin/products", errors.New("SENSITIVE"), 500},
 	} {
 		s := &productServiceDouble{}
 		s.createErr, s.getErr, s.listErr = tc.err, tc.err, tc.err
+		s.updateErr = tc.err
 		v := &categorySessionDouble{identity: sessions.Identity{UserID: 42, Role: "ADMIN"}}
 		w := httptest.NewRecorder()
 		newProductRouter(s, v).ServeHTTP(w, productRequest(tc.method, tc.path, "VALID_CSRF"))

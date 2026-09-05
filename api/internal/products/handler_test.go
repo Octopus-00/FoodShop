@@ -252,7 +252,7 @@ func TestHandlerUpdate(t *testing.T) {
 		id, body string
 		err      error
 		status   int
-	}{{"0", validUpdateJSON("true"), nil, 400}, {"7", strings.Replace(validUpdateJSON("true"), `,"active":true`, "", 1), nil, 400}, {"7", validUpdateJSON("true"), products.ValidationError{}, 400}, {"7", validUpdateJSON("true"), products.ErrProductNotFound, 404}, {"7", validUpdateJSON("true"), products.ErrProductReferenceConflict, 409}, {"7", validUpdateJSON("true"), errors.New("SECRET"), 500}} {
+	}{{"0", validUpdateJSON("true"), nil, 400}, {"7", strings.Replace(validUpdateJSON("true"), `,"active":true`, "", 1), nil, 400}, {"7", validUpdateJSON("true"), products.ValidationError{}, 400}, {"7", validUpdateJSON("true"), products.ErrProductNotFound, 404}, {"7", validUpdateJSON("true"), products.ErrProductReferenceConflict, 409}, {"7", validUpdateJSON("true"), products.ErrProductPricePromotionConflict, 409}, {"7", validUpdateJSON("true"), errors.New("SECRET"), 500}} {
 		s := &handlerService{updateErr: tc.err}
 		w := httptest.NewRecorder()
 		r := jsonRequest(http.MethodPut, "/", tc.body)

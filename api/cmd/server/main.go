@@ -22,6 +22,7 @@ import (
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/products"
+	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
@@ -99,6 +100,11 @@ func run() error {
 	}
 	productService := products.NewProductService(productRepository, categoryRepository, subcategoryRepository, imageStore)
 	productHandler := products.NewHandler(productService)
+	// Promotions partage le pool HTTP et réutilise le Product Repository déjà
+	// construit comme lecteur : aucun second pool ni accès Product dupliqué.
+	promotionRepository := promotions.NewRepository(pool)
+	promotionService := promotions.NewService(promotionRepository, productRepository)
+	promotionHandler := promotions.NewHandler(promotionService)
 	// Le worker partage le pool et le stockage du serveur. Son contexte est annulé
 	// avant la fermeture du pool ; sa goroutine est toujours attendue par le defer.
 	deletionRepository := filedeletion.NewRepository(pool)
@@ -107,7 +113,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, productHandler, requireAuthentication, requireMutationAuthentication)
+	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, requireAuthentication, requireMutationAuthentication)
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

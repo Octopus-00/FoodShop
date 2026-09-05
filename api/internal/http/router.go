@@ -9,6 +9,7 @@ import (
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/products"
+	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/subcategories"
 )
 
@@ -22,6 +23,7 @@ func NewRouter(
 	categoryHandler *categories.Handler,
 	subcategoryHandler *subcategories.Handler,
 	productHandler *products.Handler,
+	promotionHandler *promotions.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
 	requireMutationAuthentication func(http.Handler) http.Handler,
 ) *http.ServeMux {
@@ -96,6 +98,16 @@ func NewRouter(
 	// rôle ADMIN suffisent, sans preuve CSRF.
 	mux.Handle("GET /admin/products/{id}/image",
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.GetImage))))
+
+	// Lire une promotion ne modifie aucun état et n'exige donc pas de preuve
+	// CSRF. PUT et DELETE passent par MutationAuthentication : session, CSRF et
+	// identité sont validés avant que RequireAdmin contrôle le rôle.
+	mux.Handle("GET /admin/products/{id}/promotion",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.GetByProductID))))
+	mux.Handle("PUT /admin/products/{id}/promotion",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.Upsert))))
+	mux.Handle("DELETE /admin/products/{id}/promotion",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.DeleteByProductID))))
 
 	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux

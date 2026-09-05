@@ -20,6 +20,7 @@ import (
 	"foodshop/api/internal/database"
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/products"
+	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
@@ -75,7 +76,7 @@ func TestProductHTTPIntegration(t *testing.T) {
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	validator := e2eProductValidator{identity: sessions.Identity{UserID: fixture.userID, Role: "ADMIN"}}
 	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		handler, auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
+		handler, promotions.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
 
 	created := e2ePostProduct(t, router, fixture, "E2E45I-HTTP", "HTTP Before", "5.500")
 	if created.Reference != "E2E45I-HTTP" || created.Name != "HTTP Before" || created.CurrentStock != "5.500" {
@@ -101,6 +102,29 @@ func TestProductHTTPIntegration(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"name":"HTTP After"`) || !strings.Contains(response.Body.String(), `"reference":"E2E45I-HTTP"`) {
 		t.Fatal("PUT produit incorrect")
 	}
+
+	promotionProduct := e2ePostProduct(t, router, fixture, "E2E45I-HTTP-PROMOTION", "HTTP Promotion", "0")
+	if _, err := pool.Exec(ctx, "UPDATE products SET price_cents=1000 WHERE id=$1", promotionProduct.ID); err != nil {
+		t.Fatal("préparation prix normal impossible")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO product_promotions
+		(product_id,promotional_price_cents,active) VALUES ($1,800,TRUE)`, promotionProduct.ID); err != nil {
+		t.Fatal("préparation promotion impossible")
+	}
+	conflictingUpdate := fmt.Sprintf(`{"name":"HTTP Promotion","category_id":"%d","subcategory_id":"%d","price_cents":700,"unit":"PIECE","tax_category_id":"%d","minimum_stock":"0","active":true}`,
+		fixture.categoryID, fixture.subcategoryID, fixture.taxCategoryID)
+	response = e2eRequest(t, router, http.MethodPut, "/admin/products/"+fmt.Sprint(promotionProduct.ID), conflictingUpdate, true)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("PUT sous promotion status=%d body=%s", response.Code, response.Body.String())
+	}
+	assertProductPromotionState(t, ctx, pool, promotionProduct.ID, 1000, 800, true)
+	acceptedUpdate := fmt.Sprintf(`{"name":"HTTP Promotion Accepted","category_id":"%d","subcategory_id":"%d","price_cents":900,"unit":"PIECE","tax_category_id":"%d","minimum_stock":"0","active":true}`,
+		fixture.categoryID, fixture.subcategoryID, fixture.taxCategoryID)
+	response = e2eRequest(t, router, http.MethodPut, "/admin/products/"+fmt.Sprint(promotionProduct.ID), acceptedUpdate, true)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"price_cents":900`) {
+		t.Fatalf("PUT au-dessus promotion status=%d body=%s", response.Code, response.Body.String())
+	}
+	assertProductPromotionState(t, ctx, pool, promotionProduct.ID, 900, 800, true)
 
 	response = e2eRequest(t, router, http.MethodDelete, "/admin/products/"+fmt.Sprint(created.ID), "", true)
 	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {

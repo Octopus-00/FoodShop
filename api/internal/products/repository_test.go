@@ -40,6 +40,7 @@ func TestMapWriteError(t *testing.T) {
 		{"reference", "23505", "products_reference_ci_uidx", ErrProductReferenceConflict},
 		{"category_pair", "23503", "fk_product_category_subcategory", ErrProductCategorySubcategoryMismatch},
 		{"tax", "23503", "fk_product_tax_category", ErrTaxCategoryNotFound},
+		{"promotion_price", "23514", "chk_product_promotion_below_product_price", ErrProductPricePromotionConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cause := &pgconn.PgError{Code: tc.code, ConstraintName: tc.constraint, Message: "SENSITIVE"}
@@ -59,7 +60,7 @@ func TestMapWriteErrorDoesNotCollapseOtherConstraints(t *testing.T) {
 	err := mapWriteError("write", cause)
 	if errors.Is(err, ErrProductReferenceConflict) ||
 		errors.Is(err, ErrProductCategorySubcategoryMismatch) ||
-		errors.Is(err, ErrTaxCategoryNotFound) || !errors.Is(err, cause) {
+		errors.Is(err, ErrTaxCategoryNotFound) || errors.Is(err, ErrProductPricePromotionConflict) || !errors.Is(err, cause) {
 		t.Fatal("contrainte technique reclassée ou cause perdue")
 	}
 	if strings.Contains(err.Error(), cause.Message) {

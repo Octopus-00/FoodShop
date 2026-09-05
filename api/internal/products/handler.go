@@ -474,7 +474,7 @@ func writeProductServiceError(w http.ResponseWriter, err error) {
 		writeInvalidProductRequest(w)
 	case errors.Is(err, ErrProductNotFound):
 		writeProductError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")
-	case errors.Is(err, ErrProductReferenceConflict):
+	case errors.Is(err, ErrProductReferenceConflict), errors.Is(err, ErrProductPricePromotionConflict):
 		writeProductError(w, http.StatusConflict, "conflict", "Conflit avec l'état actuel de la ressource.")
 	default:
 		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")

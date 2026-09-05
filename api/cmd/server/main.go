@@ -21,6 +21,7 @@ import (
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/subcategories"
 	"foodshop/api/internal/users"
 	"github.com/joho/godotenv"
 )
@@ -80,11 +81,15 @@ func run() error {
 	categoryRepository := categories.NewRepository(pool)
 	categoryService := categories.NewService(categoryRepository)
 	categoryHandler := categories.NewHandler(categoryService)
+	// Les sous-catégories réutilisent le pool HTTP concurrent déjà ouvert.
+	subcategoryRepository := subcategories.NewRepository(pool)
+	subcategoryService := subcategories.NewService(subcategoryRepository)
+	subcategoryHandler := subcategories.NewHandler(subcategoryService)
 	// Login et la validation partagent la même instance de service sessions et
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, categoryHandler, requireAuthentication, requireMutationAuthentication)
+	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, requireAuthentication, requireMutationAuthentication)
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

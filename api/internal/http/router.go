@@ -8,6 +8,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/subcategories"
 )
 
 // NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
@@ -18,6 +19,7 @@ import (
 func NewRouter(
 	authHandler *auth.Handler,
 	categoryHandler *categories.Handler,
+	subcategoryHandler *subcategories.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
 	requireMutationAuthentication func(http.Handler) http.Handler,
 ) *http.ServeMux {
@@ -55,6 +57,18 @@ func NewRouter(
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Update))))
 	mux.Handle("DELETE /admin/categories/{id}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Delete))))
+
+	// Les sous-catégories réutilisent les mêmes garanties : GET vérifie la
+	// session et le rôle, tandis que les mutations vérifient aussi le CSRF
+	// avant RequireAdmin.
+	mux.Handle("GET /admin/subcategories",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.List))))
+	mux.Handle("POST /admin/subcategories",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Create))))
+	mux.Handle("PUT /admin/subcategories/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Update))))
+	mux.Handle("DELETE /admin/subcategories/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Delete))))
 
 	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux

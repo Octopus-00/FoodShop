@@ -7,6 +7,7 @@ import (
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/subcategories"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -54,7 +55,7 @@ func TestRouter(t *testing.T) {
 				return sessions.Identity{}, nil
 			})
 			middleware := auth.RequireAuthentication(validator, auth.CookieConfig{})
-			router := NewRouter(auth.NewHandler(a, creator{t}, auth.CookieConfig{}), categories.NewHandler(nil), func(next http.Handler) http.Handler {
+			router := NewRouter(auth.NewHandler(a, creator{t}, auth.CookieConfig{}), categories.NewHandler(nil), subcategories.NewHandler(nil), func(next http.Handler) http.Handler {
 				protected := middleware(next)
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					t.Fatal("middleware atteint sur une route publique ou inconnue")
@@ -148,7 +149,7 @@ func TestRouterMe(t *testing.T) {
 							protected.ServeHTTP(w, r)
 						})
 					}
-					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), categories.NewHandler(nil), observedMiddleware, func(http.Handler) http.Handler {
+					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), categories.NewHandler(nil), subcategories.NewHandler(nil), observedMiddleware, func(http.Handler) http.Handler {
 						return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
 					})
 					req := httptest.NewRequest(tc.method, "/auth/me", nil).WithContext(ctx)
@@ -262,7 +263,7 @@ func TestRouterLogout(t *testing.T) {
 					w.WriteHeader(http.StatusUnauthorized)
 				})
 			}
-			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), categories.NewHandler(nil), blocked, func(http.Handler) http.Handler {
+			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), categories.NewHandler(nil), subcategories.NewHandler(nil), blocked, func(http.Handler) http.Handler {
 				return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
 			})
 			req := httptest.NewRequest(tc.method, "/auth/logout", nil).WithContext(ctx)
@@ -380,6 +381,7 @@ func newCategoryRouter(service *categoryServiceDouble, validator *categorySessio
 	return NewRouter(
 		auth.NewHandler(nil, nil, config),
 		categories.NewHandler(service),
+		subcategories.NewHandler(nil),
 		auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config),
 	)
@@ -510,6 +512,171 @@ func TestRouterCategoriesMethodSelection(t *testing.T) {
 			validator := &categorySessionDouble{}
 			w := httptest.NewRecorder()
 			newCategoryRouter(service, validator).ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != tc.status || w.Header().Get("Allow") != tc.allow {
+				t.Fatalf("status=%d allow=%q", w.Code, w.Header().Get("Allow"))
+			}
+			if validator.validateCalls != 0 || validator.csrfCalls != 0 || service.listCalls+service.createCalls+service.updateCalls+service.deleteCalls != 0 {
+				t.Fatal("middleware ou handler atteint avant 405/404")
+			}
+		})
+	}
+}
+
+type subcategoryServiceDouble struct {
+	listCalls, createCalls, updateCalls, deleteCalls int
+	lastID                                           int64
+}
+
+func (s *subcategoryServiceDouble) List(context.Context) ([]subcategories.Subcategory, error) {
+	s.listCalls++
+	return []subcategories.Subcategory{{ID: 12, CategoryID: 4, Name: "Sodas", Active: true}}, nil
+}
+func (s *subcategoryServiceDouble) Create(context.Context, int64, string) (subcategories.Subcategory, error) {
+	s.createCalls++
+	return subcategories.Subcategory{ID: 12, CategoryID: 4, Name: "Sodas", Active: true}, nil
+}
+func (s *subcategoryServiceDouble) Update(_ context.Context, id int64, _ string, active bool) (subcategories.Subcategory, error) {
+	s.updateCalls++
+	s.lastID = id
+	return subcategories.Subcategory{ID: id, CategoryID: 4, Name: "Sodas", Active: active}, nil
+}
+func (s *subcategoryServiceDouble) Delete(_ context.Context, id int64) error {
+	s.deleteCalls++
+	s.lastID = id
+	return nil
+}
+
+func newSubcategoryRouter(service *subcategoryServiceDouble, validator *categorySessionDouble) *http.ServeMux {
+	config := auth.CookieConfig{LocalHTTP: true}
+	return NewRouter(
+		auth.NewHandler(nil, nil, config),
+		categories.NewHandler(nil),
+		subcategories.NewHandler(service),
+		auth.RequireAuthentication(validator, config),
+		auth.RequireMutationAuthentication(validator, config),
+	)
+}
+
+func subcategoryRequest(method, path, csrf string) *http.Request {
+	body := strings.NewReader("")
+	switch method {
+	case http.MethodPost:
+		body = strings.NewReader(`{"category_id":"4","name":"Sodas"}`)
+	case http.MethodPut:
+		body = strings.NewReader(`{"name":"Sodas","active":false}`)
+	}
+	req := httptest.NewRequest(method, path, body)
+	req.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	if csrf != "" {
+		req.Header.Set("X-CSRF-Token", csrf)
+	}
+	if method == http.MethodPost || method == http.MethodPut {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req
+}
+
+func TestRouterSubcategoriesGetAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, role string
+		sessionErr         error
+		status, calls      int
+	}{
+		{"admin", "GET", "ADMIN", nil, 200, 1},
+		{"head_admin", "HEAD", "ADMIN", nil, 200, 1},
+		{"user", "GET", "USER", nil, 403, 0},
+		{"employee", "GET", "EMPLOYEE", nil, 403, 0},
+		{"invalid_session", "GET", "", sessions.ErrInvalidSession, 401, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &subcategoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}, sessionErr: tc.sessionErr}
+			w := httptest.NewRecorder()
+			newSubcategoryRouter(service, validator).ServeHTTP(w, subcategoryRequest(tc.method, "/admin/subcategories", ""))
+			if w.Code != tc.status || service.listCalls != tc.calls || validator.validateCalls != 1 || validator.csrfCalls != 0 {
+				t.Fatal("chaîne GET/HEAD subcategories incorrecte")
+			}
+			if tc.status == 403 && !strings.Contains(w.Body.String(), `"code":"forbidden"`) {
+				t.Fatal("refus de rôle incorrect")
+			}
+			if tc.status == 401 && !strings.Contains(w.Body.String(), `"code":"unauthorized"`) {
+				t.Fatal("session invalide incorrecte")
+			}
+		})
+	}
+}
+
+func TestRouterSubcategoriesPostPriority(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, csrf string
+		sessionErr       error
+		status, calls    int
+		code             string
+	}{
+		{"session_before_csrf", "", "", sessions.ErrInvalidSession, 401, 0, "unauthorized"},
+		{"csrf_absent", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
+		{"csrf_incorrect", "ADMIN", "WRONG", nil, 403, 0, "csrf_invalid"},
+		{"user_after_valid_csrf", "USER", "VALID_CSRF", nil, 403, 0, "forbidden"},
+		{"admin", "ADMIN", "VALID_CSRF", nil, 201, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &subcategoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}, sessionErr: tc.sessionErr}
+			w := httptest.NewRecorder()
+			newSubcategoryRouter(service, validator).ServeHTTP(w, subcategoryRequest("POST", "/admin/subcategories", tc.csrf))
+			if w.Code != tc.status || service.createCalls != tc.calls || validator.validateCalls != 0 || validator.csrfCalls != 1 {
+				t.Fatal("priorité POST subcategories incorrecte")
+			}
+			if tc.code != "" && !strings.Contains(w.Body.String(), `"code":"`+tc.code+`"`) {
+				t.Fatal("code public incorrect")
+			}
+		})
+	}
+}
+
+func TestRouterSubcategoriesPutDelete(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, role, csrf string
+		status, calls            int
+	}{
+		{"put_admin", "PUT", "ADMIN", "VALID_CSRF", 200, 1},
+		{"put_csrf", "PUT", "ADMIN", "WRONG", 403, 0},
+		{"put_user", "PUT", "USER", "VALID_CSRF", 403, 0},
+		{"delete_admin", "DELETE", "ADMIN", "VALID_CSRF", 204, 1},
+		{"delete_csrf", "DELETE", "ADMIN", "WRONG", 403, 0},
+		{"delete_user", "DELETE", "USER", "VALID_CSRF", 403, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &subcategoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}}
+			w := httptest.NewRecorder()
+			newSubcategoryRouter(service, validator).ServeHTTP(w, subcategoryRequest(tc.method, "/admin/subcategories/12", tc.csrf))
+			calls := service.updateCalls
+			if tc.method == "DELETE" {
+				calls = service.deleteCalls
+			}
+			if w.Code != tc.status || calls != tc.calls || validator.csrfCalls != 1 || (tc.calls == 1 && service.lastID != 12) {
+				t.Fatal("route, priorité ou PathValue PUT/DELETE subcategories incorrect")
+			}
+		})
+	}
+}
+
+func TestRouterSubcategoriesMethodSelection(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, allow string
+		status              int
+	}{
+		{"PATCH", "/admin/subcategories/1", "DELETE, PUT", 405},
+		// Les patterns PUT/DELETE reconnaissent ce chemin : net/http répond donc 405 à GET.
+		{"GET", "/admin/subcategories/1", "DELETE, PUT", 405},
+		{"GET", "/admin/subcategories/1/unknown", "", 404},
+	} {
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			service := &subcategoryServiceDouble{}
+			validator := &categorySessionDouble{}
+			w := httptest.NewRecorder()
+			newSubcategoryRouter(service, validator).ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 			if w.Code != tc.status || w.Header().Get("Allow") != tc.allow {
 				t.Fatalf("status=%d allow=%q", w.Code, w.Header().Get("Allow"))
 			}

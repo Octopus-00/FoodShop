@@ -22,6 +22,9 @@ type Config struct {
 	// Nom de la base et mode de connexion SSL transmis au pilote PostgreSQL.
 	DBName    string
 	DBSSLMode string
+	// StorageRoot est un chemin propre à l'hébergement. Seules des clés portables,
+	// jamais cette racine, seront conservées dans PostgreSQL.
+	StorageRoot string
 }
 
 // Load est appelée depuis api/cmd/server/main.go et api/cmd/migration-check/main.go.
@@ -33,12 +36,13 @@ func Load() Config {
 	// os.Getenv reçoit le nom d’une variable et retourne son texte, ou "" si elle manque.
 	// Le point sélectionne Getenv dans os ; les virgules séparent les champs du littéral.
 	return Config{
-		DBHost:     os.Getenv("DB_HOST"),
-		DBPort:     os.Getenv("DB_PORT"),
-		DBUser:     os.Getenv("DB_USER"),
-		DBPassword: os.Getenv("DB_PASSWORD"),
-		DBName:     os.Getenv("DB_NAME"),
-		DBSSLMode:  os.Getenv("DB_SSLMODE"),
+		DBHost:      os.Getenv("DB_HOST"),
+		DBPort:      os.Getenv("DB_PORT"),
+		DBUser:      os.Getenv("DB_USER"),
+		DBPassword:  os.Getenv("DB_PASSWORD"),
+		DBName:      os.Getenv("DB_NAME"),
+		DBSSLMode:   os.Getenv("DB_SSLMODE"),
+		StorageRoot: os.Getenv("STORAGE_ROOT"),
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/products"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/subcategories"
 	"net/http"
@@ -55,7 +56,7 @@ func TestRouter(t *testing.T) {
 				return sessions.Identity{}, nil
 			})
 			middleware := auth.RequireAuthentication(validator, auth.CookieConfig{})
-			router := NewRouter(auth.NewHandler(a, creator{t}, auth.CookieConfig{}), categories.NewHandler(nil), subcategories.NewHandler(nil), func(next http.Handler) http.Handler {
+			router := NewRouter(auth.NewHandler(a, creator{t}, auth.CookieConfig{}), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), func(next http.Handler) http.Handler {
 				protected := middleware(next)
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					t.Fatal("middleware atteint sur une route publique ou inconnue")
@@ -149,7 +150,7 @@ func TestRouterMe(t *testing.T) {
 							protected.ServeHTTP(w, r)
 						})
 					}
-					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), categories.NewHandler(nil), subcategories.NewHandler(nil), observedMiddleware, func(http.Handler) http.Handler {
+					router := NewRouter(auth.NewHandler(nil, nil, cookieConfig), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), observedMiddleware, func(http.Handler) http.Handler {
 						return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
 					})
 					req := httptest.NewRequest(tc.method, "/auth/me", nil).WithContext(ctx)
@@ -263,7 +264,7 @@ func TestRouterLogout(t *testing.T) {
 					w.WriteHeader(http.StatusUnauthorized)
 				})
 			}
-			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), categories.NewHandler(nil), subcategories.NewHandler(nil), blocked, func(http.Handler) http.Handler {
+			router := NewRouter(auth.NewHandler(nil, manager, auth.CookieConfig{LocalHTTP: true}), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), blocked, func(http.Handler) http.Handler {
 				return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("middleware mutation inattendu") })
 			})
 			req := httptest.NewRequest(tc.method, "/auth/logout", nil).WithContext(ctx)
@@ -382,6 +383,7 @@ func newCategoryRouter(service *categoryServiceDouble, validator *categorySessio
 		auth.NewHandler(nil, nil, config),
 		categories.NewHandler(service),
 		subcategories.NewHandler(nil),
+		products.NewHandler(nil),
 		auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config),
 	)
@@ -552,6 +554,7 @@ func newSubcategoryRouter(service *subcategoryServiceDouble, validator *category
 		auth.NewHandler(nil, nil, config),
 		categories.NewHandler(nil),
 		subcategories.NewHandler(service),
+		products.NewHandler(nil),
 		auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config),
 	)

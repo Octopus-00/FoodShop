@@ -18,9 +18,12 @@ import (
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/filedeletion"
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/migrations"
+	"foodshop/api/internal/products"
 	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
 	"foodshop/api/internal/users"
 	"github.com/joho/godotenv"
@@ -85,11 +88,26 @@ func run() error {
 	subcategoryRepository := subcategories.NewRepository(pool)
 	subcategoryService := subcategories.NewService(subcategoryRepository)
 	subcategoryHandler := subcategories.NewHandler(subcategoryService)
+	// Products partage le pool et réutilise les repositories de lecture Category
+	// et Subcategory : aucun accès PostgreSQL supplémentaire n'est ouvert.
+	productRepository := products.NewRepository(pool)
+	// STORAGE_ROOT est obligatoire dès que les mutations image sont exposées.
+	// Le constructeur refuse une racine absente ou invalide, sans fallback local.
+	imageStore, err := storage.NewLocalImageStore(cfg.StorageRoot)
+	if err != nil {
+		return fmt.Errorf("initialisation stockage images : %w", err)
+	}
+	productService := products.NewProductService(productRepository, categoryRepository, subcategoryRepository, imageStore)
+	productHandler := products.NewHandler(productService)
+	// Le worker partage le pool et le stockage du serveur. Son contexte est annulé
+	// avant la fermeture du pool ; sa goroutine est toujours attendue par le defer.
+	deletionRepository := filedeletion.NewRepository(pool)
+	deletionWorker := filedeletion.NewWorker(deletionRepository, imageStore, log.Default())
 	// Login et la validation partagent la même instance de service sessions et
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, requireAuthentication, requireMutationAuthentication)
+	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, productHandler, requireAuthentication, requireMutationAuthentication)
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {
@@ -101,6 +119,16 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("écoute HTTP : %w", err)
 	}
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		deletionWorker.Run(workerCtx)
+		close(workerDone)
+	}()
+	defer func() {
+		cancelWorker()
+		<-workerDone
+	}()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	log.Println("FoodShop API : serveur HTTP démarré sur :8080")

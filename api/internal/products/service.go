@@ -1,0 +1,598 @@
+package products
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"math/big"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"foodshop/api/internal/categories"
+	"foodshop/api/internal/storage"
+	"foodshop/api/internal/subcategories"
+)
+
+var (
+	ErrValidation                  = errors.New("product validation failed")
+	ErrCategoryNotFound            = errors.New("category not found")
+	ErrSubcategoryNotFound         = errors.New("subcategory not found")
+	ErrCategorySubcategoryMismatch = errors.New("category and subcategory mismatch")
+	ErrTaxCategoryInactive         = errors.New("tax category inactive")
+)
+
+// ValidationError conserve le champ fautif sans figer un format de réponse HTTP.
+type ValidationError struct{ Field, Reason string }
+
+func (e ValidationError) Error() string { return e.Field + ": " + e.Reason }
+func (e ValidationError) Unwrap() error { return ErrValidation }
+
+type ProductRepository interface {
+	Create(context.Context, CreateParams) (AdminProduct, error)
+	GetByID(context.Context, int64) (AdminProduct, error)
+	List(context.Context, ListParams) (ListResult, error)
+	Update(context.Context, int64, UpdateParams) (AdminProduct, error)
+	Delete(context.Context, int64) error
+	GetTaxCategoryByID(context.Context, int64) (TaxCategory, error)
+}
+type CategoryReader interface {
+	List(context.Context) ([]categories.Category, error)
+}
+type SubcategoryReader interface {
+	List(context.Context) ([]subcategories.Subcategory, error)
+}
+
+type ProductImageRepository interface {
+	ReplaceImage(context.Context, int64, string) (AdminProduct, error)
+	RemoveImage(context.Context, int64) error
+}
+
+type Service struct {
+	repository    ProductRepository
+	categories    CategoryReader
+	subcategories SubcategoryReader
+	images        ProductImageRepository
+	imageStore    storage.ImageStore
+}
+
+// imageStore reste optionnel tant que le wiring HTTP image n'existe pas. Le
+// repository concret satisfait ProductImageRepository ; les anciens doubles de
+// tests CRUD n'ont pas besoin d'implémenter des méthodes qu'ils n'utilisent pas.
+func NewProductService(repository ProductRepository, categories CategoryReader, subcategories SubcategoryReader, imageStore ...storage.ImageStore) *Service {
+	service := &Service{repository: repository, categories: categories, subcategories: subcategories}
+	service.images, _ = repository.(ProductImageRepository)
+	if len(imageStore) > 0 {
+		service.imageStore = imageStore[0]
+	}
+	return service
+}
+
+type CreateInput struct {
+	Reference, Name                                                   string
+	Detail                                                            *string
+	CategoryID, SubcategoryID                                         int64
+	PriceCents                                                        int32
+	Unit                                                              string
+	UnitQuantity, UnitContentValue, UnitContentUnit, WeightKg, Origin *string
+	TaxCategoryID                                                     int64
+	MinimumStock                                                      string
+	Active                                                            bool
+	InitialStock                                                      string
+	CreatedBy                                                         *int64
+}
+
+type UpdateInput struct {
+	Name                                                              string
+	Detail                                                            *string
+	CategoryID, SubcategoryID                                         int64
+	PriceCents                                                        int32
+	Unit                                                              string
+	UnitQuantity, UnitContentValue, UnitContentUnit, WeightKg, Origin *string
+	TaxCategoryID                                                     int64
+	MinimumStock                                                      string
+	Active                                                            bool
+}
+
+type ListInput struct {
+	Search      string
+	Page, Limit int
+}
+
+// ProductImage ne contient ni storage_key ni chemin local. Content est seekable
+// pour http.ServeContent ; Close libère le fichier custom ou ne fait rien pour
+// le petit asset embarqué.
+type ProductImage struct {
+	ContentType string
+	Content     io.ReadSeeker
+	Size        int64
+	ETag        string
+	Close       func() error
+}
+
+func (s *Service) Create(ctx context.Context, input CreateInput) (AdminProduct, error) {
+	p, err := validateCreate(input)
+	if err != nil {
+		return AdminProduct{}, err
+	}
+	if err = s.validateCategoryPair(ctx, p.CategoryID, p.SubcategoryID); err != nil {
+		return AdminProduct{}, err
+	}
+	tax, err := s.repository.GetTaxCategoryByID(ctx, p.TaxCategoryID)
+	if err != nil {
+		return AdminProduct{}, mapServiceError("create tax category", err)
+	}
+	if !tax.Active {
+		return AdminProduct{}, ErrTaxCategoryInactive
+	}
+	result, err := s.repository.Create(ctx, p)
+	if err != nil {
+		return AdminProduct{}, mapServiceError("create", err)
+	}
+	return result, nil
+}
+
+func (s *Service) Update(ctx context.Context, id int64, input UpdateInput) (AdminProduct, error) {
+	if id <= 0 {
+		return AdminProduct{}, invalid("id", "must be greater than zero")
+	}
+	p, err := validateUpdate(input)
+	if err != nil {
+		return AdminProduct{}, err
+	}
+	current, err := s.repository.GetByID(ctx, id)
+	if err != nil {
+		return AdminProduct{}, mapServiceError("update get", err)
+	}
+	if err = s.validateCategoryPair(ctx, p.CategoryID, p.SubcategoryID); err != nil {
+		return AdminProduct{}, err
+	}
+	// Une catégorie fiscale devenue inactive reste valable tant que l'UPDATE ne la
+	// remplace pas. Seule une nouvelle sélection déclenche le contrôle active.
+	if p.TaxCategoryID != current.TaxCategoryID {
+		tax, lookupErr := s.repository.GetTaxCategoryByID(ctx, p.TaxCategoryID)
+		if lookupErr != nil {
+			return AdminProduct{}, mapServiceError("update tax category", lookupErr)
+		}
+		if !tax.Active {
+			return AdminProduct{}, ErrTaxCategoryInactive
+		}
+	}
+	result, err := s.repository.Update(ctx, id, p)
+	if err != nil {
+		return AdminProduct{}, mapServiceError("update", err)
+	}
+	return result, nil
+}
+
+func (s *Service) GetByID(ctx context.Context, id int64) (AdminProduct, error) {
+	if id <= 0 {
+		return AdminProduct{}, invalid("id", "must be greater than zero")
+	}
+	p, err := s.repository.GetByID(ctx, id)
+	if err != nil {
+		return AdminProduct{}, mapServiceError("get", err)
+	}
+	return p, nil
+}
+
+func (s *Service) List(ctx context.Context, input ListInput) (ListResult, error) {
+	if input.Page < 0 {
+		return ListResult{}, invalid("page", "must not be negative")
+	}
+	if input.Limit < 0 {
+		return ListResult{}, invalid("limit", "must not be negative")
+	}
+	if input.Limit > 100 {
+		return ListResult{}, invalid("limit", "must not exceed 100")
+	}
+	if input.Page == 0 {
+		input.Page = 1
+	}
+	if input.Limit == 0 {
+		input.Limit = 80
+	}
+	input.Search = strings.Trim(input.Search, " ")
+	if !utf8.ValidString(input.Search) {
+		return ListResult{}, invalid("search", "must be valid UTF-8")
+	}
+	result, err := s.repository.List(ctx, ListParams{Search: input.Search, Page: input.Page, Limit: input.Limit})
+	if err != nil {
+		return ListResult{}, serviceError("list", err)
+	}
+	return result, nil
+}
+
+func (s *Service) Delete(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return invalid("id", "must be greater than zero")
+	}
+	if err := s.repository.Delete(ctx, id); err != nil {
+		return mapServiceError("delete", err)
+	}
+	return nil
+}
+
+const (
+	maxImageBytes  = 5 * 1024 * 1024
+	maxImageWidth  = 4096
+	maxImageHeight = 4096
+	maxImagePixels = 16_000_000
+)
+
+// ReplaceImage copie d'abord un flux borné. Chaque étape reçoit ensuite un
+// bytes.Reader neuf : la validation ne peut donc pas consommer les octets qui
+// doivent être écrits. L'extension vient exclusivement du format décodé.
+func (s *Service) ReplaceImage(ctx context.Context, productID int64, source io.Reader) (AdminProduct, error) {
+	if productID <= 0 {
+		return AdminProduct{}, invalid("id", "must be greater than zero")
+	}
+	if source == nil {
+		return AdminProduct{}, invalid("file", "must not be empty")
+	}
+	data, err := io.ReadAll(io.LimitReader(source, maxImageBytes+1))
+	if err != nil {
+		return AdminProduct{}, serviceError("read image", err)
+	}
+	if len(data) == 0 {
+		return AdminProduct{}, invalid("file", "must not be empty")
+	}
+	if len(data) > maxImageBytes {
+		return AdminProduct{}, invalid("file", "must not exceed 5 MiB")
+	}
+	extension, err := validateImage(data)
+	if err != nil {
+		return AdminProduct{}, err
+	}
+	if s.imageStore == nil || s.images == nil {
+		return AdminProduct{}, serviceError("replace image dependencies", errors.New("image dependencies unavailable"))
+	}
+	newKey, err := s.imageStore.Save(ctx, productID, extension, bytes.NewReader(data))
+	if err != nil {
+		return AdminProduct{}, serviceError("save image", err)
+	}
+	product, repositoryErr := s.images.ReplaceImage(ctx, productID, newKey)
+	if repositoryErr == nil {
+		return product, nil
+	}
+	// Le nouveau fichier n'est référencé par aucun commit si PostgreSQL échoue.
+	// Sa suppression est donc une compensation, sans toucher à l'ancienne image.
+	if compensationErr := s.imageStore.Remove(ctx, newKey); compensationErr != nil {
+		return AdminProduct{}, serviceError("replace image compensation", imageCompensationCause{primary: repositoryErr, compensation: compensationErr})
+	}
+	return AdminProduct{}, mapServiceError("replace image", repositoryErr)
+}
+
+// RemoveImage ne supprime pas le fichier physique : le Repository met la clé
+// courante dans l'Outbox, que le worker filedeletion traite après le commit.
+func (s *Service) RemoveImage(ctx context.Context, productID int64) error {
+	if productID <= 0 {
+		return invalid("id", "must be greater than zero")
+	}
+	if s.images == nil {
+		return serviceError("remove image dependencies", errors.New("image repository unavailable"))
+	}
+	if err := s.images.RemoveImage(ctx, productID); err != nil {
+		return mapServiceError("remove image", err)
+	}
+	return nil
+}
+
+// GetImage choisit le placeholder uniquement quand image_path est NULL. Si la
+// DB référence une image custom absente, l'erreur reste technique : un fallback
+// silencieux masquerait une incohérence du stockage.
+func (s *Service) GetImage(ctx context.Context, productID int64) (ProductImage, error) {
+	if productID <= 0 {
+		return ProductImage{}, invalid("id", "must be greater than zero")
+	}
+	product, err := s.repository.GetByID(ctx, productID)
+	if err != nil {
+		return ProductImage{}, mapServiceError("get image product", err)
+	}
+	if product.ImagePath == nil {
+		reader := bytes.NewReader(defaultProductImage)
+		return ProductImage{ContentType: "image/png", Content: reader, Size: int64(len(defaultProductImage)),
+			ETag: imageETag("default", string(defaultProductImage)), Close: func() error { return nil }}, nil
+	}
+	if s.imageStore == nil {
+		return ProductImage{}, serviceError("open image dependencies", errors.New("image store unavailable"))
+	}
+	opened, err := s.imageStore.Open(ctx, *product.ImagePath)
+	if err != nil {
+		return ProductImage{}, serviceError("open image", err)
+	}
+	contentType, err := detectStoredImageType(opened.Content)
+	if err != nil {
+		_ = opened.Content.Close()
+		return ProductImage{}, serviceError("inspect stored image", err)
+	}
+	return ProductImage{ContentType: contentType, Content: opened.Content, Size: opened.Size,
+		ETag: imageETag("custom", *product.ImagePath), Close: opened.Content.Close}, nil
+}
+
+func detectStoredImageType(content io.ReadSeeker) (string, error) {
+	header := make([]byte, 512)
+	n, err := content.Read(header)
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	if _, err = content.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	typeName := http.DetectContentType(header[:n])
+	if typeName != "image/jpeg" && typeName != "image/png" {
+		return "", errors.New("stored image has invalid type")
+	}
+	return typeName, nil
+}
+
+func imageETag(namespace, value string) string {
+	sum := sha256.Sum256([]byte(namespace + "\x00" + value))
+	return fmt.Sprintf("\"%x\"", sum)
+}
+
+func validateImage(data []byte) (string, error) {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") {
+		return "", invalid("file", "must be a valid JPEG or PNG image")
+	}
+	if config.Width <= 0 || config.Height <= 0 || config.Width > maxImageWidth || config.Height > maxImageHeight || config.Width > maxImagePixels/config.Height {
+		return "", invalid("file", "image dimensions exceed limits")
+	}
+	_, decodedFormat, err := image.Decode(bytes.NewReader(data))
+	if err != nil || decodedFormat != format {
+		return "", invalid("file", "must be a complete JPEG or PNG image")
+	}
+	if format == "jpeg" {
+		return ".jpg", nil
+	}
+	return ".png", nil
+}
+
+type imageCompensationCause struct{ primary, compensation error }
+
+func (imageCompensationCause) Error() string     { return "image compensation failed" }
+func (e imageCompensationCause) Unwrap() []error { return []error{e.primary, e.compensation} }
+
+func (s *Service) validateCategoryPair(ctx context.Context, categoryID, subcategoryID int64) error {
+	if categoryID <= 0 {
+		return invalid("category_id", "must be greater than zero")
+	}
+	if subcategoryID <= 0 {
+		return invalid("subcategory_id", "must be greater than zero")
+	}
+	categoriesList, err := s.categories.List(ctx)
+	if err != nil {
+		return serviceError("list categories", err)
+	}
+	foundCategory := false
+	for _, category := range categoriesList {
+		if category.ID == categoryID {
+			foundCategory = true
+			break
+		}
+	}
+	if !foundCategory {
+		return ErrCategoryNotFound
+	}
+	subcategoriesList, err := s.subcategories.List(ctx)
+	if err != nil {
+		return serviceError("list subcategories", err)
+	}
+	for _, subcategory := range subcategoriesList {
+		if subcategory.ID == subcategoryID {
+			if subcategory.CategoryID != categoryID {
+				return ErrCategorySubcategoryMismatch
+			}
+			return nil
+		}
+	}
+	return ErrSubcategoryNotFound
+}
+
+func validateCreate(in CreateInput) (CreateParams, error) {
+	reference, err := requiredText("reference", in.Reference, 50)
+	if err != nil {
+		return CreateParams{}, err
+	}
+	common, err := validateCommon(in.Name, in.Detail, in.CategoryID, in.SubcategoryID, in.PriceCents,
+		in.Unit, in.UnitQuantity, in.UnitContentValue, in.UnitContentUnit, in.WeightKg,
+		in.Origin, in.TaxCategoryID, in.MinimumStock, in.Active)
+	if err != nil {
+		return CreateParams{}, err
+	}
+	initial, err := decimal("initial_stock", in.InitialStock, true, false)
+	if err != nil {
+		return CreateParams{}, err
+	}
+	return CreateParams{Reference: reference, Name: common.Name, Detail: common.Detail,
+		CategoryID: common.CategoryID, SubcategoryID: common.SubcategoryID, PriceCents: common.PriceCents,
+		Unit: common.Unit, UnitQuantity: common.UnitQuantity, UnitContentValue: common.UnitContentValue,
+		UnitContentUnit: common.UnitContentUnit, WeightKg: common.WeightKg, Origin: common.Origin,
+		TaxCategoryID: common.TaxCategoryID, MinimumStock: common.MinimumStock, Active: common.Active,
+		InitialStock: initial, CreatedBy: in.CreatedBy}, nil
+}
+
+func validateUpdate(in UpdateInput) (UpdateParams, error) {
+	return validateCommon(in.Name, in.Detail, in.CategoryID, in.SubcategoryID, in.PriceCents,
+		in.Unit, in.UnitQuantity, in.UnitContentValue, in.UnitContentUnit, in.WeightKg,
+		in.Origin, in.TaxCategoryID, in.MinimumStock, in.Active)
+}
+
+func validateCommon(name string, detail *string, categoryID, subcategoryID int64, price int32,
+	unit string, quantity, contentValue, contentUnit, weight, origin *string,
+	taxCategoryID int64, minimumStock string, active bool) (UpdateParams, error) {
+	name, err := requiredText("name", name, 255)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	detail, err = optionalText("detail", detail, 255)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	origin, err = optionalText("origin", origin, 100)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	unit = strings.Trim(unit, " ")
+	if !validUnit(unit) {
+		return UpdateParams{}, invalid("unit", "is not supported")
+	}
+	if price <= 0 {
+		return UpdateParams{}, invalid("price_cents", "must be greater than zero")
+	}
+	quantity, err = optionalDecimal("unit_quantity", quantity, true)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	contentValue, err = optionalDecimal("unit_content_value", contentValue, true)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	weight, err = optionalDecimal("weight_kg", weight, true)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	contentUnit, err = optionalUnit("unit_content_unit", contentUnit)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	if (contentValue == nil) != (contentUnit == nil) {
+		return UpdateParams{}, invalid("unit_content", "value and unit must be provided together")
+	}
+	minimumStock, err = decimal("minimum_stock", minimumStock, true, false)
+	if err != nil {
+		return UpdateParams{}, err
+	}
+	if taxCategoryID <= 0 {
+		return UpdateParams{}, invalid("tax_category_id", "must be greater than zero")
+	}
+	return UpdateParams{Name: name, Detail: detail, CategoryID: categoryID, SubcategoryID: subcategoryID,
+		PriceCents: price, Unit: unit, UnitQuantity: quantity, UnitContentValue: contentValue,
+		UnitContentUnit: contentUnit, WeightKg: weight, Origin: origin, TaxCategoryID: taxCategoryID,
+		MinimumStock: minimumStock, Active: active}, nil
+}
+
+func requiredText(field, value string, max int) (string, error) {
+	value = strings.Trim(value, " ") // TrimSpace retirerait aussi tabulations et NBSP.
+	if !utf8.ValidString(value) {
+		return "", invalid(field, "must be valid UTF-8")
+	}
+	if value == "" {
+		return "", invalid(field, "must not be empty")
+	}
+	if utf8.RuneCountInString(value) > max {
+		return "", invalid(field, fmt.Sprintf("must contain at most %d characters", max))
+	}
+	return value, nil
+}
+
+func optionalText(field string, value *string, max int) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	normalized := strings.Trim(*value, " ")
+	if normalized == "" {
+		return nil, nil
+	}
+	result, err := requiredText(field, normalized, max)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func validUnit(value string) bool {
+	switch value {
+	case "KG", "G", "L", "ML", "PIECE", "BOUTEILLE", "COLIS":
+		return true
+	}
+	return false
+}
+func optionalUnit(field string, value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	normalized := strings.Trim(*value, " ")
+	if normalized == "" {
+		return nil, nil
+	}
+	if !utf8.ValidString(normalized) || !validUnit(normalized) {
+		return nil, invalid(field, "is not supported")
+	}
+	return &normalized, nil
+}
+
+// decimal accepte uniquement une écriture décimale ordinaire, au plus neuf
+// chiffres avant le point et trois après. NaN, Inf et notation scientifique sont refusés.
+func decimal(field, value string, allowZero, strictlyPositive bool) (string, error) {
+	value = strings.Trim(value, " ")
+	if value == "" {
+		return "", invalid(field, "must be a decimal")
+	}
+	unsigned := value
+	if strings.HasPrefix(unsigned, "-") {
+		unsigned = unsigned[1:]
+	}
+	parts := strings.Split(unsigned, ".")
+	if len(parts) > 2 || parts[0] == "" || len(parts[0]) > 9 || (len(parts) == 2 && (parts[1] == "" || len(parts[1]) > 3)) {
+		return "", invalid(field, "must fit NUMERIC(12,3)")
+	}
+	for _, part := range parts {
+		for _, ch := range part {
+			if ch < '0' || ch > '9' {
+				return "", invalid(field, "must be a decimal")
+			}
+		}
+	}
+	number, ok := new(big.Rat).SetString(value)
+	if !ok {
+		return "", invalid(field, "must be a decimal")
+	}
+	sign := number.Sign()
+	if sign < 0 || (sign == 0 && (strictlyPositive || !allowZero)) {
+		return "", invalid(field, "must be positive")
+	}
+	return value, nil
+}
+func optionalDecimal(field string, value *string, positive bool) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	normalized, err := decimal(field, *value, !positive, positive)
+	if err != nil {
+		return nil, err
+	}
+	return &normalized, nil
+}
+
+func invalid(field, reason string) error { return ValidationError{Field: field, Reason: reason} }
+
+func mapServiceError(operation string, err error) error {
+	switch {
+	case errors.Is(err, ErrProductNotFound):
+		return ErrProductNotFound
+	case errors.Is(err, ErrProductReferenceConflict):
+		return ErrProductReferenceConflict
+	case errors.Is(err, ErrProductCategorySubcategoryMismatch):
+		return ErrCategorySubcategoryMismatch
+	case errors.Is(err, ErrTaxCategoryNotFound):
+		return ErrTaxCategoryNotFound
+	default:
+		return serviceError(operation, err)
+	}
+}
+
+type serviceCause struct{ cause error }
+
+func (e serviceCause) Error() string { return "internal failure" }
+func (e serviceCause) Unwrap() error { return e.cause }
+func serviceError(operation string, cause error) error {
+	return fmt.Errorf("product service: %s: %w", operation, serviceCause{cause: cause})
+}

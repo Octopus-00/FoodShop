@@ -8,6 +8,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/products"
 	"foodshop/api/internal/subcategories"
 )
 
@@ -20,6 +21,7 @@ func NewRouter(
 	authHandler *auth.Handler,
 	categoryHandler *categories.Handler,
 	subcategoryHandler *subcategories.Handler,
+	productHandler *products.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
 	requireMutationAuthentication func(http.Handler) http.Handler,
 ) *http.ServeMux {
@@ -69,6 +71,31 @@ func NewRouter(
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Update))))
 	mux.Handle("DELETE /admin/subcategories/{id}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Delete))))
+
+	// Les lectures Products authentifient puis autorisent ADMIN sans CSRF. Les
+	// mutations réutilisent le middleware qui valide session et CSRF, actualise
+	// l'activité, place l'identité dans le contexte, puis laisse RequireAdmin
+	// contrôler le rôle avant le Handler.
+	mux.Handle("GET /admin/products",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.List))))
+	mux.Handle("POST /admin/products",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.Create))))
+	mux.Handle("GET /admin/products/{id}",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.GetByID))))
+	mux.Handle("PUT /admin/products/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.Update))))
+	mux.Handle("DELETE /admin/products/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.Delete))))
+	// Les deux opérations image sont des mutations : session, CSRF et rôle ADMIN
+	// sont vérifiés avant que le Handler multipart puisse produire un effet.
+	mux.Handle("PUT /admin/products/{id}/image",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ReplaceImage))))
+	mux.Handle("DELETE /admin/products/{id}/image",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.RemoveImage))))
+	// La lecture reste privée mais ne modifie aucun état : authentification et
+	// rôle ADMIN suffisent, sans preuve CSRF.
+	mux.Handle("GET /admin/products/{id}/image",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.GetImage))))
 
 	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux

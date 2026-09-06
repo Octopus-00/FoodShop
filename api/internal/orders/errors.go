@@ -1,0 +1,30 @@
+package orders
+
+import "errors"
+
+// Erreurs Repository : elles décrivent un fait persistant reconnu sans laisser
+// remonter pgx.ErrNoRows, un code SQL ou le message sensible du pilote.
+var (
+	ErrCustomerNotFound           = errors.New("order customer not found")
+	ErrCompanyNotFound            = errors.New("order company not found")
+	ErrEmployeePermissionNotFound = errors.New("order employee permission not found")
+	ErrProductNotFound            = errors.New("order product not found")
+	ErrStockNotFound              = errors.New("order stock not found")
+	ErrOrderNotFound              = errors.New("order not found")
+	ErrOrderNumberConflict        = errors.New("order number conflict")
+)
+
+// Erreurs Service : elles expriment les politiques de création d'une commande.
+// L'activité d'une Tax Category n'en fait volontairement pas partie : un Product
+// déjà associé continue d'utiliser son taux même si cette catégorie est inactive.
+var (
+	ErrCustomerInactive           = errors.New("order customer inactive")
+	ErrCompanyInactive            = errors.New("order company inactive")
+	ErrEmployeePermissionInactive = errors.New("order employee permission inactive")
+	ErrInvalidCustomerRole        = errors.New("invalid order customer role")
+	ErrProductInactive            = errors.New("order product inactive")
+	ErrInsufficientStock          = errors.New("insufficient order stock")
+	ErrIdempotencyConflict        = errors.New("order idempotency conflict")
+	ErrTooManyItems               = errors.New("too many order items")
+	ErrMinimumOrderAmount         = errors.New("minimum order amount not reached")
+)

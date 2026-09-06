@@ -1,0 +1,134 @@
+package orders
+
+import (
+	"context"
+	"time"
+)
+
+// CheckoutOrderNumberGenerator permet au Service d'utiliser le générateur
+// cryptographique réel tout en contrôlant ses résultats dans les tests.
+type CheckoutOrderNumberGenerator interface {
+	Generate(time.Time) (string, error)
+}
+
+// CheckoutService assemble les règles validées sans conserver d'état entre
+// deux appels. Le coordinator possède l'unique boucle de retry.
+type CheckoutService struct {
+	coordinator *checkoutAttemptCoordinator
+}
+
+func NewCheckoutService(transactions Transactor, numbers CheckoutOrderNumberGenerator) *CheckoutService {
+	return newCheckoutService(checkoutTransactorAdapter{transactor: transactions}, numbers, time.Now)
+}
+
+func newCheckoutService(
+	transactions checkoutTransactionRunner,
+	numbers CheckoutOrderNumberGenerator,
+	now func() time.Time,
+) *CheckoutService {
+	return &CheckoutService{coordinator: &checkoutAttemptCoordinator{
+		transactions: transactions,
+		numbers:      numbers,
+		now:          now,
+	}}
+}
+
+// Checkout valide toutes les données contrôlées par l'appelant avant d'ouvrir
+// une transaction. Le callback ne s'exécute que pour un lookup idempotent Absent.
+func (service *CheckoutService) Checkout(
+	ctx context.Context,
+	identity CheckoutIdentity,
+	request CheckoutRequest,
+) (OrderDetail, error) {
+	if err := ValidateCheckoutIdentity(identity); err != nil {
+		return OrderDetail{}, err
+	}
+	parsed, err := ValidateCheckoutRequest(request)
+	if err != nil {
+		return OrderDetail{}, err
+	}
+	return service.coordinator.coordinate(ctx, identity, parsed,
+		func(
+			ctx context.Context,
+			store checkoutCreationStore,
+			customer ResolvedCustomer,
+			requestHash [32]byte,
+			logicalNow time.Time,
+			generateOrderNumber func() (string, error),
+		) (OrderDetail, error) {
+			return createCheckoutOrder(ctx, store, parsed, customer, requestHash, logicalNow, generateOrderNumber)
+		})
+}
+
+func createCheckoutOrder(
+	ctx context.Context,
+	store checkoutCreationStore,
+	request ParsedCheckoutRequest,
+	customer ResolvedCustomer,
+	requestHash [32]byte,
+	logicalNow time.Time,
+	generateOrderNumber func() (string, error),
+) (OrderDetail, error) {
+	priced, err := PriceCheckout(ctx, store, request, customer, logicalNow)
+	if err != nil {
+		return OrderDetail{}, err
+	}
+
+	plannedDeliveryDate, err := checkoutDeliveryDate(ctx, store, customer, logicalNow)
+	if err != nil {
+		return OrderDetail{}, err
+	}
+	orderNumber, err := generateOrderNumber()
+	if err != nil {
+		return OrderDetail{}, err
+	}
+	record := CreateOrderRecord{
+		OrderNumber: orderNumber, Customer: customer,
+		Status: OrderStatusPending, PaymentStatus: PaymentStatusPending,
+		PlannedDeliveryDate: plannedDeliveryDate,
+		IdempotencyKey:      request.IdempotencyKey, IdempotencyRequestHash: requestHash,
+		TotalHTExact: priced.Totals.TotalHTExact, TotalHT: priced.Totals.TotalHTCents,
+		TotalVAT: priced.Totals.TotalVATCents, TotalTTC: priced.Totals.TotalTTCCents,
+	}
+	order, err := store.InsertOrder(ctx, record)
+	if err != nil {
+		return OrderDetail{}, err
+	}
+	if _, err := store.InsertOrderItems(ctx, order.ID, checkoutItemRecords(priced.Items)); err != nil {
+		return OrderDetail{}, err
+	}
+	if _, err := store.InsertCreatedEvent(ctx, order.ID, customer.CreatedByUserID); err != nil {
+		return OrderDetail{}, err
+	}
+	return store.GetOrderDetail(ctx, order.ID)
+}
+
+func checkoutDeliveryDate(
+	ctx context.Context,
+	store checkoutCreationStore,
+	customer ResolvedCustomer,
+	logicalNow time.Time,
+) (time.Time, error) {
+	if customer.CompanyID == nil {
+		return CalculateIndividualDeliveryDate(logicalNow)
+	}
+	configuration, err := store.LoadDeliveryConfiguration(ctx, logicalNow)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return CalculateCompanyDeliveryDate(logicalNow, configuration)
+}
+
+func checkoutItemRecords(items []PricedCheckoutItem) []CreateOrderItemRecord {
+	records := make([]CreateOrderItemRecord, len(items))
+	for index, item := range items {
+		records[index] = CreateOrderItemRecord{
+			ProductID: item.ProductID, ProductReference: item.ProductReference,
+			ProductName: item.ProductName, ProductDetail: copyOptionalString(item.ProductDetail),
+			ProductOrigin: copyOptionalString(item.ProductOrigin), ProductUnit: item.ProductUnit,
+			Quantity: item.Quantity, UnitPrice: item.UnitPrice, VATRate: item.VATRate,
+			LineHTExact: item.LineHTExact, LineTotal: item.LineTotal,
+		}
+	}
+	return records
+}

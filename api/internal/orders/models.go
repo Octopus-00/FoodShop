@@ -194,6 +194,13 @@ type LockedProduct struct {
 // quantité commandée strictement positive. PostgreSQL garantit la non-négativité.
 type StockMilliUnits int64
 
+// Covers compare directement les milli-unités exactes du stock et de la
+// quantité. Une valeur de stock négative, impossible en PostgreSQL mais
+// constructible artificiellement dans ce package, est refusée défensivement.
+func (stock StockMilliUnits) Covers(quantity Quantity) bool {
+	return stock >= 0 && quantity.milliUnits > 0 && int64(stock) >= quantity.milliUnits
+}
+
 type LockedStock struct {
 	ProductID int64
 	Available StockMilliUnits

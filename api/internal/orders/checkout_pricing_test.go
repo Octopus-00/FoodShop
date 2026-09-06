@@ -1,0 +1,271 @@
+package orders
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"foodshop/api/internal/promotions"
+)
+
+type checkoutPricingStoreDouble struct {
+	products     []LockedProduct
+	stocks       []LockedStock
+	productsErr  error
+	stocksErr    error
+	productCalls [][]int64
+	stockCalls   [][]int64
+}
+
+func (store *checkoutPricingStoreDouble) LockProducts(_ context.Context, ids []int64) ([]LockedProduct, error) {
+	store.productCalls = append(store.productCalls, append([]int64(nil), ids...))
+	return store.products, store.productsErr
+}
+
+func (store *checkoutPricingStoreDouble) LockStocks(_ context.Context, ids []int64) ([]LockedStock, error) {
+	store.stockCalls = append(store.stockCalls, append([]int64(nil), ids...))
+	return store.stocks, store.stocksErr
+}
+
+func TestPriceCheckoutBuildsCanonicalSnapshotsAndTotals(t *testing.T) {
+	now := time.Date(2026, 9, 7, 10, 0, 0, 0, time.UTC)
+	detail, origin := "Détail", "CH"
+	vat810, vat260 := mustPricingVAT(t, "8.10"), mustPricingVAT(t, "2.60")
+	quantity750, quantityTwo := mustPricingQuantity(t, "0.750"), mustPricingQuantity(t, "2.000")
+	store := &checkoutPricingStoreDouble{
+		products: []LockedProduct{
+			{ID: 2, Reference: "REF-2", Name: "Produit 2", Detail: &detail, Origin: &origin, Unit: "KG", Active: true, NormalPrice: 1200, VATRate: vat810},
+			{ID: 7, Reference: "REF-7", Name: "Produit 7", Unit: "PIECE", Active: true, NormalPrice: 2000, VATRate: vat260, TaxCategoryActive: false,
+				Promotion: pricingPromotion(1500, true, nil, nil)},
+		},
+		stocks: []LockedStock{{ProductID: 2, Available: 750}, {ProductID: 7, Available: 3000}},
+	}
+	companyID := int64(10)
+	request := ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 2, Quantity: quantity750}, {ProductID: 7, Quantity: quantityTwo}}}
+	got, err := PriceCheckout(context.Background(), store, request, ResolvedCustomer{CompanyID: &companyID}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 || got.Items[0].ProductID != 2 || got.Items[1].ProductID != 7 || got.Items[1].UnitPrice != 1500 ||
+		got.Items[0].LineHTExact.PostgreSQLString() != "900.000" || got.Items[0].LineTotal.PostgreSQLString() != "900" ||
+		got.Totals.TotalHTExact.PostgreSQLString() != "3900.000" || got.Totals.TotalHTCents.PostgreSQLString() != "3900" || len(got.Totals.VAT) != 2 {
+		t.Fatalf("pricing incorrect: %+v", got)
+	}
+	if got.Items[0].ProductDetail == &detail || got.Items[0].ProductOrigin == &origin {
+		t.Fatal("snapshots facultatifs non copiés")
+	}
+	if !reflect.DeepEqual(store.productCalls, [][]int64{{2, 7}}) || !reflect.DeepEqual(store.stockCalls, [][]int64{{2, 7}}) {
+		t.Fatalf("ordre des locks incorrect: products=%v stocks=%v", store.productCalls, store.stockCalls)
+	}
+	lineSum, err := got.Items[0].LineHTExact.add(got.Items[1].LineHTExact)
+	if err != nil || !lineSum.Equal(got.Totals.TotalHTExact) {
+		t.Fatal("snapshots exacts incohérents avec CalculateTotals")
+	}
+}
+
+func TestPriceCheckoutValidatesProductAndUnitBeforeStocks(t *testing.T) {
+	valid := pricingProduct(t, 1, "KG", true, 5000)
+	for _, test := range []struct {
+		name     string
+		product  LockedProduct
+		quantity string
+		want     error
+	}{
+		{"inactive", pricingProduct(t, 1, "KG", false, 5000), "1.000", ErrProductInactive},
+		{"kg_fraction", valid, "0.750", nil},
+		{"piece_integer", pricingProduct(t, 1, "PIECE", true, 5000), "1.000", nil},
+		{"piece_fraction", pricingProduct(t, 1, "PIECE", true, 5000), "1.500", ErrFractionalQuantity},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			quantity := mustPricingQuantity(t, test.quantity)
+			store := &checkoutPricingStoreDouble{products: []LockedProduct{test.product}, stocks: []LockedStock{{ProductID: 1, Available: 5000}}}
+			_, err := PriceCheckout(context.Background(), store, ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 1, Quantity: quantity}}}, companyCustomer(), time.Now())
+			if !errors.Is(err, test.want) {
+				t.Fatalf("erreur=%v attendue=%v", err, test.want)
+			}
+			if test.want != nil && len(store.stockCalls) != 0 {
+				t.Fatal("Stock verrouillé avant validation Product/unité")
+			}
+		})
+	}
+}
+
+func TestPriceCheckoutUsesEffectivePriceBoundaries(t *testing.T) {
+	now := time.Date(2026, 9, 7, 10, 0, 0, 0, time.UTC)
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	for _, test := range []struct {
+		name      string
+		promotion *promotions.Promotion
+		want      UnitPriceCents
+	}{
+		{"none", nil, 5000},
+		{"inactive", pricingPromotion(4000, false, nil, nil), 5000},
+		{"future", pricingPromotion(4000, true, &future, nil), 5000},
+		{"current", pricingPromotion(4000, true, &past, &future), 4000},
+		{"expired", pricingPromotion(4000, true, nil, &past), 5000},
+		{"starts_equal", pricingPromotion(4000, true, &now, &future), 4000},
+		{"ends_equal", pricingPromotion(4000, true, &past, &now), 5000},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			product := pricingProduct(t, 1, "PIECE", true, 5000)
+			product.Promotion = test.promotion
+			store := &checkoutPricingStoreDouble{products: []LockedProduct{product}, stocks: []LockedStock{{ProductID: 1, Available: 1000}}}
+			got, err := PriceCheckout(context.Background(), store, onePricingRequest(t, "1.000"), companyCustomer(), now)
+			if err != nil || got.Items[0].UnitPrice != test.want {
+				t.Fatalf("prix=%d err=%v attendu=%d", got.Items[0].UnitPrice, err, test.want)
+			}
+		})
+	}
+}
+
+func TestPriceCheckoutStockCoverage(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		stock StockMilliUnits
+		want  error
+	}{
+		{"zero", 0, ErrInsufficientStock},
+		{"lower", 999, ErrInsufficientStock},
+		{"exact", 1000, nil},
+		{"greater", 1001, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := &checkoutPricingStoreDouble{products: []LockedProduct{pricingProduct(t, 1, "KG", true, 5000)}, stocks: []LockedStock{{ProductID: 1, Available: test.stock}}}
+			_, err := PriceCheckout(context.Background(), store, onePricingRequest(t, "1.000"), companyCustomer(), time.Now())
+			if !errors.Is(err, test.want) {
+				t.Fatalf("erreur=%v attendue=%v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestPriceCheckoutPropagatesRepositoryErrorsAndRejectsInconsistentResults(t *testing.T) {
+	productMissing := ProductNotFoundError{ProductID: 1}
+	stockMissing := StockNotFoundError{ProductID: 1}
+	for _, test := range []struct {
+		name  string
+		store *checkoutPricingStoreDouble
+		want  error
+	}{
+		{"product_absent", &checkoutPricingStoreDouble{productsErr: productMissing}, ErrProductNotFound},
+		{"stock_absent", &checkoutPricingStoreDouble{products: []LockedProduct{pricingProduct(t, 1, "KG", true, 5000)}, stocksErr: stockMissing}, ErrStockNotFound},
+		{"products_mismatch", &checkoutPricingStoreDouble{products: []LockedProduct{}}, errInconsistentCheckoutProducts},
+		{"stocks_mismatch", &checkoutPricingStoreDouble{products: []LockedProduct{pricingProduct(t, 1, "KG", true, 5000)}, stocks: []LockedStock{}}, errInconsistentCheckoutStocks},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := PriceCheckout(context.Background(), test.store, onePricingRequest(t, "1.000"), companyCustomer(), time.Now())
+			if !errors.Is(err, test.want) {
+				t.Fatalf("erreur=%v attendue=%v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestPriceCheckoutMinimumUsesRoundedTotalHT(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		quantity string
+		company  bool
+		want     error
+	}{
+		{"individual_39_994", "39.994", false, ErrMinimumOrderAmount},
+		{"individual_39_995", "39.995", false, nil},
+		{"individual_40_000", "40.000", false, nil},
+		{"company_below", "1.000", true, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			quantity := mustPricingQuantity(t, test.quantity)
+			store := &checkoutPricingStoreDouble{products: []LockedProduct{pricingProduct(t, 1, "KG", true, 100)}, stocks: []LockedStock{{ProductID: 1, Available: StockMilliUnits(quantity.milliUnits)}}}
+			customer := ResolvedCustomer{}
+			if test.company {
+				customer = companyCustomer()
+			}
+			got, err := PriceCheckout(context.Background(), store, ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 1, Quantity: quantity}}}, customer, time.Now())
+			if !errors.Is(err, test.want) {
+				t.Fatalf("total=%s erreur=%v attendue=%v", got.Totals.TotalHTCents.PostgreSQLString(), err, test.want)
+			}
+		})
+	}
+}
+
+func TestPriceCheckoutTotalsRoundTheExactSumNotRoundedLines(t *testing.T) {
+	quantity := mustPricingQuantity(t, "0.500")
+	products := []LockedProduct{
+		pricingProduct(t, 1, "KG", true, 1),
+		pricingProduct(t, 2, "KG", true, 1),
+	}
+	stocks := []LockedStock{{ProductID: 1, Available: 500}, {ProductID: 2, Available: 500}}
+	request := ParsedCheckoutRequest{Items: []ParsedCheckoutItem{
+		{ProductID: 1, Quantity: quantity},
+		{ProductID: 2, Quantity: quantity},
+	}}
+	got, err := PriceCheckout(context.Background(), &checkoutPricingStoreDouble{products: products, stocks: stocks}, request, companyCustomer(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Items[0].LineHTExact.PostgreSQLString() != "0.500" || got.Items[0].LineTotal.PostgreSQLString() != "1" ||
+		got.Items[1].LineTotal.PostgreSQLString() != "1" || got.Totals.TotalHTExact.PostgreSQLString() != "1.000" ||
+		got.Totals.TotalHTCents.PostgreSQLString() != "1" {
+		t.Fatalf("ROUND(SUM) non respecté: %+v", got)
+	}
+}
+
+func TestPriceCheckoutCanonicalInputIsDeterministic(t *testing.T) {
+	first, err := ValidateCheckoutRequest(CheckoutRequest{IdempotencyKey: "same", Items: []CheckoutItemRequest{{ProductID: 2, Quantity: "1.000"}, {ProductID: 1, Quantity: "2.000"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := ValidateCheckoutRequest(CheckoutRequest{IdempotencyKey: "same", Items: []CheckoutItemRequest{{ProductID: 1, Quantity: "2.000"}, {ProductID: 2, Quantity: "1.000"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	products := []LockedProduct{pricingProduct(t, 1, "PIECE", true, 2000), pricingProduct(t, 2, "PIECE", true, 1000)}
+	stocks := []LockedStock{{ProductID: 1, Available: 2000}, {ProductID: 2, Available: 1000}}
+	one, err := PriceCheckout(context.Background(), &checkoutPricingStoreDouble{products: products, stocks: stocks}, first, companyCustomer(), time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := PriceCheckout(context.Background(), &checkoutPricingStoreDouble{products: products, stocks: stocks}, second, companyCustomer(), time.Unix(1, 0))
+	if err != nil || !reflect.DeepEqual(one, two) {
+		t.Fatalf("résultats non déterministes: one=%+v two=%+v err=%v", one, two, err)
+	}
+}
+
+func pricingProduct(t *testing.T, id int64, unit string, active bool, price UnitPriceCents) LockedProduct {
+	t.Helper()
+	return LockedProduct{ID: id, Reference: "REF", Name: "Produit", Unit: unit, Active: active, NormalPrice: price, VATRate: mustPricingVAT(t, "8.10")}
+}
+
+func pricingPromotion(price int32, active bool, startsAt, endsAt *time.Time) *promotions.Promotion {
+	return &promotions.Promotion{PromotionalPriceCents: price, Active: active, StartsAt: startsAt, EndsAt: endsAt}
+}
+
+func onePricingRequest(t *testing.T, quantity string) ParsedCheckoutRequest {
+	t.Helper()
+	return ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 1, Quantity: mustPricingQuantity(t, quantity)}}}
+}
+
+func mustPricingQuantity(t *testing.T, value string) Quantity {
+	t.Helper()
+	quantity, err := ParseQuantity(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return quantity
+}
+
+func mustPricingVAT(t *testing.T, value string) VATRate {
+	t.Helper()
+	rate, err := ParseVATRate(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rate
+}
+
+func companyCustomer() ResolvedCustomer {
+	companyID := int64(1)
+	return ResolvedCustomer{CompanyID: &companyID}
+}

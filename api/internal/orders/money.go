@@ -196,6 +196,13 @@ func (amount Cents) Equal(other Cents) bool {
 	return amount.value.Cmp(&other.value) == 0
 }
 
+// AtLeastInt64 compare le montant à un seuil exprimé en centimes sans passer
+// par une chaîne ou un float. La comparaison reste mathématiquement correcte
+// pour tout int64, y compris un seuil négatif.
+func (amount Cents) AtLeastInt64(minimum int64) bool {
+	return amount.value.Cmp(big.NewInt(minimum)) >= 0
+}
+
 // RoundToCents applique l'arrondi commercial PostgreSQL des valeurs positives.
 // L'erreur couvre le cas où NUMERIC(24,3) s'arrondit hors de NUMERIC(21,0).
 func RoundToCents(amount ExactAmount) (Cents, error) {

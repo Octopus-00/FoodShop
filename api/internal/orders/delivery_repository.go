@@ -1,0 +1,163 @@
+package orders
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+const loadStoreSettingsSQL = `SELECT timezone, company_order_cutoff::text
+FROM store_settings
+ORDER BY id
+LIMIT 2;`
+
+const loadDeliveryDaysSQL = `SELECT day_of_week, active
+FROM delivery_days
+ORDER BY day_of_week;`
+
+const loadStoreExceptionsSQL = `SELECT exception_date::text, closed
+FROM store_exceptions
+WHERE exception_date >= $1
+ORDER BY exception_date;`
+
+// LoadDeliveryConfiguration lit un snapshot de configuration au moyen de la
+// transaction courante. fromDate désigne la première date locale pertinente.
+func (store *TransactionStore) LoadDeliveryConfiguration(
+	ctx context.Context,
+	fromDate time.Time,
+) (DeliveryConfiguration, error) {
+	configuration, err := store.loadStoreSettings(ctx)
+	if err != nil {
+		return DeliveryConfiguration{}, err
+	}
+	if err := store.loadDeliveryDays(ctx, &configuration); err != nil {
+		return DeliveryConfiguration{}, err
+	}
+	if err := store.loadClosedDates(ctx, fromDate, &configuration); err != nil {
+		return DeliveryConfiguration{}, err
+	}
+	if _, err := validateDeliveryConfiguration(configuration); err != nil {
+		return DeliveryConfiguration{}, err
+	}
+	return configuration, nil
+}
+
+func (store *TransactionStore) loadStoreSettings(ctx context.Context) (DeliveryConfiguration, error) {
+	rows, err := store.db.Query(ctx, loadStoreSettingsSQL)
+	if err != nil {
+		return DeliveryConfiguration{}, newDeliveryRepositoryFailure("load store settings", err)
+	}
+	defer rows.Close()
+
+	settings := make([]DeliveryConfiguration, 0, 2)
+	for rows.Next() {
+		var timezone, cutoffText string
+		if err := rows.Scan(&timezone, &cutoffText); err != nil {
+			return DeliveryConfiguration{}, newDeliveryRepositoryFailure("scan store settings", err)
+		}
+		cutoff, err := parseLocalTime(cutoffText)
+		if err != nil {
+			return DeliveryConfiguration{}, ErrInvalidDeliveryConfiguration
+		}
+		settings = append(settings, DeliveryConfiguration{Timezone: timezone, CompanyOrderCutoff: cutoff})
+	}
+	if err := rows.Err(); err != nil {
+		return DeliveryConfiguration{}, newDeliveryRepositoryFailure("read store settings", err)
+	}
+	if len(settings) == 0 {
+		return DeliveryConfiguration{}, ErrDeliveryConfigurationMissing
+	}
+	if len(settings) != 1 {
+		return DeliveryConfiguration{}, ErrInvalidDeliveryConfiguration
+	}
+	if _, err := time.LoadLocation(settings[0].Timezone); err != nil {
+		return DeliveryConfiguration{}, ErrInvalidDeliveryConfiguration
+	}
+	return settings[0], nil
+}
+
+func (store *TransactionStore) loadDeliveryDays(ctx context.Context, configuration *DeliveryConfiguration) error {
+	rows, err := store.db.Query(ctx, loadDeliveryDaysSQL)
+	if err != nil {
+		return newDeliveryRepositoryFailure("load delivery days", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var day int16
+		var active bool
+		if err := rows.Scan(&day, &active); err != nil {
+			return newDeliveryRepositoryFailure("scan delivery day", err)
+		}
+		if day < 1 || day > 7 {
+			return ErrInvalidDeliveryConfiguration
+		}
+		configuration.ActiveWeekdays[day-1] = active
+	}
+	if err := rows.Err(); err != nil {
+		return newDeliveryRepositoryFailure("read delivery days", err)
+	}
+	return nil
+}
+
+func (store *TransactionStore) loadClosedDates(
+	ctx context.Context,
+	fromDate time.Time,
+	configuration *DeliveryConfiguration,
+) error {
+	location, err := time.LoadLocation(configuration.Timezone)
+	if err != nil {
+		return ErrInvalidDeliveryConfiguration
+	}
+	fromDateText := fromDate.In(location).Format("2006-01-02")
+	rows, err := store.db.Query(ctx, loadStoreExceptionsSQL, fromDateText)
+	if err != nil {
+		return newDeliveryRepositoryFailure("load store exceptions", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var dateText string
+		var closed bool
+		if err := rows.Scan(&dateText, &closed); err != nil {
+			return newDeliveryRepositoryFailure("scan store exception", err)
+		}
+		if !closed {
+			continue
+		}
+		date, err := time.ParseInLocation("2006-01-02", dateText, location)
+		if err != nil {
+			return ErrInvalidDeliveryConfiguration
+		}
+		configuration.ClosedDates = append(configuration.ClosedDates, date)
+	}
+	if err := rows.Err(); err != nil {
+		return newDeliveryRepositoryFailure("read store exceptions", err)
+	}
+	return nil
+}
+
+func parseLocalTime(value string) (LocalTime, error) {
+	parsed, err := time.Parse("15:04:05.999999", value)
+	if err != nil {
+		return LocalTime{}, err
+	}
+	return LocalTime{microsecondsSinceMidnight: localTimeMicroseconds(parsed)}, nil
+}
+
+type deliveryRepositoryFailure struct {
+	operation string
+	cause     error
+}
+
+func (failure deliveryRepositoryFailure) Error() string {
+	return fmt.Sprintf("orders delivery repository: %s failed", failure.operation)
+}
+
+func (failure deliveryRepositoryFailure) Unwrap() error { return failure.cause }
+
+func newDeliveryRepositoryFailure(operation string, cause error) error {
+	if errors.Is(cause, ErrDeliveryConfigurationMissing) || errors.Is(cause, ErrInvalidDeliveryConfiguration) {
+		return cause
+	}
+	return deliveryRepositoryFailure{operation: operation, cause: cause}
+}

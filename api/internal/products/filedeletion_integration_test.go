@@ -15,6 +15,7 @@ import (
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/filedeletion"
 	apihttp "foodshop/api/internal/http"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -66,7 +67,7 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	validator := e2eProductValidator{identity: sessions.Identity{UserID: fixture.userID, Role: "ADMIN"}}
 	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		productHandler, promotions.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
+		productHandler, promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
 	worker := filedeletion.NewWorker(filedeletion.NewRepository(pool), imageStore, nil)
 	var cleanupKeys []string
 	t.Cleanup(func() {

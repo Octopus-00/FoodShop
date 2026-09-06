@@ -10,6 +10,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -44,7 +45,7 @@ func (s *promotionServiceDouble) DeleteByProductID(_ context.Context, productID 
 func newPromotionRouter(service *promotionServiceDouble, validator *categorySessionDouble) *http.ServeMux {
 	config := auth.CookieConfig{LocalHTTP: true}
 	return NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		products.NewHandler(nil), promotions.NewHandler(service), auth.RequireAuthentication(validator, config),
+		products.NewHandler(nil), promotions.NewHandler(service), orders.NewHandler(nil), auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config))
 }
 
@@ -266,7 +267,7 @@ func TestRouterPromotionRoutePrecedence(t *testing.T) {
 	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 7, Role: "ADMIN"}}
 	config := auth.CookieConfig{LocalHTTP: true}
 	router := NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		products.NewHandler(productService), promotions.NewHandler(promotionService),
+		products.NewHandler(productService), promotions.NewHandler(promotionService), orders.NewHandler(nil),
 		auth.RequireAuthentication(validator, config), auth.RequireMutationAuthentication(validator, config))
 	for _, tc := range []struct {
 		path                 string

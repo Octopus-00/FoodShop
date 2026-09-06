@@ -19,6 +19,7 @@ import (
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	apihttp "foodshop/api/internal/http"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -76,7 +77,7 @@ func TestProductHTTPIntegration(t *testing.T) {
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	validator := e2eProductValidator{identity: sessions.Identity{UserID: fixture.userID, Role: "ADMIN"}}
 	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		handler, promotions.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
+		handler, promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
 
 	created := e2ePostProduct(t, router, fixture, "E2E45I-HTTP", "HTTP Before", "5.500")
 	if created.Reference != "E2E45I-HTTP" || created.Name != "HTTP Before" || created.CurrentStock != "5.500" {

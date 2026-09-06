@@ -13,6 +13,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -68,7 +69,7 @@ func (s *productServiceDouble) GetImage(context.Context, int64) (products.Produc
 func newProductRouter(service *productServiceDouble, validator *categorySessionDouble) *http.ServeMux {
 	config := auth.CookieConfig{LocalHTTP: true}
 	return NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		products.NewHandler(service), promotions.NewHandler(nil), auth.RequireAuthentication(validator, config),
+		products.NewHandler(service), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config))
 }
 

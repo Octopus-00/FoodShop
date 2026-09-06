@@ -21,6 +21,7 @@ import (
 	"foodshop/api/internal/filedeletion"
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/migrations"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -105,6 +106,15 @@ func run() error {
 	promotionRepository := promotions.NewRepository(pool)
 	promotionService := promotions.NewService(promotionRepository, productRepository)
 	promotionHandler := promotions.NewHandler(promotionService)
+	// Checkout partage le pool HTTP. Le Transactor ouvre une transaction par
+	// appel, tandis que le générateur et le Service sont construits une seule fois.
+	orderTransactor := orders.NewTransactor(pool)
+	orderNumberGenerator, err := orders.NewOrderNumberGenerator()
+	if err != nil {
+		return fmt.Errorf("initialisation générateur de commandes : %w", err)
+	}
+	checkoutService := orders.NewCheckoutService(orderTransactor, orderNumberGenerator)
+	orderHandler := orders.NewHandler(checkoutService)
 	// Le worker partage le pool et le stockage du serveur. Son contexte est annulé
 	// avant la fermeture du pool ; sa goroutine est toujours attendue par le defer.
 	deletionRepository := filedeletion.NewRepository(pool)
@@ -113,7 +123,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, requireAuthentication, requireMutationAuthentication)
+	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication)
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

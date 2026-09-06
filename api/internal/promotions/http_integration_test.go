@@ -16,6 +16,7 @@ import (
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	apihttp "foodshop/api/internal/http"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -50,7 +51,7 @@ func promotionHTTPRouter(pool *pgxpool.Pool, validator promotionHTTPValidator) *
 	handler := promotions.NewHandler(service)
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	return apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		products.NewHandler(nil), handler, auth.RequireAuthentication(validator, cookie),
+		products.NewHandler(nil), handler, orders.NewHandler(nil), auth.RequireAuthentication(validator, cookie),
 		auth.RequireMutationAuthentication(validator, cookie))
 }
 

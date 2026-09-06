@@ -8,6 +8,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/subcategories"
@@ -24,6 +25,7 @@ func NewRouter(
 	subcategoryHandler *subcategories.Handler,
 	productHandler *products.Handler,
 	promotionHandler *promotions.Handler,
+	orderHandler *orders.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
 	requireMutationAuthentication func(http.Handler) http.Handler,
 ) *http.ServeMux {
@@ -47,6 +49,12 @@ func NewRouter(
 	// Seule l'identité courante exige une session validée avant le handler Me.
 	// Le motif GET inclut HEAD : cette méthode traverse aussi le middleware.
 	mux.Handle("GET /auth/me", requireAuthentication(http.HandlerFunc(authHandler.Me)))
+
+	// Checkout modifie l'état : le middleware valide donc la session et la
+	// preuve CSRF, puis place l'identité dans le contexte. Les rôles USER,
+	// EMPLOYEE et ADMIN atteignent tous le Service, seul responsable du métier.
+	mux.Handle("POST /orders/checkout",
+		requireMutationAuthentication(http.HandlerFunc(orderHandler.Checkout)))
 
 	// Le Router reçoit le handler métier déjà assemblé : il ne connaît ni pool,
 	// ni repository, ni service. GET valide la session sans exiger de preuve CSRF.

@@ -160,10 +160,56 @@ func (r *Runner) ReadFile(filename string) (string, error) {
 	return string(data), nil
 }
 
+// bootstrapSchemaMigrations amorce le registre avant le premier appel à IsApplied.
+// Historiquement, 033_create_schema_migrations.sql crée uniquement cette table.
+// Le bootstrap reproduit exactement ce DDL, puis enregistre 033 dans la même transaction :
+// le Runner ne tente donc pas de rejouer le CREATE TABLE historique sur la table déjà créée.
+// IF NOT EXISTS et ON CONFLICT rendent l'opération sûre sur une base déjà migrée.
+func (r *Runner) bootstrapSchemaMigrations() error {
+	tx, err := r.conn.Begin(context.Background())
+	if err != nil {
+		return fmt.Errorf("begin schema migrations bootstrap: %w", err)
+	}
+
+	_, err = tx.Exec(
+		context.Background(),
+		`CREATE TABLE IF NOT EXISTS schema_migrations (
+			version VARCHAR(50) PRIMARY KEY,
+			applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+	)
+	if err != nil {
+		_ = tx.Rollback(context.Background())
+		return fmt.Errorf("create schema migrations table: %w", err)
+	}
+
+	_, err = tx.Exec(
+		context.Background(),
+		`INSERT INTO schema_migrations (version)
+		 VALUES ('033_create_schema_migrations')
+		 ON CONFLICT (version) DO NOTHING`,
+	)
+	if err != nil {
+		_ = tx.Rollback(context.Background())
+		return fmt.Errorf("record schema migrations bootstrap: %w", err)
+	}
+
+	if err := tx.Commit(context.Background()); err != nil {
+		return fmt.Errorf("commit schema migrations bootstrap: %w", err)
+	}
+
+	return nil
+}
+
 // Run est appelée par les deux exécutables dans api/cmd ; elle retourne error.
 // Elle applique chaque migration manquante dans sa propre transaction.
 // Une migration déjà validée reste appliquée si une migration suivante échoue.
 func (r *Runner) Run() error {
+	// Le registre doit exister avant IsApplied, y compris sur une PostgreSQL totalement vide.
+	if err := r.bootstrapSchemaMigrations(); err != nil {
+		return err
+	}
+
 	// Les appels r.ListFiles, r.IsApplied et r.ReadFile visent les méthodes de ce fichier.
 	files, err := r.ListFiles()
 	if err != nil {

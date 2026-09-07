@@ -1,0 +1,268 @@
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { Observable, Subject } from 'rxjs';
+
+import { CatalogApiService } from '../data-access/catalog-api.service';
+import {
+  CatalogCategory,
+  CatalogProduct,
+  CatalogProductPage,
+  CatalogProductQuery,
+} from '../models/catalog.models';
+import { CatalogState } from './catalog-state';
+
+class CatalogApiDouble {
+  readonly categoryRequests: Subject<readonly CatalogCategory[]>[] = [];
+  readonly productRequests: { query: CatalogProductQuery; response: Subject<CatalogProductPage> }[] = [];
+
+  getCategories(): Observable<readonly CatalogCategory[]> {
+    const response = new Subject<readonly CatalogCategory[]>();
+    this.categoryRequests.push(response);
+    return response;
+  }
+
+  getProducts(query: CatalogProductQuery = {}): Observable<CatalogProductPage> {
+    const response = new Subject<CatalogProductPage>();
+    this.productRequests.push({ query, response });
+    return response;
+  }
+}
+
+describe('CatalogState', () => {
+  let api: CatalogApiDouble;
+  let state: CatalogState;
+
+  beforeEach(() => {
+    api = new CatalogApiDouble();
+    TestBed.configureTestingModule({
+      providers: [CatalogState, { provide: CatalogApiService, useValue: api }],
+    });
+    state = TestBed.inject(CatalogState);
+  });
+
+  it('initializes categories and page one independently and only once', () => {
+    state.initialize();
+    state.initialize();
+
+    expect(api.categoryRequests.length).toBe(1);
+    expect(api.productRequests.length).toBe(1);
+    expect(api.productRequests[0].query).toEqual({
+      categoryId: undefined,
+      subcategoryId: undefined,
+      query: undefined,
+      page: 1,
+      limit: 40,
+    });
+    expect(state.categoriesLoading()).toBeTrue();
+    expect(state.initialLoading()).toBeTrue();
+
+    api.categoryRequests[0].error(new Error('categories unavailable'));
+    api.productRequests[0].response.next(page([product('1')], 1, '2'));
+
+    expect(state.categoriesError()).toEqual(jasmine.any(Error));
+    expect(state.categoriesLoading()).toBeFalse();
+    expect(state.products().map(({ id }) => id)).toEqual(['1']);
+    expect(state.currentPage()).toBe(1);
+    expect(state.total()).toBe('2');
+    expect(state.hasMore()).toBeTrue();
+    expect(state.initialLoading()).toBeFalse();
+  });
+
+  it('loads one next page at a time, deduplicates IDs, and preserves first occurrence order', () => {
+    state.loadInitialProducts();
+    api.productRequests[0].response.next(page([product('A'), product('B'), product('C')], 1, '5'));
+
+    state.loadNextPage();
+    state.loadNextPage();
+    state.loadNextPage();
+
+    expect(api.productRequests.length).toBe(2);
+    expect(api.productRequests[1].query.page).toBe(2);
+    expect(state.nextPageLoading()).toBeTrue();
+    api.productRequests[1].response.next(page([product('C'), product('D'), product('E')], 2, '5'));
+
+    expect(state.products().map(({ id }) => id)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(state.currentPage()).toBe(2);
+    expect(state.hasMore()).toBeFalse();
+    expect(state.nextPageLoading()).toBeFalse();
+    state.loadNextPage();
+    expect(api.productRequests.length).toBe(2);
+  });
+
+  it('keeps successful products after a next-page error and permits retry', () => {
+    state.loadInitialProducts();
+    api.productRequests[0].response.next(page([product('1')], 1, '2'));
+    state.loadNextPage();
+    api.productRequests[1].response.error(new Error('page failed'));
+
+    expect(state.products().map(({ id }) => id)).toEqual(['1']);
+    expect(state.currentPage()).toBe(1);
+    expect(state.productsError()).toEqual(jasmine.any(Error));
+    expect(state.nextPageLoading()).toBeFalse();
+
+    state.loadNextPage();
+    expect(api.productRequests.length).toBe(3);
+    expect(state.productsError()).toBeNull();
+  });
+
+  it('prevents duplicate initial loads and clears old products on an initial error', () => {
+    state.loadInitialProducts();
+    state.loadInitialProducts();
+    expect(api.productRequests.length).toBe(1);
+    api.productRequests[0].response.next(page([product('old')], 1, '2'));
+
+    state.loadInitialProducts();
+    expect(state.products()).toEqual([]);
+    api.productRequests[1].response.error(new Error('initial failed'));
+
+    expect(state.products()).toEqual([]);
+    expect(state.currentPage()).toBe(0);
+    expect(state.initialLoading()).toBeFalse();
+    expect(state.nextPageLoading()).toBeFalse();
+    expect(state.productsError()).toEqual(jasmine.any(Error));
+  });
+
+  it('combines filters, preserves search on category changes, and avoids identical selections', fakeAsync(() => {
+    state.loadInitialProducts();
+    api.productRequests[0].response.next(page([], 1, '0'));
+
+    state.setSearchQuery('tomate');
+    tick(250);
+    state.selectCategory('10');
+    state.selectSubcategory('20');
+
+    expect(api.productRequests[1].query.query).toBe('tomate');
+    expect(api.productRequests[2].query).toEqual({
+      categoryId: '10', subcategoryId: undefined, query: 'tomate', page: 1, limit: 40,
+    });
+    expect(api.productRequests[3].query).toEqual({
+      categoryId: '10', subcategoryId: '20', query: 'tomate', page: 1, limit: 40,
+    });
+
+    state.selectSubcategory('20');
+    expect(api.productRequests.length).toBe(4);
+    state.selectCategory('10');
+    expect(api.productRequests.length).toBe(5);
+    expect(state.selectedSubcategoryId()).toBeNull();
+    expect(state.searchQuery()).toBe('tomate');
+  }));
+
+  it('allows a subcategory without category and resetFilters reloads everything', () => {
+    state.selectSubcategory('20');
+    expect(api.productRequests[0].query.categoryId).toBeUndefined();
+    expect(api.productRequests[0].query.subcategoryId).toBe('20');
+
+    state.resetFilters();
+    expect(api.productRequests[1].query).toEqual({
+      categoryId: undefined, subcategoryId: undefined, query: undefined, page: 1, limit: 40,
+    });
+    expect(state.selectedCategoryId()).toBeNull();
+    expect(state.selectedSubcategoryId()).toBeNull();
+  });
+
+  it('debounces rapid searches, accepts one character, and clears q', fakeAsync(() => {
+    state.loadInitialProducts();
+    state.setSearchQuery('t');
+    tick(100);
+    state.setSearchQuery('to');
+    tick(100);
+    state.setSearchQuery('tom');
+    tick(249);
+    expect(api.productRequests.length).toBe(1);
+    tick(1);
+    expect(api.productRequests.length).toBe(2);
+    expect(api.productRequests[1].query.query).toBe('tom');
+
+    state.setSearchQuery('a');
+    tick(250);
+    expect(api.productRequests[2].query.query).toBe('a');
+    state.setSearchQuery('');
+    tick(250);
+    expect(api.productRequests[3].query.query).toBeUndefined();
+  }));
+
+  it('ignores stale initial and next-page responses after a filter change', () => {
+    state.selectCategory('A');
+    const slowA = api.productRequests[0].response;
+    state.selectCategory('B');
+    const fastB = api.productRequests[1].response;
+    fastB.next(page([product('B1')], 1, '2'));
+    slowA.next(page([product('A1')], 1, '1'));
+    expect(state.products().map(({ id }) => id)).toEqual(['B1']);
+
+    state.loadNextPage();
+    const pageTwoB = api.productRequests[2].response;
+    state.selectCategory('C');
+    api.productRequests[3].response.next(page([product('C1')], 1, '1'));
+    pageTwoB.next(page([product('B2')], 2, '2'));
+    expect(state.products().map(({ id }) => id)).toEqual(['C1']);
+    expect(state.nextPageLoading()).toBeFalse();
+  });
+
+  it('handles empty, exact-page, huge and invalid totals without precision loss', () => {
+    state.loadInitialProducts();
+    api.productRequests[0].response.next(page([], 1, '0'));
+    expect(state.hasMore()).toBeFalse();
+    expect(state.currentPage()).toBe(1);
+
+    state.loadInitialProducts();
+    api.productRequests[1].response.next(page(products(40, 0), 1, '80'));
+    expect(state.hasMore()).toBeTrue();
+    state.loadNextPage();
+    api.productRequests[2].response.next(page(products(40, 40), 2, '80'));
+    expect(state.hasMore()).toBeFalse();
+
+    state.loadInitialProducts();
+    api.productRequests[3].response.next(page(products(40, 0), 1, '9223372036854775807'));
+    expect(state.total()).toBe('9223372036854775807');
+    expect(state.hasMore()).toBeTrue();
+
+    for (const invalid of ['not-a-number', '-1', '0010']) {
+      state.loadInitialProducts();
+      const request = api.productRequests.at(-1);
+      expect(request).toBeDefined();
+      request?.response.next(page([], 1, invalid));
+      expect(state.productsError()).toEqual(jasmine.any(Error));
+      expect(state.hasMore()).toBeFalse();
+      expect(state.initialLoading()).toBeFalse();
+    }
+  });
+
+  it('loads 1000 products over 25 pages with stable unique order', () => {
+    state.loadInitialProducts();
+    for (let pageNumber = 1; pageNumber <= 25; pageNumber += 1) {
+      const request = api.productRequests[pageNumber - 1];
+      request.response.next(page(products(40, (pageNumber - 1) * 40), pageNumber, '1000'));
+      if (pageNumber < 25) {
+        expect(state.hasMore()).toBeTrue();
+        state.loadNextPage();
+      }
+    }
+
+    expect(state.products().length).toBe(1000);
+    expect(new Set(state.products().map(({ id }) => id)).size).toBe(1000);
+    expect(state.products()[0].id).toBe('1');
+    expect(state.products()[999].id).toBe('1000');
+    expect(state.hasMore()).toBeFalse();
+    expect(api.productRequests.length).toBe(25);
+  });
+});
+
+function page(items: readonly CatalogProduct[], pageNumber: number, total: string): CatalogProductPage {
+  return { items, page: pageNumber, limit: 40, total };
+}
+
+function products(count: number, offset: number): readonly CatalogProduct[] {
+  return Array.from({ length: count }, (_, index) => product(String(offset + index + 1)));
+}
+
+function product(id: string): CatalogProduct {
+  return {
+    id, reference: `REF-${id}`, name: `Product ${id}`, detail: null,
+    categoryId: '1', subcategoryId: '2',
+    price: { normalNetCents: 100, effectiveNetCents: 100, normalGrossCents: 108,
+      effectiveGrossCents: 108, vatRate: '8.10', isPromotional: false },
+    unit: 'PIECE', unitQuantity: null, unitContentValue: null, unitContentUnit: null,
+    weightKg: null, origin: null, available: true,
+    imageUrl: `/catalog/products/${id}/image`,
+  };
+}

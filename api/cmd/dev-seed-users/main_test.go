@@ -34,3 +34,63 @@ func TestExecutionSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestIndividualAccountSpecHasCompleteFictitiousAddress(t *testing.T) {
+	spec := individualAccountSpec()
+	if spec.email != individualEmail || spec.role != "USER" || spec.customerType != "INDIVIDUAL" || spec.address == nil {
+		t.Fatalf("individual fixture identity or address is incomplete: %+v", spec)
+	}
+	for name, value := range map[string]string{
+		"address": spec.address.address, "postal_code": spec.address.postalCode,
+		"locality": spec.address.locality, "country": spec.address.country,
+	} {
+		if strings.TrimSpace(value) == "" {
+			t.Fatalf("individual fixture %s is blank", name)
+		}
+	}
+}
+
+func TestFixtureAddressEvolution(t *testing.T) {
+	expected := individualAccountSpec().address
+	matching := addressPointers(*expected)
+	different := addressPointers(*expected)
+	*different[0] = "Autre adresse fictive"
+	partial := addressPointers(*expected)
+	partial[2] = nil
+
+	tests := []struct {
+		name         string
+		actual       [4]*string
+		wantComplete bool
+		wantError    bool
+	}{
+		{name: "existing fixture without address", wantComplete: true},
+		{name: "existing coherent fixture", actual: matching},
+		{name: "existing different address", actual: different, wantError: true},
+		{name: "existing partial address", actual: partial, wantError: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			complete, err := fixtureAddressNeedsCompletion(expected, test.actual)
+			if complete != test.wantComplete || (err != nil) != test.wantError {
+				t.Fatalf("fixtureAddressNeedsCompletion() = (%v, %v)", complete, err)
+			}
+		})
+	}
+}
+
+func TestAccountWithoutExpectedAddressRemainsUnchanged(t *testing.T) {
+	actual := addressPointers(fixtureAddress{
+		address: "Preserved", postalCode: "1234", locality: "Somewhere", country: "Test",
+	})
+	complete, err := fixtureAddressNeedsCompletion(nil, actual)
+	if err != nil || complete {
+		t.Fatalf("address without fixture expectation changed: (%v, %v)", complete, err)
+	}
+}
+
+func addressPointers(address fixtureAddress) [4]*string {
+	values := [4]string{address.address, address.postalCode, address.locality, address.country}
+	return [4]*string{&values[0], &values[1], &values[2], &values[3]}
+}

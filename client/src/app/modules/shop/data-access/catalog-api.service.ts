@@ -1,0 +1,57 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { map, Observable } from 'rxjs';
+
+import { catalogCategoriesFromDto, catalogProductPageFromDto } from './catalog-api.mapper';
+import { CatalogCategoriesResponseDto, CatalogProductsResponseDto } from './catalog-api.models';
+import {
+  CatalogCategory,
+  CatalogProductPage,
+  CatalogProductQuery,
+} from '../models/catalog.models';
+
+@Injectable({ providedIn: 'root' })
+export class CatalogApiService {
+  private readonly http = inject(HttpClient);
+
+  getCategories(): Observable<readonly CatalogCategory[]> {
+    return this.http
+      .get<CatalogCategoriesResponseDto>('/catalog/categories')
+      .pipe(map(catalogCategoriesFromDto));
+  }
+
+  getProducts(query: CatalogProductQuery = {}): Observable<CatalogProductPage> {
+    return this.http
+      .get<CatalogProductsResponseDto>('/catalog/products', {
+        params: catalogHttpParams(query),
+      })
+      .pipe(map(catalogProductPageFromDto));
+  }
+}
+
+function catalogHttpParams(query: CatalogProductQuery): HttpParams {
+  let params = new HttpParams();
+  if (query.categoryId !== undefined) {
+    params = params.set('category_id', query.categoryId);
+  }
+  if (query.subcategoryId !== undefined) {
+    params = params.set('subcategory_id', query.subcategoryId);
+  }
+  if (query.query !== undefined && query.query !== '') {
+    params = params.set('q', query.query);
+  }
+  if (query.page !== undefined) {
+    params = params.set('page', finiteInteger(query.page, 'page'));
+  }
+  if (query.limit !== undefined) {
+    params = params.set('limit', finiteInteger(query.limit, 'limit'));
+  }
+  return params;
+}
+
+function finiteInteger(value: number, name: string): string {
+  if (!Number.isFinite(value) || !Number.isInteger(value)) {
+    throw new TypeError(`${name} must be a finite integer`);
+  }
+  return String(value);
+}

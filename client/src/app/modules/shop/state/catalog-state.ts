@@ -1,0 +1,262 @@
+import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { debounceTime, distinctUntilChanged, Subject } from 'rxjs';
+
+import { CatalogApiService } from '../data-access/catalog-api.service';
+import {
+  CatalogCategory,
+  CatalogProduct,
+  CatalogProductPage,
+  CatalogProductQuery,
+} from '../models/catalog.models';
+
+const CATALOG_PAGE_SIZE = 40;
+const SEARCH_DEBOUNCE_MS = 250;
+const INVALID_TOTAL_ERROR = 'La réponse du catalogue est invalide.';
+
+@Injectable()
+export class CatalogState {
+  private readonly api = inject(CatalogApiService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  private readonly categoriesValue = signal<readonly CatalogCategory[]>([]);
+  private readonly categoriesLoadingValue = signal(false);
+  private readonly categoriesLoadedValue = signal(false);
+  private readonly categoriesErrorValue = signal<unknown | null>(null);
+  private readonly selectedCategoryIdValue = signal<string | null>(null);
+  private readonly selectedSubcategoryIdValue = signal<string | null>(null);
+  private readonly searchQueryValue = signal('');
+  private readonly productsValue = signal<readonly CatalogProduct[]>([]);
+  private readonly currentPageValue = signal(0);
+  private readonly totalValue = signal('0');
+  private readonly initialLoadingValue = signal(false);
+  private readonly nextPageLoadingValue = signal(false);
+  private readonly productsErrorValue = signal<unknown | null>(null);
+  private readonly searchChanges = new Subject<string>();
+
+  private generation = 0;
+  private initialized = false;
+
+  readonly categories = this.categoriesValue.asReadonly();
+  readonly categoriesLoading = this.categoriesLoadingValue.asReadonly();
+  readonly categoriesLoaded = this.categoriesLoadedValue.asReadonly();
+  readonly categoriesError = this.categoriesErrorValue.asReadonly();
+  readonly selectedCategoryId = this.selectedCategoryIdValue.asReadonly();
+  readonly selectedSubcategoryId = this.selectedSubcategoryIdValue.asReadonly();
+  readonly searchQuery = this.searchQueryValue.asReadonly();
+  readonly products = this.productsValue.asReadonly();
+  readonly currentPage = this.currentPageValue.asReadonly();
+  readonly total = this.totalValue.asReadonly();
+  readonly initialLoading = this.initialLoadingValue.asReadonly();
+  readonly nextPageLoading = this.nextPageLoadingValue.asReadonly();
+  readonly productsError = this.productsErrorValue.asReadonly();
+  readonly hasMore = computed(() => {
+    const total = canonicalTotal(this.totalValue());
+    return total !== null && BigInt(this.productsValue().length) < total;
+  });
+
+  constructor() {
+    this.searchChanges
+      .pipe(debounceTime(SEARCH_DEBOUNCE_MS), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe((query) => {
+        if (query === this.searchQueryValue()) {
+          return;
+        }
+        this.searchQueryValue.set(query);
+        this.reloadProducts();
+      });
+  }
+
+  initialize(): void {
+    this.loadCategories();
+    if (this.initialized) {
+      return;
+    }
+    this.initialized = true;
+    this.reloadProducts();
+  }
+
+  loadCategories(): void {
+    if (this.categoriesLoadingValue() || this.categoriesLoadedValue()) {
+      return;
+    }
+    this.categoriesLoadingValue.set(true);
+    this.categoriesErrorValue.set(null);
+    this.api
+      .getCategories()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (categories) => {
+          this.categoriesValue.set(categories);
+          this.categoriesLoadedValue.set(true);
+          this.categoriesLoadingValue.set(false);
+        },
+        error: (error: unknown) => {
+          this.categoriesErrorValue.set(error);
+          this.categoriesLoadingValue.set(false);
+        },
+      });
+  }
+
+  loadInitialProducts(): void {
+    if (this.initialLoadingValue()) {
+      return;
+    }
+    this.initialized = true;
+    this.reloadProducts();
+  }
+
+  loadNextPage(): void {
+    if (
+      this.initialLoadingValue() ||
+      this.nextPageLoadingValue() ||
+      this.currentPageValue() < 1 ||
+      !this.hasMore()
+    ) {
+      return;
+    }
+    const generation = this.generation;
+    const page = this.currentPageValue() + 1;
+    this.nextPageLoadingValue.set(true);
+    this.productsErrorValue.set(null);
+    this.api
+      .getProducts(this.productQuery(page))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          if (generation !== this.generation) {
+            return;
+          }
+          if (!this.acceptTotal(response)) {
+            this.nextPageLoadingValue.set(false);
+            return;
+          }
+          this.productsValue.update((current) => appendUniqueProducts(current, response.items));
+          this.currentPageValue.set(response.page);
+          this.totalValue.set(response.total);
+          this.nextPageLoadingValue.set(false);
+        },
+        error: (error: unknown) => {
+          if (generation !== this.generation) {
+            return;
+          }
+          this.productsErrorValue.set(error);
+          this.nextPageLoadingValue.set(false);
+        },
+      });
+  }
+
+  selectCategory(id: string | null): void {
+    if (id === this.selectedCategoryIdValue() && this.selectedSubcategoryIdValue() === null) {
+      return;
+    }
+    this.selectedCategoryIdValue.set(id);
+    this.selectedSubcategoryIdValue.set(null);
+    this.reloadProducts();
+  }
+
+  selectSubcategory(id: string | null): void {
+    if (id === this.selectedSubcategoryIdValue()) {
+      return;
+    }
+    this.selectedSubcategoryIdValue.set(id);
+    this.reloadProducts();
+  }
+
+  setSearchQuery(query: string): void {
+    this.searchChanges.next(query);
+  }
+
+  resetFilters(): void {
+    if (
+      this.selectedCategoryIdValue() === null &&
+      this.selectedSubcategoryIdValue() === null &&
+      this.searchQueryValue() === ''
+    ) {
+      return;
+    }
+    this.selectedCategoryIdValue.set(null);
+    this.selectedSubcategoryIdValue.set(null);
+    this.searchQueryValue.set('');
+    this.reloadProducts();
+  }
+
+  private reloadProducts(): void {
+    const generation = ++this.generation;
+    this.productsValue.set([]);
+    this.currentPageValue.set(0);
+    this.totalValue.set('0');
+    this.productsErrorValue.set(null);
+    this.nextPageLoadingValue.set(false);
+    this.initialLoadingValue.set(true);
+    this.api
+      .getProducts(this.productQuery(1))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          if (generation !== this.generation) {
+            return;
+          }
+          if (!this.acceptTotal(response)) {
+            this.initialLoadingValue.set(false);
+            return;
+          }
+          this.productsValue.set(appendUniqueProducts([], response.items));
+          this.currentPageValue.set(response.page);
+          this.totalValue.set(response.total);
+          this.initialLoadingValue.set(false);
+        },
+        error: (error: unknown) => {
+          if (generation !== this.generation) {
+            return;
+          }
+          this.productsErrorValue.set(error);
+          this.initialLoadingValue.set(false);
+        },
+      });
+  }
+
+  private productQuery(page: number): CatalogProductQuery {
+    return {
+      categoryId: this.selectedCategoryIdValue() ?? undefined,
+      subcategoryId: this.selectedSubcategoryIdValue() ?? undefined,
+      query: this.searchQueryValue() || undefined,
+      page,
+      limit: CATALOG_PAGE_SIZE,
+    };
+  }
+
+  private acceptTotal(response: CatalogProductPage): boolean {
+    if (canonicalTotal(response.total) !== null) {
+      return true;
+    }
+    this.productsErrorValue.set(new Error(INVALID_TOTAL_ERROR));
+    return false;
+  }
+}
+
+function canonicalTotal(value: string): bigint | null {
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
+    return null;
+  }
+  try {
+    return BigInt(value);
+  } catch {
+    return null;
+  }
+}
+
+function appendUniqueProducts(
+  current: readonly CatalogProduct[],
+  incoming: readonly CatalogProduct[],
+): readonly CatalogProduct[] {
+  const ids = new Set(current.map((product) => product.id));
+  const result = [...current];
+  for (const product of incoming) {
+    if (!ids.has(product.id)) {
+      ids.add(product.id);
+      result.push(product);
+    }
+  }
+  return result;
+}

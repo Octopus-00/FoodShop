@@ -1,0 +1,48 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+  color: #17231c;
+  background: #f3f5f1;
+}
+
+.confirmation {
+  display: grid;
+  min-height: 100dvh;
+  padding: 1rem;
+  place-items: center;
+}
+
+section {
+  width: min(100%, 34rem);
+  padding: clamp(1.5rem, 5vw, 3rem);
+  border: 1px solid #d5ddd6;
+  border-radius: 0.65rem;
+  background: #fffffc;
+  text-align: center;
+}
+
+.brand {
+  color: #235d35;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+h1 {
+  font: 600 clamp(1.65rem, 6vw, 2.4rem) / 1.1 Georgia, serif;
+}
+
+.order-number,
+.definitive-total {
+  margin: 1.5rem 0;
+}
+
+.definitive-total {
+  color: #174c29;
+}
+
+a:focus-visible {
+  outline: 3px solid #f0a93a;
+  outline-offset: 2px;
+}

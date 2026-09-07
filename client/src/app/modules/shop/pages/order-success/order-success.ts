@@ -1,0 +1,42 @@
+import { DOCUMENT } from '@angular/common';
+import { Component, inject } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+
+import { formatBigIntCHF } from '../../models/shop-formatters';
+
+@Component({
+  selector: 'app-order-success',
+  imports: [MatButtonModule, RouterLink],
+  templateUrl: './order-success.html',
+  styleUrl: './order-success.scss',
+})
+export class OrderSuccessPage {
+  private readonly route = inject(ActivatedRoute);
+  private readonly document = inject(DOCUMENT);
+  readonly orderNumber = this.route.snapshot.paramMap.get('orderNumber') ?? '';
+  private readonly navigationState = this.document.defaultView?.history.state;
+  readonly confirmed = confirmedOrderFromHistory(this.navigationState) === this.orderNumber;
+  readonly definitiveTotal = this.confirmed
+    ? definitiveTotalFromHistory(this.navigationState)
+    : null;
+}
+
+function confirmedOrderFromHistory(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const orderNumber = (value as Record<string, unknown>)['confirmedOrderNumber'];
+  return typeof orderNumber === 'string' && orderNumber !== '' ? orderNumber : null;
+}
+
+function definitiveTotalFromHistory(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const total = (value as Record<string, unknown>)['totalTtcCents'];
+  if (typeof total !== 'string' || !/^(0|[1-9][0-9]*)$/.test(total)) {
+    return null;
+  }
+  return formatBigIntCHF(BigInt(total));
+}

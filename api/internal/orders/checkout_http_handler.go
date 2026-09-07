@@ -15,11 +15,65 @@ type CheckoutProcessor interface {
 }
 
 type Handler struct {
-	checkout CheckoutProcessor
+	checkout          CheckoutProcessor
+	adminOrders       AdminOrderLister
+	adminDetail       AdminOrderDetailFinder
+	adminValidation   AdminOrderValidator
+	adminEditor       AdminOrderEditor
+	adminPayment      AdminOrderPaymentMarker
+	adminPreparation  AdminOrderPreparationStarter
+	adminDelivery     AdminOrderDeliveryStarter
+	adminDelivered    AdminOrderDeliveredMarker
+	adminCancellation AdminOrderCanceller
 }
 
-func NewHandler(checkout CheckoutProcessor) *Handler {
-	return &Handler{checkout: checkout}
+func (handler *Handler) WithAdminOrderCancellation(canceller AdminOrderCanceller) *Handler {
+	handler.adminCancellation = canceller
+	return handler
+}
+
+func (handler *Handler) WithAdminOrderDelivery(starter AdminOrderDeliveryStarter) *Handler {
+	handler.adminDelivery = starter
+	return handler
+}
+
+func (handler *Handler) WithAdminOrderDelivered(marker AdminOrderDeliveredMarker) *Handler {
+	handler.adminDelivered = marker
+	return handler
+}
+
+func (handler *Handler) WithAdminOrderPreparation(starter AdminOrderPreparationStarter) *Handler {
+	handler.adminPreparation = starter
+	return handler
+}
+
+func (handler *Handler) WithAdminOrderPayment(marker AdminOrderPaymentMarker) *Handler {
+	handler.adminPayment = marker
+	return handler
+}
+
+func (handler *Handler) WithAdminOrderEditor(editor AdminOrderEditor) *Handler {
+	handler.adminEditor = editor
+	return handler
+}
+
+// NewAdminHandler assemble toutes les capacités Admin sans élargir les petits
+// contrats utilisés par Checkout et par les tests historiques.
+func NewAdminHandler(checkout CheckoutProcessor, reader AdminOrderLister, validator AdminOrderValidator) *Handler {
+	handler := NewHandler(checkout, reader)
+	handler.adminValidation = validator
+	return handler
+}
+
+func NewHandler(checkout CheckoutProcessor, adminOrders ...AdminOrderLister) *Handler {
+	handler := &Handler{checkout: checkout}
+	if len(adminOrders) > 0 {
+		handler.adminOrders = adminOrders[0]
+		if finder, ok := adminOrders[0].(AdminOrderDetailFinder); ok {
+			handler.adminDetail = finder
+		}
+	}
+	return handler
 }
 
 // Checkout traduit une requête HTTP déjà authentifiée par le Router. Les

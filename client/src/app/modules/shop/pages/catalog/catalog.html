@@ -1,11 +1,307 @@
-<main class="shell" aria-labelledby="catalog-title">
-  <p class="brand">FoodShop</p>
-  <h1 id="catalog-title">Catalogue</h1>
-  <p class="status">Le catalogue sera disponible prochainement.</p>
-  <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
-    {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
-  </button>
-  @if (logoutError(); as message) {
-    <p class="logout-error" role="alert">{{ message }}</p>
-  }
+<main class="catalog-shell" aria-labelledby="catalog-title">
+  <header class="catalog-toolbar">
+    <div class="brand-block">
+      <p class="brand">FoodShop</p>
+      <h1 id="catalog-title">Catalogue</h1>
+    </div>
+    <button
+      class="mobile-categories-button"
+      mat-stroked-button
+      type="button"
+      aria-label="Ouvrir les catégories"
+      (click)="mobileCategories.toggle()"
+    >
+      Catégories
+    </button>
+    <label class="search-field">
+      <span class="visually-hidden">Rechercher des produits</span>
+      <span class="search-control"
+        ><span aria-hidden="true">⌕</span>
+        <input
+          matInput
+          type="search"
+          autocomplete="off"
+          placeholder="Rechercher un produit, une référence…"
+          [value]="searchInput()"
+          (input)="updateSearch($event)"
+        />
+        @if (searchInput()) {
+          <button type="button" aria-label="Effacer la recherche" (click)="clearSearch()">×</button>
+        }
+      </span>
+    </label>
+    <div class="toolbar-meta">
+      <div class="catalog-count" aria-live="polite">
+        <span>Produits</span><strong>{{ state.products().length }} / {{ state.total() }}</strong>
+      </div>
+      <a
+        class="cart-indicator"
+        routerLink="/shop/cart"
+        [attr.aria-label]="
+          'Ouvrir le panier, ' +
+          cart.lineCount() +
+          (cart.lineCount() === 1 ? ' référence' : ' références')
+        "
+      >
+        <span>Panier ·</span><strong>{{ cart.lineCount() }}</strong>
+      </a>
+      <button
+        class="logout-button"
+        mat-stroked-button
+        type="button"
+        [disabled]="logoutPending()"
+        (click)="logout()"
+      >
+        {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
+      </button>
+    </div>
+    @if (logoutError(); as message) {
+      <p class="logout-error" role="alert">{{ message }}</p>
+    }
+  </header>
+
+  <mat-drawer-container class="catalog-drawer-container" [hasBackdrop]="true">
+    <mat-drawer #mobileCategories class="mobile-categories" mode="over" position="start">
+      <div class="drawer-heading">
+        <h2>Catégories</h2>
+        <button
+          mat-button
+          type="button"
+          aria-label="Fermer les catégories"
+          (click)="mobileCategories.close()"
+        >
+          Fermer
+        </button>
+      </div>
+      <ng-container
+        [ngTemplateOutlet]="categoryNavigation"
+        [ngTemplateOutletContext]="{ drawer: mobileCategories, navigationId: 'mobile' }"
+      />
+    </mat-drawer>
+    <mat-drawer-content>
+      <div class="catalog-layout">
+        <aside class="desktop-categories" aria-label="Filtres du catalogue">
+          <h2>Catégories</h2>
+          <ng-container
+            [ngTemplateOutlet]="categoryNavigation"
+            [ngTemplateOutletContext]="{ navigationId: 'desktop' }"
+          />
+        </aside>
+
+        <section
+          class="products-region"
+          aria-labelledby="products-title"
+          [attr.aria-busy]="state.initialLoading()"
+        >
+          <div class="products-heading">
+            <div>
+              <p class="section-kicker">Commande rapide</p>
+              <h2 id="products-title">Produits</h2>
+            </div>
+            @if (
+              state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
+            ) {
+              <button mat-button type="button" (click)="resetFilters()">Effacer les filtres</button>
+            }
+          </div>
+
+          @if (state.initialLoading()) {
+            <div class="state-panel" role="status">
+              <mat-spinner diameter="36" /><span>Chargement du catalogue…</span>
+            </div>
+          } @else if (state.productsError() && state.products().length === 0) {
+            <div class="state-panel error-panel" role="alert">
+              <p>Impossible de charger le catalogue. Réessayez.</p>
+              <button mat-stroked-button type="button" (click)="retryProducts()">Réessayer</button>
+            </div>
+          } @else if (displayedProducts().length === 0) {
+            <div class="state-panel empty-panel">
+              <p>Aucun produit trouvé.</p>
+              @if (
+                state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
+              ) {
+                <button mat-stroked-button type="button" (click)="resetFilters()">
+                  Effacer les filtres
+                </button>
+              }
+            </div>
+          } @else {
+            <div class="product-table">
+              <div class="product-header" aria-hidden="true">
+                <span>Qté</span><span>Article</span><span>Détail</span><span>Prix</span
+                ><span>Unité</span><span>Poids</span><span>Origine</span>
+              </div>
+              <div class="product-list">
+                @for (view of displayedProducts(); track view.product.id) {
+                  <article
+                    class="product-row"
+                    [class.product-unavailable]="!view.product.available"
+                  >
+                    <div class="quantity-cell">
+                      <app-quantity-input
+                        [target]="quantityTarget(view.product)"
+                        [quantity]="cart.lineFor(view.product.id)?.quantity ?? '0'"
+                        (quantityChange)="cart.setQuantity(view.product, $event)"
+                      />
+                    </div>
+                    <div class="article-cell">
+                      <div class="product-image" aria-hidden="true">
+                        <img
+                          [src]="view.product.imageUrl"
+                          alt=""
+                          width="56"
+                          height="56"
+                          loading="lazy"
+                          (error)="hideBrokenImage($event)"
+                        />
+                      </div>
+                      <div class="product-identity">
+                        <h3>{{ view.product.name }}</h3>
+                        <p class="product-reference">{{ view.product.reference }}</p>
+                        @if (!view.product.available) {
+                          <p class="availability" role="status">Indisponible</p>
+                        }
+                      </div>
+                    </div>
+                    <p class="detail-cell">
+                      <span class="mobile-label">Détail</span>{{ view.product.detail || '—' }}
+                    </p>
+                    <div class="price-cell">
+                      @if (view.product.price.isPromotional) {
+                        <p class="normal-price">
+                          <span class="visually-hidden">Prix normal :</span>{{ view.normalGross }}
+                        </p>
+                      }
+                      <p class="effective-price">
+                        <span class="visually-hidden">Prix TTC :</span>{{ view.effectiveGross }}
+                      </p>
+                      @if (view.product.price.isPromotional) {
+                        <p class="promotion-label">
+                          <span aria-hidden="true">Promo</span>
+                          <span class="visually-hidden">Prix promotionnel</span>
+                        </p>
+                      }
+                      <p class="net-price">
+                        {{ view.effectiveNet }} HT · TVA {{ view.product.price.vatRate }} %
+                      </p>
+                    </div>
+                    <p class="unit-cell"><span class="mobile-label">Unité</span>{{ view.unit }}</p>
+                    <p class="weight-cell">
+                      <span class="mobile-label">Poids</span
+                      >{{ view.product.weightKg ? view.product.weightKg + ' kg' : '—' }}
+                    </p>
+                    <p class="origin-cell">
+                      <span class="mobile-label">Origine</span>{{ view.product.origin || '—' }}
+                    </p>
+                    @if (view.commercialMetadata) {
+                      <p class="commercial-metadata">
+                        Conditionnement : {{ view.commercialMetadata }}
+                      </p>
+                    }
+                  </article>
+                }
+              </div>
+            </div>
+
+            @if (state.productsError() && state.products().length > 0) {
+              <div class="pagination-message error-panel" role="alert">
+                <span>Impossible de charger la suite.</span
+                ><button mat-stroked-button type="button" (click)="retryProducts()">
+                  Réessayer
+                </button>
+              </div>
+            }
+            @if (state.nextPageLoading()) {
+              <div class="pagination-message" role="status">
+                <mat-spinner diameter="28" /><span>Chargement de la suite…</span>
+              </div>
+            } @else if (!state.hasMore()) {
+              <p class="catalog-end">Tous les produits sont chargés.</p>
+            }
+          }
+          <div #loadMoreSentinel class="load-more-sentinel" aria-hidden="true"></div>
+        </section>
+      </div>
+    </mat-drawer-content>
+  </mat-drawer-container>
 </main>
+
+<ng-template #categoryNavigation let-drawer="drawer" let-navigationId="navigationId">
+  <nav class="category-navigation" aria-label="Navigation par catégorie">
+    <button
+      type="button"
+      class="all-products"
+      [class.selected]="
+        state.selectedCategoryId() === null && state.selectedSubcategoryId() === null
+      "
+      [attr.aria-current]="
+        state.selectedCategoryId() === null && state.selectedSubcategoryId() === null
+          ? 'page'
+          : null
+      "
+      (click)="selectAll(drawer)"
+    >
+      Tous les produits
+    </button>
+    @if (state.categoriesLoading()) {
+      <div class="category-status" role="status">
+        <mat-spinner diameter="24" /><span>Chargement…</span>
+      </div>
+    } @else if (state.categoriesError()) {
+      <div class="category-error" role="alert">
+        <p>Impossible de charger les catégories.</p>
+        <button mat-button type="button" (click)="state.loadCategories()">Réessayer</button>
+      </div>
+    } @else {
+      @for (category of state.categories(); track category.id) {
+        <div class="category-group">
+          <button
+            type="button"
+            class="category-button"
+            [class.selected]="state.selectedCategoryId() === category.id"
+            [attr.aria-current]="
+              state.selectedCategoryId() === category.id && state.selectedSubcategoryId() === null
+                ? 'page'
+                : null
+            "
+            [attr.aria-expanded]="
+              category.subcategories.length ? expandedCategoryId() === category.id : null
+            "
+            [attr.aria-controls]="
+              category.subcategories.length
+                ? 'subcategory-' + navigationId + '-' + category.id
+                : null
+            "
+            (click)="selectCategory(category.id)"
+          >
+            <span>{{ category.name }}</span>
+            @if (category.subcategories.length) {
+              <span class="category-chevron" aria-hidden="true">{{
+                expandedCategoryId() === category.id ? '⌄' : '›'
+              }}</span>
+            }
+          </button>
+          @if (category.subcategories.length > 0 && expandedCategoryId() === category.id) {
+            <ul [id]="'subcategory-' + navigationId + '-' + category.id">
+              @for (subcategory of category.subcategories; track subcategory.id) {
+                <li>
+                  <button
+                    type="button"
+                    class="subcategory-button"
+                    [class.selected]="state.selectedSubcategoryId() === subcategory.id"
+                    [attr.aria-current]="
+                      state.selectedSubcategoryId() === subcategory.id ? 'page' : null
+                    "
+                    (click)="selectSubcategory(category.id, subcategory.id, drawer)"
+                  >
+                    {{ subcategory.name }}
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      }
+    }
+  </nav>
+</ng-template>

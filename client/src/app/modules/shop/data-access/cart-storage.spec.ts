@@ -1,0 +1,162 @@
+import { TestBed } from '@angular/core/testing';
+
+import { CartLine } from '../models/cart.models';
+import { CART_LOCAL_STORAGE, CartStorage } from './cart-storage';
+
+describe('CartStorage', () => {
+  let browserStorage: MemoryStorage;
+  let storage: CartStorage;
+
+  beforeEach(() => {
+    browserStorage = new MemoryStorage();
+    TestBed.configureTestingModule({
+      providers: [{ provide: CART_LOCAL_STORAGE, useValue: browserStorage }],
+    });
+    storage = TestBed.inject(CartStorage);
+  });
+
+  it('uses a versioned key with the exact BIGINT user ID', () => {
+    storage.save('9007199254740993', [line('7', '3')]);
+
+    expect(browserStorage.key(0)).toBe('foodshop_cart:v1:9007199254740993');
+    expect(storage.load('9007199254740993')).toEqual([line('7', '3')]);
+  });
+
+  it('does not construct storage keys for invalid user IDs', () => {
+    for (const userId of ['', '-1', 'abc', '1.5']) {
+      storage.save(userId, [line('7', '3')]);
+      expect(storage.load(userId)).toEqual([]);
+    }
+    expect(browserStorage.length).toBe(0);
+  });
+
+  it('removes the user key when an empty cart is saved', () => {
+    storage.save('42', [line('7', '3')]);
+    storage.save('42', []);
+
+    expect(browserStorage.getItem('foodshop_cart:v1:42')).toBeNull();
+    expect(storage.load('42')).toEqual([]);
+  });
+
+  it('loads immutable snapshots instead of mutable parsed objects', () => {
+    storage.save('42', [line('7', '3')]);
+    const restored = storage.load('42');
+
+    expect(Object.isFrozen(restored)).toBeTrue();
+    expect(Object.isFrozen(restored[0])).toBeTrue();
+  });
+
+  it('fails closed and removes invalid JSON or schema', () => {
+    const key = 'foodshop_cart:v1:42';
+    for (const value of ['{', '[]', '{"lines":"wrong"}']) {
+      browserStorage.setItem(key, value);
+      expect(storage.load('42')).toEqual([]);
+      expect(browserStorage.getItem(key)).toBeNull();
+    }
+  });
+
+  it('rejects the whole cart when any persisted line is invalid', () => {
+    const key = 'foodshop_cart:v1:42';
+    const invalidLines: readonly Record<string, unknown>[] = [
+      { ...line('7', '3'), productId: 7 },
+      { ...line('7', '3'), productId: '' },
+      { ...line('7', '3'), productId: 'abc' },
+      { ...line('7', '3'), productId: '-1' },
+      { ...line('7', '3'), productId: '01' },
+      { ...line('7', '3'), unit: 'UNKNOWN' },
+      { ...line('7', '3'), quantity: '1.250' },
+      { ...line('7', '3'), quantity: '0' },
+      { ...line('7', '3'), quantity: '1000000000' },
+      { ...line('7', '3'), effectiveNetCents: -1 },
+      { ...line('7', '3'), effectiveGrossCents: 1.5 },
+      { ...line('7', '3'), isPromotional: 'yes' },
+      { ...line('1', '1') },
+    ];
+
+    for (const invalid of invalidLines) {
+      browserStorage.setItem(key, JSON.stringify({ lines: [line('1', '1'), invalid] }));
+      expect(storage.load('42')).toEqual([]);
+      expect(browserStorage.getItem(key)).toBeNull();
+    }
+  });
+
+  it('continues safely when browser storage throws on load or save', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: CART_LOCAL_STORAGE, useValue: new ThrowingStorage() }],
+    });
+    storage = TestBed.inject(CartStorage);
+
+    expect(storage.load('42')).toEqual([]);
+    expect(() => storage.save('42', [line('7', '3')])).not.toThrow();
+    expect(() => storage.save('42', [])).not.toThrow();
+  });
+});
+
+function line(productId: string, quantity: string): CartLine {
+  return {
+    productId,
+    reference: `REF-${productId}`,
+    name: `Produit ${productId}`,
+    unit: 'KG',
+    quantity,
+    imageUrl: `/catalog/products/${productId}/image`,
+    effectiveNetCents: 450,
+    effectiveGrossCents: 486,
+    isPromotional: true,
+  };
+}
+
+class MemoryStorage implements Storage {
+  private readonly values = new Map<string, string>();
+
+  get length(): number {
+    return this.values.size;
+  }
+
+  clear(): void {
+    this.values.clear();
+  }
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+
+  key(index: number): string | null {
+    return [...this.values.keys()][index] ?? null;
+  }
+
+  removeItem(key: string): void {
+    this.values.delete(key);
+  }
+
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+}
+
+class ThrowingStorage implements Storage {
+  get length(): number {
+    throw new DOMException('indisponible', 'SecurityError');
+  }
+
+  clear(): void {
+    throw new DOMException('indisponible', 'SecurityError');
+  }
+
+  getItem(): string | null {
+    throw new DOMException('indisponible', 'SecurityError');
+  }
+
+  key(): string | null {
+    throw new DOMException('indisponible', 'SecurityError');
+  }
+
+  removeItem(): void {
+    throw new DOMException('indisponible', 'SecurityError');
+  }
+
+  setItem(): void {
+    throw new DOMException('quota dépassé', 'QuotaExceededError');
+  }
+}

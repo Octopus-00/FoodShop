@@ -1,0 +1,337 @@
+package catalog
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	"foodshop/api/internal/orders"
+	"foodshop/api/internal/products"
+)
+
+type catalogHTTPServiceDouble struct {
+	categories []Category
+	page       CatalogProductPage
+	err        error
+	ctx        context.Context
+	filter     ProductFilter
+	calls      int
+}
+
+func (s *catalogHTTPServiceDouble) ListCategories(ctx context.Context) ([]Category, error) {
+	s.ctx, s.calls = ctx, s.calls+1
+	return s.categories, s.err
+}
+
+func (s *catalogHTTPServiceDouble) ListProducts(ctx context.Context, filter ProductFilter) (CatalogProductPage, error) {
+	s.ctx, s.filter, s.calls = ctx, filter, s.calls+1
+	return s.page, s.err
+}
+
+type catalogHTTPImageDouble struct {
+	image products.ProductImage
+	err   error
+	ctx   context.Context
+	id    int64
+	calls int
+}
+
+func (s *catalogHTTPImageDouble) GetImage(ctx context.Context, id int64) (products.ProductImage, error) {
+	s.ctx, s.id, s.calls = ctx, id, s.calls+1
+	return s.image, s.err
+}
+
+func TestCatalogCategoriesHandler(t *testing.T) {
+	service := &catalogHTTPServiceDouble{categories: []Category{{ID: 9007199254740993, Name: "Légumes <frais>", Subcategories: []Subcategory{{ID: math.MaxInt64, Name: "Tomates\nrouges"}}}}}
+	ctx := context.WithValue(context.Background(), struct{}{}, "value")
+	request := httptest.NewRequest(http.MethodGet, "/catalog/categories", nil).WithContext(ctx)
+	response := httptest.NewRecorder()
+	NewHandler(service, nil).ListCategories(response, request)
+	if response.Code != 200 || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" || service.ctx != ctx {
+		t.Fatal("categories response metadata incorrect")
+	}
+	var body struct {
+		Categories []struct {
+			ID            string `json:"id"`
+			Name          string `json:"name"`
+			Subcategories []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"subcategories"`
+		} `json:"categories"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Categories) != 1 ||
+		body.Categories[0].ID != "9007199254740993" || body.Categories[0].Subcategories[0].ID != "9223372036854775807" ||
+		body.Categories[0].Name != "Légumes <frais>" || body.Categories[0].Subcategories[0].Name != "Tomates\nrouges" {
+		t.Fatalf("categories body=%s error=%v", response.Body.String(), err)
+	}
+}
+
+func TestCatalogCategoriesEmptyInvalidAndFailure(t *testing.T) {
+	for _, test := range []struct {
+		name, target  string
+		service       *catalogHTTPServiceDouble
+		status, calls int
+		code          string
+	}{
+		{"empty", "/catalog/categories", &catalogHTTPServiceDouble{categories: []Category{}}, 200, 1, ""},
+		{"unknown", "/catalog/categories?foo=bar", &catalogHTTPServiceDouble{}, 400, 0, "invalid_request"},
+		{"duplicate", "/catalog/categories?foo=1&foo=2", &catalogHTTPServiceDouble{}, 400, 0, "invalid_request"},
+		{"invalid_escape", "/catalog/categories", &catalogHTTPServiceDouble{}, 400, 0, "invalid_request"},
+		{"failure", "/catalog/categories", &catalogHTTPServiceDouble{err: errors.New("SECRET SQL")}, 500, 1, "internal_error"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, test.target, nil)
+			if test.name == "invalid_escape" {
+				request.URL.RawQuery = "q=%ZZ"
+			}
+			response := httptest.NewRecorder()
+			NewHandler(test.service, nil).ListCategories(response, request)
+			if response.Code != test.status || test.service.calls != test.calls || response.Header().Get("Cache-Control") != "no-store" || strings.Contains(response.Body.String(), "SECRET SQL") {
+				t.Fatalf("response=%d calls=%d body=%s", response.Code, test.service.calls, response.Body.String())
+			}
+			if test.name == "empty" && !strings.Contains(response.Body.String(), `"categories":[]`) {
+				t.Fatal("empty categories encoded as null")
+			}
+			if test.code != "" && !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) {
+				t.Fatal("error code missing")
+			}
+		})
+	}
+}
+
+func TestParseCatalogProductQuery(t *testing.T) {
+	hundred := strings.Repeat("é", 100)
+	tests := []struct {
+		name, query string
+		ok          bool
+		check       func(ProductFilter) bool
+	}{
+		{"defaults", "", true, func(f ProductFilter) bool { return f.Page == 1 && f.Limit == 40 && f.Query == "" }},
+		{"all", "category_id=7&subcategory_id=9&q=++tomate+&page=2&limit=100", true, func(f ProductFilter) bool {
+			return value(f.CategoryID) == 7 && value(f.SubcategoryID) == 9 && f.Query == "tomate" && f.Page == 2 && f.Limit == 100
+		}},
+		{"subcategory alone", "subcategory_id=9", true, func(f ProductFilter) bool { return f.CategoryID == nil && value(f.SubcategoryID) == 9 }},
+		{"empty q", "q=+++", true, func(f ProductFilter) bool { return f.Query == "" }},
+		{"unicode 100", "q=" + url.QueryEscape(hundred), true, func(f ProductFilter) bool { return utf8RuneCount(f.Query) == 100 }},
+		{"unicode 101", "q=" + url.QueryEscape(hundred+"é"), false, nil},
+		{"unknown", "sort=name", false, nil},
+		{"duplicate", "q=a&q=b", false, nil},
+		{"bad escape", "q=%ZZ", false, nil},
+		{"id zero", "category_id=0", false, nil},
+		{"id negative", "category_id=-1", false, nil},
+		{"id plus", "category_id=%2B1", false, nil},
+		{"id leading zero", "category_id=01", false, nil},
+		{"id decimal", "category_id=1.0", false, nil},
+		{"id spaces", "category_id=+1+", false, nil},
+		{"id overflow", "category_id=9223372036854775808", false, nil},
+		{"page zero", "page=0", false, nil},
+		{"page leading zero", "page=01", false, nil},
+		{"page overflow", "page=9223372036854775808", false, nil},
+		{"limit zero", "limit=0", false, nil},
+		{"limit 101", "limit=101", false, nil},
+		{"limit negative", "limit=-1", false, nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			filter, ok := parseCatalogProductQuery(test.query)
+			if ok != test.ok || (ok && !test.check(filter)) {
+				t.Fatalf("filter=%+v ok=%v", filter, ok)
+			}
+		})
+	}
+}
+
+func TestCatalogProductsTotalsAreExactStrings(t *testing.T) {
+	for _, total := range []int64{0, 357, 9007199254740993, math.MaxInt64} {
+		service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{}, Page: 1, Limit: 40, Total: total}}
+		response := httptest.NewRecorder()
+		NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products", nil))
+		var body struct {
+			Items []json.RawMessage `json:"items"`
+			Page  int               `json:"page"`
+			Limit int               `json:"limit"`
+			Total string            `json:"total"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Total != strconv.FormatInt(total, 10) || body.Items == nil || body.Page != 1 || body.Limit != 40 {
+			t.Fatalf("total %d body=%s error=%v", total, response.Body.String(), err)
+		}
+	}
+}
+
+func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
+	product := catalogHTTPProduct(t, 9007199254740993)
+	name, detail := `Crème "spéciale" </script>`, "ligne\nsuivante"
+	product.Name, product.Detail = name, &detail
+	service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{product}, Page: 10, Limit: 2, Total: math.MaxInt64}}
+	response := httptest.NewRecorder()
+	NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products?page=10&limit=2", nil))
+	if response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" || service.filter.Page != 10 || service.filter.Limit != 2 {
+		t.Fatalf("metadata/filter incorrect: %d %+v", response.Code, service.filter)
+	}
+	var body struct {
+		Items []struct {
+			ID               string  `json:"id"`
+			Reference        string  `json:"reference"`
+			Name             string  `json:"name"`
+			ImageURL         string  `json:"image_url"`
+			Detail           *string `json:"detail"`
+			UnitQuantity     *string `json:"unit_quantity"`
+			UnitContentValue *string `json:"unit_content_value"`
+			UnitContentUnit  *string `json:"unit_content_unit"`
+			WeightKg         *string `json:"weight_kg"`
+			Origin           *string `json:"origin"`
+			CategoryID       string  `json:"category_id"`
+			SubcategoryID    string  `json:"subcategory_id"`
+			Price            struct {
+				NormalNet      int32  `json:"normal_net_cents"`
+				EffectiveNet   int32  `json:"effective_net_cents"`
+				NormalGross    int64  `json:"normal_gross_cents"`
+				EffectiveGross int64  `json:"effective_gross_cents"`
+				VATRate        string `json:"vat_rate"`
+				Promotional    bool   `json:"is_promotional"`
+			} `json:"price"`
+			Unit      string `json:"unit"`
+			Available bool   `json:"available"`
+		} `json:"items"`
+		Total string `json:"total"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Items) != 1 {
+		t.Fatalf("body=%s error=%v", response.Body.String(), err)
+	}
+	item := body.Items[0]
+	if item.ID != "9007199254740993" || item.CategoryID != "9223372036854775806" || item.SubcategoryID != "9223372036854775807" ||
+		item.Name != name || value(item.Detail) != detail || item.UnitQuantity != nil || item.UnitContentValue != nil || item.UnitContentUnit != nil || item.WeightKg != nil || item.Origin != nil ||
+		item.Price.NormalNet != 450 || item.Price.EffectiveNet != 400 || item.Price.NormalGross != 462 || item.Price.EffectiveGross != 410 || item.Price.VATRate != "2.60" || !item.Price.Promotional ||
+		item.Unit != "KG" || !item.Available || item.ImageURL != "/catalog/products/9007199254740993/image" || body.Total != "9223372036854775807" {
+		t.Fatalf("decoded DTO=%+v body=%s", item, response.Body.String())
+	}
+}
+
+func TestCatalogProductsPreserveNumericStringsAndBeyondPage(t *testing.T) {
+	unitQuantity, contentValue, contentUnit, weight, origin := "1.250", "0.330", "ML", "2.125", "Suisse"
+	product := catalogHTTPProduct(t, 1)
+	product.UnitQuantity, product.UnitContentValue = &unitQuantity, &contentValue
+	product.UnitContentUnit, product.WeightKg, product.Origin = &contentUnit, &weight, &origin
+	service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{product}, Page: 1, Limit: 40, Total: 1}}
+	response := httptest.NewRecorder()
+	NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products", nil))
+	var complete struct {
+		Items []struct {
+			UnitQuantity     *string `json:"unit_quantity"`
+			UnitContentValue *string `json:"unit_content_value"`
+			UnitContentUnit  *string `json:"unit_content_unit"`
+			WeightKg         *string `json:"weight_kg"`
+			Origin           *string `json:"origin"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &complete); err != nil || len(complete.Items) != 1 ||
+		value(complete.Items[0].UnitQuantity) != "1.250" || value(complete.Items[0].UnitContentValue) != "0.330" ||
+		value(complete.Items[0].UnitContentUnit) != "ML" || value(complete.Items[0].WeightKg) != "2.125" || value(complete.Items[0].Origin) != "Suisse" {
+		t.Fatalf("numeric strings body=%s error=%v", response.Body.String(), err)
+	}
+
+	service.page = CatalogProductPage{Items: []CatalogProduct{}, Page: 10, Limit: 40, Total: 357}
+	response = httptest.NewRecorder()
+	NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products?page=10", nil))
+	var beyond struct {
+		Items []json.RawMessage `json:"items"`
+		Page  int               `json:"page"`
+		Total string            `json:"total"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &beyond); err != nil || beyond.Items == nil || len(beyond.Items) != 0 || beyond.Page != 10 || beyond.Total != "357" {
+		t.Fatalf("beyond body=%s error=%v", response.Body.String(), err)
+	}
+}
+
+func TestCatalogProductsInvalidAndServiceError(t *testing.T) {
+	for _, test := range []struct {
+		name, target  string
+		err           error
+		status, calls int
+	}{
+		{"invalid", "/catalog/products?limit=101", nil, 400, 0},
+		{"unknown", "/catalog/products?x=1", nil, 400, 0},
+		{"service", "/catalog/products", errors.New("SECRET SQL"), 500, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &catalogHTTPServiceDouble{err: test.err}
+			response := httptest.NewRecorder()
+			NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, test.target, nil))
+			if response.Code != test.status || service.calls != test.calls || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" || strings.Contains(response.Body.String(), "SECRET SQL") {
+				t.Fatalf("response=%d calls=%d body=%s", response.Code, service.calls, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestCatalogImageHandler(t *testing.T) {
+	content := []byte("image-content")
+	closed := 0
+	images := &catalogHTTPImageDouble{image: products.ProductImage{ContentType: "image/png", Content: bytes.NewReader(content), Size: int64(len(content)), ETag: `"etag"`, Close: func() error { closed++; return nil }}}
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.SetPathValue("id", "9007199254740993")
+	response := httptest.NewRecorder()
+	NewHandler(nil, images).GetProductImage(response, request)
+	if response.Code != 200 || images.id != 9007199254740993 || response.Header().Get("Cache-Control") != "private, no-cache" || response.Header().Get("ETag") != `"etag"` || response.Header().Get("Content-Length") != strconv.Itoa(len(content)) || !bytes.Equal(response.Body.Bytes(), content) || closed != 1 {
+		t.Fatal("image 200 contract incorrect")
+	}
+
+	closed = 0
+	images.image = products.ProductImage{ContentType: "image/png", Content: bytes.NewReader(content), Size: int64(len(content)), ETag: `"etag"`, Close: func() error { closed++; return nil }}
+	request = httptest.NewRequest(http.MethodGet, "/", nil)
+	request.SetPathValue("id", "1")
+	request.Header.Set("If-None-Match", `"etag"`)
+	response = httptest.NewRecorder()
+	NewHandler(nil, images).GetProductImage(response, request)
+	if response.Code != 304 || response.Body.Len() != 0 || response.Header().Get("Cache-Control") != "private, no-cache" || closed != 1 {
+		t.Fatal("image 304 contract incorrect")
+	}
+}
+
+func TestCatalogImageHandlerErrors(t *testing.T) {
+	for _, test := range []struct {
+		name, id      string
+		err           error
+		status, calls int
+		code          string
+	}{
+		{"invalid", "01", nil, 400, 0, "invalid_request"},
+		{"not found", "1", ErrVisibleProductNotFound, 404, 1, "not_found"},
+		{"storage", "1", errors.New("SECRET PATH"), 500, 1, "internal_error"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			images := &catalogHTTPImageDouble{err: test.err}
+			request := httptest.NewRequest(http.MethodGet, "/", nil)
+			request.SetPathValue("id", test.id)
+			response := httptest.NewRecorder()
+			NewHandler(nil, images).GetProductImage(response, request)
+			if response.Code != test.status || images.calls != test.calls || response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) || strings.Contains(response.Body.String(), "SECRET PATH") {
+				t.Fatalf("response=%d calls=%d body=%s", response.Code, images.calls, response.Body.String())
+			}
+		})
+	}
+}
+
+func catalogHTTPProduct(t *testing.T, id int64) CatalogProduct {
+	t.Helper()
+	rate, _ := orders.ParseVATRate("2.60")
+	normalNet, _ := orders.NewUnitPriceCents(450)
+	effectiveNet, _ := orders.NewUnitPriceCents(400)
+	normalGross, _ := grossUnitPrice(normalNet, rate)
+	effectiveGross, _ := grossUnitPrice(effectiveNet, rate)
+	return CatalogProduct{ID: id, Reference: "REF", Name: "Produit", CategoryID: math.MaxInt64 - 1,
+		SubcategoryID: math.MaxInt64, Price: CatalogPrice{NormalNet: normalNet, EffectiveNet: effectiveNet,
+			NormalGross: normalGross, EffectiveGross: effectiveGross, VATRate: rate, IsPromotional: true},
+		Unit: "KG", Available: true}
+}
+
+func utf8RuneCount(value string) int { return len([]rune(value)) }

@@ -1,0 +1,170 @@
+package catalog
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"foodshop/api/internal/orders"
+	"foodshop/api/internal/promotions"
+)
+
+// CatalogRepository décrit seulement les trois lectures dont le Service a
+// besoin. *Repository satisfait implicitement cette interface.
+type CatalogRepository interface {
+	ListCategories(context.Context) ([]Category, error)
+	ListProducts(context.Context, ProductFilter) (ProductPage, error)
+	FindVisibleProductImagePath(context.Context, int64) (*string, error)
+}
+
+// Clock reste propre au cas d'usage Catalogue. Réutiliser sessions.Clock
+// introduirait une dépendance vers l'authentification sans relation métier.
+type Clock func() time.Time
+
+type Service struct {
+	repository CatalogRepository
+	clock      Clock
+}
+
+func NewService(repository CatalogRepository, clock Clock) *Service {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &Service{repository: repository, clock: clock}
+}
+
+// CatalogPrice sépare les prix unitaires HT des montants TTC arrondis. Cents
+// peut dépasser int32 : une TVA élevée ne doit jamais provoquer de réduction
+// silencieuse après un prix persistant pourtant valide.
+type CatalogPrice struct {
+	NormalNet      orders.UnitPriceCents
+	EffectiveNet   orders.UnitPriceCents
+	NormalGross    orders.Cents
+	EffectiveGross orders.Cents
+	VATRate        orders.VATRate
+	IsPromotional  bool
+}
+
+type CatalogProduct struct {
+	ID               int64
+	Reference        string
+	Name             string
+	Detail           *string
+	CategoryID       int64
+	SubcategoryID    int64
+	Price            CatalogPrice
+	Unit             string
+	UnitQuantity     *string
+	UnitContentValue *string
+	UnitContentUnit  *string
+	WeightKg         *string
+	Origin           *string
+	Available        bool
+}
+
+type CatalogProductPage struct {
+	Items []CatalogProduct
+	Page  int
+	Limit int
+	Total int64
+}
+
+// ListCategories maintient une frontière Service cohérente sans ajouter de
+// transformation : la visibilité et la hiérarchie sont des faits de lecture.
+func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
+	categories, err := s.repository.ListCategories(ctx)
+	if err != nil {
+		return nil, serviceError("list categories", err)
+	}
+	return categories, nil
+}
+
+// ListProducts capture l'instant au début du cas d'usage. Toutes les promotions
+// de la page sont ainsi évaluées avec la même référence, même si une borne est
+// franchie pendant la requête PostgreSQL ou la construction de la projection.
+func (s *Service) ListProducts(ctx context.Context, filter ProductFilter) (CatalogProductPage, error) {
+	now := s.clock()
+	page, err := s.repository.ListProducts(ctx, filter)
+	if err != nil {
+		return CatalogProductPage{}, serviceError("list products", err)
+	}
+	items := make([]CatalogProduct, 0, len(page.Items))
+	for _, product := range page.Items {
+		projected, err := projectProduct(product, now)
+		if err != nil {
+			return CatalogProductPage{}, serviceError("project product", err)
+		}
+		items = append(items, projected)
+	}
+	return CatalogProductPage{Items: items, Page: filter.Page, Limit: filter.Limit, Total: page.Total}, nil
+}
+
+// FindVisibleProductImagePath conserve la direction Handler -> Service ->
+// Repository. Le stockage et la lecture des octets restent hors de ce Service.
+func (s *Service) FindVisibleProductImagePath(ctx context.Context, productID int64) (*string, error) {
+	path, err := s.repository.FindVisibleProductImagePath(ctx, productID)
+	if err != nil {
+		return nil, serviceError("find visible product image", err)
+	}
+	return path, nil
+}
+
+func projectProduct(product Product, now time.Time) (CatalogProduct, error) {
+	normalNet, err := orders.NewUnitPriceCents(product.PriceCents)
+	if err != nil {
+		return CatalogProduct{}, err
+	}
+	effective := promotions.EffectivePrice(product.PriceCents, true, product.Promotion, now)
+	effectiveNet, err := orders.NewUnitPriceCents(effective.PriceCents)
+	if err != nil {
+		return CatalogProduct{}, err
+	}
+	normalGross, err := grossUnitPrice(normalNet, product.TaxRate)
+	if err != nil {
+		return CatalogProduct{}, err
+	}
+	effectiveGross, err := grossUnitPrice(effectiveNet, product.TaxRate)
+	if err != nil {
+		return CatalogProduct{}, err
+	}
+	return CatalogProduct{
+		ID: product.ID, Reference: product.Reference, Name: product.Name,
+		Detail: cloneString(product.Detail), CategoryID: product.CategoryID,
+		SubcategoryID: product.SubcategoryID,
+		Price: CatalogPrice{NormalNet: normalNet, EffectiveNet: effectiveNet,
+			NormalGross: normalGross, EffectiveGross: effectiveGross,
+			VATRate: product.TaxRate, IsPromotional: effective.PromotionApplied},
+		Unit: product.Unit, UnitQuantity: cloneString(product.UnitQuantity),
+		UnitContentValue: cloneString(product.UnitContentValue),
+		UnitContentUnit:  cloneString(product.UnitContentUnit),
+		WeightKg:         cloneString(product.WeightKg), Origin: cloneString(product.Origin),
+		Available: product.HasPositiveStock,
+	}, nil
+}
+
+// grossUnitPrice passe par le calcul officiel Orders avec une quantité exacte de
+// 1.000. Ce TTC unitaire est informatif : Checkout agrège ses lignes exactes et
+// ne doit pas multiplier ce montant arrondi par une quantité fractionnaire.
+func grossUnitPrice(net orders.UnitPriceCents, rate orders.VATRate) (orders.Cents, error) {
+	quantity, err := orders.ParseQuantity("1.000")
+	if err != nil {
+		return orders.Cents{}, err
+	}
+	totals, err := orders.CalculateTotals([]orders.PricedLine{{Quantity: quantity, UnitPrice: net, VATRate: rate}})
+	if err != nil {
+		return orders.Cents{}, err
+	}
+	return totals.TotalTTCCents, nil
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func serviceError(operation string, cause error) error {
+	return fmt.Errorf("catalog service: %s: %w", operation, cause)
+}

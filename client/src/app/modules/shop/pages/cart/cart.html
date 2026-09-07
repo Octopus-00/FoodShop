@@ -1,0 +1,129 @@
+<main class="cart-shell" aria-labelledby="cart-title">
+  <header class="cart-toolbar">
+    <div>
+      <p class="brand">FoodShop</p>
+      <h1 id="cart-title">Panier</h1>
+      <p class="reference-count" aria-live="polite">
+        {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
+      </p>
+    </div>
+    <div class="toolbar-actions">
+      @if (checkoutPending()) {
+        <button mat-stroked-button type="button" disabled>Retour au catalogue</button>
+      } @else {
+        <a mat-stroked-button routerLink="/shop">Retour au catalogue</a>
+      }
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="logoutPending() || checkoutPending()"
+        (click)="logout()"
+      >
+        {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
+      </button>
+    </div>
+    @if (logoutError(); as message) {
+      <p class="logout-error" role="alert">{{ message }}</p>
+    }
+  </header>
+
+  <section class="cart-content" aria-label="Contenu du panier">
+    @if (cart.isEmpty()) {
+      <div class="empty-cart">
+        <p>Votre panier est vide.</p>
+        <a mat-flat-button routerLink="/shop">Retour au catalogue</a>
+      </div>
+    } @else {
+      <div class="cart-table">
+        <div class="cart-header" aria-hidden="true">
+          <span>Article</span><span>Quantité</span><span>Prix unitaire indicatif</span
+          ><span>Action</span>
+        </div>
+        <div class="cart-lines">
+          @for (view of lineViews(); track view.line.productId) {
+            <article class="cart-line">
+              <div class="article-cell">
+                <div class="product-image" aria-hidden="true">
+                  <img
+                    [src]="view.line.imageUrl"
+                    alt=""
+                    width="64"
+                    height="64"
+                    loading="lazy"
+                    (error)="hideBrokenImage($event)"
+                  />
+                </div>
+                <div>
+                  <h2>{{ view.line.name }}</h2>
+                  <p class="reference">{{ view.line.reference }}</p>
+                  <p class="unit">Unité : {{ view.unit }}</p>
+                  @if (view.line.isPromotional) {
+                    <span class="promotion">Promo</span>
+                  }
+                </div>
+              </div>
+              <div class="quantity-cell">
+                <span class="mobile-label">Quantité</span>
+                <app-quantity-input
+                  [target]="view.target"
+                  [quantity]="view.line.quantity"
+                  (quantityChange)="cart.setExistingQuantity(view.line.productId, $event)"
+                />
+              </div>
+              <div class="price-cell">
+                <span class="mobile-label">Prix unitaire indicatif</span>
+                <strong>{{ view.grossPrice }} TTC</strong>
+                <small>{{ view.netPrice }} HT</small>
+              </div>
+              <div class="remove-cell">
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="checkoutPending()"
+                  [attr.aria-label]="'Supprimer ' + view.line.name + ' du panier'"
+                  (click)="cart.remove(view.line.productId)"
+                >
+                  Supprimer
+                </button>
+              </div>
+            </article>
+          }
+        </div>
+      </div>
+      <footer class="cart-summary" aria-labelledby="cart-total-label">
+        <p class="summary-count">
+          {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
+        </p>
+        <div class="summary-total">
+          <span id="cart-total-label">Total indicatif TTC</span>
+          <strong>{{ formattedTotalGross() }}</strong>
+        </div>
+        <p id="checkout-preparation" class="checkout-note">
+          Le montant définitif sera recalculé lors de la validation de la commande.
+        </p>
+        <div class="summary-actions">
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="checkoutPending()"
+            (click)="cart.clear()"
+          >
+            Vider le panier
+          </button>
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="checkoutPending()"
+            aria-describedby="checkout-preparation"
+            (click)="checkout()"
+          >
+            {{ checkoutPending() ? 'Commande en cours…' : 'Commander' }}
+          </button>
+        </div>
+        @if (checkoutError(); as message) {
+          <p class="checkout-error" role="alert">{{ message }}</p>
+        }
+      </footer>
+    }
+  </section>
+</main>

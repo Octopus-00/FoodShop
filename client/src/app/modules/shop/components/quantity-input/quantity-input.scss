@@ -1,0 +1,54 @@
+:host {
+  display: inline-block;
+  width: 4.25rem;
+}
+
+.quantity-control {
+  position: relative;
+}
+
+.quantity-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.35rem;
+  border: 1px solid #aeb9af;
+  border-radius: 0.35rem;
+  background: #fff;
+  color: #17341f;
+  font:
+    700 0.9rem/1 system-ui,
+    sans-serif;
+  text-align: center;
+}
+
+.quantity-input:focus-visible {
+  outline: 3px solid #f0a93a;
+  outline-offset: 2px;
+}
+
+.quantity-input[aria-invalid='true'] {
+  border-color: #a4312b;
+}
+
+.quantity-input:disabled {
+  border-style: dashed;
+  background: #eef0ed;
+  color: #7b847d;
+}
+
+.quantity-error {
+  width: 9rem;
+  margin: 0.25rem 0 0;
+  color: #8d2c27;
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

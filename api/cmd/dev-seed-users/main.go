@@ -33,6 +33,14 @@ type accountSpec struct {
 	lastName     string
 	role         string
 	customerType string
+	address      *fixtureAddress
+}
+
+type fixtureAddress struct {
+	address    string
+	postalCode string
+	locality   string
+	country    string
 }
 
 type seedStatus struct {
@@ -113,10 +121,7 @@ func seed(ctx context.Context, conn *pgx.Conn, password string) ([]seedStatus, e
 	if err != nil {
 		return nil, err
 	}
-	_, individualCreated, err := ensureAccount(ctx, tx, accountSpec{
-		email: individualEmail, firstName: "Client", lastName: "Individual Dev",
-		role: "USER", customerType: "INDIVIDUAL",
-	}, password)
+	_, individualCreated, err := ensureAccount(ctx, tx, individualAccountSpec(), password)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +149,19 @@ func seed(ctx context.Context, conn *pgx.Conn, password string) ([]seedStatus, e
 	}, nil
 }
 
+func individualAccountSpec() accountSpec {
+	return accountSpec{
+		email: individualEmail, firstName: "Client", lastName: "Individual Dev",
+		role: "USER", customerType: "INDIVIDUAL",
+		address: &fixtureAddress{
+			address:    "Adresse fictive Individual 1",
+			postalCode: "0000",
+			locality:   "Localité de test",
+			country:    "Suisse",
+		},
+	}
+}
+
 func ensureAccount(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -156,11 +174,19 @@ func ensureAccount(
 		role         string
 		customerType string
 		active       bool
+		address      *string
+		postalCode   *string
+		locality     *string
+		country      *string
 	)
-	err := tx.QueryRow(ctx, `SELECT id, password_hash, role, customer_type, active
+	err := tx.QueryRow(ctx, `SELECT id, password_hash, role, customer_type, active,
+       address, postal_code, locality, country
 FROM users
 WHERE email = $1
-FOR UPDATE`, spec.email).Scan(&id, &passwordHash, &role, &customerType, &active)
+FOR UPDATE`, spec.email).Scan(
+		&id, &passwordHash, &role, &customerType, &active,
+		&address, &postalCode, &locality, &country,
+	)
 	if err == nil {
 		if role != spec.role || customerType != spec.customerType || !active {
 			return 0, false, fmt.Errorf("dev seed: existing account %s is inconsistent", spec.email)
@@ -168,6 +194,21 @@ FOR UPDATE`, spec.email).Scan(&id, &passwordHash, &role, &customerType, &active)
 		matches, err := auth.VerifyPassword(password, passwordHash)
 		if err != nil || !matches {
 			return 0, false, fmt.Errorf("dev seed: existing account %s does not match the supplied development secret", spec.email)
+		}
+		completeAddress, err := fixtureAddressNeedsCompletion(
+			spec.address,
+			[4]*string{address, postalCode, locality, country},
+		)
+		if err != nil {
+			return 0, false, fmt.Errorf("dev seed: existing account %s has an inconsistent address", spec.email)
+		}
+		if completeAddress {
+			if _, err := tx.Exec(ctx, `UPDATE users
+SET address = $1, postal_code = $2, locality = $3, country = $4
+WHERE id = $5`, spec.address.address, spec.address.postalCode, spec.address.locality,
+				spec.address.country, id); err != nil {
+				return 0, false, fmt.Errorf("dev seed: complete address for %s failed", spec.email)
+			}
 		}
 		return id, false, nil
 	}
@@ -179,15 +220,51 @@ FOR UPDATE`, spec.email).Scan(&id, &passwordHash, &role, &customerType, &active)
 	if err != nil {
 		return 0, false, fmt.Errorf("dev seed: hash password for %s failed", spec.email)
 	}
+	address, postalCode, locality, country = fixtureAddressValues(spec.address)
 	err = tx.QueryRow(ctx, `INSERT INTO users (
-    email, password_hash, first_name, last_name, customer_type, role, active
-) VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+    email, password_hash, first_name, last_name, customer_type, role, active,
+    address, postal_code, locality, country
+) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $8, $9, $10)
 RETURNING id`, spec.email, passwordHash, spec.firstName, spec.lastName,
-		spec.customerType, spec.role).Scan(&id)
+		spec.customerType, spec.role, address, postalCode, locality, country).Scan(&id)
 	if err != nil {
 		return 0, false, fmt.Errorf("dev seed: create account %s failed", spec.email)
 	}
 	return id, true, nil
+}
+
+// fixtureAddressNeedsCompletion limite l'évolution automatique au passage de
+// quatre NULL vers l'adresse exacte de la fixture. Un état partiel ou différent
+// est une incohérence : le seed ne remplace jamais une adresse existante.
+func fixtureAddressNeedsCompletion(
+	expected *fixtureAddress,
+	actual [4]*string,
+) (bool, error) {
+	if expected == nil {
+		return false, nil
+	}
+	allNil := true
+	for _, value := range actual {
+		allNil = allNil && value == nil
+	}
+	if allNil {
+		return true, nil
+	}
+
+	wanted := [4]string{expected.address, expected.postalCode, expected.locality, expected.country}
+	for index, value := range actual {
+		if value == nil || *value != wanted[index] {
+			return false, errors.New("inconsistent fixture address")
+		}
+	}
+	return false, nil
+}
+
+func fixtureAddressValues(address *fixtureAddress) (*string, *string, *string, *string) {
+	if address == nil {
+		return nil, nil, nil, nil
+	}
+	return &address.address, &address.postalCode, &address.locality, &address.country
 }
 
 func ensureCompany(ctx context.Context, tx pgx.Tx, mainAccountUserID int64) (bool, error) {

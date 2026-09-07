@@ -1,0 +1,151 @@
+import { inject, Injectable, InjectionToken } from '@angular/core';
+
+import { CartLine } from '../models/cart.models';
+import { CatalogProductUnit } from '../models/catalog.models';
+
+const CART_KEY_PREFIX = 'foodshop_cart:v1:';
+const USER_ID = /^[1-9][0-9]*$/;
+const POSITIVE_INTEGER_QUANTITY = /^[1-9][0-9]{0,8}$/;
+const PRODUCT_UNITS: ReadonlySet<string> = new Set([
+  'KG',
+  'G',
+  'L',
+  'ML',
+  'PIECE',
+  'BOUTEILLE',
+  'COLIS',
+]);
+
+export const CART_LOCAL_STORAGE = new InjectionToken<Storage | null>('CART_LOCAL_STORAGE', {
+  providedIn: 'root',
+  factory: () => {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  },
+});
+
+@Injectable({ providedIn: 'root' })
+export class CartStorage {
+  private readonly storage = inject(CART_LOCAL_STORAGE);
+
+  load(userId: string): readonly CartLine[] {
+    const key = storageKey(userId);
+    if (key === null) {
+      return Object.freeze([]);
+    }
+
+    try {
+      const serialized = this.storage?.getItem(key) ?? null;
+      if (serialized === null) {
+        return Object.freeze([]);
+      }
+
+      const lines = parseStoredCart(JSON.parse(serialized));
+      if (lines === null) {
+        this.removeSafely(key);
+        return Object.freeze([]);
+      }
+      return lines;
+    } catch {
+      this.removeSafely(key);
+      return Object.freeze([]);
+    }
+  }
+
+  save(userId: string, lines: readonly CartLine[]): void {
+    const key = storageKey(userId);
+    if (key === null) {
+      return;
+    }
+
+    try {
+      if (lines.length === 0) {
+        this.storage?.removeItem(key);
+        return;
+      }
+      this.storage?.setItem(key, JSON.stringify({ lines }));
+    } catch {
+      // Le panier mémoire reste utilisable si le stockage est indisponible ou plein.
+    }
+  }
+
+  private removeSafely(key: string): void {
+    try {
+      this.storage?.removeItem(key);
+    } catch {
+      // Une entrée corrompue peut être ignorée même si le navigateur refuse sa suppression.
+    }
+  }
+}
+
+function storageKey(userId: string): string | null {
+  return isValidCartUserId(userId) ? `${CART_KEY_PREFIX}${userId}` : null;
+}
+
+export function isValidCartUserId(userId: string): boolean {
+  return USER_ID.test(userId);
+}
+
+function parseStoredCart(value: unknown): readonly CartLine[] | null {
+  if (!isRecord(value) || !Array.isArray(value['lines'])) {
+    return null;
+  }
+
+  const lines: CartLine[] = [];
+  const productIds = new Set<string>();
+  for (const candidate of value['lines']) {
+    const line = parseStoredLine(candidate);
+    if (line === null || productIds.has(line.productId)) {
+      return null;
+    }
+    productIds.add(line.productId);
+    lines.push(line);
+  }
+  return Object.freeze(lines);
+}
+
+function parseStoredLine(value: unknown): CartLine | null {
+  if (
+    !isRecord(value) ||
+    typeof value['productId'] !== 'string' ||
+    !isValidCartUserId(value['productId']) ||
+    typeof value['reference'] !== 'string' ||
+    typeof value['name'] !== 'string' ||
+    !isProductUnit(value['unit']) ||
+    typeof value['quantity'] !== 'string' ||
+    !POSITIVE_INTEGER_QUANTITY.test(value['quantity']) ||
+    typeof value['imageUrl'] !== 'string' ||
+    !isValidCents(value['effectiveNetCents']) ||
+    !isValidCents(value['effectiveGrossCents']) ||
+    typeof value['isPromotional'] !== 'boolean'
+  ) {
+    return null;
+  }
+
+  return Object.freeze({
+    productId: value['productId'],
+    reference: value['reference'],
+    name: value['name'],
+    unit: value['unit'],
+    quantity: value['quantity'],
+    imageUrl: value['imageUrl'],
+    effectiveNetCents: value['effectiveNetCents'],
+    effectiveGrossCents: value['effectiveGrossCents'],
+    isPromotional: value['isPromotional'],
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isProductUnit(value: unknown): value is CatalogProductUnit {
+  return typeof value === 'string' && PRODUCT_UNITS.has(value);
+}
+
+function isValidCents(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}

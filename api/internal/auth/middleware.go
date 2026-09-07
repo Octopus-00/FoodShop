@@ -129,6 +129,23 @@ func RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireShopCustomer autorise uniquement les deux profils clients servis par
+// le Catalogue V1. L'authentification doit avoir placé Identity dans le contexte.
+func RequireShopCustomer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := IdentityFromContext(r.Context())
+		if !ok {
+			writeAuthorizationError(w, http.StatusInternalServerError)
+			return
+		}
+		if identity.Role != "USER" || (identity.CustomerType != "INDIVIDUAL" && identity.CustomerType != "COMPANY") {
+			writeAuthorizationError(w, http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func writeAuthorizationError(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

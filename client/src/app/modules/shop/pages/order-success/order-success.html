@@ -1,0 +1,19 @@
+<main class="confirmation" aria-labelledby="confirmation-title">
+  <section>
+    <p class="brand">FoodShop</p>
+    @if (confirmed) {
+      <h1 id="confirmation-title">Commande enregistrée</h1>
+      <p>Votre commande a bien été transmise.</p>
+      <p class="order-number">
+        Numéro de commande : <strong>{{ orderNumber }}</strong>
+      </p>
+      @if (definitiveTotal; as total) {
+        <p class="definitive-total">Total définitif TTC : <strong>{{ total }}</strong></p>
+      }
+    } @else {
+      <h1 id="confirmation-title">Confirmation indisponible</h1>
+      <p>Cette page ne correspond pas à une commande confirmée dans cette navigation.</p>
+    }
+    <a mat-flat-button routerLink="/shop">Retour au catalogue</a>
+  </section>
+</main>

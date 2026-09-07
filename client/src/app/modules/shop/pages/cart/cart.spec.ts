@@ -1,0 +1,399 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+
+import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { SessionState } from '../../../../core/session/session-state';
+import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
+import { CheckoutApiService } from '../../data-access/checkout-api.service';
+import { CheckoutResult } from '../../data-access/checkout-api.models';
+import { CatalogProduct } from '../../models/catalog.models';
+import { CartState } from '../../state/cart-state';
+import { CartPage } from './cart';
+
+describe('CartPage', () => {
+  let authSession: jasmine.SpyObj<AuthSessionCoordinator>;
+  let cart: CartState;
+  let checkoutApi: jasmine.SpyObj<CheckoutApiService>;
+  let router: Router;
+  let storage: MemoryStorage;
+
+  beforeEach(async () => {
+    authSession = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', [
+      'logout',
+    ]);
+    checkoutApi = jasmine.createSpyObj<CheckoutApiService>('CheckoutApiService', [
+      'checkout',
+      'newIdempotencyKey',
+    ]);
+    checkoutApi.newIdempotencyKey.and.returnValue('attempt-1');
+    storage = new MemoryStorage();
+    await TestBed.configureTestingModule({
+      imports: [CartPage],
+      providers: [
+        provideRouter([]),
+        { provide: AuthSessionCoordinator, useValue: authSession },
+        { provide: CheckoutApiService, useValue: checkoutApi },
+        { provide: CART_LOCAL_STORAGE, useValue: storage },
+      ],
+    }).compileComponents();
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42',
+      email: 'person@example.invalid',
+      role: 'USER',
+      customerType: 'INDIVIDUAL',
+    });
+    cart = TestBed.inject(CartState);
+    cart.attachUser('42');
+    router = TestBed.inject(Router);
+  });
+
+  it('shows the empty state and a catalogue return action', () => {
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
+    expect(linkTo(fixture.nativeElement, '/shop')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Vider le panier');
+    expect(fixture.nativeElement.textContent).not.toContain('Commander');
+  });
+
+  it('renders stored lines in order with their exact snapshot fields', () => {
+    cart.setQuantity(product('1', { promotional: true }), '2');
+    cart.setQuantity(product('2', { unit: 'PIECE' }), '5');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    const lines = [...fixture.nativeElement.querySelectorAll('.cart-line')] as HTMLElement[];
+    expect(lines.length).toBe(2);
+    expect(lines[0].textContent).toContain('Produit 1');
+    expect(lines[0].textContent).toContain('REF-1');
+    expect(lines[0].textContent).toContain('kg');
+    expect(lines[0].textContent).toContain('Promo');
+    expect(lines[0].textContent).toContain('4.86');
+    expect((lines[0].querySelector('img') as HTMLImageElement).src).toContain(
+      '/catalog/products/1/image',
+    );
+    expect((lines[0].querySelector('input') as HTMLInputElement).value).toBe('2');
+    expect(lines[1].textContent).toContain('Produit 2');
+    expect(lines[1].textContent).toContain('pièce');
+    expect(fixture.nativeElement.textContent).toContain('Total indicatif TTC');
+    expect(fixture.nativeElement.textContent).toContain('CHF 34.02');
+    const checkout = buttonWithText(fixture.nativeElement, 'Commander');
+    expect(checkout.disabled).toBeFalse();
+    expect(checkout.getAttribute('aria-describedby')).toBe('checkout-preparation');
+  });
+
+  it('updates a quantity through the shared QuantityInput and persists it', () => {
+    cart.setQuantity(product('1'), '2');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+
+    input.value = '5';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')?.quantity).toBe('5');
+    expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].quantity).toBe('5');
+    expect(fixture.nativeElement.textContent).toContain('CHF 24.30');
+  });
+
+  it('rejects a decimal quantity without changing state or persistence', () => {
+    cart.setQuantity(product('1'), '2');
+    const before = storage.getItem('foodshop_cart:v1:42');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+
+    input.value = '3.5';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(storage.getItem('foodshop_cart:v1:42')).toBe(before);
+    expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
+  });
+
+  it('removes one line and updates persistent state', () => {
+    cart.setQuantity(product('1'), '1');
+    cart.setQuantity(product('2'), '2');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    const remove = fixture.nativeElement.querySelector(
+      '[aria-label="Supprimer Produit 1 du panier"]',
+    ) as HTMLButtonElement;
+    remove.click();
+    fixture.detectChanges();
+
+    expect(cart.lineCount()).toBe(1);
+    expect(cart.lineFor('1')).toBeNull();
+    expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].productId).toBe(
+      '2',
+    );
+    expect(fixture.nativeElement.textContent).toContain('CHF 9.72');
+  });
+
+  it('clears memory and removes the current user storage key', () => {
+    cart.setQuantity(product('1'), '1');
+    cart.setQuantity(product('2'), '2');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Vider le panier').click();
+    fixture.detectChanges();
+
+    expect(cart.isEmpty()).toBeTrue();
+    expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
+  });
+
+  it('submits only product identifiers and exact quantity strings, then clears and confirms', async () => {
+    cart.setQuantity(product('9007199254740993'), '25');
+    checkoutApi.checkout.and.returnValue(of(checkoutResult()));
+    spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+    await fixture.whenStable();
+
+    expect(checkoutApi.checkout).toHaveBeenCalledWith(
+      {
+        company_id: null,
+        items: [{ product_id: '9007199254740993', quantity: '25' }],
+      },
+      'attempt-1',
+    );
+    expect(cart.isEmpty()).toBeTrue();
+    expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(['/shop/order-success', 'FS-20260907-ABC'], {
+      state: {
+        confirmedOrderNumber: 'FS-20260907-ABC',
+        totalTtcCents: '4860',
+      },
+    });
+  });
+
+  it('blocks repeated submission and all cart mutations while the request is pending', () => {
+    const response = new Subject<CheckoutResult>();
+    cart.setQuantity(product('1'), '2');
+    checkoutApi.checkout.and.returnValue(response);
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    const checkout = buttonWithText(fixture.nativeElement, 'Commander');
+    checkout.click();
+    fixture.detectChanges();
+    checkout.click();
+
+    expect(checkoutApi.checkout).toHaveBeenCalledTimes(1);
+    expect(buttonWithText(fixture.nativeElement, 'Commande en cours…').disabled).toBeTrue();
+    expect(buttonWithText(fixture.nativeElement, 'Vider le panier').disabled).toBeTrue();
+    expect(buttonWithText(fixture.nativeElement, 'Supprimer').disabled).toBeTrue();
+    expect((fixture.nativeElement.querySelector('input') as HTMLInputElement).disabled).toBeTrue();
+    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter').disabled).toBeTrue();
+    expect(linkTo(fixture.nativeElement, '/shop')).toBeUndefined();
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+  });
+
+  it('does not call Checkout for an empty cart, including a programmatic call', () => {
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    fixture.componentInstance.checkout();
+    expect(checkoutApi.checkout).not.toHaveBeenCalled();
+  });
+
+  for (const test of [
+    { status: 400, code: 'invalid_request', message: 'donnée invalide' },
+    { status: 401, code: 'unauthorized', message: 'session a expiré' },
+    { status: 403, code: 'csrf_invalid', message: 'vérification de sécurité' },
+    { status: 403, code: 'forbidden', message: 'pas autorisé' },
+    { status: 404, code: 'not_found', message: 'plus disponible' },
+    { status: 409, code: 'conflict', message: 'catalogue ou le stock' },
+    { status: 422, code: 'unprocessable_order', message: 'montant minimum' },
+    { status: 500, code: 'internal_error', message: 'Impossible d’enregistrer' },
+    { status: 0, code: '', message: 'Impossible d’enregistrer' },
+  ]) {
+    it(`preserves the cart and maps HTTP ${test.status}/${test.code || 'network'}`, () => {
+      cart.setQuantity(product('1'), '2');
+      checkoutApi.checkout.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: test.status,
+              error: test.code === '' ? undefined : { error: { code: test.code } },
+            }),
+        ),
+      );
+      const fixture = TestBed.createComponent(CartPage);
+      fixture.detectChanges();
+
+      buttonWithText(fixture.nativeElement, 'Commander').click();
+      fixture.detectChanges();
+
+      expect(cart.lineFor('1')?.quantity).toBe('2');
+      expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+      expect(fixture.nativeElement.textContent).toContain(test.message);
+      if (test.code !== '') {
+        expect(fixture.nativeElement.textContent).not.toContain(test.code);
+      }
+    });
+  }
+
+  it('reuses the same key for a retry of an unchanged request', () => {
+    cart.setQuantity(product('1'), '2');
+    checkoutApi.checkout.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 0 })),
+      of(checkoutResult()),
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    expect(checkoutApi.newIdempotencyKey).toHaveBeenCalledTimes(1);
+    expect(checkoutApi.checkout.calls.allArgs().map((args) => args[1])).toEqual([
+      'attempt-1',
+      'attempt-1',
+    ]);
+  });
+
+  it('creates a new key if the cart changes after a failed attempt', () => {
+    checkoutApi.newIdempotencyKey.and.returnValues('attempt-1', 'attempt-2');
+    checkoutApi.checkout.and.returnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    cart.setQuantity(product('1'), '2');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    cart.setExistingQuantity('1', '3');
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    expect(checkoutApi.checkout.calls.allArgs().map((args) => args[1])).toEqual([
+      'attempt-1',
+      'attempt-2',
+    ]);
+  });
+
+  it('keeps the cart empty when the same user attaches again after a successful checkout', () => {
+    cart.setQuantity(product('1'), '2');
+    checkoutApi.checkout.and.returnValue(of(checkoutResult()));
+    spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    cart.detachUser();
+    cart.attachUser('42');
+    expect(cart.isEmpty()).toBeTrue();
+    expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
+  });
+
+  it('detaches after successful logout while preserving persistent lines', async () => {
+    cart.setQuantity(product('1'), '3');
+    authSession.logout.and.returnValue(of(undefined));
+    spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    await fixture.whenStable();
+
+    expect(cart.isEmpty()).toBeTrue();
+    expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+  });
+
+  it('keeps the visible and persistent cart when logout fails', () => {
+    cart.setQuantity(product('1'), '3');
+    authSession.logout.and.returnValue(throwError(() => new Error('server unavailable')));
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    fixture.detectChanges();
+
+    expect(cart.lineCount()).toBe(1);
+    expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Impossible de vous déconnecter');
+  });
+});
+
+function product(
+  id: string,
+  options: { unit?: CatalogProduct['unit']; promotional?: boolean } = {},
+): CatalogProduct {
+  return {
+    id,
+    reference: `REF-${id}`,
+    name: `Produit ${id}`,
+    detail: null,
+    categoryId: '10',
+    subcategoryId: '11',
+    price: {
+      normalNetCents: 500,
+      effectiveNetCents: 450,
+      normalGrossCents: 540,
+      effectiveGrossCents: 486,
+      vatRate: '8.10',
+      isPromotional: options.promotional ?? false,
+    },
+    unit: options.unit ?? 'KG',
+    unitQuantity: null,
+    unitContentValue: null,
+    unitContentUnit: null,
+    weightKg: null,
+    origin: null,
+    available: true,
+    imageUrl: `/catalog/products/${id}/image`,
+  };
+}
+
+function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
+  return [...root.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes(text),
+  ) as HTMLButtonElement;
+}
+
+function checkoutResult(): CheckoutResult {
+  return {
+    orderId: '9007199254740993',
+    orderNumber: 'FS-20260907-ABC',
+    status: 'PENDING',
+    paymentStatus: 'PENDING',
+    totalTtcCents: '4860',
+  };
+}
+
+function linkTo(root: HTMLElement, path: string): HTMLAnchorElement | undefined {
+  return [...root.querySelectorAll('a')].find((link) => link.getAttribute('href') === path);
+}
+
+class MemoryStorage implements Storage {
+  private readonly values = new Map<string, string>();
+  get length(): number {
+    return this.values.size;
+  }
+  clear(): void {
+    this.values.clear();
+  }
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+  key(index: number): string | null {
+    return [...this.values.keys()][index] ?? null;
+  }
+  removeItem(key: string): void {
+    this.values.delete(key);
+  }
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+}

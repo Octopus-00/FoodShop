@@ -66,30 +66,12 @@ func PriceCheckout(
 		if !product.Active {
 			return PricedCheckout{}, ErrProductInactive
 		}
-		if err := ValidateQuantityForUnit(requested.Quantity, product.Unit); err != nil {
-			return PricedCheckout{}, err
-		}
-		effective := promotions.EffectivePrice(int32(product.NormalPrice), product.Active, product.Promotion, logicalNow)
-		unitPrice, err := NewUnitPriceCents(effective.PriceCents)
+		item, err := priceLockedProduct(product, requested.Quantity, logicalNow)
 		if err != nil {
 			return PricedCheckout{}, err
 		}
-		lineExact, err := ExactLineAmount(requested.Quantity, unitPrice)
-		if err != nil {
-			return PricedCheckout{}, err
-		}
-		lineTotal, err := RoundToCents(lineExact)
-		if err != nil {
-			return PricedCheckout{}, err
-		}
-		items[index] = PricedCheckoutItem{
-			ProductID: product.ID, ProductReference: product.Reference,
-			ProductName: product.Name, ProductDetail: copyOptionalString(product.Detail),
-			ProductOrigin: copyOptionalString(product.Origin), ProductUnit: product.Unit,
-			Quantity: requested.Quantity, UnitPrice: unitPrice, VATRate: product.VATRate,
-			LineHTExact: lineExact, LineTotal: lineTotal,
-		}
-		pricedLines[index] = PricedLine{Quantity: requested.Quantity, UnitPrice: unitPrice, VATRate: product.VATRate}
+		items[index] = item
+		pricedLines[index] = pricedLineFromCheckoutItem(item)
 	}
 
 	stocks, err := store.LockStocks(ctx, productIDs)
@@ -113,6 +95,40 @@ func PriceCheckout(
 		return PricedCheckout{}, ErrMinimumOrderAmount
 	}
 	return PricedCheckout{Customer: customer, Items: items, Totals: totals}, nil
+}
+
+// priceLockedProduct est l'unique primitive de valorisation d'une ligne. Le
+// Checkout, l'édition Admin et la validation finale partagent ainsi exactement
+// le même choix de promotion, la même validation de quantité et les mêmes
+// règles d'arrondi.
+func priceLockedProduct(product LockedProduct, quantity Quantity, logicalNow time.Time) (PricedCheckoutItem, error) {
+	if err := ValidateQuantityForUnit(quantity, product.Unit); err != nil {
+		return PricedCheckoutItem{}, err
+	}
+	effective := promotions.EffectivePrice(int32(product.NormalPrice), product.Active, product.Promotion, logicalNow)
+	unitPrice, err := NewUnitPriceCents(effective.PriceCents)
+	if err != nil {
+		return PricedCheckoutItem{}, err
+	}
+	lineExact, err := ExactLineAmount(quantity, unitPrice)
+	if err != nil {
+		return PricedCheckoutItem{}, err
+	}
+	lineTotal, err := RoundToCents(lineExact)
+	if err != nil {
+		return PricedCheckoutItem{}, err
+	}
+	return PricedCheckoutItem{
+		ProductID: product.ID, ProductReference: product.Reference,
+		ProductName: product.Name, ProductDetail: copyOptionalString(product.Detail),
+		ProductOrigin: copyOptionalString(product.Origin), ProductUnit: product.Unit,
+		Quantity: quantity, UnitPrice: unitPrice, VATRate: product.VATRate,
+		LineHTExact: lineExact, LineTotal: lineTotal,
+	}, nil
+}
+
+func pricedLineFromCheckoutItem(item PricedCheckoutItem) PricedLine {
+	return PricedLine{Quantity: item.Quantity, UnitPrice: item.UnitPrice, VATRate: item.VATRate}
 }
 
 func checkoutProductIDs(items []ParsedCheckoutItem) []int64 {

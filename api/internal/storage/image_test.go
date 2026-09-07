@@ -3,12 +3,38 @@ package storage
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestValidateImageAcceptsPNGAndJPEGAndRejectsInvalidContent(t *testing.T) {
+	imageValue := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	imageValue.Set(0, 0, color.White)
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, imageValue); err != nil {
+		t.Fatal(err)
+	}
+	if extension, err := ValidateImage(pngData.Bytes()); err != nil || extension != ".png" {
+		t.Fatalf("PNG refusé: %q %v", extension, err)
+	}
+	var jpegData bytes.Buffer
+	if err := jpeg.Encode(&jpegData, imageValue, nil); err != nil {
+		t.Fatal(err)
+	}
+	if extension, err := ValidateImage(jpegData.Bytes()); err != nil || extension != ".jpg" {
+		t.Fatalf("JPEG refusé: %q %v", extension, err)
+	}
+	if _, err := ValidateImage([]byte("not an image")); err == nil {
+		t.Fatal("contenu arbitraire accepté")
+	}
+}
 
 func TestLocalImageStoreSaveAndRemove(t *testing.T) {
 	root := t.TempDir()
@@ -124,5 +150,21 @@ func TestNewLocalImageStoreValidation(t *testing.T) {
 	}
 	if _, err := NewLocalImageStore(file); err == nil {
 		t.Fatal("fichier accepté comme racine")
+	}
+}
+
+func TestLocalImageStoreSaveAssetUsesControlledNamespace(t *testing.T) {
+	store, err := NewLocalImageStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := store.SaveAsset(context.Background(), "seller", ".png", strings.NewReader("validated"))
+	if err != nil || !strings.HasPrefix(key, "seller/") || !strings.HasSuffix(key, ".png") {
+		t.Fatalf("clé asset incorrecte: %q %v", key, err)
+	}
+	for _, namespace := range []string{"", "../seller", "seller/logo", `seller\logo`} {
+		if _, err := store.SaveAsset(context.Background(), namespace, ".png", strings.NewReader("x")); err == nil {
+			t.Fatalf("namespace dangereux accepté: %q", namespace)
+		}
 	}
 }

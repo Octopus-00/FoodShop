@@ -1,0 +1,126 @@
+package invoices
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Reader struct{ db Executor }
+
+func NewReader(db Executor) *Reader { return &Reader{db: db} }
+
+func (reader *Reader) GetByOrderID(ctx context.Context, orderID int64) (Invoice, error) {
+	var result Invoice
+	var id, storedOrderID int64
+	var logoHash []byte
+	var pdfPath, pdfTemplateVersion *string
+	var pdfHash []byte
+	err := reader.db.QueryRow(ctx, `SELECT i.id,i.order_id,i.invoice_number,o.order_number,i.invoice_date,i.created_at,
+i.seller_legal_name,i.seller_address,i.seller_postal_code,i.seller_locality,i.seller_country,i.seller_uid,
+i.seller_vat_number,i.seller_email,i.seller_phone,i.seller_logo_path,i.seller_logo_sha256,
+i.customer_number,i.customer_name,i.customer_email,i.customer_phone,i.billing_address,i.billing_postal_code,
+i.billing_locality,i.billing_country,o.payment_mode::text,o.payment_status::text,i.total_ht_cents::text,
+i.total_vat_cents::text,i.total_ttc_cents::text,i.locked,i.pdf_path,i.pdf_sha256,i.pdf_template_version
+FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.order_id=$1`, orderID).Scan(&id, &storedOrderID,
+		&result.InvoiceNumber, &result.OrderNumber, &result.InvoiceDate, &result.CreatedAt, &result.Seller.LegalName,
+		&result.Seller.Address, &result.Seller.PostalCode, &result.Seller.Locality, &result.Seller.Country,
+		&result.Seller.UID, &result.Seller.VATNumber, &result.Seller.Email, &result.Seller.Phone,
+		&result.Seller.LogoPath, &logoHash, &result.CustomerNumber, &result.CustomerName, &result.CustomerEmail,
+		&result.CustomerPhone, &result.BillingAddress, &result.BillingPostalCode, &result.BillingLocality,
+		&result.BillingCountry, &result.PaymentMode, &result.PaymentStatus, &result.TotalHTCents,
+		&result.TotalVATCents, &result.TotalTTCCents, &result.Locked, &pdfPath, &pdfHash, &pdfTemplateVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Invoice{}, ErrNotFound
+	}
+	if err != nil {
+		return Invoice{}, fmt.Errorf("read invoice: %w", err)
+	}
+	result.ID, result.OrderID = strconv.FormatInt(id, 10), strconv.FormatInt(storedOrderID, 10)
+	if logoHash != nil {
+		if len(logoHash) != 32 {
+			return Invoice{}, errors.New("invalid invoice logo hash")
+		}
+		var value [32]byte
+		copy(value[:], logoHash)
+		result.Seller.LogoSHA256 = &value
+	}
+	if err = mapPDFArtifact(&result, pdfPath, pdfHash, pdfTemplateVersion); err != nil {
+		return Invoice{}, err
+	}
+	if result.Items, err = reader.items(ctx, id); err != nil {
+		return Invoice{}, err
+	}
+	if result.VAT, err = reader.vat(ctx, id); err != nil {
+		return Invoice{}, err
+	}
+	return result, nil
+}
+
+func mapPDFArtifact(invoice *Invoice, path *string, hash []byte, templateVersion *string) error {
+	if path == nil && hash == nil && templateVersion == nil {
+		invoice.PDF = nil
+		return nil
+	}
+	if path == nil || len(hash) != 32 || templateVersion == nil || strings.TrimSpace(*path) != *path ||
+		strings.TrimSpace(*templateVersion) != *templateVersion || *path == "" || *templateVersion == "" {
+		return errors.New("invalid invoice PDF artifact")
+	}
+	artifact := PDFArtifact{Path: *path, TemplateVersion: *templateVersion}
+	copy(artifact.SHA256[:], hash)
+	invoice.PDF = &artifact
+	return nil
+}
+
+func (reader *Reader) items(ctx context.Context, invoiceID int64) ([]Item, error) {
+	rows, err := reader.db.Query(ctx, `SELECT id,product_id,product_reference,product_name,product_detail,origin,
+product_unit::text,quantity::text,unit_price_cents::text,vat_rate::text,line_ht_exact_cents::text,
+total_ht_cents::text,total_vat_cents::text,total_ttc_cents::text
+FROM invoice_items WHERE invoice_id=$1 ORDER BY id`, invoiceID)
+	if err != nil {
+		return nil, fmt.Errorf("read invoice items: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Item, 0)
+	for rows.Next() {
+		var item Item
+		var id int64
+		var productID *int64
+		if err = rows.Scan(&id, &productID, &item.ProductReference, &item.ProductName, &item.ProductDetail,
+			&item.ProductOrigin, &item.ProductUnit, &item.Quantity, &item.UnitPriceCents, &item.VATRate,
+			&item.LineHTExactCents, &item.TotalHTCents, &item.TotalVATCents, &item.TotalTTCCents); err != nil {
+			return nil, fmt.Errorf("scan invoice item: %w", err)
+		}
+		item.ID = strconv.FormatInt(id, 10)
+		if productID != nil {
+			item.ProductID = strconv.FormatInt(*productID, 10)
+		}
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate invoice items: %w", err)
+	}
+	return items, nil
+}
+
+func (reader *Reader) vat(ctx context.Context, invoiceID int64) ([]VATSummary, error) {
+	rows, err := reader.db.Query(ctx, `SELECT vat_rate::text,taxable_base_exact_cents::text,
+taxable_base_cents::text,vat_amount_cents::text FROM invoice_vat_summaries WHERE invoice_id=$1 ORDER BY vat_rate`, invoiceID)
+	if err != nil {
+		return nil, fmt.Errorf("read invoice vat: %w", err)
+	}
+	defer rows.Close()
+	result := make([]VATSummary, 0)
+	for rows.Next() {
+		var group VATSummary
+		if err = rows.Scan(&group.Rate, &group.TaxableBaseExactCents, &group.TaxableBaseCents, &group.VATCents); err != nil {
+			return nil, fmt.Errorf("scan invoice vat: %w", err)
+		}
+		result = append(result, group)
+	}
+	return result, rows.Err()
+}

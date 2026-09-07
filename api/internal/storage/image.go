@@ -2,15 +2,26 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+)
+
+const (
+	MaxImageBytes  = 5 * 1024 * 1024
+	MaxImageWidth  = 4096
+	MaxImageHeight = 4096
+	MaxImagePixels = 16_000_000
 )
 
 // ImageStore sépare l'orchestration métier du filesystem concret.
@@ -30,6 +41,27 @@ type ReadSeekCloser interface {
 type OpenedImage struct {
 	Content ReadSeekCloser
 	Size    int64
+}
+
+// ValidateImage décode réellement PNG/JPEG et borne dimensions et pixels. Le
+// nom et le type MIME envoyés par le navigateur ne participent pas à la décision.
+func ValidateImage(data []byte) (string, error) {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") {
+		return "", errors.New("image must be a valid JPEG or PNG")
+	}
+	if config.Width <= 0 || config.Height <= 0 || config.Width > MaxImageWidth ||
+		config.Height > MaxImageHeight || config.Width > MaxImagePixels/config.Height {
+		return "", errors.New("image dimensions exceed limits")
+	}
+	_, decodedFormat, err := image.Decode(bytes.NewReader(data))
+	if err != nil || decodedFormat != format {
+		return "", errors.New("image must be a complete JPEG or PNG")
+	}
+	if format == "jpeg" {
+		return ".jpg", nil
+	}
+	return ".png", nil
 }
 
 // LocalImageStore résout uniquement des clés portables sous une racine privée.
@@ -62,6 +94,19 @@ func (s *LocalImageStore) Save(ctx context.Context, productID int64, extension s
 	if productID <= 0 || source == nil {
 		return "", errors.New("invalid image save input")
 	}
+	return s.saveAsset(ctx, fmt.Sprintf("products/%d", productID), extension, source)
+}
+
+// SaveAsset partage l'écriture atomique avec les logos vendeur. Namespace est
+// un segment contrôlé par le serveur, jamais un nom de fichier fourni par HTTP.
+func (s *LocalImageStore) SaveAsset(ctx context.Context, namespace, extension string, source io.Reader) (string, error) {
+	if namespace == "" || strings.ContainsAny(namespace, `/\\:`) || namespace == "." || namespace == ".." || source == nil {
+		return "", errors.New("invalid image asset input")
+	}
+	return s.saveAsset(ctx, namespace, extension, source)
+}
+
+func (s *LocalImageStore) saveAsset(ctx context.Context, directoryKey, extension string, source io.Reader) (string, error) {
 	if extension != ".jpg" && extension != ".png" {
 		return "", errors.New("unsupported image extension")
 	}
@@ -69,7 +114,7 @@ func (s *LocalImageStore) Save(ctx context.Context, productID int64, extension s
 	if _, err := rand.Read(random); err != nil {
 		return "", errors.New("generate image key")
 	}
-	key := fmt.Sprintf("products/%d/%s%s", productID, hex.EncodeToString(random), extension)
+	key := fmt.Sprintf("%s/%s%s", directoryKey, hex.EncodeToString(random), extension)
 	destination, err := s.resolve(key)
 	if err != nil {
 		return "", err

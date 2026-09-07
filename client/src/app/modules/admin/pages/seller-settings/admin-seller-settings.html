@@ -1,0 +1,34 @@
+<section class="seller-settings" aria-labelledby="seller-title">
+  <header><p class="eyebrow">ADMINISTRATION</p><h1 id="seller-title">Paramètres entreprise</h1><p>Identité vendeur utilisée pour les futures factures.</p></header>
+  @if (loading()) { <p role="status">Chargement…</p> }
+  @else if (settings()) {
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="fields">
+        <label>Raison sociale<input #field formControlName="legalName" [attr.aria-invalid]="form.controls.legalName.invalid" required></label>
+        <label>Adresse<input #field formControlName="address" [attr.aria-invalid]="form.controls.address.invalid" required></label>
+        <label>Code postal<input #field formControlName="postalCode" [attr.aria-invalid]="form.controls.postalCode.invalid" required></label>
+        <label>Localité<input #field formControlName="locality" [attr.aria-invalid]="form.controls.locality.invalid" required></label>
+        <label>Pays<input #field formControlName="country" [attr.aria-invalid]="form.controls.country.invalid" required></label>
+        <label>IDE <span>(optionnel)</span><input #field formControlName="uid" [attr.aria-invalid]="form.controls.uid.invalid"></label>
+        <label>N° TVA <span>(optionnel)</span><input #field formControlName="vatNumber" [attr.aria-invalid]="form.controls.vatNumber.invalid"></label>
+        <label>Email<input #field type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.invalid" required></label>
+        <label>Téléphone<input #field type="tel" formControlName="phone" [attr.aria-invalid]="form.controls.phone.invalid" required></label>
+      </div>
+      @if (message()) { <p role="status" class="success">{{message()}}</p> }
+      @if (error()) { <p role="alert" class="error">{{error()}}</p> }
+      <button mat-flat-button type="submit" [disabled]="saving()||logoBusy()">{{saving()?'ENREGISTREMENT…':'Enregistrer'}}</button>
+    </form>
+    <section class="logo" aria-labelledby="logo-title">
+      <h2 id="logo-title">Logo de l’entreprise</h2>
+      @if (previewURL(); as url) { <img [src]="url" alt="Logo de l’entreprise"> }
+      @else { <div class="placeholder" aria-hidden="true">FS</div><p>Aucun logo personnalisé</p> }
+      <label for="seller-logo">Choisir un logo PNG ou JPEG (5 Mio maximum)</label>
+      <input #fileInput id="seller-logo" type="file" accept="image/png,image/jpeg" [disabled]="logoBusy()||saving()" (change)="selectLogo($event)">
+      @if (selectedLogo()) { <p>{{selectedLogo()?.name}}</p> }
+      @if (logoMessage()) { <p role="status" class="success">{{logoMessage()}}</p> }
+      @if (logoError()) { <p role="alert" class="error">{{logoError()}}</p> }
+      <div class="actions"><button mat-flat-button type="button" [disabled]="!selectedLogo()||logoBusy()||saving()" (click)="uploadLogo()">{{logoBusy()?'EN COURS…':settings()?.hasLogo?'Remplacer le logo':'Importer le logo'}}</button>
+      @if (settings()?.hasLogo) { <button mat-stroked-button type="button" [disabled]="logoBusy()||saving()" (click)="deleteLogo()">Supprimer le logo</button> }</div>
+    </section>
+  }
+</section>

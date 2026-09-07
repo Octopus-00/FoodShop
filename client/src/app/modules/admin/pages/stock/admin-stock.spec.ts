@@ -1,0 +1,285 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+
+import { AdminStockApiService } from '../../data-access/admin-stock-api.service';
+import { AdminStockPage } from '../../data-access/admin-stock-api.models';
+import { AdminStockPageComponent } from './admin-stock';
+
+describe('AdminStockPageComponent', () => {
+  let api: jasmine.SpyObj<AdminStockApiService>;
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+
+  beforeEach(async () => {
+    api = jasmine.createSpyObj<AdminStockApiService>('AdminStockApiService', [
+      'list',
+      'adjustStock',
+    ]);
+    params = new BehaviorSubject(convertToParamMap({}));
+    await TestBed.configureTestingModule({
+      imports: [AdminStockPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AdminStockApiService, useValue: api },
+        { provide: ActivatedRoute, useValue: { queryParamMap: params, snapshot: {} } },
+      ],
+    }).compileComponents();
+  });
+
+  it('shows loading then exact normal, zero-critical, and missing stock states', () => {
+    const pending = new Subject<AdminStockPage>();
+    api.list.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Chargement du stock');
+
+    pending.next(page());
+    pending.complete();
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    for (const value of [
+      'REF-NORMAL',
+      '12.5 kg',
+      'Normal',
+      'REF-ZERO',
+      '0 pièce',
+      'Critique',
+      'REF-ABSENT',
+      'Non renseigné',
+      'Stock non renseigné',
+    ]) {
+      expect(text).toContain(value);
+    }
+    expect(fixture.nativeElement.querySelector('input[type="number"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/stock/movements"]')).not.toBeNull();
+  });
+
+  it('synchronizes critical and debounced search filters through query parameters', fakeAsync(() => {
+    api.list.and.returnValue(of(page()));
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+
+    fixture.componentInstance.selectCritical(true);
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      jasmine.objectContaining({ queryParams: { page: null, critical: 'true', q: null } }),
+    );
+    navigate.calls.reset();
+    fixture.componentInstance.search.setValue('huile_100%');
+    tick(249);
+    expect(navigate).not.toHaveBeenCalled();
+    tick(1);
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      jasmine.objectContaining({ queryParams: { page: null, critical: null, q: 'huile_100%' } }),
+    );
+  }));
+
+  it('uses exact decimal total pagination and loads URL filters', () => {
+    params.next(convertToParamMap({ page: '2', critical: 'true', q: 'farine' }));
+    api.list.and.returnValue(of({ ...page(), page: 2, limit: 40, total: '9007199254740993' }));
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    expect(api.list).toHaveBeenCalledOnceWith({
+      page: 2,
+      limit: 40,
+      search: 'farine',
+      criticalOnly: true,
+    });
+    expect(fixture.componentInstance.hasNext()).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('9007199254740993 produits critiques');
+  });
+
+  it('shows a controlled error and retries', () => {
+    api.list.and.returnValues(
+      throwError(() => new Error('SENSITIVE')),
+      of(page()),
+    );
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Impossible de charger le stock.');
+    expect(fixture.nativeElement.textContent).not.toContain('SENSITIVE');
+    fixture.componentInstance.retry();
+    fixture.detectChanges();
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).toContain('REF-NORMAL');
+  });
+
+  it('shows the critical empty state from an empty API array', () => {
+    params.next(convertToParamMap({ critical: 'true' }));
+    api.list.and.returnValue(of({ items: [], page: 1, limit: 40, total: '0' }));
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Aucun produit en stock critique.');
+  });
+
+  it('opens the accessible dialog, validates decimals, and prevents a double submit', () => {
+    api.list.and.returnValue(of(page()));
+    const pending = new Subject<{
+      productId: string;
+      quantity: string;
+      minimumStock: string;
+      critical: boolean;
+    }>();
+    api.adjustStock.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.openAdjustment(page().items[0]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('12.5 kg');
+    fixture.componentInstance.adjustment.setValue('2.500');
+    fixture.componentInstance.reason.setValue('Inventaire');
+    expect(fixture.componentInstance.validAdjustment()).toBeTrue();
+    fixture.componentInstance.submitAdjustment();
+    fixture.componentInstance.submitAdjustment();
+    expect(api.adjustStock).toHaveBeenCalledOnceWith('1', '2.500', '12.500', 'Inventaire');
+    pending.next({ productId: '1', quantity: '2.500', minimumStock: '2.000', critical: false });
+    pending.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Stock mis à jour.');
+  });
+
+  it('supports missing stock and reloads after an optimistic conflict', () => {
+    api.list.and.returnValue(of(page()));
+    api.adjustStock.and.returnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.openAdjustment(page().items[2]);
+    fixture.componentInstance.adjustment.setValue('2');
+    fixture.componentInstance.reason.setValue('Initialisation');
+    fixture.componentInstance.submitAdjustment();
+    fixture.detectChanges();
+    expect(api.adjustStock).toHaveBeenCalledOnceWith('3', '2', null, 'Initialisation');
+    expect(fixture.nativeElement.textContent).toContain('Le stock a été modifié entre-temps.');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('traps focus and restores it after Escape or a successful adjustment', fakeAsync(() => {
+    api.list.and.returnValue(of(page()));
+    const pending = new Subject<{
+      productId: string;
+      quantity: string;
+      minimumStock: string;
+      critical: boolean;
+    }>();
+    api.adjustStock.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('tbody button') as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    fixture.detectChanges();
+    tick();
+    const quantity = fixture.nativeElement.querySelector('#adjust-quantity') as HTMLInputElement;
+    expect(document.activeElement).toBe(quantity);
+    const anchors = fixture.nativeElement.querySelectorAll(
+      '.cdk-focus-trap-anchor',
+    ) as NodeListOf<HTMLElement>;
+    anchors[1].focus();
+    tick();
+    expect(document.activeElement).toBe(quantity);
+    anchors[0].focus();
+    tick();
+    expect((document.activeElement as HTMLElement).textContent).toContain('Annuler');
+    quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    tick();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.click();
+    fixture.detectChanges();
+    tick();
+    fixture.componentInstance.adjustment.setValue('2.500');
+    fixture.componentInstance.reason.setValue('Inventaire');
+    fixture.componentInstance.submitAdjustment();
+    quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    pending.next({ productId: '1', quantity: '2.500', minimumStock: '2.000', critical: false });
+    pending.complete();
+    fixture.detectChanges();
+    tick();
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.click();
+    fixture.detectChanges();
+    tick();
+    const cancel = [...fixture.nativeElement.querySelectorAll('[role="dialog"] button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Annuler'),
+    ) as HTMLButtonElement;
+    cancel.click();
+    fixture.detectChanges();
+    tick();
+    expect(document.activeElement).toBe(trigger);
+  }));
+
+  it('keeps focus in the stock dialog after a server error and uses a fallback when needed', fakeAsync(() => {
+    api.list.and.returnValue(of(page()));
+    api.adjustStock.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('tbody button') as HTMLButtonElement;
+    trigger.click();
+    fixture.detectChanges();
+    tick();
+    fixture.componentInstance.adjustment.setValue('2.500');
+    fixture.componentInstance.reason.setValue('Inventaire');
+    fixture.componentInstance.submitAdjustment();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(
+      (fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement).contains(
+        document.activeElement,
+      ),
+    ).toBeTrue();
+    trigger.remove();
+    fixture.componentInstance.closeAdjustment();
+    fixture.detectChanges();
+    tick();
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('#stock-page-title'));
+  }));
+});
+
+function page(): AdminStockPage {
+  return {
+    page: 1,
+    limit: 40,
+    total: '3',
+    items: [
+      {
+        productId: '1',
+        reference: 'REF-NORMAL',
+        name: 'Normal',
+        unit: 'KG',
+        quantity: '12.500',
+        minimumStock: '2.000',
+        critical: false,
+      },
+      {
+        productId: '2',
+        reference: 'REF-ZERO',
+        name: 'Zéro',
+        unit: 'PIECE',
+        quantity: '0.000',
+        minimumStock: '0.000',
+        critical: true,
+      },
+      {
+        productId: '3',
+        reference: 'REF-ABSENT',
+        name: 'Absent',
+        unit: 'L',
+        quantity: null,
+        minimumStock: '1.000',
+        critical: true,
+      },
+    ],
+  };
+}

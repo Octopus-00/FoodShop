@@ -1,0 +1,49 @@
+package stock
+
+import (
+	"context"
+	"testing"
+)
+
+type adjustmentRepositoryFunc func(context.Context, AdjustmentCommand) (Item, error)
+
+func (function adjustmentRepositoryFunc) Adjust(ctx context.Context, command AdjustmentCommand) (Item, error) {
+	return function(ctx, command)
+}
+
+func TestServiceParsesExactAdjustment(t *testing.T) {
+	expected := "10"
+	service := NewService(adjustmentRepositoryFunc(func(_ context.Context, command AdjustmentCommand) (Item, error) {
+		if command.AdminUserID != 7 || command.ProductID != 9 || command.Quantity.PostgreSQLString() != "2.500" || command.ExpectedQuantity == nil || command.ExpectedQuantity.PostgreSQLString() != "10.000" || command.Reason != "Inventaire" {
+			t.Fatalf("command=%+v", command)
+		}
+		return Item{ProductID: 9}, nil
+	}))
+	if _, err := service.AdjustStock(context.Background(), 7, 9, "2.500", &expected, "Inventaire"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServiceRejectsInvalidReason(t *testing.T) {
+	service := NewService(adjustmentRepositoryFunc(func(context.Context, AdjustmentCommand) (Item, error) {
+		t.Fatal("repository called")
+		return Item{}, nil
+	}))
+	for _, reason := range []string{"", " espaces ", string(make([]rune, 256))} {
+		if _, err := service.AdjustStock(context.Background(), 1, 1, "1", nil, reason); err == nil {
+			t.Fatalf("accepted reason length=%d", len(reason))
+		}
+	}
+}
+
+func TestServiceRejectsInvalidAdjustmentBeforeRepository(t *testing.T) {
+	service := NewService(adjustmentRepositoryFunc(func(context.Context, AdjustmentCommand) (Item, error) {
+		t.Fatal("repository called")
+		return Item{}, nil
+	}))
+	for _, input := range []string{"-1", "1.2345", "1e2", "1,5", "1000000000"} {
+		if _, err := service.AdjustStock(context.Background(), 1, 1, input, nil, "Inventaire"); err == nil {
+			t.Fatalf("accepted %q", input)
+		}
+	}
+}

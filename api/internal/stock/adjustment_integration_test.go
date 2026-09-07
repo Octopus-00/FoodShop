@@ -1,0 +1,139 @@
+package stock
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+	"testing"
+
+	"foodshop/api/internal/config"
+	"foodshop/api/internal/database"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
+)
+
+func TestAdjustmentPostgreSQLAtomicityAndConcurrency(t *testing.T) {
+	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
+		t.Skip("PostgreSQL disabled")
+	}
+	_ = godotenv.Load("../../.env")
+	cfg := config.Load()
+	if cfg.DBName != "foodshop" {
+		t.Fatal("base interdite")
+	}
+	ctx := context.Background()
+	pool, err := database.ConnectPool(ctx, cfg)
+	if err != nil {
+		t.Fatal("connexion PostgreSQL impossible")
+	}
+	defer pool.Close()
+	cleanup := func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM stock_movements WHERE product_reference LIKE 'E2E47G9E1-%'`)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM products WHERE reference LIKE 'E2E47G9E1-%'`)
+	}
+	cleanup()
+	defer cleanup()
+	var adminID int64
+	if err := pool.QueryRow(ctx, `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1`).Scan(&adminID); err != nil {
+		t.Fatal("admin fixture absent")
+	}
+	createProduct := func(reference string, active bool, withStock bool) int64 {
+		var id int64
+		err := pool.QueryRow(ctx, `INSERT INTO products(reference,name,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock,active)
+SELECT $1,$1,c.id,sc.id,100,'KG',tc.id,5.000,$2
+FROM categories c JOIN subcategories sc ON sc.category_id=c.id CROSS JOIN tax_categories tc
+ORDER BY c.id,sc.id,tc.id LIMIT 1 RETURNING id`, reference, active).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if withStock {
+			if _, err := pool.Exec(ctx, `INSERT INTO stocks(product_id,quantity) VALUES($1,10.000)`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	repository := NewRepository(pool)
+	service := NewService(repository)
+
+	existing := createProduct("E2E47G9E1-EXISTING", true, true)
+	expected := "10.000"
+	result, err := service.AdjustStock(ctx, adminID, existing, "2.500", &expected, "Comptage inventaire")
+	if err != nil || result.Quantity == nil || *result.Quantity != "2.500" || result.Critical != true {
+		t.Fatalf("adjust result=%+v err=%v", result, err)
+	}
+	assertMovement(t, ctx, pool, existing, adminID, "7.500", "10.000", "2.500", 1)
+	if _, err := service.AdjustStock(ctx, adminID, existing, "2.5", result.Quantity, "Comptage inventaire"); !errors.Is(err, ErrStockConflict) {
+		t.Fatalf("same quantity err=%v", err)
+	}
+	assertMovement(t, ctx, pool, existing, adminID, "7.500", "10.000", "2.500", 1)
+
+	missing := createProduct("E2E47G9E1-MISSING", true, false)
+	created, err := service.AdjustStock(ctx, adminID, missing, "8", nil, "Initialisation inventaire")
+	if err != nil || created.Quantity == nil || *created.Quantity != "8.000" || created.Critical {
+		t.Fatalf("missing result=%+v err=%v", created, err)
+	}
+	assertMovement(t, ctx, pool, missing, adminID, "8.000", "0.000", "8.000", 1)
+	toZero := createProduct("E2E47G9E1-ZERO", true, true)
+	zero, err := service.AdjustStock(ctx, adminID, toZero, "0", &expected, "Stock constaté vide")
+	if err != nil || zero.Quantity == nil || *zero.Quantity != "0.000" || !zero.Critical {
+		t.Fatalf("zero result=%+v err=%v", zero, err)
+	}
+	assertMovement(t, ctx, pool, toZero, adminID, "10.000", "10.000", "0.000", 1)
+
+	inactive := createProduct("E2E47G9E1-INACTIVE", false, true)
+	if _, err := service.AdjustStock(ctx, adminID, inactive, "20", &expected, "Inventaire"); !errors.Is(err, ErrProductNotFound) {
+		t.Fatalf("inactive err=%v", err)
+	}
+
+	concurrent := createProduct("E2E47G9E1-CONCURRENT", true, true)
+	var wait sync.WaitGroup
+	errorsFound := make(chan error, 2)
+	for _, target := range []string{"15", "20"} {
+		wait.Add(1)
+		go func(value string) {
+			defer wait.Done()
+			_, err := service.AdjustStock(context.Background(), adminID, concurrent, value, &expected, "Inventaire concurrent")
+			errorsFound <- err
+		}(target)
+	}
+	wait.Wait()
+	close(errorsFound)
+	successes, conflicts := 0, 0
+	for err := range errorsFound {
+		if err == nil {
+			successes++
+		} else if errors.Is(err, ErrStockConflict) {
+			conflicts++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if successes != 1 || conflicts != 1 {
+		t.Fatalf("successes=%d conflicts=%d", successes, conflicts)
+	}
+	var current string
+	if err := pool.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1`, concurrent).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	next := "30"
+	if _, err := service.AdjustStock(ctx, adminID, concurrent, next, &current, "Second inventaire"); err != nil {
+		t.Fatal(err)
+	}
+	var before string
+	if err := pool.QueryRow(ctx, `SELECT quantity_before::text FROM stock_movements WHERE product_id=$1 ORDER BY id DESC LIMIT 1`, concurrent).Scan(&before); err != nil || before != current {
+		t.Fatalf("second before=%s current=%s err=%v", before, current, err)
+	}
+}
+
+func assertMovement(t *testing.T, ctx context.Context, pool *pgxpool.Pool, productID, adminID int64, quantity, before, after string, count int64) {
+	t.Helper()
+	var gotCount int64
+	var gotType, gotQuantity, gotBefore, gotAfter string
+	var gotActor int64
+	err := pool.QueryRow(ctx, `SELECT COUNT(*),MAX(movement_type::text),MAX(quantity)::text,MAX(quantity_before)::text,MAX(quantity_after)::text,MAX(created_by) FROM stock_movements WHERE product_id=$1`, productID).Scan(&gotCount, &gotType, &gotQuantity, &gotBefore, &gotAfter, &gotActor)
+	if err != nil || gotCount != count || gotType != "ADJUSTMENT" || gotQuantity != quantity || gotBefore != before || gotAfter != after || gotActor != adminID {
+		t.Fatalf("movement count=%d type=%s quantity=%s before=%s after=%s actor=%d err=%v", gotCount, gotType, gotQuantity, gotBefore, gotAfter, gotActor, err)
+	}
+}

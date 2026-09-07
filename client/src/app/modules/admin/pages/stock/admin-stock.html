@@ -1,0 +1,189 @@
+<section aria-labelledby="stock-page-title">
+  <header>
+    <div>
+      <p class="eyebrow">Administration</p>
+      <h1 id="stock-page-title" tabindex="-1">Stock</h1>
+    </div>
+    <a mat-stroked-button routerLink="/admin/stock/movements">Historique des mouvements</a>
+    @if (result(); as current) {
+      <strong
+        >{{ current.total }} {{ criticalOnly() ? 'produits critiques' : 'produits actifs' }}</strong
+      >
+    }
+  </header>
+  <div class="controls">
+    <div class="filters" aria-label="Filtrer le stock">
+      <button type="button" [attr.aria-pressed]="!criticalOnly()" (click)="selectCritical(false)">
+        Tous</button
+      ><button type="button" [attr.aria-pressed]="criticalOnly()" (click)="selectCritical(true)">
+        Critiques
+      </button>
+    </div>
+    <label
+      >Rechercher un produit<input
+        type="search"
+        [formControl]="search"
+        placeholder="Nom ou référence"
+    /></label>
+  </div>
+  @if (success()) {
+    <p class="success" role="status">{{ success() }}</p>
+  }
+  @if (adjustmentError() && !selected()) {
+    <p role="alert">{{ adjustmentError() }}</p>
+  }
+  @if (loading()) {
+    <p role="status">Chargement du stock…</p>
+  } @else if (error()) {
+    <div role="alert">
+      <p>Impossible de charger le stock.</p>
+      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+    </div>
+  } @else if (result(); as current) {
+    @if (current.items.length === 0) {
+      <p>
+        {{
+          search.value
+            ? 'Aucun produit correspondant.'
+            : criticalOnly()
+              ? 'Aucun produit en stock critique.'
+              : 'Aucun produit.'
+        }}
+      </p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Référence</th>
+              <th>Produit</th>
+              <th>Unité</th>
+              <th>Stock actuel</th>
+              <th>Seuil critique</th>
+              <th>État</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of current.items; track item.productId) {
+              <tr [class.critical]="item.critical">
+                <td data-label="Référence">{{ item.reference }}</td>
+                <td data-label="Produit">
+                  <strong>{{ item.name }}</strong>
+                </td>
+                <td data-label="Unité">{{ unitLabel(item.unit) }}</td>
+                <td data-label="Stock actuel">
+                  @if (item.quantity === null) {
+                    Non renseigné
+                  } @else {
+                    {{ displayQuantity(item.quantity) }} {{ unitLabel(item.unit) }}
+                  }
+                </td>
+                <td data-label="Seuil critique">
+                  {{ displayQuantity(item.minimumStock) }} {{ unitLabel(item.unit) }}
+                </td>
+                <td data-label="État">
+                  {{
+                    item.quantity === null
+                      ? 'Stock non renseigné'
+                      : item.critical
+                        ? 'Critique'
+                        : 'Normal'
+                  }}
+                </td>
+                <td data-label="Action">
+                  <button mat-stroked-button type="button" (click)="openAdjustment(item, $event)">
+                    Ajuster
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <nav class="pagination" aria-label="Pagination du stock">
+      <button mat-stroked-button type="button" [disabled]="current.page === 1" (click)="previous()">
+        Précédent</button
+      ><span>Page {{ current.page }}</span
+      ><button mat-stroked-button type="button" [disabled]="!hasNext()" (click)="next()">
+        Suivant
+      </button>
+    </nav>
+  }
+</section>
+@if (selected(); as item) {
+  <div class="dialog-backdrop">
+    <section
+      class="adjust-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="adjust-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeAdjustmentOnEscape($event)"
+    >
+      <h2 id="adjust-title">Ajuster le stock</h2>
+      <p>
+        <strong>{{ item.name }}</strong
+        ><br />{{ item.reference }}
+      </p>
+      <dl>
+        <div>
+          <dt>Stock actuel</dt>
+          <dd>
+            {{
+              item.quantity === null
+                ? 'Non renseigné'
+                : displayQuantity(item.quantity) + ' ' + unitLabel(item.unit)
+            }}
+          </dd>
+        </div>
+        <div>
+          <dt>Seuil critique</dt>
+          <dd>{{ displayQuantity(item.minimumStock) }} {{ unitLabel(item.unit) }}</dd>
+        </div>
+      </dl>
+      <label for="adjust-quantity">Nouvelle quantité</label
+      ><input
+        id="adjust-quantity"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        cdkFocusInitial
+        [formControl]="adjustment"
+        [attr.aria-invalid]="adjustment.value !== '' && !validAdjustment()"
+        aria-describedby="adjust-help"
+      /><small id="adjust-help"
+        >Nombre positif ou zéro, avec au maximum trois décimales et un point.</small
+      ><label for="adjust-reason">Raison</label
+      ><input
+        id="adjust-reason"
+        type="text"
+        maxlength="255"
+        autocomplete="off"
+        [formControl]="reason"
+      />
+      @if ((adjustment.value !== '' || reason.value !== '') && !validAdjustment()) {
+        <p class="field-error" role="alert">
+          Saisissez une quantité valide et différente du stock actuel, ainsi qu’une raison courte.
+        </p>
+      }
+      @if (adjustmentError()) {
+        <p role="alert">{{ adjustmentError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button mat-stroked-button type="button" [disabled]="saving()" (click)="closeAdjustment()">
+          Annuler</button
+        ><button
+          mat-flat-button
+          type="button"
+          [disabled]="!validAdjustment() || saving()"
+          (click)="submitAdjustment()"
+        >
+          {{ saving() ? 'ENREGISTREMENT…' : 'CONFIRMER' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}

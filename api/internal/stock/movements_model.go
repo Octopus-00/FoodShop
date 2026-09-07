@@ -1,0 +1,56 @@
+package stock
+
+import (
+	"context"
+	"time"
+)
+
+const (
+	MovementReceipt    = "RECEIPT"
+	MovementSale       = "SALE"
+	MovementAdjustment = "ADJUSTMENT"
+	MovementLoss       = "LOSS"
+	MovementReturn     = "RETURN"
+)
+
+type MovementOrder struct {
+	ID          int64
+	OrderNumber string
+}
+
+type Movement struct {
+	ID                                      int64
+	ProductID, CreatedBy, OrderItemID       *int64
+	ProductReference, ProductName           string
+	MovementType                            string
+	Quantity, QuantityBefore, QuantityAfter string
+	Reason, ActorName, ActorEmail           *string
+	CreatedAt                               time.Time
+	Order                                   *MovementOrder
+}
+
+type MovementQuery struct {
+	Page, Limit int
+	Type        string
+	ProductID   *int64
+	Search      string
+}
+
+type MovementPage struct {
+	Items       []Movement
+	Page, Limit int
+	Total       int64
+}
+
+type MovementReader interface {
+	ListMovements(context.Context, MovementQuery) (MovementPage, error)
+}
+
+func validMovementType(value string) bool {
+	switch value {
+	case "", MovementReceipt, MovementSale, MovementAdjustment, MovementLoss, MovementReturn:
+		return true
+	default:
+		return false
+	}
+}

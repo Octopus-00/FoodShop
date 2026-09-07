@@ -1,0 +1,54 @@
+:host {
+  display: block;
+}
+
+.shell {
+  box-sizing: border-box;
+  width: min(100% - 2.5rem, 64rem);
+  margin: 0 auto;
+  padding: 4rem 0;
+}
+
+.brand {
+  margin: 0 0 1rem;
+  color: #57715c;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  color: #17231c;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.5rem, 12vw, 5rem);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.status {
+  max-width: 34rem;
+  margin: 1.5rem 0 0;
+  color: #526057;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+button {
+  margin-top: 2rem;
+}
+
+.logout-error {
+  max-width: 34rem;
+  margin: 1rem 0 0;
+  color: #a12622;
+  line-height: 1.5;
+}
+
+@media (min-width: 48rem) {
+  .shell {
+    padding: 7rem 0;
+  }
+}

@@ -1,0 +1,150 @@
+import { provideHttpClient } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { of } from 'rxjs';
+
+import { App } from './app';
+import { routes } from './app.routes';
+import { AuthApiService } from './core/auth/auth-api.service';
+import { AuthIdentity } from './core/auth/auth.models';
+import { SessionState } from './core/session/session-state';
+
+describe('application routes', () => {
+  it('should keep home public for an unknown session', async () => {
+    const { fixture, router } = await navigate('/');
+
+    expect(router.url).toBe('/');
+    expect(fixture.nativeElement.querySelector('app-public-layout')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-home')).toBeTruthy();
+  });
+
+  it('should allow an anonymous visitor to open login', async () => {
+    const { fixture, router } = await navigate('/login', (session) => session.setAnonymous());
+
+    expect(router.url).toBe('/login');
+    expect(fixture.nativeElement.querySelector('app-public-layout')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-login')).toBeTruthy();
+  });
+
+  it('should redirect anonymous protected navigation to login', async () => {
+    let result = await navigate('/admin', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/login');
+    expect(result.fixture.nativeElement.querySelector('app-login')).toBeTruthy();
+
+    result = await navigate('/shop', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/login');
+  });
+
+  it('should allow ADMIN administration and redirect shop or login to admin', async () => {
+    let result = await navigate('/admin', authenticated('ADMIN', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/admin');
+    expect(result.fixture.nativeElement.querySelector('app-admin-home')).toBeTruthy();
+
+    result = await navigate('/shop', authenticated('ADMIN', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/admin');
+
+    result = await navigate('/login', authenticated('ADMIN', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/admin');
+  });
+
+  for (const customerType of ['INDIVIDUAL', 'COMPANY'] as const) {
+    it(`should allow a ${customerType} USER shop and redirect admin or login to shop`, async () => {
+      let result = await navigate('/shop', authenticated('USER', customerType));
+      expect(result.router.url).toBe('/shop');
+      expect(result.fixture.nativeElement.querySelector('app-catalog')).toBeTruthy();
+
+      result = await navigate('/admin', authenticated('USER', customerType));
+      expect(result.router.url).toBe('/shop');
+
+      result = await navigate('/login', authenticated('USER', customerType));
+      expect(result.router.url).toBe('/shop');
+    });
+  }
+
+  it('should redirect an EMPLOYEE away from shop, admin, and login', async () => {
+    for (const url of ['/shop', '/admin', '/login']) {
+      const result = await navigate(url, authenticated('EMPLOYEE', 'COMPANY'));
+      expect(result.router.url).toBe('/');
+      expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
+    }
+  });
+
+  it('should redirect an unknown session away from shop, admin, and login', async () => {
+    for (const url of ['/shop', '/admin', '/login']) {
+      const result = await navigate(url);
+      expect(result.router.url).toBe('/');
+      expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
+    }
+  });
+
+  for (const scenario of [
+    { route: '/shop', role: 'USER', customerType: 'INDIVIDUAL' },
+    { route: '/admin', role: 'ADMIN', customerType: 'INDIVIDUAL' },
+  ] as const) {
+    it(`should keep ${scenario.route} protected after logout`, async () => {
+      TestBed.resetTestingModule();
+      const authApi = jasmine.createSpyObj<AuthApiService>('AuthApiService', ['me', 'logout']);
+      authApi.logout.and.returnValue(of(undefined));
+      await TestBed.configureTestingModule({
+        imports: [App],
+        providers: [
+          provideHttpClient(),
+          provideRouter(routes),
+          { provide: AuthApiService, useValue: authApi },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(App);
+      const router = TestBed.inject(Router);
+      const session = TestBed.inject(SessionState);
+      authenticated(scenario.role, scenario.customerType)(session);
+
+      await router.navigateByUrl(scenario.route);
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(authApi.logout).toHaveBeenCalledTimes(1);
+      expect(session.status()).toBe('anonymous');
+      expect(router.url).toBe('/login');
+
+      await router.navigateByUrl(scenario.route);
+      expect(router.url).toBe('/login');
+    });
+  }
+});
+
+async function navigate(
+  url: string,
+  configureSession?: (session: SessionState) => void,
+): Promise<{ fixture: ComponentFixture<App>; router: Router }> {
+  TestBed.resetTestingModule();
+  await TestBed.configureTestingModule({
+    imports: [App],
+    providers: [provideHttpClient(), provideRouter(routes)],
+  }).compileComponents();
+
+  const fixture = TestBed.createComponent(App);
+  const router = TestBed.inject(Router);
+  configureSession?.(TestBed.inject(SessionState));
+
+  await router.navigateByUrl(url);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  fixture.detectChanges();
+
+  return { fixture, router };
+}
+
+function authenticated(
+  role: AuthIdentity['role'],
+  customerType: AuthIdentity['customerType'],
+): (session: SessionState) => void {
+  return (session) =>
+    session.setAuthenticated({
+      userId: '42',
+      email: 'person@example.invalid',
+      role,
+      customerType,
+    });
+}

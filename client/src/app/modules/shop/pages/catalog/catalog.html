@@ -1,0 +1,11 @@
+<main class="shell" aria-labelledby="catalog-title">
+  <p class="brand">FoodShop</p>
+  <h1 id="catalog-title">Catalogue</h1>
+  <p class="status">Le catalogue sera disponible prochainement.</p>
+  <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
+    {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
+  </button>
+  @if (logoutError(); as message) {
+    <p class="logout-error" role="alert">{{ message }}</p>
+  }
+</main>

@@ -1,0 +1,70 @@
+:host {
+  display: block;
+}
+
+.login {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: 4rem 1.25rem 5rem;
+}
+
+.login-heading {
+  margin-bottom: 2.5rem;
+  text-align: center;
+}
+
+.brand {
+  margin: 0;
+  color: #284a32;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.75rem, 15vw, 4rem);
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+
+h1 {
+  margin: 1rem 0 0;
+  color: #526057;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.login-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+mat-form-field,
+.login-form button {
+  width: 100%;
+}
+
+.login-form button {
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  letter-spacing: 0.055em;
+}
+
+.login-error {
+  margin: 0 0 0.25rem;
+  padding: 0.75rem 0.875rem;
+  border-left: 0.25rem solid #ba1a1a;
+  background: #ffdad6;
+  color: #410002;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+@media (min-width: 48rem) {
+  .login {
+    padding-top: 7rem;
+    padding-bottom: 8rem;
+  }
+
+  .login-heading {
+    margin-bottom: 3rem;
+  }
+}

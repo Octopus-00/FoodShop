@@ -1,0 +1,11 @@
+<main class="shell" aria-labelledby="admin-title">
+  <p class="brand">FoodShop</p>
+  <h1 id="admin-title">Administration</h1>
+  <p class="status">Espace d'administration FoodShop.</p>
+  <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
+    {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
+  </button>
+  @if (logoutError(); as message) {
+    <p class="logout-error" role="alert">{{ message }}</p>
+  }
+</main>

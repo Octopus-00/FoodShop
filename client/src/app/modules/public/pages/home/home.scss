@@ -1,0 +1,152 @@
+:host {
+  display: block;
+}
+
+.home {
+  width: min(100% - 2.5rem, 72rem);
+  margin: 0 auto;
+  padding: 3.5rem 0 4.5rem;
+  text-align: center;
+}
+
+.brand-introduction {
+  max-width: 42rem;
+  margin: 0 auto 2.5rem;
+}
+
+.eyebrow {
+  margin: 0 0 0.6rem;
+  color: #57715c;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  color: #17231c;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(3.5rem, 17vw, 7.5rem);
+  font-weight: 500;
+  letter-spacing: -0.06em;
+  line-height: 0.95;
+}
+
+.slogan {
+  margin: 1.25rem 0 0;
+  color: #526057;
+  font-size: clamp(1.05rem, 4vw, 1.35rem);
+}
+
+.hero-visual {
+  position: relative;
+  display: grid;
+  min-height: clamp(18rem, 62vw, 32rem);
+  place-items: center;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  background:
+    radial-gradient(circle at 20% 22%, rgb(255 255 255 / 70%) 0 7%, transparent 7.5%),
+    linear-gradient(145deg, #eef2df 0%, #d8e6c8 48%, #bdd5b3 100%);
+  isolation: isolate;
+}
+
+.hero-visual::before {
+  position: absolute;
+  width: 72%;
+  aspect-ratio: 1;
+  border: 1px solid rgb(51 84 56 / 18%);
+  border-radius: 50%;
+  content: '';
+  transform: rotate(-12deg);
+}
+
+.hero-caption {
+  z-index: 2;
+  max-width: 12ch;
+  color: #2b4831;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.8rem, 7vw, 3.8rem);
+  line-height: 1.05;
+}
+
+.produce {
+  position: absolute;
+  display: block;
+  z-index: 1;
+}
+
+.produce-leaf {
+  top: 8%;
+  right: 9%;
+  width: 21%;
+  aspect-ratio: 0.7;
+  border-radius: 100% 0 100% 0;
+  background: #6e9867;
+  transform: rotate(28deg);
+}
+
+.produce-fruit {
+  bottom: -7%;
+  left: 7%;
+  width: 27%;
+  aspect-ratio: 1;
+  border: 0.75rem solid rgb(255 255 255 / 55%);
+  border-radius: 50%;
+  background: #e6a25f;
+}
+
+.produce-herb {
+  right: 21%;
+  bottom: 5%;
+  width: 10%;
+  aspect-ratio: 0.45;
+  border-radius: 100% 0;
+  background: #3f7554;
+  transform: rotate(42deg);
+}
+
+.home-actions {
+  display: grid;
+  gap: 0.875rem;
+  margin: 2rem auto 0;
+}
+
+.home-actions button,
+.home-actions a {
+  width: 100%;
+  min-height: 3rem;
+  letter-spacing: 0.045em;
+}
+
+.future-actions-note {
+  margin: 0.75rem 0 0;
+  color: #6e766f;
+  font-size: 0.8125rem;
+}
+
+@media (min-width: 40rem) {
+  .home {
+    padding: 5rem 0 6rem;
+  }
+
+  .brand-introduction {
+    margin-bottom: 3.5rem;
+  }
+
+  .home-actions {
+    grid-template-columns: repeat(2, minmax(0, 15rem));
+    justify-content: center;
+  }
+}
+
+@media (min-width: 64rem) {
+  .home {
+    padding-top: 6.5rem;
+  }
+
+  .hero-visual {
+    border-radius: 2.5rem;
+  }
+}

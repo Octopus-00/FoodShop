@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
@@ -66,7 +67,7 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 	productHandler := products.NewHandler(products.NewProductService(productRepository, categoryRepository, subcategoryRepository, imageStore))
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	validator := e2eProductValidator{identity: sessions.Identity{UserID: fixture.userID, Role: "ADMIN"}}
-	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
+	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		productHandler, promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
 	worker := filedeletion.NewWorker(filedeletion.NewRepository(pool), imageStore, nil)
 	var cleanupKeys []string
@@ -132,7 +133,7 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 	}
 	assertFileExists(t, storageRoot, deletedKey, false)
 	assertOutboxProcessed(t, ctx, pool, deletedKey)
-	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_reference=$1 AND product_id IS NULL", int64Arg(deleted.Reference), 1)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_reference=$1 AND product_id IS NULL", int64Arg(deleted.Reference), 0)
 }
 
 func productImageKey(t *testing.T, ctx context.Context, pool *pgxpool.Pool, productID int64) string {

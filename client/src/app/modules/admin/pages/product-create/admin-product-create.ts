@@ -1,0 +1,81 @@
+import { Component, ElementRef, inject, OnInit, signal, ViewChildren } from '@angular/core';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { Router, RouterLink } from '@angular/router';
+import { forkJoin } from 'rxjs';
+import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
+import { AdminCreateProductRequest, AdminTaxonomy, AdminTaxCategory } from '../../data-access/admin-products-api.models';
+
+@Component({ selector: 'app-admin-product-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-product-create.html', styleUrl: './admin-product-create.scss' })
+export class AdminProductCreatePage implements OnInit {
+  private readonly api = inject(AdminProductsApiService);
+  private readonly router = inject(Router);
+  @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
+  readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly error = signal('');
+  readonly taxonomy = signal<AdminTaxonomy>({ categories: [], subcategories: [] });
+  readonly taxes = signal<AdminTaxCategory[]>([]);
+  readonly units = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'];
+  readonly form = new FormGroup({
+    reference: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(50)] }),
+    name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(255)] }),
+    detail: new FormControl('', { nonNullable: true, validators: Validators.maxLength(255) }),
+    origin: new FormControl('', { nonNullable: true, validators: Validators.maxLength(100) }),
+    categoryId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    subcategoryId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    price: new FormControl('', { nonNullable: true, validators: [Validators.required, exactPriceValidator] }),
+    taxCategoryId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    unit: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    unitQuantity: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
+    unitContentValue: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
+    unitContentUnit: new FormControl('', { nonNullable: true }),
+    weightKg: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
+    minimumStock: new FormControl('0.000', { nonNullable: true, validators: [Validators.required, exactNonNegativeDecimalValidator] }),
+    active: new FormControl(true, { nonNullable: true }),
+  });
+
+  ngOnInit(): void {
+    forkJoin({ taxonomy: this.api.taxonomy(), taxes: this.api.taxCategories() }).subscribe({
+      next: ({ taxonomy, taxes }) => { this.taxonomy.set(taxonomy); this.taxes.set(taxes); this.loading.set(false); },
+      error: () => { this.loading.set(false); this.error.set('Impossible de charger les données du formulaire.'); },
+    });
+    this.form.controls.categoryId.valueChanges.subscribe(() => this.form.controls.subcategoryId.setValue(''));
+  }
+  activeCategories() { return this.taxonomy().categories.filter((x) => x.active); }
+  activeSubcategories() { const id = this.form.controls.categoryId.value; return this.taxonomy().subcategories.filter((x) => x.active && x.categoryId === id); }
+  activeTaxes() { return this.taxes().filter((x) => x.active); }
+  submit(): void {
+    if (this.saving()) return;
+    this.error.set('');
+    if (this.form.invalid || !this.validContentPair()) { this.form.markAllAsTouched(); setTimeout(() => this.focusFirstInvalid()); return; }
+    const value = this.form.getRawValue();
+    const priceCents = parseExactCHFCents(value.price);
+    if (priceCents === null) { this.focusFirstInvalid(); return; }
+    const body: AdminCreateProductRequest = {
+      reference: value.reference, name: value.name, detail: nullable(value.detail), origin: nullable(value.origin),
+      category_id: value.categoryId, subcategory_id: value.subcategoryId, price_cents: priceCents,
+      tax_category_id: value.taxCategoryId, unit: value.unit, unit_quantity: nullable(value.unitQuantity),
+      unit_content_value: nullable(value.unitContentValue), unit_content_unit: nullable(value.unitContentUnit),
+      weight_kg: nullable(value.weightKg), minimum_stock: value.minimumStock, active: value.active,
+    };
+    this.saving.set(true);
+    this.api.createProduct(body).subscribe({
+      next: () => void this.router.navigateByUrl('/admin/products', { state: { productCreated: true } }),
+      error: (failure: { status?: number }) => { this.saving.set(false); this.error.set(failure.status === 409 ? 'Cette référence produit existe déjà.' : 'Impossible de créer le produit. Réessayez.'); },
+    });
+  }
+  validContentPair(): boolean { const v = this.form.getRawValue(); return Boolean(v.unitContentValue) === Boolean(v.unitContentUnit); }
+  private focusFirstInvalid(): void { const target = this.fields.toArray().map((x) => x.nativeElement).find((x) => x.getAttribute('aria-invalid') === 'true'); target?.focus(); }
+}
+
+function nullable(value: string): string | null { const trimmed = value.trim(); return trimmed === '' ? null : trimmed; }
+export function parseExactCHFCents(value: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return null;
+  const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(cents) && cents > 0 && cents <= 2147483647 ? cents : null;
+}
+function exactPriceValidator(control: { value: string }) { return parseExactCHFCents(control.value) === null ? { price: true } : null; }
+function exactPositiveDecimalValidator(control: { value: string }) { return control.value === '' || /^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/.test(control.value) ? null : { decimal: true }; }
+function exactNonNegativeDecimalValidator(control: { value: string }) { return /^\d{1,9}(?:\.\d{1,3})?$/.test(control.value) ? null : { decimal: true }; }

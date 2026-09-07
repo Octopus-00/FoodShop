@@ -6,9 +6,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"math/big"
 	"net/http"
@@ -220,10 +217,7 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 }
 
 const (
-	maxImageBytes  = 5 * 1024 * 1024
-	maxImageWidth  = 4096
-	maxImageHeight = 4096
-	maxImagePixels = 16_000_000
+	maxImageBytes = storage.MaxImageBytes
 )
 
 // ReplaceImage copie d'abord un flux borné. Chaque étape reçoit ensuite un
@@ -295,25 +289,35 @@ func (s *Service) GetImage(ctx context.Context, productID int64) (ProductImage, 
 	if err != nil {
 		return ProductImage{}, mapServiceError("get image product", err)
 	}
-	if product.ImagePath == nil {
+	image, err := OpenProductImage(ctx, s.imageStore, product.ImagePath)
+	if err != nil {
+		return ProductImage{}, serviceError("open product image", err)
+	}
+	return image, nil
+}
+
+// OpenProductImage partage la lecture sûre entre les frontières Admin et
+// Catalogue. Le caller doit avoir vérifié au préalable la visibilité du Product.
+func OpenProductImage(ctx context.Context, imageStore storage.ImageStore, imagePath *string) (ProductImage, error) {
+	if imagePath == nil {
 		reader := bytes.NewReader(defaultProductImage)
 		return ProductImage{ContentType: "image/png", Content: reader, Size: int64(len(defaultProductImage)),
 			ETag: imageETag("default", string(defaultProductImage)), Close: func() error { return nil }}, nil
 	}
-	if s.imageStore == nil {
-		return ProductImage{}, serviceError("open image dependencies", errors.New("image store unavailable"))
+	if imageStore == nil {
+		return ProductImage{}, errors.New("image store unavailable")
 	}
-	opened, err := s.imageStore.Open(ctx, *product.ImagePath)
+	opened, err := imageStore.Open(ctx, *imagePath)
 	if err != nil {
-		return ProductImage{}, serviceError("open image", err)
+		return ProductImage{}, err
 	}
 	contentType, err := detectStoredImageType(opened.Content)
 	if err != nil {
 		_ = opened.Content.Close()
-		return ProductImage{}, serviceError("inspect stored image", err)
+		return ProductImage{}, err
 	}
 	return ProductImage{ContentType: contentType, Content: opened.Content, Size: opened.Size,
-		ETag: imageETag("custom", *product.ImagePath), Close: opened.Content.Close}, nil
+		ETag: imageETag("custom", *imagePath), Close: opened.Content.Close}, nil
 }
 
 func detectStoredImageType(content io.ReadSeeker) (string, error) {
@@ -338,21 +342,11 @@ func imageETag(namespace, value string) string {
 }
 
 func validateImage(data []byte) (string, error) {
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (format != "jpeg" && format != "png") {
-		return "", invalid("file", "must be a valid JPEG or PNG image")
+	extension, err := storage.ValidateImage(data)
+	if err != nil {
+		return "", invalid("file", err.Error())
 	}
-	if config.Width <= 0 || config.Height <= 0 || config.Width > maxImageWidth || config.Height > maxImageHeight || config.Width > maxImagePixels/config.Height {
-		return "", invalid("file", "image dimensions exceed limits")
-	}
-	_, decodedFormat, err := image.Decode(bytes.NewReader(data))
-	if err != nil || decodedFormat != format {
-		return "", invalid("file", "must be a complete JPEG or PNG image")
-	}
-	if format == "jpeg" {
-		return ".jpg", nil
-	}
-	return ".png", nil
+	return extension, nil
 }
 
 type imageCompensationCause struct{ primary, compensation error }
@@ -582,6 +576,10 @@ func mapServiceError(operation string, err error) error {
 		return ErrProductReferenceConflict
 	case errors.Is(err, ErrProductPricePromotionConflict):
 		return ErrProductPricePromotionConflict
+	case errors.Is(err, ErrProductVersionConflict):
+		return ErrProductVersionConflict
+	case errors.Is(err, ErrProductStateConflict):
+		return ErrProductStateConflict
 	case errors.Is(err, ErrProductCategorySubcategoryMismatch):
 		return ErrCategorySubcategoryMismatch
 	case errors.Is(err, ErrTaxCategoryNotFound):

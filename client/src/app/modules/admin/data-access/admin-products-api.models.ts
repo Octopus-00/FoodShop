@@ -1,0 +1,61 @@
+export type AdminProductPromotionStatus='NONE'|'EFFECTIVE'|'SCHEDULED'|'EXPIRED'|'INACTIVE';
+export interface AdminProductSummaryDto{id:string;reference:string;name:string;detail:string|null;category_id:string;category_name:string;category_active:boolean;subcategory_id:string;subcategory_name:string;subcategory_active:boolean;price_cents:number;tax_category_id:string;tax_rate:string;unit:string;origin:string|null;stock_quantity:string|null;minimum_stock:string;critical:boolean;active:boolean;image_available:boolean;promotion_exists:boolean;promotion_status:AdminProductPromotionStatus;updated_at:string}
+export interface AdminProductSummary{id:string;reference:string;name:string;detail:string|null;categoryId:string;categoryName:string;categoryActive:boolean;subcategoryId:string;subcategoryName:string;subcategoryActive:boolean;priceCents:number;taxCategoryId:string;taxRate:string;unit:string;origin:string|null;stockQuantity:string|null;minimumStock:string;critical:boolean;active:boolean;imageAvailable:boolean;promotionExists:boolean;promotionStatus:AdminProductPromotionStatus;updatedAt:string}
+export interface AdminProductPageDto{items:AdminProductSummaryDto[];page:number;limit:number;total:string}
+export interface AdminProductPage{items:AdminProductSummary[];page:number;limit:number;total:bigint}
+export interface AdminProductQuery{page:number;limit:number;search:string;active:''|'true'|'false';categoryId:string;subcategoryId:string}
+export interface AdminTaxonomyDto{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;category_id:string;name:string;active:boolean}[]}
+export interface AdminTaxonomy{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;categoryId:string;name:string;active:boolean}[]}
+export interface AdminProductOption{id:string;reference:string;name:string;priceCents:number;active:boolean}
+
+export interface AdminTaxCategory {
+  id: string;
+  name: string;
+  rate: string;
+  active: boolean;
+}
+
+export interface AdminCreateProductRequest {
+  reference: string;
+  name: string;
+  detail: string | null;
+  category_id: string;
+  subcategory_id: string;
+  price_cents: number;
+  unit: string;
+  unit_quantity: string | null;
+  unit_content_value: string | null;
+  unit_content_unit: string | null;
+  weight_kg: string | null;
+  origin: string | null;
+  tax_category_id: string;
+  minimum_stock: string;
+  active: boolean;
+}
+
+export interface AdminCreatedProduct {
+  id: string;
+  reference: string;
+  name: string;
+}
+
+export interface AdminProductDetailDto {
+  id: string; reference: string; name: string; detail: string | null;
+  category_id: string; category_name: string; subcategory_id: string; subcategory_name: string;
+  price_cents: number; unit: string; unit_quantity: string | null;
+  unit_content_value: string | null; unit_content_unit: string | null; weight_kg: string | null;
+  origin: string | null; tax_category_id: string; tax_category_name: string; tax_rate: string;
+  minimum_stock: string; active: boolean; current_stock: string;
+  created_at: string; updated_at: string; image_url: string; has_custom_image: boolean;
+}
+export interface AdminProductDetail {
+  id: string; reference: string; name: string; detail: string | null;
+  categoryId: string; categoryName: string; subcategoryId: string; subcategoryName: string;
+  priceCents: number; unit: string; unitQuantity: string | null;
+  unitContentValue: string | null; unitContentUnit: string | null; weightKg: string | null;
+  origin: string | null; taxCategoryId: string; taxCategoryName: string; taxRate: string;
+  minimumStock: string; active: boolean; currentStock: string;
+  createdAt: string; updatedAt: string; imageUrl: string; hasCustomImage: boolean;
+}
+export interface AdminUpdateProductRequest extends Omit<AdminCreateProductRequest, 'active' | 'reference'> { expected_updated_at: string; }
+export interface AdminProductActiveResult { id: string; active: boolean; updated_at: string; }

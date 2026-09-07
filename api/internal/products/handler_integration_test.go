@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
@@ -76,24 +77,65 @@ func TestProductHTTPIntegration(t *testing.T) {
 	handler := products.NewHandler(service)
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	validator := e2eProductValidator{identity: sessions.Identity{UserID: fixture.userID, Role: "ADMIN"}}
-	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
+	router := apihttp.NewRouter(auth.NewHandler(nil, nil, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		handler, promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cookie), auth.RequireMutationAuthentication(validator, cookie))
 
 	created := e2ePostProduct(t, router, fixture, "E2E45I-HTTP", "HTTP Before", "5.500")
-	if created.Reference != "E2E45I-HTTP" || created.Name != "HTTP Before" || created.CurrentStock != "5.500" {
+	if created.Reference != "E2E45I-HTTP" || created.Name != "HTTP Before" {
 		t.Fatal("réponse POST incorrecte")
 	}
-	var createdBy int64
-	if err := pool.QueryRow(ctx, "SELECT created_by FROM stock_movements WHERE product_id=$1", created.ID).Scan(&createdBy); err != nil || createdBy != fixture.userID {
-		t.Fatal("CreatedBy authentifié non persisté")
-	}
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM product_promotions WHERE product_id=$1", created.ID, 0)
 
 	response := e2eRequest(t, router, http.MethodGet, "/admin/products/"+fmt.Sprint(created.ID), "", false)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"reference":"E2E45I-HTTP"`) || !strings.Contains(response.Body.String(), `"current_stock":"5.500"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"reference":"E2E45I-HTTP"`) || !strings.Contains(response.Body.String(), `"current_stock":"0`) {
 		t.Fatal("GET produit incorrect")
 	}
+	var detail e2eProductResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil {
+		t.Fatal("GET produit illisible")
+	}
+	patch := fmt.Sprintf(`{"name":"HTTP Edited","category_id":"%d","subcategory_id":"%d","price_cents":550,"unit":"PIECE","tax_category_id":"%d","minimum_stock":"3.000","origin":"CH","expected_updated_at":%q}`,
+		fixture.categoryID, fixture.subcategoryID, fixture.taxCategoryID, detail.Product.UpdatedAt)
+	response = e2eRequest(t, router, http.MethodPatch, "/admin/products/"+fmt.Sprint(created.ID), patch, true)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"reference":"E2E45I-HTTP"`) || !strings.Contains(response.Body.String(), `"active":true`) {
+		t.Fatalf("PATCH produit incorrect: %d %s", response.Code, response.Body.String())
+	}
+	var edited e2eProductResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &edited); err != nil {
+		t.Fatal("PATCH produit illisible")
+	}
+	stateBody := fmt.Sprintf(`{"expected_updated_at":%q}`, edited.Product.UpdatedAt)
+	response = e2eRequest(t, router, http.MethodPost, "/admin/products/"+fmt.Sprint(created.ID)+"/deactivate", stateBody, true)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"active":false`) {
+		t.Fatalf("désactivation incorrecte: %d %s", response.Code, response.Body.String())
+	}
+	var inactive struct {
+		UpdatedAt string `json:"updated_at"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &inactive); err != nil {
+		t.Fatal("désactivation illisible")
+	}
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE id=$1 AND active=FALSE", created.ID, 1)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
+	response = e2eRequest(t, router, http.MethodPost, "/admin/products/"+fmt.Sprint(created.ID)+"/deactivate", fmt.Sprintf(`{"expected_updated_at":%q}`, inactive.UpdatedAt), true)
+	if response.Code != http.StatusConflict {
+		t.Fatal("désactivation répétée non refusée")
+	}
+	response = e2eRequest(t, router, http.MethodPost, "/admin/products/"+fmt.Sprint(created.ID)+"/activate", fmt.Sprintf(`{"expected_updated_at":%q}`, inactive.UpdatedAt), true)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"active":true`) {
+		t.Fatal("réactivation incorrecte")
+	}
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
+	response = e2eRequest(t, router, http.MethodPatch, "/admin/products/"+fmt.Sprint(created.ID), patch, true)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"stale_product"`) {
+		t.Fatal("version obsolète non refusée")
+	}
 	response = e2eRequest(t, router, http.MethodGet, "/admin/products?q=E2E45I-HTTP", "", false)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"total":1`) || !strings.Contains(response.Body.String(), `"reference":"E2E45I-HTTP"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"total":"1"`) || !strings.Contains(response.Body.String(), `"reference":"E2E45I-HTTP"`) {
 		t.Fatal("LIST produit incorrecte")
 	}
 
@@ -245,7 +287,7 @@ func TestProductHTTPIntegration(t *testing.T) {
 	if response.Code != http.StatusNoContent {
 		t.Fatal("DELETE historique incorrect")
 	}
-	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_reference=$1 AND product_id IS NULL", int64Arg(history.Reference), 1)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_reference=$1 AND product_id IS NULL", int64Arg(history.Reference), 0)
 }
 
 type e2eProductResponse struct {
@@ -255,17 +297,18 @@ type e2eProductResponse struct {
 		Name         string `json:"name"`
 		CurrentStock string `json:"current_stock"`
 		ImageURL     string `json:"image_url"`
+		UpdatedAt    string `json:"updated_at"`
 	} `json:"product"`
 }
 
-func e2ePostProduct(t *testing.T, router http.Handler, fixture fixtureParents, reference, name, initial string) struct {
+func e2ePostProduct(t *testing.T, router http.Handler, fixture fixtureParents, reference, name, _ string) struct {
 	ID                            int64
 	Reference, Name, CurrentStock string
 	ImageURL                      string
 } {
 	t.Helper()
-	body := fmt.Sprintf(`{"reference":%q,"name":%q,"category_id":"%d","subcategory_id":"%d","price_cents":450,"unit":"PIECE","tax_category_id":"%d","minimum_stock":"0","active":true,"initial_stock":%q}`,
-		reference, name, fixture.categoryID, fixture.subcategoryID, fixture.taxCategoryID, initial)
+	body := fmt.Sprintf(`{"reference":%q,"name":%q,"category_id":"%d","subcategory_id":"%d","price_cents":450,"unit":"PIECE","tax_category_id":"%d","minimum_stock":"0","active":true}`,
+		reference, name, fixture.categoryID, fixture.subcategoryID, fixture.taxCategoryID)
 	response := e2eRequest(t, router, http.MethodPost, "/admin/products", body, true)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("POST status=%d body=%s", response.Code, response.Body.String())
@@ -282,7 +325,7 @@ func e2ePostProduct(t *testing.T, router http.Handler, fixture fixtureParents, r
 		ID                            int64
 		Reference, Name, CurrentStock string
 		ImageURL                      string
-	}{id, decoded.Product.Reference, decoded.Product.Name, decoded.Product.CurrentStock, decoded.Product.ImageURL}
+	}{id, decoded.Product.Reference, decoded.Product.Name, decoded.Product.CurrentStock, "/admin/products/" + fmt.Sprint(id) + "/image"}
 }
 
 func e2eReadImage(t *testing.T, router http.Handler, productID int64) *httptest.ResponseRecorder {

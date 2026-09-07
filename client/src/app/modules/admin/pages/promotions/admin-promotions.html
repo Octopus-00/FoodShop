@@ -1,0 +1,152 @@
+<section class="page">
+  <header>
+    <div>
+      <p class="eyebrow">Administration</p>
+      <h1 id="promotions-page-title" tabindex="-1">Promotions</h1>
+    </div>
+    <button mat-flat-button type="button" (click)="openCreate($event)">Nouvelle promotion</button>
+  </header>
+  <div class="filters">
+    <mat-form-field
+      ><mat-label>Rechercher un produit</mat-label
+      ><input matInput [formControl]="search" /></mat-form-field
+    ><mat-form-field
+      ><mat-label>État</mat-label
+      ><mat-select [formControl]="status"
+        ><mat-option value="">Toutes</mat-option
+        ><mat-option value="EFFECTIVE">Effectives</mat-option
+        ><mat-option value="SCHEDULED">Programmées</mat-option
+        ><mat-option value="INACTIVE">Inactives</mat-option
+        ><mat-option value="EXPIRED">Expirées</mat-option></mat-select
+      ></mat-form-field
+    >
+  </div>
+  @if (message()) {
+    <p role="status">{{ message() }}</p>
+  }
+  @if (loading()) {
+    <p role="status">Chargement des promotions…</p>
+  } @else if (error()) {
+    <div role="alert">
+      <p>Impossible de charger les promotions.</p>
+      <button mat-stroked-button (click)="load()">Réessayer</button>
+    </div>
+  } @else if (items().length === 0) {
+    <p>
+      {{ search.value || status.value ? 'Aucune promotion correspondante.' : 'Aucune promotion.' }}
+    </p>
+  } @else {
+    <div class="desktop">
+      <table>
+        <thead>
+          <tr>
+            <th>Produit</th>
+            <th>Prix normal HT</th>
+            <th>Prix promo HT</th>
+            <th>État</th>
+            <th>Début</th>
+            <th>Fin</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (x of items(); track x.id) {
+            <tr>
+              <td>
+                <strong>{{ x.productName }}</strong
+                ><small>{{ x.reference }}</small>
+              </td>
+              <td>{{ chf(x.normalPriceCents) }}</td>
+              <td>{{ chf(x.promotionalPriceCents) }}</td>
+              <td>{{ statusLabel(x.status) }}</td>
+              <td>{{ x.startsAt ? (x.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
+              <td>{{ x.endsAt ? (x.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
+              <td>
+                <button mat-button (click)="openEdit(x, $event)">Modifier</button
+                ><button mat-button [disabled]="!x.active || saving()" (click)="disable(x)">
+                  Désactiver
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="mobile">
+      @for (x of items(); track x.id) {
+        <article>
+          <h2>{{ x.productName }}</h2>
+          <small>{{ x.reference }}</small>
+          <p>
+            {{ chf(x.normalPriceCents) }} → <strong>{{ chf(x.promotionalPriceCents) }}</strong>
+          </p>
+          <p>{{ statusLabel(x.status) }}</p>
+          <p>
+            Début : {{ x.startsAt ? (x.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}<br />Fin :
+            {{ x.endsAt ? (x.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}
+          </p>
+          <button mat-button (click)="openEdit(x, $event)">Modifier</button
+          ><button mat-button [disabled]="!x.active || saving()" (click)="disable(x)">
+            Désactiver
+          </button>
+        </article>
+      }
+    </div>
+  }
+  <nav aria-label="Pagination">
+    <button mat-stroked-button [disabled]="page() === 1 || loading()" (click)="previous()">
+      Précédent</button
+    ><span>Page {{ page() }}</span
+    ><button mat-stroked-button [disabled]="!hasNext() || loading()" (click)="next()">
+      Suivant
+    </button>
+  </nav>
+  @if (dialog()) {
+    <div class="backdrop">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="promotion-dialog-title"
+        cdkTrapFocus
+        [cdkTrapFocusAutoCapture]="true"
+        (keydown.escape)="closeOnEscape($event)"
+      >
+        <h2 id="promotion-dialog-title">
+          {{ editing() ? 'Modifier la promotion' : 'Nouvelle promotion' }}
+        </h2>
+        <form [formGroup]="form" (ngSubmit)="save()">
+          @if (!editing()) {
+            <mat-form-field
+              ><mat-label>Rechercher un produit</mat-label
+              ><input matInput cdkFocusInitial [formControl]="productSearch" /></mat-form-field
+            ><mat-form-field
+              ><mat-label>Produit</mat-label
+              ><mat-select formControlName="productId">
+                @for (p of products(); track p.id) {
+                  <mat-option [value]="p.id">{{ p.reference }} — {{ p.name }}</mat-option>
+                }
+              </mat-select></mat-form-field
+            >
+          }
+          <mat-form-field
+            ><mat-label>Prix promotionnel HT (CHF)</mat-label
+            ><input
+              matInput
+              inputmode="decimal"
+              [attr.cdkFocusInitial]="editing() ? '' : null"
+              formControlName="price" /></mat-form-field
+          ><label><input type="checkbox" formControlName="active" /> Active</label
+          ><label>Début optionnel<input type="datetime-local" formControlName="startsAt" /></label
+          ><label>Fin optionnelle<input type="datetime-local" formControlName="endsAt" /></label>
+          <div class="actions">
+            <button mat-button type="button" [disabled]="saving()" (click)="close()">Annuler</button
+            ><button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
+              {{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+</section>

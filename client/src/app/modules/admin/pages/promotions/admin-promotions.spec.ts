@@ -1,0 +1,171 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+import { AdminPromotionsApiService } from '../../data-access/admin-promotions-api.service';
+import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
+import { AdminPromotion } from '../../data-access/admin-promotions-api.models';
+import { AdminPromotionsPage } from './admin-promotions';
+describe('AdminPromotionsPage', () => {
+  it('renders list, states and actions', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', [
+      'list',
+      'create',
+      'update',
+      'disable',
+    ]);
+    api.list.and.returnValue(
+      of({
+        items: [
+          {
+            id: '1',
+            productId: '2',
+            reference: 'REF',
+            productName: 'Produit',
+            normalPriceCents: 500,
+            promotionalPriceCents: 400,
+            active: true,
+            startsAt: null,
+            endsAt: null,
+            status: 'EFFECTIVE',
+            effective: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ],
+        page: 1,
+        limit: 40,
+        total: 1n,
+      }),
+    );
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api }, { provide: AdminProductsApiService, useValue: jasmine.createSpyObj('AdminProductsApiService', ['search']) }],
+    }).compileComponents();
+    const f = TestBed.createComponent(AdminPromotionsPage);
+    f.detectChanges();
+    const text = f.nativeElement.textContent;
+    expect(text).toContain('Promotions');
+    expect(text).toContain('Produit');
+    expect(text).toContain('Effective');
+    expect(text).toContain('Modifier');
+    expect(text).toContain('Désactiver');
+    expect(text).toContain('Nouvelle promotion');
+  });
+});
+
+describe('AdminPromotionsPage focus', () => {
+  let api: jasmine.SpyObj<AdminPromotionsApiService>;
+  beforeEach(async () => {
+    api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', [
+      'list',
+      'create',
+      'update',
+      'disable',
+    ]);
+    api.list.and.returnValue(of({ items: [promotion()], page: 1, limit: 40, total: 1n }));
+    const productsApi = jasmine.createSpyObj<AdminProductsApiService>('AdminProductsApiService', ['search']);
+    productsApi.search.and.returnValue(of([]));
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api }, { provide: AdminProductsApiService, useValue: productsApi }],
+    }).compileComponents();
+  });
+  it('focuses create, traps focus, and restores the trigger on cancel', fakeAsync(() => {
+    const f = TestBed.createComponent(AdminPromotionsPage);
+    f.detectChanges();
+    const trigger = [...f.nativeElement.querySelectorAll('button')].find((x: HTMLButtonElement) =>
+      x.textContent?.includes('Nouvelle'),
+    ) as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    f.detectChanges();
+    tick();
+    const search = f.nativeElement.querySelector('input[cdkfocusinitial]') as HTMLInputElement;
+    expect(document.activeElement).toBe(search);
+    const anchors = f.nativeElement.querySelectorAll(
+      '.cdk-focus-trap-anchor',
+    ) as NodeListOf<HTMLElement>;
+    anchors[1].focus();
+    tick();
+    expect(document.activeElement).toBe(search);
+    anchors[0].focus();
+    tick();
+    expect((document.activeElement as HTMLElement).textContent).toContain('Annuler');
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    f.detectChanges();
+    tick();
+    expect(f.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    trigger.click();
+    f.detectChanges();
+    tick();
+    const cancel = [...f.nativeElement.querySelectorAll('[role="dialog"] button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Annuler'),
+    ) as HTMLButtonElement;
+    cancel.click();
+    f.detectChanges();
+    tick();
+    expect(document.activeElement).toBe(trigger);
+  }));
+  it('focuses price for update and restores its trigger after success', fakeAsync(() => {
+    const pending = new Subject<AdminPromotion>();
+    api.update.and.returnValue(pending);
+    const f = TestBed.createComponent(AdminPromotionsPage);
+    f.detectChanges();
+    const trigger = [...f.nativeElement.querySelectorAll('button')].find(
+      (x: HTMLButtonElement) => x.textContent?.trim() === 'Modifier',
+    ) as HTMLButtonElement;
+    trigger.click();
+    f.detectChanges();
+    tick();
+    const price = f.nativeElement.querySelector(
+      'input[formcontrolname="price"]',
+    ) as HTMLInputElement;
+    expect(document.activeElement).toBe(price);
+    f.componentInstance.save();
+    price.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    pending.next(promotion());
+    pending.complete();
+    f.detectChanges();
+    tick();
+    expect(document.activeElement).toBe(trigger);
+  }));
+  it('keeps an exploitable trapped focus after a server error', fakeAsync(() => {
+    api.update.and.returnValue(throwError(() => new HttpErrorResponse({ status: 422 })));
+    const f = TestBed.createComponent(AdminPromotionsPage);
+    f.detectChanges();
+    const trigger = [...f.nativeElement.querySelectorAll('button')].find(
+      (x: HTMLButtonElement) => x.textContent?.trim() === 'Modifier',
+    ) as HTMLButtonElement;
+    trigger.click();
+    f.detectChanges();
+    tick();
+    f.componentInstance.save();
+    f.detectChanges();
+    const dialog = f.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.contains(document.activeElement)).toBeTrue();
+    expect(f.nativeElement.textContent).toContain('Prix ou période');
+  }));
+});
+
+function promotion(): AdminPromotion {
+  return {
+    id: '1',
+    productId: '2',
+    reference: 'REF',
+    productName: 'Produit',
+    normalPriceCents: 500,
+    promotionalPriceCents: 400,
+    active: true,
+    startsAt: null,
+    endsAt: null,
+    status: 'EFFECTIVE',
+    effective: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}

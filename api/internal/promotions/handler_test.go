@@ -28,6 +28,27 @@ type promotionServiceDouble struct {
 	input       UpsertInput
 }
 
+type adminPromotionServiceDouble struct {
+	createCalls int
+	updateCalls int
+}
+
+func (*adminPromotionServiceDouble) List(context.Context, AdminListInput) (AdminListResult, error) {
+	return AdminListResult{}, nil
+}
+
+func (s *adminPromotionServiceDouble) Create(context.Context, AdminCreateInput) (AdminPromotion, error) {
+	s.createCalls++
+	return AdminPromotion{}, nil
+}
+
+func (s *adminPromotionServiceDouble) Update(context.Context, int64, AdminUpdateInput) (AdminPromotion, error) {
+	s.updateCalls++
+	return AdminPromotion{}, nil
+}
+
+func (*adminPromotionServiceDouble) Disable(context.Context, int64) error { return nil }
+
 func (s *promotionServiceDouble) GetByProductID(ctx context.Context, productID int64) (PromotionState, error) {
 	s.ctx, s.productID, s.getCalls = ctx, productID, s.getCalls+1
 	return s.getState, s.getErr
@@ -284,16 +305,38 @@ func TestHandlerUpsertStrictJSON(t *testing.T) {
 	}
 }
 
-// Comme les autres handlers actuels, encoding/json accepte les clés dupliquées
-// et applique leur dernière valeur. Ce test rend ce comportement explicite.
-func TestHandlerUpsertDuplicateFieldUsesLastValue(t *testing.T) {
-	service := &promotionServiceDouble{upsertState: validPromotionState()}
+func TestHandlerUpsertRejectsDuplicateFields(t *testing.T) {
+	service := &promotionServiceDouble{}
 	body := `{"price_cents":700,"price_cents":800,"active":true,"active":false,"starts_at":null,"ends_at":null}`
 	recorder := httptest.NewRecorder()
 	NewHandler(service).Upsert(recorder, promotionRequest(http.MethodPut, "12", body, "application/json"))
-	assertPromotionHTTP(t, recorder, 200, "")
-	if service.input.PromotionalPriceCents != 800 || service.input.Active {
-		t.Fatalf("dernière valeur dupliquée non appliquée: %+v", service.input)
+	assertPromotionHTTP(t, recorder, 400, "invalid_request")
+	if service.upsertCalls != 0 {
+		t.Fatal("Service appelé avec des propriétés JSON dupliquées")
+	}
+}
+
+func TestAdminPromotionMutationsRejectDuplicateFields(t *testing.T) {
+	service := &adminPromotionServiceDouble{}
+	handler := NewHandler(&promotionServiceDouble{}).WithAdminService(service)
+
+	create := httptest.NewRequest(http.MethodPost, "/admin/promotions", strings.NewReader(
+		`{"product_id":"12","product_id":"13","promotional_price_net_cents":700,"active":true,"starts_at":null,"ends_at":null}`))
+	create.Header.Set("Content-Type", "application/json")
+	createRecorder := httptest.NewRecorder()
+	handler.CreateAdmin(createRecorder, create)
+
+	update := httptest.NewRequest(http.MethodPatch, "/admin/promotions/7", strings.NewReader(
+		`{"promotional_price_net_cents":700,"active":true,"active":false,"starts_at":null,"ends_at":null}`))
+	update.SetPathValue("id", "7")
+	update.Header.Set("Content-Type", "application/json")
+	updateRecorder := httptest.NewRecorder()
+	handler.UpdateAdmin(updateRecorder, update)
+
+	if createRecorder.Code != http.StatusBadRequest || updateRecorder.Code != http.StatusBadRequest ||
+		service.createCalls != 0 || service.updateCalls != 0 {
+		t.Fatalf("doublons Admin acceptés: create=%d/%d update=%d/%d",
+			createRecorder.Code, service.createCalls, updateRecorder.Code, service.updateCalls)
 	}
 }
 

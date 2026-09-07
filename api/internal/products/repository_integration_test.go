@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +40,69 @@ func TestRepositoryIntegration(t *testing.T) {
 	t.Cleanup(func() { cleanupFixtures(t, context.Background(), pool) })
 	fixture := createFixtureParents(t, ctx, pool)
 	repository := products.NewRepository(pool)
+
+	t.Run("admin active serializes concurrent mutations", func(t *testing.T) {
+		created, err := repository.CreateAdmin(ctx, fixture.params("E2E45I-ACTIVE-RACE", "Active Race", "", true))
+		if err != nil {
+			t.Fatalf("CreateAdmin activation: %v", err)
+		}
+		type outcome struct {
+			result products.AdminActiveResult
+			err    error
+		}
+		outcomes := make(chan outcome, 2)
+		var ready sync.WaitGroup
+		ready.Add(2)
+		start := make(chan struct{})
+		for range 2 {
+			go func() {
+				ready.Done()
+				<-start
+				result, mutationErr := repository.SetAdminActive(ctx, created.ID, false, created.UpdatedAt)
+				outcomes <- outcome{result, mutationErr}
+			}()
+		}
+		ready.Wait()
+		close(start)
+
+		var success products.AdminActiveResult
+		successes, conflicts := 0, 0
+		for range 2 {
+			outcome := <-outcomes
+			switch {
+			case outcome.err == nil:
+				successes++
+				success = outcome.result
+			case errors.Is(outcome.err, products.ErrProductVersionConflict), errors.Is(outcome.err, products.ErrProductStateConflict):
+				conflicts++
+			default:
+				t.Fatalf("résultat concurrent inattendu: %v", outcome.err)
+			}
+		}
+		if successes != 1 || conflicts != 1 || success.Active || !success.UpdatedAt.After(created.UpdatedAt) {
+			t.Fatalf("sérialisation incorrecte: succès=%d conflits=%d résultat=%+v", successes, conflicts, success)
+		}
+
+		if _, err := repository.SetAdminActive(ctx, created.ID, false, success.UpdatedAt); !errors.Is(err, products.ErrProductStateConflict) {
+			t.Fatalf("même état non refusé: %v", err)
+		}
+		var active bool
+		var updatedAt time.Time
+		if err := pool.QueryRow(ctx, "SELECT active,updated_at FROM products WHERE id=$1", created.ID).Scan(&active, &updatedAt); err != nil || active || !updatedAt.Equal(success.UpdatedAt) {
+			t.Fatalf("écriture parasite après conflit: active=%t updated_at=%s err=%v", active, updatedAt, err)
+		}
+	})
+
+	t.Run("admin create writes product only", func(t *testing.T) {
+		params := fixture.params("E2E45I-ADMIN-CREATE", "Admin Create", "", true)
+		created, err := repository.CreateAdmin(ctx, params)
+		if err != nil || created.ID <= 0 || created.ImagePath != nil {
+			t.Fatalf("CreateAdmin incorrect: product=%+v err=%v", created, err)
+		}
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM product_promotions WHERE product_id=$1", created.ID, 0)
+	})
 
 	t.Run("create initial stock zero", func(t *testing.T) {
 		created := createProduct(t, ctx, repository, fixture.params("E2E45I-ZERO", "Zero Product", "0", true))
@@ -209,19 +273,22 @@ func TestRepositoryIntegration(t *testing.T) {
 		history := createProduct(t, ctx, repository, fixture.params("E2E45I-HISTORY", "History Product", "2", true))
 		orderID, invoiceID := createHistoryParents(t, ctx, pool, fixture.userID)
 		if _, err := pool.Exec(ctx, `INSERT INTO order_items
-            (order_id,product_id,product_reference,product_name,product_unit,quantity,unit_price_cents,vat_rate,line_total_cents)
-            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$6)`, orderID, history.ID,
+			(order_id,product_id,product_reference,product_name,product_unit,quantity,unit_price_cents,vat_rate,line_ht_exact_cents,line_total_cents)
+			VALUES ($1,$2,$3,$4,$5,1,$6::BIGINT,$7,$6::NUMERIC,$6::NUMERIC)`, orderID, history.ID,
 			history.Reference, history.Name, history.Unit, history.PriceCents, history.TaxRate); err != nil {
-			t.Fatal("fixture order_item impossible")
+			t.Fatalf("fixture order_item impossible: %v", err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO invoice_items
-            (invoice_id,product_id,product_reference,product_name,product_unit,quantity,unit_price_cents,vat_rate,total_ht_cents,total_vat_cents,total_ttc_cents)
-            VALUES ($1,$2,$3,$4,$5,1,$6,$7,$6,0,$6)`, invoiceID, history.ID,
+			(invoice_id,product_id,product_reference,product_name,product_unit,quantity,unit_price_cents,vat_rate,line_ht_exact_cents,total_ht_cents,total_vat_cents,total_ttc_cents)
+			VALUES ($1,$2,$3,$4,$5,1,$6::BIGINT,$7,$6::NUMERIC,$6::BIGINT,0,$6::BIGINT)`, invoiceID, history.ID,
 			history.Reference, history.Name, history.Unit, history.PriceCents, history.TaxRate); err != nil {
-			t.Fatal("fixture invoice_item impossible")
+			t.Fatalf("fixture invoice_item impossible: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE orders SET status='DELIVERED' WHERE id=$1`, orderID); err != nil {
+			t.Fatalf("fixture order livrée impossible: %v", err)
 		}
 		if err := repository.Delete(ctx, history.ID); err != nil {
-			t.Fatal("Delete avec historiques refusé")
+			t.Fatalf("Delete avec historiques refusé: %v", err)
 		}
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM order_items WHERE order_id=$1 AND product_id IS NULL", orderID, 1)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM invoice_items WHERE invoice_id=$1 AND product_id IS NULL", invoiceID, 1)
@@ -311,6 +378,46 @@ func TestRepositoryIntegration(t *testing.T) {
 			t.Fatal("suppression contrainte image temporaire impossible")
 		}
 	})
+
+	t.Run("admin list preserves operational projections and filters", func(t *testing.T) {
+		missing := createProduct(t, ctx, repository, fixture.params("E2E45I-ADMIN-NULL", "Admin Éclair %_\\", "0", true))
+		zero := createProduct(t, ctx, repository, fixture.params("E2E45I-ADMIN-ZERO", "Admin Zero", "0", false))
+		if _, err := pool.Exec(ctx, "DELETE FROM stocks WHERE product_id=$1", missing.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE categories SET active=FALSE WHERE id=$1", fixture.categoryID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE subcategories SET active=FALSE WHERE id=$1", fixture.subcategoryID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO product_promotions(product_id,promotional_price_cents,active) VALUES($1,100,TRUE)`, missing.ID); err != nil {
+			t.Fatal(err)
+		}
+		active := true
+		result, err := repository.ListAdmin(ctx, products.AdminListInput{Search: `%_\`, Page: 1, Limit: 40, Active: &active, CategoryID: &fixture.categoryID, SubcategoryID: &fixture.subcategoryID}, time.Now())
+		if err != nil || result.Total != 1 || len(result.Items) != 1 || result.Items[0].ID != missing.ID {
+			t.Fatalf("intersection/recherche littérale incorrecte: result=%+v err=%v", result, err)
+		}
+		item := result.Items[0]
+		if item.StockQuantity != nil || item.CategoryActive || item.SubcategoryActive || !item.Critical || item.TaxRate != "95.11" || item.PromotionStatus != "EFFECTIVE" {
+			t.Fatalf("projection Admin incorrecte: %+v", item)
+		}
+		inactive := false
+		result, err = repository.ListAdmin(ctx, products.AdminListInput{Page: 1, Limit: 40, Active: &inactive}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundZero := false
+		for _, candidate := range result.Items {
+			if candidate.ID == zero.ID {
+				foundZero = candidate.StockQuantity != nil && (*candidate.StockQuantity == "0.000" || *candidate.StockQuantity == "0") && !candidate.Critical
+			}
+		}
+		if !foundZero {
+			t.Fatal("stock zéro distinct ou produit inactif absent")
+		}
+	})
 }
 
 type fixtureParents struct {
@@ -355,11 +462,16 @@ func createHistoryParents(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	var orderID, invoiceID int64
 	mustScan(t, pool.QueryRow(ctx, `INSERT INTO orders
         (order_number,customer_user_id,created_by_user_id,payment_mode,planned_delivery_date,
-         delivery_address,delivery_postal_code,delivery_locality,delivery_country)
-        VALUES ('E2E45I-ORDER',$1,$1,'INVOICE',CURRENT_DATE,'Test','0000','Test','Test') RETURNING id`, userID), &orderID)
+		 delivery_address,delivery_postal_code,delivery_locality,delivery_country,
+		 idempotency_key,idempotency_request_hash,
+		 total_ht_exact_cents,total_ht_cents,total_vat_cents,total_ttc_cents)
+		VALUES ('FS-20990101-E2E45I',$1,$1,'INVOICE',CURRENT_DATE,'Test','0000','Test','Test',
+		        'e2e45i-history',decode(repeat('00',32),'hex'),0,0,0,0) RETURNING id`, userID), &orderID)
 	mustScan(t, pool.QueryRow(ctx, `INSERT INTO invoices
-        (invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country)
-        VALUES ('E2E45I-INVOICE',$1,'Test','Test','0000','Test','Test') RETURNING id`, orderID), &invoiceID)
+        (invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
+         seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone)
+		VALUES ('INV-20990101-E2E45I',$1,'Test','Test','0000','Test','Test',
+                'Test Seller','Test','0000','Test','Test','seller@example.invalid','000') RETURNING id`, orderID), &invoiceID)
 	return orderID, invoiceID
 }
 
@@ -413,8 +525,8 @@ func cleanupFixtures(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		`ALTER TABLE file_deletion_outbox DROP CONSTRAINT IF EXISTS e2e45i_force_image_outbox_failure`,
 		`DELETE FROM file_deletion_outbox WHERE storage_key LIKE 'products/e2e45i/%'`,
 		`DELETE FROM stock_movements WHERE product_reference LIKE 'E2E45I-%'`,
-		`DELETE FROM invoices WHERE invoice_number='E2E45I-INVOICE'`,
-		`DELETE FROM orders WHERE order_number='E2E45I-ORDER'`,
+		`DELETE FROM invoices WHERE invoice_number='INV-20990101-E2E45I'`,
+		`DELETE FROM orders WHERE order_number='FS-20990101-E2E45I'`,
 		`DELETE FROM products WHERE reference LIKE 'E2E45I-%'`,
 		`DELETE FROM subcategories WHERE name LIKE 'E2E45I%'`,
 		`DELETE FROM categories WHERE name LIKE 'E2E45I%'`,

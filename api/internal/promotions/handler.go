@@ -25,7 +25,10 @@ type PromotionService interface {
 
 // Authentification, CSRF et rôle sont composés par le Router avant ce Handler ;
 // les garder hors du protocole Promotions évite de dupliquer ces contrôles.
-type Handler struct{ service PromotionService }
+type Handler struct {
+	service PromotionService
+	admin   AdminPromotionService
+}
 
 func NewHandler(service PromotionService) *Handler { return &Handler{service: service} }
 
@@ -169,6 +172,10 @@ func decodePromotionJSON(w http.ResponseWriter, r *http.Request, destination any
 		writeInvalidPromotionRequest(w)
 		return false
 	}
+	if err := rejectDuplicatePromotionJSONFields(json.NewDecoder(bytes.NewReader(payload))); err != nil {
+		writeInvalidPromotionRequest(w)
+		return false
+	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
@@ -181,6 +188,51 @@ func decodePromotionJSON(w http.ResponseWriter, r *http.Request, destination any
 		return false
 	}
 	return true
+}
+
+// encoding/json conserve normalement la dernière occurrence d'une propriété.
+// Refuser les doublons évite qu'une mutation Promotions ait deux lectures
+// possibles entre un intermédiaire HTTP et FoodShop.
+func rejectDuplicatePromotionJSONFields(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delimiter, composite := token.(json.Delim)
+	if !composite {
+		return nil
+	}
+	switch delimiter {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return errors.New("invalid promotion JSON object key")
+			}
+			if _, exists := seen[key]; exists {
+				return errors.New("duplicate promotion JSON field")
+			}
+			seen[key] = struct{}{}
+			if err := rejectDuplicatePromotionJSONFields(decoder); err != nil {
+				return err
+			}
+		}
+	case '[':
+		for decoder.More() {
+			if err := rejectDuplicatePromotionJSONFields(decoder); err != nil {
+				return err
+			}
+		}
+	default:
+		return errors.New("invalid promotion JSON delimiter")
+	}
+	_, err = decoder.Token()
+	return err
 }
 
 func parsePromotionID(value string) (int64, bool) {

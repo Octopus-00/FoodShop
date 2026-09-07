@@ -61,6 +61,7 @@ type productDTO struct {
 	CreatedAt        string  `json:"created_at"`
 	UpdatedAt        string  `json:"updated_at"`
 	ImageURL         string  `json:"image_url"`
+	HasCustomImage   bool    `json:"has_custom_image"`
 }
 
 type productEnvelope struct {
@@ -352,7 +353,7 @@ func (h *Handler) GetImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("ETag", image.ETag)
 	w.Header().Set("Content-Type", image.ContentType)
-	if etagMatches(r.Header.Get("If-None-Match"), image.ETag) {
+	if ETagMatches(r.Header.Get("If-None-Match"), image.ETag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -360,7 +361,8 @@ func (h *Handler) GetImage(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, image.Content)
 }
 
-func etagMatches(header, current string) bool {
+// ETagMatches partage la comparaison conditionnelle des images Admin et Catalogue.
+func ETagMatches(header, current string) bool {
 	for _, candidate := range strings.Split(header, ",") {
 		candidate = strings.TrimSpace(candidate)
 		if candidate == current || candidate == "*" {
@@ -397,6 +399,10 @@ func decodeProductJSON(w http.ResponseWriter, r *http.Request, destination any) 
 		writeInvalidProductRequest(w)
 		return false
 	}
+	if err := rejectDuplicateProductJSONFields(json.NewDecoder(bytes.NewReader(payload))); err != nil {
+		writeInvalidProductRequest(w)
+		return false
+	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
@@ -409,6 +415,50 @@ func decodeProductJSON(w http.ResponseWriter, r *http.Request, destination any) 
 		return false
 	}
 	return true
+}
+
+// encoding/json conserve normalement la dernière occurrence d'une propriété.
+// Refuser les doublons garantit une interprétation unique des mutations Products.
+func rejectDuplicateProductJSONFields(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delimiter, composite := token.(json.Delim)
+	if !composite {
+		return nil
+	}
+	switch delimiter {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return errors.New("invalid product JSON object key")
+			}
+			if _, exists := seen[key]; exists {
+				return errors.New("duplicate product JSON field")
+			}
+			seen[key] = struct{}{}
+			if err := rejectDuplicateProductJSONFields(decoder); err != nil {
+				return err
+			}
+		}
+	case '[':
+		for decoder.More() {
+			if err := rejectDuplicateProductJSONFields(decoder); err != nil {
+				return err
+			}
+		}
+	default:
+		return errors.New("invalid product JSON delimiter")
+	}
+	_, err = decoder.Token()
+	return err
 }
 
 func parseProductID(value string) (int64, bool) {
@@ -462,7 +512,7 @@ func toProductDTO(product AdminProduct) productDTO {
 		Origin: product.Origin, TaxCategoryID: strconv.FormatInt(product.TaxCategoryID, 10), TaxCategoryName: product.TaxCategoryName,
 		TaxRate: product.TaxRate, MinimumStock: product.MinimumStock, Active: product.Active, CurrentStock: product.CurrentStock,
 		CreatedAt: product.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), UpdatedAt: product.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
-		ImageURL: "/admin/products/" + strconv.FormatInt(product.ID, 10) + "/image"}
+		ImageURL: "/admin/products/" + strconv.FormatInt(product.ID, 10) + "/image", HasCustomImage: product.ImagePath != nil}
 }
 
 func writeProductServiceError(w http.ResponseWriter, err error) {
@@ -474,7 +524,7 @@ func writeProductServiceError(w http.ResponseWriter, err error) {
 		writeInvalidProductRequest(w)
 	case errors.Is(err, ErrProductNotFound):
 		writeProductError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")
-	case errors.Is(err, ErrProductReferenceConflict), errors.Is(err, ErrProductPricePromotionConflict):
+	case errors.Is(err, ErrProductReferenceConflict), errors.Is(err, ErrProductPricePromotionConflict), errors.Is(err, ErrProductVersionConflict):
 		writeProductError(w, http.StatusConflict, "conflict", "Conflit avec l'état actuel de la ressource.")
 	default:
 		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")

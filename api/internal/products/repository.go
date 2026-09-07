@@ -14,6 +14,7 @@ var (
 	ErrProductNotFound                    = errors.New("product not found")
 	ErrProductReferenceConflict           = errors.New("product reference conflict")
 	ErrProductPricePromotionConflict      = errors.New("product price conflicts with configured promotion")
+	ErrProductVersionConflict             = errors.New("product version conflict")
 	ErrProductCategorySubcategoryMismatch = errors.New("product category and subcategory mismatch")
 	ErrTaxCategoryNotFound                = errors.New("tax category not found")
 	ErrInvalidImageKey                    = errors.New("invalid image storage key")
@@ -38,7 +39,7 @@ const productColumns = `
     p.tax_category_id, p.minimum_stock, p.active, p.created_at, p.updated_at`
 
 const adminColumns = productColumns + `,
-    c.name, sc.name, tc.name, tc.rate, st.quantity`
+    c.name, sc.name, tc.name, tc.rate, COALESCE(st.quantity, 0)`
 
 const createProductSQL = `INSERT INTO products (
     reference, name, detail, category_id, subcategory_id, price_cents,

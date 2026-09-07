@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,18 +23,26 @@ import (
 type handlerService struct {
 	createIn                                                   products.CreateInput
 	updateIn                                                   products.UpdateInput
+	adminUpdateIn                                              products.AdminUpdateInput
 	listIn                                                     products.ListInput
 	id                                                         int64
 	createOut, getOut, updateOut                               products.AdminProduct
 	imageOut                                                   products.AdminProduct
 	imageReadOut                                               products.ProductImage
+	adminListOut                                               products.AdminProductPage
+	adminTaxonomyOut                                           products.AdminTaxonomy
 	listOut                                                    products.ListResult
 	createErr, getErr, listErr, updateErr, deleteErr           error
 	imageErr, removeImageErr                                   error
 	imageReadErr                                               error
+	adminListErr, adminTaxonomyErr                             error
 	createCalls, getCalls, listCalls, updateCalls, deleteCalls int
 	imageCalls, removeImageCalls                               int
 	imageReadCalls                                             int
+	adminListCalls, adminTaxonomyCalls                         int
+	adminListIn                                                products.AdminListInput
+	adminActive                                                bool
+	adminActiveVersion                                         time.Time
 	imageID                                                    int64
 	imageData                                                  []byte
 }
@@ -42,6 +51,12 @@ func (s *handlerService) Create(_ context.Context, in products.CreateInput) (pro
 	s.createCalls++
 	s.createIn = in
 	return s.createOut, s.createErr
+}
+func (s *handlerService) CreateAdminProduct(ctx context.Context, in products.CreateInput) (products.AdminProduct, error) {
+	return s.Create(ctx, in)
+}
+func (s *handlerService) ListAdminTaxCategories(context.Context) ([]products.TaxCategory, error) {
+	return []products.TaxCategory{}, nil
 }
 func (s *handlerService) GetByID(_ context.Context, id int64) (products.AdminProduct, error) {
 	s.getCalls++
@@ -58,6 +73,18 @@ func (s *handlerService) Update(_ context.Context, id int64, in products.UpdateI
 	s.id = id
 	s.updateIn = in
 	return s.updateOut, s.updateErr
+}
+func (s *handlerService) UpdateAdminProduct(_ context.Context, id int64, in products.AdminUpdateInput) (products.AdminProduct, error) {
+	s.updateCalls++
+	s.id, s.adminUpdateIn = id, in
+	return s.updateOut, s.updateErr
+}
+func (s *handlerService) SetAdminProductActive(_ context.Context, id int64, active bool, version time.Time) (products.AdminActiveResult, error) {
+	s.updateCalls++
+	s.id = id
+	s.adminActive = active
+	s.adminActiveVersion = version
+	return products.AdminActiveResult{ID: id, Active: active, UpdatedAt: version.Add(time.Second)}, s.updateErr
 }
 func (s *handlerService) Delete(_ context.Context, id int64) error {
 	s.deleteCalls++
@@ -79,6 +106,15 @@ func (s *handlerService) GetImage(_ context.Context, id int64) (products.Product
 	s.imageReadCalls++
 	s.imageID = id
 	return s.imageReadOut, s.imageReadErr
+}
+func (s *handlerService) ListAdmin(_ context.Context, in products.AdminListInput, _ time.Time) (products.AdminProductPage, error) {
+	s.adminListCalls++
+	s.adminListIn = in
+	return s.adminListOut, s.adminListErr
+}
+func (s *handlerService) ListAdminTaxonomy(context.Context) (products.AdminTaxonomy, error) {
+	s.adminTaxonomyCalls++
+	return s.adminTaxonomyOut, s.adminTaxonomyErr
 }
 
 func product() products.AdminProduct {
@@ -114,6 +150,73 @@ func serveCreate(s *handlerService, body string) *httptest.ResponseRecorder {
 	r.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "token"})
 	withIdentity(http.HandlerFunc(products.NewHandler(s).Create), 42).ServeHTTP(w, r)
 	return w
+}
+
+func serveAdminActive(s *handlerService, id, body, contentType string, active bool) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/admin/products/"+id, strings.NewReader(body))
+	r.SetPathValue("id", id)
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
+	}
+	handler := products.NewHandler(s)
+	if active {
+		handler.ActivateAdmin(w, r)
+	} else {
+		handler.DeactivateAdmin(w, r)
+	}
+	return w
+}
+
+func TestAdminActiveHandlerContract(t *testing.T) {
+	const version = "2026-01-02T03:04:05.123456Z"
+	for _, active := range []bool{false, true} {
+		s := &handlerService{}
+		w := serveAdminActive(s, "9", `{"expected_updated_at":"`+version+`"}`, "application/json", active)
+		if w.Code != http.StatusOK || s.updateCalls != 1 || s.id != 9 || s.adminActive != active ||
+			s.adminActiveVersion.UTC().Format(time.RFC3339Nano) != version ||
+			!strings.Contains(w.Body.String(), `"active":`+strconv.FormatBool(active)) {
+			t.Fatalf("action active=%t incorrecte: status=%d body=%s", active, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestAdminActiveHandlerRejectsInvalidRequests(t *testing.T) {
+	valid := `{"expected_updated_at":"2026-01-02T03:04:05Z"}`
+	for _, test := range []struct {
+		name, id, body, contentType string
+		status                      int
+	}{
+		{"leading_zero", "01", valid, "application/json", http.StatusBadRequest},
+		{"zero", "0", valid, "application/json", http.StatusBadRequest},
+		{"negative", "-1", valid, "application/json", http.StatusBadRequest},
+		{"letters", "abc", valid, "application/json", http.StatusBadRequest},
+		{"overflow", "9223372036854775808", valid, "application/json", http.StatusBadRequest},
+		{"unknown", "9", `{"expected_updated_at":"2026-01-02T03:04:05Z","extra":true}`, "application/json", http.StatusBadRequest},
+		{"duplicate", "9", `{"expected_updated_at":"2026-01-02T03:04:05Z","expected_updated_at":"2026-01-02T03:04:05Z"}`, "application/json", http.StatusBadRequest},
+		{"wrong_type", "9", `{"expected_updated_at":1}`, "application/json", http.StatusBadRequest},
+		{"multiple_documents", "9", valid + `{}`, "application/json", http.StatusBadRequest},
+		{"bad_content_type", "9", valid, "text/plain", http.StatusUnsupportedMediaType},
+		{"invalid_time", "9", `{"expected_updated_at":"tomorrow"}`, "application/json", http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &handlerService{}
+			w := serveAdminActive(s, test.id, test.body, test.contentType, false)
+			if w.Code != test.status || s.updateCalls != 0 {
+				t.Fatalf("requête invalide acceptée: status=%d calls=%d body=%s", w.Code, s.updateCalls, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAdminActiveHandlerMapsConflicts(t *testing.T) {
+	for _, conflict := range []error{products.ErrProductVersionConflict, products.ErrProductStateConflict} {
+		s := &handlerService{updateErr: conflict}
+		w := serveAdminActive(s, "9", `{"expected_updated_at":"2026-01-02T03:04:05Z"}`, "application/json", false)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"code":"stale_product"`) {
+			t.Fatalf("conflit incorrect: status=%d body=%s", w.Code, w.Body.String())
+		}
+	}
 }
 
 func TestHandlerCreate(t *testing.T) {
@@ -229,6 +332,62 @@ func TestHandlerList(t *testing.T) {
 	}
 }
 
+func TestHandlerListAdminContract(t *testing.T) {
+	stock := "0.000"
+	service := &handlerService{adminListOut: products.AdminProductPage{Total: 9007199254740993, Items: []products.AdminProductSummary{{
+		ID: 9007199254740993, CategoryID: 2, SubcategoryID: 3, TaxCategoryID: 4,
+		Reference: "REF", Name: "Produit", CategoryName: "Inactive", SubcategoryName: "Sous-catégorie",
+		PriceCents: 810, TaxRate: "8.10", Unit: "PIECE", StockQuantity: &stock, MinimumStock: "1.000",
+		PromotionExists: true, PromotionStatus: "EFFECTIVE",
+	}}}}
+	w := httptest.NewRecorder()
+	products.NewHandler(service).ListAdmin(w, httptest.NewRequest(http.MethodGet, "/?page=2&limit=40&q=%25_%5C%C3%A9&active=false&category_id=2&subcategory_id=3", nil))
+	if w.Code != http.StatusOK || service.adminListCalls != 1 || service.adminListIn.Search != `%_\é` || service.adminListIn.Active == nil || *service.adminListIn.Active {
+		t.Fatalf("requête Admin incorrecte: status=%d input=%+v", w.Code, service.adminListIn)
+	}
+	var response map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	items := response["items"].([]any)
+	item := items[0].(map[string]any)
+	if response["total"] != "9007199254740993" || item["id"] != "9007199254740993" || item["stock_quantity"] != "0.000" || item["tax_rate"] != "8.10" || item["promotion_status"] != "EFFECTIVE" {
+		t.Fatalf("DTO Admin inexact: %s", w.Body.String())
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("Cache-Control no-store absent")
+	}
+}
+
+func TestHandlerListAdminRejectsInvalidQueries(t *testing.T) {
+	queries := []string{"?unknown=1", "?active=yes", "?page=0", "?limit=101", "?category_id=01", "?subcategory_id=0", "?q=a&q=b", "?active=true&active=false", "?q=" + strings.Repeat("é", 101)}
+	for _, query := range queries {
+		service := &handlerService{}
+		w := httptest.NewRecorder()
+		products.NewHandler(service).ListAdmin(w, httptest.NewRequest(http.MethodGet, "/"+query, nil))
+		if w.Code != http.StatusBadRequest || service.adminListCalls != 0 {
+			t.Fatalf("requête invalide acceptée: %s", query)
+		}
+	}
+}
+
+func TestHandlerListAdminPreservesNullStockAndTaxonomyIDs(t *testing.T) {
+	service := &handlerService{adminListOut: products.AdminProductPage{Items: []products.AdminProductSummary{{ID: 1, StockQuantity: nil}}}, adminTaxonomyOut: products.AdminTaxonomy{
+		Categories:    []products.AdminTaxonomyCategory{{ID: 9007199254740993, Name: "Cat", Active: false}},
+		Subcategories: []products.AdminTaxonomySubcategory{{ID: 7, CategoryID: 9007199254740993, Name: "Sub", Active: true}},
+	}}
+	w := httptest.NewRecorder()
+	products.NewHandler(service).ListAdmin(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(w.Body.String(), `"stock_quantity":null`) {
+		t.Fatalf("stock absent perdu: %s", w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	products.NewHandler(service).ListAdminTaxonomy(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"9007199254740993"`) || !strings.Contains(w.Body.String(), `"category_id":"9007199254740993"`) {
+		t.Fatalf("taxonomie inexacte: %s", w.Body.String())
+	}
+}
+
 func TestHandlerUpdate(t *testing.T) {
 	s := &handlerService{updateOut: product()}
 	w := httptest.NewRecorder()
@@ -298,7 +457,7 @@ func TestHandlerResponseContract(t *testing.T) {
 			t.Fatal("champ null absent")
 		}
 	}
-	if _, ok := p["image_path"]; ok || strings.Contains(w.Body.String(), "/secret/") || p["current_stock"] != "5.500" || p["tax_rate"] != "8.10" {
+	if _, ok := p["image_path"]; ok || strings.Contains(w.Body.String(), "/secret/") || p["current_stock"] != "5.500" || p["tax_rate"] != "8.10" || p["has_custom_image"] != true {
 		t.Fatal("contrat réponse incorrect")
 	}
 	if p["image_url"] != "/admin/products/9223372036854775807/image" {

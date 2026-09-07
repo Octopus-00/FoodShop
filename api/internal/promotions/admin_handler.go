@@ -1,0 +1,195 @@
+package promotions
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type AdminPromotionService interface {
+	List(context.Context, AdminListInput) (AdminListResult, error)
+	Create(context.Context, AdminCreateInput) (AdminPromotion, error)
+	Update(context.Context, int64, AdminUpdateInput) (AdminPromotion, error)
+	Disable(context.Context, int64) error
+}
+
+func (h *Handler) WithAdminService(service AdminPromotionService) *Handler {
+	h.admin = service
+	return h
+}
+
+type adminPromotionDTO struct {
+	ID                    string  `json:"promotion_id"`
+	ProductID             string  `json:"product_id"`
+	Reference             string  `json:"reference"`
+	ProductName           string  `json:"product_name"`
+	NormalPriceCents      int32   `json:"normal_price_net_cents"`
+	PromotionalPriceCents int32   `json:"promotional_price_net_cents"`
+	Active                bool    `json:"active"`
+	StartsAt              *string `json:"starts_at"`
+	EndsAt                *string `json:"ends_at"`
+	Status                string  `json:"status"`
+	Effective             bool    `json:"effective"`
+	CreatedAt             string  `json:"created_at"`
+	UpdatedAt             string  `json:"updated_at"`
+}
+type adminPromotionPageDTO struct {
+	Items []adminPromotionDTO `json:"items"`
+	Page  int                 `json:"page"`
+	Limit int                 `json:"limit"`
+	Total string              `json:"total"`
+}
+type adminPromotionWriteRequest struct {
+	ProductID             string                 `json:"product_id,omitempty"`
+	PromotionalPriceCents *int32                 `json:"promotional_price_net_cents"`
+	Active                *bool                  `json:"active"`
+	StartsAt              nullableTimestampField `json:"starts_at"`
+	EndsAt                nullableTimestampField `json:"ends_at"`
+}
+
+func (h *Handler) ListAdmin(w http.ResponseWriter, r *http.Request) {
+	setPromotionJSONHeaders(w)
+	input, ok := parseAdminPromotionQuery(r)
+	if !ok {
+		writeInvalidPromotionRequest(w)
+		return
+	}
+	result, err := h.admin.List(r.Context(), input)
+	if err != nil {
+		writePromotionServiceError(w, err)
+		return
+	}
+	items := make([]adminPromotionDTO, len(result.Items))
+	for i := range result.Items {
+		items[i] = toAdminPromotionDTO(result.Items[i])
+	}
+	page, limit := input.Page, input.Limit
+	if page == 0 {
+		page = 1
+	}
+	if limit == 0 {
+		limit = 40
+	}
+	writePromotionJSON(w, http.StatusOK, adminPromotionPageDTO{Items: items, Page: page, Limit: limit, Total: strconv.FormatInt(result.Total, 10)})
+}
+
+func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
+	var q adminPromotionWriteRequest
+	if !decodePromotionJSON(w, r, &q) {
+		return
+	}
+	id, ok := parsePromotionID(q.ProductID)
+	starts, ends, fieldsOK := parseAdminWrite(q)
+	if !ok || !fieldsOK {
+		writeInvalidPromotionRequest(w)
+		return
+	}
+	item, err := h.admin.Create(r.Context(), AdminCreateInput{ProductID: id, PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends})
+	if err != nil {
+		writeAdminPromotionError(w, err)
+		return
+	}
+	writePromotionJSON(w, http.StatusCreated, toAdminPromotionDTO(item))
+}
+func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
+	id, ok := parsePromotionID(r.PathValue("id"))
+	var q adminPromotionWriteRequest
+	if !ok || !decodePromotionJSON(w, r, &q) {
+		if !ok {
+			writeInvalidPromotionRequest(w)
+		}
+		return
+	}
+	if q.ProductID != "" {
+		writeInvalidPromotionRequest(w)
+		return
+	}
+	starts, ends, fieldsOK := parseAdminWrite(q)
+	if !fieldsOK {
+		writeInvalidPromotionRequest(w)
+		return
+	}
+	item, err := h.admin.Update(r.Context(), id, AdminUpdateInput{PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends})
+	if err != nil {
+		writeAdminPromotionError(w, err)
+		return
+	}
+	writePromotionJSON(w, http.StatusOK, toAdminPromotionDTO(item))
+}
+func (h *Handler) DisableAdmin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, ok := parsePromotionID(r.PathValue("id"))
+	if !ok {
+		writeInvalidPromotionRequest(w)
+		return
+	}
+	if err := h.admin.Disable(r.Context(), id); err != nil {
+		writeAdminPromotionError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func parseAdminWrite(q adminPromotionWriteRequest) (*time.Time, *time.Time, bool) {
+	if q.PromotionalPriceCents == nil || q.Active == nil || !q.StartsAt.Present || !q.EndsAt.Present {
+		return nil, nil, false
+	}
+	s, ok := parseNullablePromotionTime(q.StartsAt)
+	if !ok {
+		return nil, nil, false
+	}
+	e, ok := parseNullablePromotionTime(q.EndsAt)
+	return s, e, ok
+}
+func parseAdminPromotionQuery(r *http.Request) (AdminListInput, bool) {
+	var x AdminListInput
+	allowed := map[string]bool{"page": true, "limit": true, "q": true, "status": true}
+	for k, v := range r.URL.Query() {
+		if !allowed[k] || len(v) != 1 {
+			return x, false
+		}
+	}
+	var ok bool
+	if v := r.URL.Query().Get("page"); v != "" {
+		x.Page, ok = parseSmallInt(v, 1, 1<<30)
+		if !ok {
+			return x, false
+		}
+	}
+	if v := r.URL.Query().Get("limit"); v != "" {
+		x.Limit, ok = parseSmallInt(v, 1, 100)
+		if !ok {
+			return x, false
+		}
+	}
+	x.Search = r.URL.Query().Get("q")
+	x.Status = strings.ToUpper(r.URL.Query().Get("status"))
+	return x, true
+}
+func parseSmallInt(v string, min, max int) (int, bool) {
+	if len(v) > 1 && v[0] == '0' {
+		return 0, false
+	}
+	n, e := strconv.Atoi(v)
+	return n, e == nil && n >= min && n <= max
+}
+func toAdminPromotionDTO(x AdminPromotion) adminPromotionDTO {
+	return adminPromotionDTO{ID: strconv.FormatInt(x.ID, 10), ProductID: strconv.FormatInt(x.ProductID, 10), Reference: x.ProductReference, ProductName: x.ProductName, NormalPriceCents: x.NormalPriceCents, PromotionalPriceCents: x.PromotionalPriceCents, Active: x.Active, StartsAt: formatPromotionTime(x.StartsAt), EndsAt: formatPromotionTime(x.EndsAt), Status: x.Status, Effective: x.Status == PromotionStatusEffective, CreatedAt: x.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: x.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+}
+func writeAdminPromotionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrPromotionExists):
+		writePromotionError(w, 409, "conflict", "Une promotion existe déjà pour ce produit.")
+	case errors.Is(err, ErrPromotionNotFound), errors.Is(err, ErrProductNotFound):
+		writePromotionError(w, 404, "not_found", "Ressource introuvable.")
+	case errors.Is(err, ErrPromotionPriceConflict):
+		writePromotionError(w, 422, "invalid_price", "Prix promotionnel invalide.")
+	case errors.Is(err, ErrInvalidPromotion):
+		writePromotionError(w, 422, "invalid_request", "Données de promotion invalides.")
+	default:
+		writePromotionError(w, 500, "internal_error", "Impossible d'enregistrer la promotion.")
+	}
+}

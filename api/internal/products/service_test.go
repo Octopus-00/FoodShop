@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/products"
@@ -15,19 +16,33 @@ import (
 type productRepoDouble struct {
 	createIn                                                             products.CreateParams
 	updateIn                                                             products.UpdateParams
+	adminUpdateIn                                                        products.AdminUpdateParams
+	activeIn                                                             bool
+	activeVersion                                                        time.Time
 	listIn                                                               products.ListParams
 	id                                                                   int64
 	createOut, getOut, updateOut                                         products.AdminProduct
 	listOut                                                              products.ListResult
 	taxOut                                                               products.TaxCategory
+	adminListOut                                                         products.AdminProductPage
+	adminTaxonomyOut                                                     products.AdminTaxonomy
 	createErr, getErr, listErr, updateErr, deleteErr, taxErr             error
+	adminListErr, adminTaxonomyErr                                       error
 	createCalls, getCalls, listCalls, updateCalls, deleteCalls, taxCalls int
+	adminListCalls, adminTaxonomyCalls                                   int
+	adminListIn                                                          products.AdminListInput
 }
 
 func (r *productRepoDouble) Create(_ context.Context, p products.CreateParams) (products.AdminProduct, error) {
 	r.createCalls++
 	r.createIn = p
 	return r.createOut, r.createErr
+}
+func (r *productRepoDouble) CreateAdmin(ctx context.Context, p products.CreateParams) (products.AdminProduct, error) {
+	return r.Create(ctx, p)
+}
+func (r *productRepoDouble) ListAdminTaxCategories(context.Context) ([]products.TaxCategory, error) {
+	return []products.TaxCategory{}, nil
 }
 func (r *productRepoDouble) GetByID(_ context.Context, id int64) (products.AdminProduct, error) {
 	r.getCalls++
@@ -45,6 +60,16 @@ func (r *productRepoDouble) Update(_ context.Context, id int64, p products.Updat
 	r.updateIn = p
 	return r.updateOut, r.updateErr
 }
+func (r *productRepoDouble) UpdateAdmin(_ context.Context, id int64, p products.AdminUpdateParams) (products.AdminProduct, error) {
+	r.updateCalls++
+	r.id, r.adminUpdateIn = id, p
+	return r.updateOut, r.updateErr
+}
+func (r *productRepoDouble) SetAdminActive(_ context.Context, id int64, active bool, version time.Time) (products.AdminActiveResult, error) {
+	r.updateCalls++
+	r.id, r.activeIn, r.activeVersion = id, active, version
+	return products.AdminActiveResult{ID: id, Active: active, UpdatedAt: version.Add(time.Second)}, r.updateErr
+}
 func (r *productRepoDouble) Delete(_ context.Context, id int64) error {
 	r.deleteCalls++
 	r.id = id
@@ -54,6 +79,38 @@ func (r *productRepoDouble) GetTaxCategoryByID(_ context.Context, id int64) (pro
 	r.taxCalls++
 	r.id = id
 	return r.taxOut, r.taxErr
+}
+func (r *productRepoDouble) ListAdmin(_ context.Context, input products.AdminListInput, _ time.Time) (products.AdminProductPage, error) {
+	r.adminListCalls++
+	r.adminListIn = input
+	return r.adminListOut, r.adminListErr
+}
+func (r *productRepoDouble) ListAdminTaxonomy(context.Context) (products.AdminTaxonomy, error) {
+	r.adminTaxonomyCalls++
+	return r.adminTaxonomyOut, r.adminTaxonomyErr
+}
+
+func TestUpdateAdminPreservesStateAndLegacyRelations(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	repo := &productRepoDouble{getOut: products.AdminProduct{Product: products.Product{ID: 7, Active: false, CategoryID: 1, SubcategoryID: 2, TaxCategoryID: 3, UpdatedAt: now}}, updateOut: products.AdminProduct{Product: products.Product{ID: 7}}}
+	s := products.NewProductService(repo, categoryReader{}, subcategoryReader{})
+	_, err := s.UpdateAdminProduct(context.Background(), 7, products.AdminUpdateInput{Name: "Nom", CategoryID: 1, SubcategoryID: 2, PriceCents: 450, Unit: "PIECE", TaxCategoryID: 3, MinimumStock: "0.000", ExpectedUpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.adminUpdateIn.Active || !repo.adminUpdateIn.ExpectedUpdatedAt.Equal(now) {
+		t.Fatal("normalisation ou conservation active incorrecte")
+	}
+}
+
+func TestSetAdminProductActiveDelegatesExactVersion(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	repo := &productRepoDouble{}
+	s := products.NewProductService(repo, categoryReader{}, subcategoryReader{})
+	result, err := s.SetAdminProductActive(context.Background(), 7, false, now)
+	if err != nil || result.Active || repo.id != 7 || repo.activeIn || !repo.activeVersion.Equal(now) {
+		t.Fatal("activation Admin mal déléguée")
+	}
 }
 
 type categoryReader struct {
@@ -82,6 +139,48 @@ func validUpdate() products.UpdateInput {
 }
 func service(repo *productRepoDouble) *products.Service {
 	return products.NewProductService(repo, categoryReader{values: []categories.Category{{ID: 1}}}, subcategoryReader{values: []subcategories.Subcategory{{ID: 2, CategoryID: 1}}})
+}
+
+func TestServiceListAdminDefaultsAndValidation(t *testing.T) {
+	repository := &productRepoDouble{adminListOut: products.AdminProductPage{Total: 3}}
+	result, err := service(repository).ListAdmin(context.Background(), products.AdminListInput{Search: "  été  "}, time.Now())
+	if err != nil || result.Total != 3 || repository.adminListCalls != 1 || repository.adminListIn.Page != 1 || repository.adminListIn.Limit != 40 || repository.adminListIn.Search != "été" {
+		t.Fatalf("normalisation Admin incorrecte: input=%+v result=%+v err=%v", repository.adminListIn, result, err)
+	}
+	for _, input := range []products.AdminListInput{{Page: -1}, {Limit: 101}, {Search: strings.Repeat("é", 101)}} {
+		before := repository.adminListCalls
+		if _, err := service(repository).ListAdmin(context.Background(), input, time.Now()); err == nil || repository.adminListCalls != before {
+			t.Fatal("entrée Admin invalide transmise au repository")
+		}
+	}
+}
+
+func TestServiceCreateAdminRequiresActiveTaxonomy(t *testing.T) {
+	input := validCreate()
+	input.InitialStock = ""
+	for _, test := range []struct {
+		name              string
+		categoryActive    bool
+		subcategoryActive bool
+		taxActive         bool
+		wantError         error
+	}{
+		{"valid", true, true, true, nil},
+		{"inactive_category", false, true, true, products.ErrValidation},
+		{"inactive_subcategory", true, false, true, products.ErrValidation},
+		{"inactive_tax", true, true, false, products.ErrTaxCategoryInactive},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &productRepoDouble{taxOut: products.TaxCategory{ID: 3, Active: test.taxActive}, createOut: product()}
+			service := products.NewProductService(repository,
+				categoryReader{values: []categories.Category{{ID: 1, Active: test.categoryActive}}},
+				subcategoryReader{values: []subcategories.Subcategory{{ID: 2, CategoryID: 1, Active: test.subcategoryActive}}})
+			_, err := service.CreateAdminProduct(context.Background(), input)
+			if !errors.Is(err, test.wantError) || (test.wantError == nil && repository.createCalls != 1) || (test.wantError != nil && repository.createCalls != 0) {
+				t.Fatalf("résultat création Admin incorrect: err=%v calls=%d", err, repository.createCalls)
+			}
+		})
+	}
 }
 
 func TestServiceCreateNormalizes(t *testing.T) {

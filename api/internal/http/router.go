@@ -7,12 +7,28 @@ import (
 	"net/http"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/companies"
+	"foodshop/api/internal/dashboard"
+	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
+	"foodshop/api/internal/settings"
+	"foodshop/api/internal/stock"
 	"foodshop/api/internal/subcategories"
+	"foodshop/api/internal/users"
 )
+
+type AdminHandlers struct {
+	Dashboard *dashboard.Handler
+	Stock     *stock.Handler
+	Users     *users.AdminHandler
+	Companies *companies.Handler
+	Settings  *settings.Handler
+	Invoices  *invoices.Handler
+}
 
 // NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
 // Elle retourne un *http.ServeMux : pointeur vers un routeur de la bibliothèque standard.
@@ -21,6 +37,7 @@ import (
 // configuration des cookies ni les services et connexions PostgreSQL.
 func NewRouter(
 	authHandler *auth.Handler,
+	catalogHandler *catalog.Handler,
 	categoryHandler *categories.Handler,
 	subcategoryHandler *subcategories.Handler,
 	productHandler *products.Handler,
@@ -28,6 +45,7 @@ func NewRouter(
 	orderHandler *orders.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
 	requireMutationAuthentication func(http.Handler) http.Handler,
+	adminHandlers ...AdminHandlers,
 ) *http.ServeMux {
 	// := crée mux et lui affecte le routeur vide retourné par NewServeMux.
 	// Le point sélectionne une fonction du package, puis une méthode sur mux ci-dessous.
@@ -55,6 +73,76 @@ func NewRouter(
 	// EMPLOYEE et ADMIN atteignent tous le Service, seul responsable du métier.
 	mux.Handle("POST /orders/checkout",
 		requireMutationAuthentication(http.HandlerFunc(orderHandler.Checkout)))
+
+	// La liste des commandes est une projection en lecture seule. Le middleware
+	// authentifie d'abord la session, puis RequireAdmin refuse tout autre rôle.
+	mux.Handle("GET /admin/orders",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.ListAdminOrders))))
+	mux.Handle("GET /admin/orders/{id}",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.GetAdminOrder))))
+	mux.Handle("POST /admin/orders/{id}/validate",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.ValidateAdminOrder))))
+	mux.Handle("POST /admin/orders/{id}/mark-paid",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.MarkAdminOrderPaid))))
+	mux.Handle("POST /admin/orders/{id}/start-preparation",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.StartAdminOrderPreparation))))
+	mux.Handle("POST /admin/orders/{id}/start-delivery",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.StartAdminOrderDelivery))))
+	mux.Handle("POST /admin/orders/{id}/mark-delivered",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.MarkAdminOrderDelivered))))
+	mux.Handle("POST /admin/orders/{id}/cancel",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.CancelAdminOrder))))
+	if len(adminHandlers) > 0 && adminHandlers[0].Invoices != nil {
+		mux.Handle("GET /admin/orders/{id}/invoice",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.Get))))
+		mux.Handle("GET /admin/orders/{id}/invoice/logo",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.GetLogo))))
+		mux.Handle("POST /admin/orders/{id}/invoice/pdf",
+			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.GeneratePDF))))
+		mux.Handle("GET /admin/orders/{id}/invoice/pdf",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.DownloadPDF))))
+	}
+	mux.Handle("POST /admin/orders/{id}/items",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.AddAdminOrderItem))))
+	mux.Handle("PATCH /admin/orders/{id}/items/{itemID}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.UpdateAdminOrderItem))))
+	mux.Handle("DELETE /admin/orders/{id}/items/{itemID}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.RemoveAdminOrderItem))))
+	if len(adminHandlers) > 0 && adminHandlers[0].Dashboard != nil {
+		mux.Handle("GET /admin/dashboard",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Dashboard.Get))))
+	}
+	if len(adminHandlers) > 0 && adminHandlers[0].Stock != nil {
+		mux.Handle("GET /admin/stock",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Stock.List))))
+		mux.Handle("GET /admin/stock/movements",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Stock.ListMovements))))
+		mux.Handle("POST /admin/stock/{productID}/adjust",
+			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Stock.Adjust))))
+	}
+	if len(adminHandlers) > 0 && adminHandlers[0].Users != nil {
+		mux.Handle("GET /admin/users", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Users.List))))
+	}
+	if len(adminHandlers) > 0 && adminHandlers[0].Companies != nil {
+		mux.Handle("GET /admin/companies", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Companies.List))))
+	}
+	if len(adminHandlers) > 0 && adminHandlers[0].Settings != nil {
+		handler := adminHandlers[0].Settings
+		mux.Handle("GET /admin/settings/seller", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Get))))
+		mux.Handle("PUT /admin/settings/seller", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
+		mux.Handle("GET /admin/settings/seller/logo", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.GetLogo))))
+		mux.Handle("PUT /admin/settings/seller/logo", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.ReplaceLogo))))
+		mux.Handle("DELETE /admin/settings/seller/logo", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.RemoveLogo))))
+	}
+
+	// Le Catalogue V1 est une lecture authentifiée réservée aux comptes clients
+	// USER. Aucun GET n'exige de preuve CSRF.
+	mux.Handle("GET /catalog/categories",
+		requireAuthentication(auth.RequireShopCustomer(http.HandlerFunc(catalogHandler.ListCategories))))
+	mux.Handle("GET /catalog/products",
+		requireAuthentication(auth.RequireShopCustomer(http.HandlerFunc(catalogHandler.ListProducts))))
+	mux.Handle("GET /catalog/products/{id}/image",
+		requireAuthentication(auth.RequireShopCustomer(http.HandlerFunc(catalogHandler.GetProductImage))))
 
 	// Le Router reçoit le handler métier déjà assemblé : il ne connaît ni pool,
 	// ni repository, ni service. GET valide la session sans exiger de preuve CSRF.
@@ -87,13 +175,23 @@ func NewRouter(
 	// l'activité, place l'identité dans le contexte, puis laisse RequireAdmin
 	// contrôler le rôle avant le Handler.
 	mux.Handle("GET /admin/products",
-		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.List))))
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListAdmin))))
+	mux.Handle("GET /admin/product-taxonomy",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListAdminTaxonomy))))
+	mux.Handle("GET /admin/tax-categories",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListAdminTaxCategories))))
 	mux.Handle("POST /admin/products",
-		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.Create))))
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.CreateAdmin))))
 	mux.Handle("GET /admin/products/{id}",
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.GetByID))))
 	mux.Handle("PUT /admin/products/{id}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.Update))))
+	mux.Handle("PATCH /admin/products/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.UpdateAdmin))))
+	mux.Handle("POST /admin/products/{id}/activate",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ActivateAdmin))))
+	mux.Handle("POST /admin/products/{id}/deactivate",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.DeactivateAdmin))))
 	mux.Handle("DELETE /admin/products/{id}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.Delete))))
 	// Les deux opérations image sont des mutations : session, CSRF et rôle ADMIN
@@ -116,6 +214,15 @@ func NewRouter(
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.Upsert))))
 	mux.Handle("DELETE /admin/products/{id}/promotion",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.DeleteByProductID))))
+	// La gestion globale conserve les promotions désactivées dans l'historique.
+	mux.Handle("GET /admin/promotions",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.ListAdmin))))
+	mux.Handle("POST /admin/promotions",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.CreateAdmin))))
+	mux.Handle("PATCH /admin/promotions/{id}",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.UpdateAdmin))))
+	mux.Handle("POST /admin/promotions/{id}/disable",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(promotionHandler.DisableAdmin))))
 
 	// return transmet le routeur à l’appelant, qui le donne au serveur HTTP.
 	return mux

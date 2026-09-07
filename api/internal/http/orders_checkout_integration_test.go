@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	apihttp "foodshop/api/internal/http"
+	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
@@ -283,14 +285,27 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 	if err != nil {
 		t.Fatal(err)
 	}
-	orderHandler := orders.NewHandler(orders.NewCheckoutService(orders.NewTransactor(pool), generator))
+	orderTransactor := orders.NewTransactor(pool)
+	orderHandler := orders.NewAdminHandler(
+		orders.NewCheckoutService(orderTransactor, generator),
+		orders.NewAdminOrderRepository(pool),
+		orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), nil)),
+	).WithAdminOrderEditor(orders.NewAdminOrderEditService(orderTransactor)).
+		WithAdminOrderPayment(orders.NewAdminOrderPaymentService(orderTransactor)).
+		WithAdminOrderPreparation(orders.NewAdminOrderPreparationService(orderTransactor)).
+		WithAdminOrderDelivery(orders.NewAdminOrderDeliveryService(orderTransactor)).
+		WithAdminOrderDelivered(orders.NewAdminOrderDeliveredService(orderTransactor)).
+		WithAdminOrderCancellation(orders.NewAdminOrderCancellationService(orderTransactor))
 	cookie := auth.CookieConfig{LocalHTTP: true}
-	fixture.router = apihttp.NewRouter(auth.NewHandler(nil, sessionService, cookie), categories.NewHandler(nil), subcategories.NewHandler(nil),
+	fixture.router = apihttp.NewRouter(auth.NewHandler(nil, sessionService, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		products.NewHandler(nil), promotions.NewHandler(nil), orderHandler,
-		auth.RequireAuthentication(sessionService, cookie), auth.RequireMutationAuthentication(sessionService, cookie))
+		auth.RequireAuthentication(sessionService, cookie), auth.RequireMutationAuthentication(sessionService, cookie),
+		apihttp.AdminHandlers{Invoices: invoices.NewHandler(invoices.NewReader(pool), nil)})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		_, _ = pool.Exec(ctx, `DELETE FROM stock_movements WHERE order_item_id IN (SELECT oi.id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.customer_user_id=ANY($1))`, []int64{fixture.individual, fixture.main})
+		_, _ = pool.Exec(ctx, `DELETE FROM invoices WHERE order_id IN (SELECT id FROM orders WHERE customer_user_id=ANY($1))`, []int64{fixture.individual, fixture.main})
 		_, _ = pool.Exec(ctx, `DELETE FROM orders WHERE customer_user_id=ANY($1)`, []int64{fixture.individual, fixture.main})
 		_, _ = pool.Exec(ctx, `DELETE FROM sessions WHERE user_id=ANY($1)`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})
 		_, _ = pool.Exec(ctx, `DELETE FROM products WHERE id=$1`, fixture.product)

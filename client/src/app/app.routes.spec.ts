@@ -33,6 +33,9 @@ describe('application routes', () => {
 
     result = await navigate('/shop', (session) => session.setAnonymous());
     expect(result.router.url).toBe('/login');
+
+    result = await navigate('/shop/cart', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/login');
   });
 
   it('should allow ADMIN administration and redirect shop or login to admin', async () => {
@@ -41,6 +44,9 @@ describe('application routes', () => {
     expect(result.fixture.nativeElement.querySelector('app-admin-home')).toBeTruthy();
 
     result = await navigate('/shop', authenticated('ADMIN', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/admin');
+
+    result = await navigate('/shop/cart', authenticated('ADMIN', 'INDIVIDUAL'));
     expect(result.router.url).toBe('/admin');
 
     result = await navigate('/login', authenticated('ADMIN', 'INDIVIDUAL'));
@@ -53,6 +59,10 @@ describe('application routes', () => {
       expect(result.router.url).toBe('/shop');
       expect(result.fixture.nativeElement.querySelector('app-catalog')).toBeTruthy();
 
+      result = await navigate('/shop/cart', authenticated('USER', customerType));
+      expect(result.router.url).toBe('/shop/cart');
+      expect(result.fixture.nativeElement.querySelector('app-cart')).toBeTruthy();
+
       result = await navigate('/admin', authenticated('USER', customerType));
       expect(result.router.url).toBe('/shop');
 
@@ -62,7 +72,7 @@ describe('application routes', () => {
   }
 
   it('should redirect an EMPLOYEE away from shop, admin, and login', async () => {
-    for (const url of ['/shop', '/admin', '/login']) {
+    for (const url of ['/shop', '/shop/cart', '/admin', '/login']) {
       const result = await navigate(url, authenticated('EMPLOYEE', 'COMPANY'));
       expect(result.router.url).toBe('/');
       expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
@@ -70,7 +80,7 @@ describe('application routes', () => {
   });
 
   it('should redirect an unknown session away from shop, admin, and login', async () => {
-    for (const url of ['/shop', '/admin', '/login']) {
+    for (const url of ['/shop', '/shop/cart', '/admin', '/login']) {
       const result = await navigate(url);
       expect(result.router.url).toBe('/');
       expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
@@ -100,7 +110,10 @@ describe('application routes', () => {
 
       await router.navigateByUrl(scenario.route);
       fixture.detectChanges();
-      (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+      const logoutButton = [...fixture.nativeElement.querySelectorAll('button')].find(
+        (button) => button.textContent?.toLocaleLowerCase('fr').includes('déconnecter'),
+      ) as HTMLButtonElement | undefined;
+      logoutButton?.click();
       await fixture.whenStable();
       fixture.detectChanges();
 

@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -21,18 +23,24 @@ import (
 )
 
 type productServiceDouble struct {
-	listCalls, createCalls, getCalls, updateCalls, deleteCalls int
-	imageCalls, removeImageCalls                               int
-	createdBy                                                  *int64
-	listErr, createErr, getErr, updateErr, deleteErr           error
+	listCalls, taxonomyCalls, createCalls, getCalls, updateCalls, deleteCalls int
+	imageCalls, removeImageCalls                                              int
+	createdBy                                                                 *int64
+	listErr, createErr, getErr, updateErr, deleteErr                          error
 }
 
 func (s *productServiceDouble) Create(_ context.Context, input products.CreateInput) (products.AdminProduct, error) {
 	s.createCalls++
 	s.createdBy = input.CreatedBy
-	return products.AdminProduct{Product: products.Product{ID: 12, Reference: input.Reference, Name: input.Name,
+	return products.AdminProduct{Product: products.Product{ID: 12, Name: input.Name,
 		CategoryID: input.CategoryID, SubcategoryID: input.SubcategoryID, PriceCents: input.PriceCents,
 		Unit: input.Unit, TaxCategoryID: input.TaxCategoryID, MinimumStock: input.MinimumStock, Active: input.Active}}, s.createErr
+}
+func (s *productServiceDouble) CreateAdminProduct(ctx context.Context, input products.CreateInput) (products.AdminProduct, error) {
+	return s.Create(ctx, input)
+}
+func (*productServiceDouble) ListAdminTaxCategories(context.Context) ([]products.TaxCategory, error) {
+	return []products.TaxCategory{}, nil
 }
 func (s *productServiceDouble) GetByID(context.Context, int64) (products.AdminProduct, error) {
 	s.getCalls++
@@ -42,11 +50,28 @@ func (s *productServiceDouble) List(context.Context, products.ListInput) (produc
 	s.listCalls++
 	return products.ListResult{Items: []products.AdminProduct{}}, s.listErr
 }
+func (s *productServiceDouble) ListAdmin(context.Context, products.AdminListInput, time.Time) (products.AdminProductPage, error) {
+	s.listCalls++
+	return products.AdminProductPage{Items: []products.AdminProductSummary{}}, s.listErr
+}
+
+func (s *productServiceDouble) ListAdminTaxonomy(context.Context) (products.AdminTaxonomy, error) {
+	s.taxonomyCalls++
+	return products.AdminTaxonomy{}, nil
+}
 func (s *productServiceDouble) Update(_ context.Context, id int64, input products.UpdateInput) (products.AdminProduct, error) {
 	s.updateCalls++
 	return products.AdminProduct{Product: products.Product{ID: id, Name: input.Name, CategoryID: input.CategoryID,
 		SubcategoryID: input.SubcategoryID, PriceCents: input.PriceCents, Unit: input.Unit,
 		TaxCategoryID: input.TaxCategoryID, MinimumStock: input.MinimumStock, Active: input.Active}}, s.updateErr
+}
+func (s *productServiceDouble) UpdateAdminProduct(_ context.Context, id int64, input products.AdminUpdateInput) (products.AdminProduct, error) {
+	s.updateCalls++
+	return products.AdminProduct{Product: products.Product{ID: id, Name: input.Name}}, s.updateErr
+}
+func (s *productServiceDouble) SetAdminProductActive(_ context.Context, id int64, active bool, version time.Time) (products.AdminActiveResult, error) {
+	s.updateCalls++
+	return products.AdminActiveResult{ID: id, Active: active, UpdatedAt: version.Add(time.Second)}, s.updateErr
 }
 func (s *productServiceDouble) Delete(context.Context, int64) error {
 	s.deleteCalls++
@@ -68,17 +93,21 @@ func (s *productServiceDouble) GetImage(context.Context, int64) (products.Produc
 
 func newProductRouter(service *productServiceDouble, validator *categorySessionDouble) *http.ServeMux {
 	config := auth.CookieConfig{LocalHTTP: true}
-	return NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
+	return NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		products.NewHandler(service), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config))
 }
 
 func productRequest(method, path, csrf string) *http.Request {
 	body := ""
-	if method == http.MethodPost {
-		body = `{"reference":"ROUTER","name":"Produit","category_id":"1","subcategory_id":"2","price_cents":100,"unit":"PIECE","tax_category_id":"3","minimum_stock":"0","active":true,"initial_stock":"0"}`
+	if method == http.MethodPost && (strings.HasSuffix(path, "/activate") || strings.HasSuffix(path, "/deactivate")) {
+		body = `{"expected_updated_at":"2026-01-01T00:00:00Z"}`
+	} else if method == http.MethodPost {
+		body = `{"name":"Produit","category_id":"1","subcategory_id":"2","price_cents":100,"unit":"PIECE","tax_category_id":"3","minimum_stock":"0","active":true}`
 	}
-	if method == http.MethodPut {
+	if method == http.MethodPatch {
+		body = `{"name":"Produit","category_id":"1","subcategory_id":"2","price_cents":100,"unit":"PIECE","tax_category_id":"3","minimum_stock":"0","expected_updated_at":"2026-01-01T00:00:00Z"}`
+	} else if method == http.MethodPut {
 		body = `{"name":"Produit","category_id":"1","subcategory_id":"2","price_cents":100,"unit":"PIECE","tax_category_id":"3","minimum_stock":"0","active":false}`
 	}
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -99,6 +128,8 @@ func TestRouterProductsReadAuthorization(t *testing.T) {
 		status, list, get        int
 	}{
 		{"admin_list", "GET", "/admin/products", "ADMIN", nil, 200, 1, 0},
+		{"admin_taxonomy", "GET", "/admin/product-taxonomy", "ADMIN", nil, 200, 0, 0},
+		{"admin_tax_categories", "GET", "/admin/tax-categories", "ADMIN", nil, 200, 0, 0},
 		{"head_list", "HEAD", "/admin/products", "ADMIN", nil, 200, 1, 0},
 		{"admin_detail", "GET", "/admin/products/12", "ADMIN", nil, 200, 0, 1},
 		{"user", "GET", "/admin/products", "USER", nil, 403, 0, 0},
@@ -128,13 +159,17 @@ func TestRouterProductsMutationPriority(t *testing.T) {
 		{"csrf_absent", "POST", "/admin/products", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"csrf_incorrect", "POST", "/admin/products", "ADMIN", "WRONG", nil, 403, 0, "csrf_invalid"},
 		{"put_csrf_absent", "PUT", "/admin/products/12", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
+		{"deactivate_csrf_absent", "POST", "/admin/products/12/deactivate", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"delete_csrf_absent", "DELETE", "/admin/products/12", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"delete_csrf_malformed", "DELETE", "/admin/products/12", "ADMIN", "!", nil, 403, 0, "csrf_invalid"},
 		{"user_after_csrf", "POST", "/admin/products", "USER", "VALID_CSRF", nil, 403, 0, "forbidden"},
 		{"employee_after_csrf", "DELETE", "/admin/products/12", "EMPLOYEE", "VALID_CSRF", nil, 403, 0, "forbidden"},
 		{"admin_post", "POST", "/admin/products", "ADMIN", "VALID_CSRF", nil, 201, 1, ""},
 		{"admin_put", "PUT", "/admin/products/12", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
+		{"admin_patch", "PATCH", "/admin/products/12", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
 		{"admin_delete", "DELETE", "/admin/products/12", "ADMIN", "VALID_CSRF", nil, 204, 1, ""},
+		{"admin_deactivate", "POST", "/admin/products/12/deactivate", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
+		{"admin_activate", "POST", "/admin/products/12/activate", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &productServiceDouble{}
@@ -156,7 +191,7 @@ func TestRouterProductsMutationPriority(t *testing.T) {
 }
 
 func TestRouterProductsNoSessionAndUserAllRoutes(t *testing.T) {
-	routes := []struct{ method, path string }{{"GET", "/admin/products"}, {"GET", "/admin/products/12"}, {"POST", "/admin/products"}, {"PUT", "/admin/products/12"}, {"DELETE", "/admin/products/12"}}
+	routes := []struct{ method, path string }{{"GET", "/admin/products"}, {"GET", "/admin/product-taxonomy"}, {"GET", "/admin/tax-categories"}, {"GET", "/admin/products/12"}, {"POST", "/admin/products"}, {"PUT", "/admin/products/12"}, {"POST", "/admin/products/12/activate"}, {"POST", "/admin/products/12/deactivate"}, {"DELETE", "/admin/products/12"}}
 	for _, route := range routes {
 		t.Run("anonymous_"+route.method+route.path, func(t *testing.T) {
 			s := &productServiceDouble{}
@@ -209,8 +244,7 @@ func TestRouterProductsMethodsPathsAndScope(t *testing.T) {
 		method, path, allow string
 		status              int
 	}{
-		{"PATCH", "/admin/products/1", "DELETE, GET, HEAD, PUT", 405},
-		{"POST", "/admin/products/1", "DELETE, GET, HEAD, PUT", 405},
+		{"POST", "/admin/products/1", "DELETE, GET, HEAD, PATCH, PUT", 405},
 		{"PUT", "/admin/products", "GET, HEAD, POST", 405},
 		{"GET", "/admin/products/", "", 404},
 		{"GET", "/admin/products/1/", "", 404},

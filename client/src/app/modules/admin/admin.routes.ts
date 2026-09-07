@@ -1,5 +1,38 @@
 import { Routes } from '@angular/router';
 
 import { AdminHomePage } from './pages/admin-home/admin-home';
+import { AdminLayout } from './layouts/admin-layout/admin-layout';
+import { AdminOrdersPage } from './pages/orders/admin-orders';
+import { AdminOrderDetailPage } from './pages/order-detail/admin-order-detail';
+import { AdminStockPageComponent } from './pages/stock/admin-stock';
+import { AdminStockMovementsPage } from './pages/stock-movements/admin-stock-movements';
+import { AdminPromotionsPage } from './pages/promotions/admin-promotions';
+import { AdminUsersPage } from './pages/users/admin-users';
+import { AdminCompaniesPage } from './pages/companies/admin-companies';
+import { AdminProductsPage } from './pages/products/admin-products';
+import { AdminProductCreatePage } from './pages/product-create/admin-product-create';
+import { AdminProductEditPage } from './pages/product-edit/admin-product-edit';
+import { AdminSellerSettingsPage } from './pages/seller-settings/admin-seller-settings';
+import { AdminInvoicePage } from './pages/invoice/admin-invoice';
 
-export const ADMIN_ROUTES: Routes = [{ path: '', component: AdminHomePage }];
+export const ADMIN_ROUTES: Routes = [
+  {
+    path: '',
+    component: AdminLayout,
+    children: [
+      { path: '', component: AdminHomePage },
+      { path: 'orders', component: AdminOrdersPage },
+      { path: 'orders/:id/invoice', component: AdminInvoicePage },
+      { path: 'orders/:id', component: AdminOrderDetailPage },
+      { path: 'products/new', component: AdminProductCreatePage },
+      { path: 'products/:id/edit', component: AdminProductEditPage },
+      { path: 'products', component: AdminProductsPage },
+      { path: 'stock', component: AdminStockPageComponent },
+      { path: 'stock/movements', component: AdminStockMovementsPage },
+      { path: 'promotions', component: AdminPromotionsPage },
+      { path: 'users', component: AdminUsersPage },
+      { path: 'companies', component: AdminCompaniesPage },
+      { path: 'settings/seller', component: AdminSellerSettingsPage },
+    ],
+  },
+];

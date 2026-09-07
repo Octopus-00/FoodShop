@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -21,6 +23,193 @@ type orderProcessorDouble struct {
 	ctx      context.Context
 	identity orders.CheckoutIdentity
 	request  orders.CheckoutRequest
+}
+
+type adminOrderListerDouble struct{ calls, detailCalls int }
+
+type adminOrderValidatorDouble struct{ calls int }
+
+type adminOrderEditorDouble struct{ calls int }
+
+func (editor *adminOrderEditorDouble) AddOrderItem(context.Context, int64, int64, int64, string, time.Time) (orders.OrderDetail, error) {
+	editor.calls++
+	return orders.OrderDetail{}, nil
+}
+func (editor *adminOrderEditorDouble) UpdateOrderItem(context.Context, int64, int64, int64, string, time.Time) (orders.OrderDetail, error) {
+	editor.calls++
+	return orders.OrderDetail{}, nil
+}
+func (editor *adminOrderEditorDouble) RemoveOrderItem(context.Context, int64, int64, int64, time.Time) (orders.OrderDetail, error) {
+	editor.calls++
+	return orders.OrderDetail{}, nil
+}
+
+func (validator *adminOrderValidatorDouble) ValidateOrder(context.Context, int64, int64) error {
+	validator.calls++
+	return nil
+}
+
+func (lister *adminOrderListerDouble) ListAdminOrders(context.Context, orders.AdminOrderFilter) (orders.AdminOrderPage, error) {
+	lister.calls++
+	return orders.AdminOrderPage{Items: []orders.AdminOrderSummary{}, Page: 1, Limit: 40}, nil
+}
+
+func (lister *adminOrderListerDouble) FindAdminOrderDetail(context.Context, int64) (orders.OrderDetail, error) {
+	lister.detailCalls++
+	return orders.OrderDetail{}, nil
+}
+
+func TestRouterAdminOrdersAuthorization(t *testing.T) {
+	for _, test := range []struct {
+		name, role string
+		cookie     bool
+		status     int
+		calls      int
+	}{
+		{"admin", "ADMIN", true, 200, 1},
+		{"individual", "USER", true, 403, 0},
+		{"company", "USER", true, 403, 0},
+		{"employee", "EMPLOYEE", true, 403, 0},
+		{"anonymous", "", false, 401, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lister := &adminOrderListerDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role, CustomerType: "INDIVIDUAL"}}
+			config := auth.CookieConfig{LocalHTTP: true}
+			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(&orderProcessorDouble{}, lister), auth.RequireAuthentication(validator, config), auth.RequireMutationAuthentication(validator, config))
+			request := httptest.NewRequest(http.MethodGet, "/admin/orders", nil)
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || lister.calls != test.calls {
+				t.Fatalf("status/calls=%d/%d", response.Code, lister.calls)
+			}
+		})
+	}
+}
+
+func TestRouterAdminOrderDetailAuthorization(t *testing.T) {
+	for _, test := range []struct {
+		name, role    string
+		cookie        bool
+		status, calls int
+	}{{"admin", "ADMIN", true, 200, 1}, {"user", "USER", true, 403, 0}, {"employee", "EMPLOYEE", true, 403, 0}, {"anonymous", "", false, 401, 0}} {
+		t.Run(test.name, func(t *testing.T) {
+			reader := &adminOrderListerDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role}}
+			config := auth.CookieConfig{LocalHTTP: true}
+			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(&orderProcessorDouble{}, reader), auth.RequireAuthentication(validator, config), auth.RequireMutationAuthentication(validator, config))
+			request := httptest.NewRequest(http.MethodGet, "/admin/orders/42", nil)
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || reader.detailCalls != test.calls {
+				t.Fatalf("status/calls=%d/%d", response.Code, reader.detailCalls)
+			}
+		})
+	}
+}
+
+func TestRouterAdminOrderValidationRequiresAdminSessionAndCSRF(t *testing.T) {
+	for _, test := range []struct {
+		name, role, csrf string
+		cookie           bool
+		status, calls    int
+	}{
+		{"admin", "ADMIN", "VALID_CSRF", true, 204, 1},
+		{"csrf absent", "ADMIN", "", true, 403, 0},
+		{"user", "USER", "VALID_CSRF", true, 403, 0},
+		{"company", "USER", "VALID_CSRF", true, 403, 0},
+		{"employee", "EMPLOYEE", "VALID_CSRF", true, 403, 0},
+		{"anonymous", "", "", false, 401, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reader := &adminOrderListerDouble{}
+			operation := &adminOrderValidatorDouble{}
+			session := &categorySessionDouble{identity: sessions.Identity{UserID: 9, Role: test.role, CustomerType: "INDIVIDUAL"}}
+			config := auth.CookieConfig{LocalHTTP: true}
+			handler := orders.NewAdminHandler(&orderProcessorDouble{}, reader, operation)
+			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), handler, auth.RequireAuthentication(session, config), auth.RequireMutationAuthentication(session, config))
+			request := httptest.NewRequest(http.MethodPost, "/admin/orders/42/validate", nil)
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			if test.csrf != "" {
+				request.Header.Set("X-CSRF-Token", test.csrf)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || operation.calls != test.calls {
+				t.Fatalf("status/calls=%d/%d", response.Code, operation.calls)
+			}
+		})
+	}
+}
+
+func TestRouterAdminOrderEditingRequiresAdminSessionCSRFAndStrictJSON(t *testing.T) {
+	validBody := `{"product_id":"70","quantity":"3","expected_updated_at":"2026-09-07T10:00:00Z"}`
+	for _, test := range []struct {
+		name, role, csrf, body string
+		cookie                 bool
+		status, calls          int
+	}{
+		{"admin", "ADMIN", "VALID_CSRF", validBody, true, 200, 1},
+		{"csrf absent", "ADMIN", "", validBody, true, 403, 0},
+		{"user", "USER", "VALID_CSRF", validBody, true, 403, 0},
+		{"anonymous", "", "", validBody, false, 401, 0},
+		{"unknown field", "ADMIN", "VALID_CSRF", `{"product_id":"70","quantity":"3","expected_updated_at":"2026-09-07T10:00:00Z","price":1}`, true, 400, 0},
+		{"duplicate field", "ADMIN", "VALID_CSRF", `{"product_id":"70","product_id":"71","quantity":"3","expected_updated_at":"2026-09-07T10:00:00Z"}`, true, 400, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			editor := &adminOrderEditorDouble{}
+			session := &categorySessionDouble{identity: sessions.Identity{UserID: 9, Role: test.role}}
+			config := auth.CookieConfig{LocalHTTP: true}
+			handler := orders.NewAdminHandler(&orderProcessorDouble{}, &adminOrderListerDouble{}, &adminOrderValidatorDouble{}).WithAdminOrderEditor(editor)
+			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), handler, auth.RequireAuthentication(session, config), auth.RequireMutationAuthentication(session, config))
+			request := httptest.NewRequest(http.MethodPost, "/admin/orders/42/items", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			if test.csrf != "" {
+				request.Header.Set("X-CSRF-Token", test.csrf)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || editor.calls != test.calls {
+				t.Fatalf("status/calls=%d/%d body=%s", response.Code, editor.calls, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestRouterAdminOrderEditRouteMethods(t *testing.T) {
+	for _, test := range []struct{ method, path, body string }{
+		{http.MethodPost, "/admin/orders/42/items", `{"product_id":"70","quantity":"3","expected_updated_at":"2026-09-07T10:00:00Z"}`},
+		{http.MethodPatch, "/admin/orders/42/items/8", `{"quantity":"5","expected_updated_at":"2026-09-07T10:00:00Z"}`},
+		{http.MethodDelete, "/admin/orders/42/items/8", `{"expected_updated_at":"2026-09-07T10:00:00Z"}`},
+	} {
+		t.Run(test.method, func(t *testing.T) {
+			editor := &adminOrderEditorDouble{}
+			session := &categorySessionDouble{identity: sessions.Identity{UserID: 9, Role: "ADMIN"}}
+			config := auth.CookieConfig{LocalHTTP: true}
+			handler := orders.NewAdminHandler(&orderProcessorDouble{}, &adminOrderListerDouble{}, &adminOrderValidatorDouble{}).WithAdminOrderEditor(editor)
+			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), handler, auth.RequireAuthentication(session, config), auth.RequireMutationAuthentication(session, config))
+			request := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", "VALID_CSRF")
+			request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != 200 || editor.calls != 1 {
+				t.Fatalf("status/calls=%d/%d body=%s", response.Code, editor.calls, response.Body.String())
+			}
+		})
+	}
 }
 
 func (processor *orderProcessorDouble) Checkout(ctx context.Context, identity orders.CheckoutIdentity, request orders.CheckoutRequest) (orders.OrderDetail, error) {
@@ -116,6 +305,7 @@ func newOrdersRouter(processor orders.CheckoutProcessor, validator *categorySess
 	config := auth.CookieConfig{LocalHTTP: true}
 	return NewRouter(
 		auth.NewHandler(nil, nil, config),
+		catalog.NewHandler(nil, nil),
 		categories.NewHandler(nil),
 		subcategories.NewHandler(nil),
 		products.NewHandler(nil),

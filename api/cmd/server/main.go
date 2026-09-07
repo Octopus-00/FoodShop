@@ -15,16 +15,22 @@ import (
 	"time"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/companies"
 	"foodshop/api/internal/config"
+	"foodshop/api/internal/dashboard"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/filedeletion"
 	apihttp "foodshop/api/internal/http"
+	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/settings"
+	"foodshop/api/internal/stock"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
 	"foodshop/api/internal/users"
@@ -73,6 +79,9 @@ func run() error {
 	defer pool.Close()
 	log.Println("Pool PostgreSQL HTTP : OK")
 	userRepository := users.NewRepository(pool)
+	adminUsersHandler := users.NewAdminHandler(userRepository)
+	companyRepository := companies.NewRepository(pool)
+	companyHandler := companies.NewHandler(companyRepository)
 	authService, err := auth.NewService(userRepository, auth.VerifyPassword)
 	if err != nil {
 		return fmt.Errorf("initialisation auth : %w", err)
@@ -101,11 +110,21 @@ func run() error {
 	}
 	productService := products.NewProductService(productRepository, categoryRepository, subcategoryRepository, imageStore)
 	productHandler := products.NewHandler(productService)
+	sellerRepository := settings.NewRepository(pool)
+	sellerService := settings.NewService(sellerRepository, imageStore)
+	sellerHandler := settings.NewHandler(sellerService)
+	// Catalogue réutilise le pool et le stockage existants. Son Repository ne
+	// partage aucun DTO ni aucune route avec l'administration Products.
+	catalogRepository := catalog.NewRepository(pool)
+	catalogService := catalog.NewService(catalogRepository, nil)
+	catalogImageService := catalog.NewImageService(catalogService, imageStore)
+	catalogHandler := catalog.NewHandler(catalogService, catalogImageService)
 	// Promotions partage le pool HTTP et réutilise le Product Repository déjà
 	// construit comme lecteur : aucun second pool ni accès Product dupliqué.
 	promotionRepository := promotions.NewRepository(pool)
 	promotionService := promotions.NewService(promotionRepository, productRepository)
-	promotionHandler := promotions.NewHandler(promotionService)
+	promotionAdminService := promotions.NewAdminService(promotionRepository, productRepository)
+	promotionHandler := promotions.NewHandler(promotionService).WithAdminService(promotionAdminService)
 	// Checkout partage le pool HTTP. Le Transactor ouvre une transaction par
 	// appel, tandis que le générateur et le Service sont construits une seule fois.
 	orderTransactor := orders.NewTransactor(pool)
@@ -114,7 +133,37 @@ func run() error {
 		return fmt.Errorf("initialisation générateur de commandes : %w", err)
 	}
 	checkoutService := orders.NewCheckoutService(orderTransactor, orderNumberGenerator)
-	orderHandler := orders.NewHandler(checkoutService)
+	adminOrderRepository := orders.NewAdminOrderRepository(pool)
+	invoiceIssuer := invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)
+	invoiceReader := invoices.NewReader(pool)
+	documentStore, err := storage.NewLocalDocumentStore(cfg.StorageRoot)
+	if err != nil {
+		return fmt.Errorf("initialisation stockage documents : %w", err)
+	}
+	invoicePDFRepository := invoices.NewPDFRepository(pool)
+	invoicePDFRenderer := invoices.NewPDFRenderer(imageStore)
+	invoicePDFService := invoices.NewPDFService(invoiceReader, invoicePDFRepository, invoicePDFRenderer, documentStore)
+	invoiceHandler := invoices.NewHandler(invoiceReader, imageStore).WithPDFService(invoicePDFService)
+	adminOrderValidationService := orders.NewAdminOrderValidationService(orderTransactor, invoiceIssuer)
+	adminOrderEditService := orders.NewAdminOrderEditService(orderTransactor)
+	adminOrderPaymentService := orders.NewAdminOrderPaymentService(orderTransactor)
+	adminOrderPreparationService := orders.NewAdminOrderPreparationService(orderTransactor)
+	adminOrderDeliveryService := orders.NewAdminOrderDeliveryService(orderTransactor)
+	adminOrderDeliveredService := orders.NewAdminOrderDeliveredService(orderTransactor)
+	adminOrderCancellationService := orders.NewAdminOrderCancellationService(orderTransactor)
+	orderHandler := orders.NewAdminHandler(checkoutService, adminOrderRepository, adminOrderValidationService).
+		WithAdminOrderEditor(adminOrderEditService).
+		WithAdminOrderPayment(adminOrderPaymentService).
+		WithAdminOrderPreparation(adminOrderPreparationService).
+		WithAdminOrderDelivery(adminOrderDeliveryService).
+		WithAdminOrderDelivered(adminOrderDeliveredService).
+		WithAdminOrderCancellation(adminOrderCancellationService)
+	dashboardRepository := dashboard.NewRepository(pool)
+	dashboardService := dashboard.NewService(dashboardRepository)
+	dashboardHandler := dashboard.NewHandler(dashboardService)
+	stockRepository := stock.NewRepository(pool)
+	stockService := stock.NewService(stockRepository)
+	stockHandler := stock.NewHandler(stockRepository, stockService).WithMovementReader(stockRepository)
 	// Le worker partage le pool et le stockage du serveur. Son contexte est annulé
 	// avant la fermeture du pool ; sa goroutine est toujours attendue par le defer.
 	deletionRepository := filedeletion.NewRepository(pool)
@@ -123,7 +172,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication)
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.AdminHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Invoices: invoiceHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

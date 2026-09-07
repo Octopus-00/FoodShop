@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -44,7 +45,7 @@ func (s *promotionServiceDouble) DeleteByProductID(_ context.Context, productID 
 
 func newPromotionRouter(service *promotionServiceDouble, validator *categorySessionDouble) *http.ServeMux {
 	config := auth.CookieConfig{LocalHTTP: true}
-	return NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
+	return NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		products.NewHandler(nil), promotions.NewHandler(service), orders.NewHandler(nil), auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config))
 }
@@ -170,7 +171,6 @@ func TestRouterPromotionsMethodsPathsAndScope(t *testing.T) {
 		{"PATCH", "/admin/products/12/promotion", "DELETE, GET, HEAD, PUT", 405},
 		{"GET", "/admin/products/12/promotion/", "", 404},
 		{"GET", "/admin/products/12/promotion/unknown", "", 404},
-		{"GET", "/admin/promotions", "", 404},
 		{"GET", "/products/12/promotion", "", 404},
 		{"GET", "/promotions", "", 404},
 		{"GET", "/public/promotions", "", 404},
@@ -266,7 +266,7 @@ func TestRouterPromotionRoutePrecedence(t *testing.T) {
 	productService := &productServiceDouble{}
 	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 7, Role: "ADMIN"}}
 	config := auth.CookieConfig{LocalHTTP: true}
-	router := NewRouter(auth.NewHandler(nil, nil, config), categories.NewHandler(nil), subcategories.NewHandler(nil),
+	router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		products.NewHandler(productService), promotions.NewHandler(promotionService), orders.NewHandler(nil),
 		auth.RequireAuthentication(validator, config), auth.RequireMutationAuthentication(validator, config))
 	for _, tc := range []struct {

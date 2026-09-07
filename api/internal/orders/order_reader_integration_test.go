@@ -151,13 +151,46 @@ func TestOrderReaderOwnershipAndHistoryPostgreSQL(t *testing.T) {
 
 	var detail OrderDetail
 	if err := NewTransactor(fixture.pool).WithinTransaction(ctx, func(store *TransactionStore) error {
-		var err error
+		before, err := ParseQuantity("1.000")
+		if err != nil {
+			return err
+		}
+		after, err := ParseQuantity("2.500")
+		if err != nil {
+			return err
+		}
+		inputs := make([]OrderEventInput, 0, 3)
+		added, err := NewItemAddedEventInput(9007199254740993, 9007199254740994, "SNAP-REF", "Produit snapshot", before)
+		if err != nil {
+			return err
+		}
+		updated, err := NewItemUpdatedEventInput(9007199254740993, 9007199254740994, "SNAP-REF", "Produit snapshot", before, after)
+		if err != nil {
+			return err
+		}
+		removed, err := NewItemRemovedEventInput(9007199254740993, 9007199254740994, "SNAP-REF", "Produit snapshot", after)
+		if err != nil {
+			return err
+		}
+		inputs = append(inputs, added, updated, removed)
+		for _, input := range inputs {
+			if _, err := store.InsertDetailedOrderEvent(ctx, employeeAOrder.ID, employeeA, input); err != nil {
+				return err
+			}
+		}
 		detail, err = store.GetOrderDetail(ctx, employeeAOrder.ID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Order.ID != employeeAOrder.ID || len(detail.Items) != 1 || len(detail.Events) != 1 || detail.Events[0].EventType != OrderEventCreated {
+	if detail.Order.ID != employeeAOrder.ID || len(detail.Items) != 1 || len(detail.Events) != 4 ||
+		detail.Events[0].EventType != OrderEventCreated ||
+		detail.Events[1].EventType != OrderEventItemAdded ||
+		detail.Events[2].EventType != OrderEventItemUpdated ||
+		detail.Events[3].EventType != OrderEventItemRemoved ||
+		detail.Events[1].Item == nil || detail.Events[1].Item.OrderItemID != 9007199254740993 ||
+		detail.Events[2].Item == nil || detail.Events[2].Item.QuantityBefore.PostgreSQLString() != "1.000" || detail.Events[2].Item.QuantityAfter.PostgreSQLString() != "2.500" ||
+		detail.Events[3].Item == nil || detail.Events[3].Item.ProductReference != "SNAP-REF" || detail.Events[3].Item.QuantityAfter != nil {
 		t.Fatalf("OrderDetail incomplet: %+v", detail)
 	}
 

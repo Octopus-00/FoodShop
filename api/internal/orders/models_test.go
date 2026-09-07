@@ -24,17 +24,43 @@ func TestOrderConstantsMatchPostgreSQLEnums(t *testing.T) {
 		{string(PaymentStatusPending), "PENDING"},
 		{string(PaymentStatusPaid), "PAID"},
 		{string(PaymentStatusOverdue), "OVERDUE"},
+		{string(OrderEventPaymentReceived), "PAYMENT_RECEIVED"},
 		{string(OrderEventCreated), "CREATED"},
 		{string(OrderEventValidated), "VALIDATED"},
 		{string(OrderEventPreparationStarted), "PREPARATION_STARTED"},
 		{string(OrderEventDeliveryStarted), "DELIVERY_STARTED"},
 		{string(OrderEventDelivered), "DELIVERED"},
 		{string(OrderEventCancelled), "CANCELLED"},
+		{string(OrderEventItemAdded), "ITEM_ADDED"},
+		{string(OrderEventItemUpdated), "ITEM_UPDATED"},
+		{string(OrderEventItemRemoved), "ITEM_REMOVED"},
 	}
 	for _, test := range tests {
 		if test.got != test.want {
 			t.Fatalf("constante=%q, attendue=%q", test.got, test.want)
 		}
+	}
+}
+
+func TestOrderEventTypeValidationRemainsClosed(t *testing.T) {
+	valid := []OrderEventType{
+		OrderEventCreated,
+		OrderEventValidated,
+		OrderEventPreparationStarted,
+		OrderEventDeliveryStarted,
+		OrderEventDelivered,
+		OrderEventCancelled,
+		OrderEventItemAdded,
+		OrderEventItemUpdated,
+		OrderEventItemRemoved,
+	}
+	for _, eventType := range valid {
+		if !eventType.IsValid() {
+			t.Fatalf("type d'événement valide refusé: %q", eventType)
+		}
+	}
+	if OrderEventType("UNKNOWN").IsValid() {
+		t.Fatal("un type d'événement arbitraire ne doit pas être accepté")
 	}
 }
 

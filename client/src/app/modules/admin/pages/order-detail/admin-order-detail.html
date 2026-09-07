@@ -1,0 +1,689 @@
+<section aria-labelledby="order-title">
+  <a class="back" routerLink="/admin/orders">← Retour aux commandes</a>
+  @if (loading()) {
+    <p role="status">Chargement de la commande…</p>
+  } @else if (notFound()) {
+    <div role="alert">
+      <h1 id="order-title">Commande introuvable</h1>
+      <p>Cette commande n’existe pas.</p>
+    </div>
+  } @else if (error()) {
+    <div role="alert">
+      <h1 id="order-title">Impossible de charger la commande.</h1>
+      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+    </div>
+  } @else if (order(); as current) {
+    <header>
+      <div>
+        <p class="eyebrow">Commande</p>
+        <h1 #orderTitle id="order-title" tabindex="-1">{{ current.orderNumber }}</h1>
+      </div>
+      <span class="status" [class.pending]="current.status === 'PENDING'">{{
+        statusLabel(current.status)
+      }}</span>
+    </header>
+    @if (validationMessage()) {
+      <p class="success" role="status">{{ validationMessage() }}</p>
+    }
+    @if (validationError()) {
+      <p class="action-error" role="alert">{{ validationError() }}</p>
+    }
+    @if (editMessage()) {
+      <p class="success" role="status">{{ editMessage() }}</p>
+    }
+    @if (editPageError()) {
+      <p class="action-error" role="alert">{{ editPageError() }}</p>
+    }
+    @if (paymentMessage()) {
+      <p class="success" role="status">{{ paymentMessage() }}</p>
+    }
+    @if (paymentError() && !confirmingPayment()) {
+      <p class="action-error" role="alert">{{ paymentError() }}</p>
+    }
+    @if (preparationMessage()) {
+      <p class="success" role="status">{{ preparationMessage() }}</p>
+    }
+    @if (preparationError() && !confirmingPreparation()) {
+      <p class="action-error" role="alert">{{ preparationError() }}</p>
+    }
+    @if (deliveryMessage()) {
+      <p class="success" role="status">{{ deliveryMessage() }}</p>
+    }
+    @if (deliveryError() && !confirmingDelivery()) {
+      <p class="action-error" role="alert">{{ deliveryError() }}</p>
+    }
+    @if (deliveredMessage()) {
+      <p class="success" role="status">{{ deliveredMessage() }}</p>
+    }
+    @if (deliveredError() && !confirmingDelivered()) {
+      <p class="action-error" role="alert">{{ deliveredError() }}</p>
+    }
+    @if (cancellationMessage()) {
+      <p class="success" role="status">{{ cancellationMessage() }}</p>
+    }
+    @if (cancellationError() && !confirmingCancellation()) {
+      <p class="action-error" role="alert">{{ cancellationError() }}</p>
+    }
+    @if (invoice(); as issued) {
+      <section class="invoice-card" aria-labelledby="invoice-card-title">
+        <h2 id="invoice-card-title">Facture</h2>
+        <p>
+          <strong>N° {{ issued.invoice_number }}</strong
+          ><br />Date {{ issued.invoice_date | date: 'dd.MM.yyyy' : 'UTC' }}
+        </p>
+        <a mat-stroked-button [routerLink]="['/admin/orders', current.id, 'invoice']"
+          >Voir la facture</a
+        >
+        @if (canMarkPaid()) {
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="markingPaid()"
+            (click)="requestPayment($event)"
+          >
+            Marquer comme payé
+          </button>
+        }
+      </section>
+    }
+    @if (current.status === 'PENDING') {
+      <div class="validation-action">
+        <button mat-stroked-button type="button" [disabled]="editing()" (click)="openAdd($event)">
+          Ajouter un produit
+        </button>
+        @if (canCancel()) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="cancelling()"
+            (click)="requestCancellation($event)"
+          >
+            {{ cancelling() ? 'ANNULATION…' : 'Annuler la commande' }}
+          </button>
+        }
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="validating()"
+          (click)="requestValidation()"
+        >
+          {{ validating() ? 'VALIDATION…' : 'VALIDER LA COMMANDE' }}
+        </button>
+      </div>
+    }
+    @if (current.status === 'VALIDATED') {
+      <div class="validation-action">
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="startingPreparation()"
+          (click)="requestPreparation($event)"
+        >
+          {{ startingPreparation() ? 'MISE EN PRÉPARATION…' : 'Mettre en préparation' }}
+        </button>
+      </div>
+    }
+    @if (current.status === 'PREPARATION') {
+      <div class="validation-action">
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="startingDelivery()"
+          (click)="requestDelivery($event)"
+        >
+          {{ startingDelivery() ? 'DÉMARRAGE DE LA LIVRAISON…' : 'Démarrer la livraison' }}
+        </button>
+      </div>
+    }
+    @if (current.status === 'DELIVERY') {
+      <div class="validation-action">
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="markingDelivered()"
+          (click)="requestDelivered($event)"
+        >
+          {{ markingDelivered() ? 'CONFIRMATION DE LIVRAISON…' : 'Marquer comme livrée' }}
+        </button>
+      </div>
+    }
+    @if (confirmingValidation()) {
+      <section
+        class="confirmation"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="validation-confirm-title"
+      >
+        <h2 id="validation-confirm-title">Confirmer la validation</h2>
+        <p>Valider cette commande et déduire les quantités du stock ?</p>
+        <div>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="validating()"
+            (click)="cancelValidation()"
+          >
+            Annuler
+          </button>
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="validating()"
+            (click)="confirmValidation()"
+          >
+            {{ validating() ? 'VALIDATION…' : 'Confirmer' }}
+          </button>
+        </div>
+      </section>
+    }
+    <div class="grid">
+      <section class="card" aria-labelledby="customer-title">
+        <h2 id="customer-title">Client</h2>
+        <dl>
+          <div>
+            <dt>Nom</dt>
+            <dd>{{ current.customer.name || '—' }}</dd>
+          </div>
+          <div>
+            <dt>Type</dt>
+            <dd>{{ current.customerType === 'COMPANY' ? 'Entreprise' : 'Particulier' }}</dd>
+          </div>
+          @if (current.companyId) {
+            <div>
+              <dt>Société</dt>
+              <dd>{{ current.customer.name || '—' }}</dd>
+            </div>
+          }
+          <div>
+            <dt>Compte propriétaire</dt>
+            <dd>{{ current.customerUserId }}</dd>
+          </div>
+          <div>
+            <dt>Créée par</dt>
+            <dd>{{ current.createdByUserId }}</dd>
+          </div>
+        </dl>
+      </section>
+      <section class="card" aria-labelledby="address-title">
+        <h2 id="address-title">Adresse de livraison</h2>
+        <address>
+          {{ current.deliveryAddress.address }}<br />{{ current.deliveryAddress.postal_code }}
+          {{ current.deliveryAddress.locality }}<br />{{ current.deliveryAddress.country }}
+        </address>
+      </section>
+      <section class="card" aria-labelledby="facts-title">
+        <h2 id="facts-title">Commande</h2>
+        <dl>
+          <div>
+            <dt>Créée le</dt>
+            <dd>{{ current.createdAt | date: 'dd.MM.yyyy HH:mm' }}</dd>
+          </div>
+          <div>
+            <dt>Livraison prévue</dt>
+            <dd>{{ current.plannedDeliveryDate | date: 'dd.MM.yyyy' }}</dd>
+          </div>
+          <div>
+            <dt>Paiement</dt>
+            <dd>{{ paymentLabel(current) }}</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+    <section class="lines" aria-labelledby="lines-title">
+      <h2 id="lines-title">Lignes</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Article</th>
+              <th>Qté</th>
+              <th>Prix HT</th>
+              <th>TVA</th>
+              <th>Total HT</th>
+              @if (current.status === 'PENDING') {
+                <th>Actions</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of current.items; track item.id) {
+              <tr>
+                <td data-label="Article">
+                  <strong>{{ item.product_name }}</strong
+                  ><br /><small>{{ item.product_reference }}</small>
+                </td>
+                <td data-label="Qté">{{ item.quantity }} {{ item.product_unit }}</td>
+                <td data-label="Prix HT">{{ formatCHF(item.unit_price_cents.toString()) }}</td>
+                <td data-label="TVA">{{ item.vat_rate }} %</td>
+                <td data-label="Total HT">{{ formatCHF(item.line_total_cents) }}</td>
+                @if (current.status === 'PENDING') {
+                  <td data-label="Actions" class="line-actions">
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="editing()"
+                      (click)="openUpdate(item, $event)"
+                    >
+                      Modifier la quantité
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="editing()"
+                      (click)="openRemove(item, $event)"
+                    >
+                      Retirer
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="totals" aria-labelledby="totals-title">
+      <h2 id="totals-title">Totaux définitifs</h2>
+      <dl>
+        <div>
+          <dt>Sous-total HT</dt>
+          <dd>{{ formatCHF(current.totals.total_ht_cents) }}</dd>
+        </div>
+        <div>
+          <dt>TVA</dt>
+          <dd>{{ formatCHF(current.totals.total_vat_cents) }}</dd>
+        </div>
+        <div class="grand">
+          <dt>Total TTC</dt>
+          <dd>{{ formatCHF(current.totals.total_ttc_cents) }}</dd>
+        </div>
+      </dl>
+    </section>
+    <section class="history" aria-labelledby="history-title">
+      <h2 id="history-title">Historique</h2>
+      @if (current.events.length === 0) {
+        <p>Aucun événement.</p>
+      } @else {
+        <ol>
+          @for (event of current.events; track event.id) {
+            <li>
+              <strong>{{ eventLabel(event.event_type) }}</strong
+              ><span>{{ event.created_at | date: 'dd.MM.yyyy HH:mm' }}</span>
+              @if (event.item; as item) {
+                <small class="item-snapshot">{{ item.name }} · {{ item.reference }}</small>
+                <small>{{ eventQuantityLabel(event) }}</small>
+              }
+              @if (event.created_by_user_id) {
+                <small>Acteur {{ event.created_by_user_id }}</small>
+              }
+            </li>
+          }
+        </ol>
+      }
+    </section>
+  }
+</section>
+
+@if (confirmingCancellation()) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="cancellation-confirm-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeCancellationOnEscape($event)"
+    >
+      <h2 id="cancellation-confirm-title">Annuler cette commande ?</h2>
+      <p>Cette commande sera annulée définitivement.</p>
+      @if (cancellationError()) {
+        <p class="action-error" role="alert">{{ cancellationError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="cancelling()"
+          (click)="cancelCancellation()"
+        >
+          Retour
+        </button>
+        <button
+          cdkFocusInitial
+          mat-flat-button
+          type="button"
+          [disabled]="cancelling()"
+          (click)="confirmCancellation()"
+        >
+          {{ cancelling() ? 'ANNULATION…' : 'Confirmer l’annulation' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (confirmingPayment() && invoice(); as issued) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="payment-confirm-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closePaymentOnEscape($event)"
+    >
+      <h2 id="payment-confirm-title">Confirmer le paiement de cette commande ?</h2>
+      <dl>
+        <div>
+          <dt>Facture</dt>
+          <dd>{{ issued.invoice_number }}</dd>
+        </div>
+        <div>
+          <dt>Total TTC</dt>
+          <dd>{{ formatCHF(issued.totals.total_ttc_cents) }}</dd>
+        </div>
+      </dl>
+      @if (paymentError()) {
+        <p class="action-error" role="alert">{{ paymentError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="markingPaid()"
+          (click)="cancelPayment()"
+        >
+          Annuler
+        </button>
+        <button
+          cdkFocusInitial
+          mat-flat-button
+          type="button"
+          [disabled]="markingPaid()"
+          (click)="confirmPayment()"
+        >
+          {{ markingPaid() ? 'ENREGISTREMENT…' : 'Confirmer le paiement' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (confirmingPreparation()) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="preparation-confirm-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closePreparationOnEscape($event)"
+    >
+      <h2 id="preparation-confirm-title">Mettre cette commande en préparation ?</h2>
+      @if (preparationError()) {
+        <p class="action-error" role="alert">{{ preparationError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="startingPreparation()"
+          (click)="cancelPreparation()"
+        >
+          Annuler
+        </button>
+        <button
+          cdkFocusInitial
+          mat-flat-button
+          type="button"
+          [disabled]="startingPreparation()"
+          (click)="confirmPreparation()"
+        >
+          {{ startingPreparation() ? 'MISE EN PRÉPARATION…' : 'Confirmer' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (confirmingDelivery()) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="delivery-confirm-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeDeliveryOnEscape($event)"
+    >
+      <h2 id="delivery-confirm-title">Démarrer la livraison de cette commande ?</h2>
+      @if (deliveryError()) {
+        <p class="action-error" role="alert">{{ deliveryError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="startingDelivery()"
+          (click)="cancelDelivery()"
+        >
+          Annuler
+        </button>
+        <button
+          cdkFocusInitial
+          mat-flat-button
+          type="button"
+          [disabled]="startingDelivery()"
+          (click)="confirmDelivery()"
+        >
+          {{ startingDelivery() ? 'DÉMARRAGE…' : 'Confirmer' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (confirmingDelivered()) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="delivered-confirm-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeDeliveredOnEscape($event)"
+    >
+      <h2 id="delivered-confirm-title">Confirmer que cette commande a été livrée ?</h2>
+      @if (deliveredError()) {
+        <p class="action-error" role="alert">{{ deliveredError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="markingDelivered()"
+          (click)="cancelDelivered()"
+        >
+          Annuler
+        </button>
+        <button
+          cdkFocusInitial
+          mat-flat-button
+          type="button"
+          [disabled]="markingDelivered()"
+          (click)="confirmDelivered()"
+        >
+          {{ markingDelivered() ? 'CONFIRMATION…' : 'Confirmer' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (dialog() === 'add') {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-item-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeDialogOnEscape($event)"
+    >
+      <h2 id="add-item-title">Ajouter un produit</h2>
+      <label for="product-search">Rechercher un produit</label>
+      <div class="search-row">
+        <input
+          id="product-search"
+          cdkFocusInitial
+          type="search"
+          autocomplete="off"
+          [formControl]="productSearch"
+          (keydown.enter)="searchProducts()"
+        /><button
+          mat-stroked-button
+          type="button"
+          [disabled]="searchingProducts()"
+          (click)="searchProducts()"
+        >
+          Rechercher
+        </button>
+      </div>
+      <div class="product-results" aria-live="polite">
+        @for (product of productOptions(); track product.id) {
+          <button
+            type="button"
+            [class.selected]="selectedProduct()?.id === product.id"
+            (click)="chooseProduct(product)"
+          >
+            <strong>{{ product.name }}</strong
+            ><small>{{ product.reference }}</small>
+          </button>
+        } @empty {
+          @if (!searchingProducts()) {
+            <p>Aucun produit actif trouvé.</p>
+          }
+        }
+      </div>
+      @if (selectedProduct(); as product) {
+        <p>
+          Produit sélectionné : <strong>{{ product.name }}</strong>
+        </p>
+      }
+      <label for="add-quantity">Quantité entière</label
+      ><input
+        id="add-quantity"
+        type="text"
+        inputmode="numeric"
+        autocomplete="off"
+        [formControl]="quantity"
+        [attr.aria-invalid]="quantity.value !== '' && !validIntegerQuantity()"
+      />
+      @if (quantity.value !== '' && !validIntegerQuantity()) {
+        <p class="field-error" role="alert">Saisissez un entier strictement positif.</p>
+      }
+      @if (editError()) {
+        <p class="action-error" role="alert">{{ editError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button mat-stroked-button type="button" [disabled]="editing()" (click)="closeDialog()">
+          Annuler</button
+        ><button
+          mat-flat-button
+          type="button"
+          [disabled]="editing() || !selectedProduct() || !validIntegerQuantity()"
+          (click)="submitAdd()"
+        >
+          {{ editing() ? 'AJOUT…' : 'Ajouter' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+@if (dialog() === 'update' && selectedItem(); as item) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="update-item-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeDialogOnEscape($event)"
+    >
+      <h2 id="update-item-title">Modifier la quantité</h2>
+      <p>
+        <strong>{{ item.product_name }}</strong
+        ><br />Quantité actuelle : {{ item.quantity }}
+      </p>
+      <label for="update-quantity">Nouvelle quantité entière</label
+      ><input
+        id="update-quantity"
+        cdkFocusInitial
+        type="text"
+        inputmode="numeric"
+        autocomplete="off"
+        [formControl]="quantity"
+        [attr.aria-invalid]="quantity.value !== '' && !validIntegerQuantity()"
+      />
+      @if (quantity.value !== '' && !validIntegerQuantity()) {
+        <p class="field-error" role="alert">Saisissez un entier strictement positif.</p>
+      }
+      @if (editError()) {
+        <p class="action-error" role="alert">{{ editError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button mat-stroked-button type="button" [disabled]="editing()" (click)="closeDialog()">
+          Annuler</button
+        ><button
+          mat-flat-button
+          type="button"
+          [disabled]="editing() || !validIntegerQuantity()"
+          (click)="submitUpdate()"
+        >
+          {{ editing() ? 'ENREGISTREMENT…' : 'Enregistrer' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+@if (dialog() === 'remove' && selectedItem(); as item) {
+  <div class="dialog-backdrop">
+    <section
+      class="edit-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="remove-item-title"
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+      (keydown.escape)="closeDialogOnEscape($event)"
+    >
+      <h2 id="remove-item-title">Retirer ce produit de la commande ?</h2>
+      <p>
+        <strong>{{ item.product_name }}</strong>
+      </p>
+      @if (editError()) {
+        <p class="action-error" role="alert">{{ editError() }}</p>
+      }
+      <div class="dialog-actions">
+        <button mat-stroked-button type="button" [disabled]="editing()" (click)="closeDialog()">
+          Annuler</button
+        ><button
+          cdkFocusInitial
+          mat-flat-button
+          type="button"
+          [disabled]="editing()"
+          (click)="submitRemove()"
+        >
+          {{ editing() ? 'RETRAIT…' : 'Retirer le produit' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}

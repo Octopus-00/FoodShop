@@ -60,7 +60,9 @@ func (store *TransactionStore) GetOrderItems(ctx context.Context, orderID int64)
 	return items, nil
 }
 
-const getOrderEventsSQL = `SELECT id, order_id, event_type::text, created_by_user_id, created_at
+const getOrderEventsSQL = `SELECT id, order_id, event_type::text, created_by_user_id,
+       order_item_id, product_id, product_reference, product_name,
+       quantity_before::text, quantity_after::text, created_at
 FROM order_events
 WHERE order_id = $1
 ORDER BY created_at ASC, id ASC;`
@@ -73,18 +75,60 @@ func (store *TransactionStore) GetOrderEvents(ctx context.Context, orderID int64
 	defer rows.Close()
 	events := make([]OrderEvent, 0)
 	for rows.Next() {
-		var event OrderEvent
-		var eventType string
-		if err := rows.Scan(&event.ID, &event.OrderID, &eventType, &event.CreatedByUserID, &event.CreatedAt); err != nil {
+		event, err := scanOrderEvent(rows)
+		if err != nil {
 			return nil, newOrderRepositoryFailure("scan order event", err)
 		}
-		event.EventType = OrderEventType(eventType)
 		events = append(events, event)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, newOrderRepositoryFailure("read order events", err)
 	}
 	return events, nil
+}
+
+type orderEventRow interface {
+	Scan(destinations ...any) error
+}
+
+func scanOrderEvent(row orderEventRow) (OrderEvent, error) {
+	var event OrderEvent
+	var eventType string
+	var orderItemID, productID *int64
+	var reference, name, beforeText, afterText *string
+	if err := row.Scan(
+		&event.ID, &event.OrderID, &eventType, &event.CreatedByUserID,
+		&orderItemID, &productID, &reference, &name, &beforeText, &afterText,
+		&event.CreatedAt,
+	); err != nil {
+		return OrderEvent{}, err
+	}
+	event.EventType = OrderEventType(eventType)
+	if orderItemID != nil || productID != nil || reference != nil || name != nil || beforeText != nil || afterText != nil {
+		if orderItemID == nil || productID == nil || reference == nil || name == nil {
+			return OrderEvent{}, ErrInvalidOrderEvent
+		}
+		item := &OrderEventItemChange{OrderItemID: *orderItemID, ProductID: *productID, ProductReference: *reference, ProductName: *name}
+		if beforeText != nil {
+			quantity, err := ParseQuantity(*beforeText)
+			if err != nil {
+				return OrderEvent{}, ErrInvalidOrderEvent
+			}
+			item.QuantityBefore = copyQuantity(quantity)
+		}
+		if afterText != nil {
+			quantity, err := ParseQuantity(*afterText)
+			if err != nil {
+				return OrderEvent{}, ErrInvalidOrderEvent
+			}
+			item.QuantityAfter = copyQuantity(quantity)
+		}
+		event.Item = item
+	}
+	if err := validateOrderEventInput(OrderEventInput{EventType: event.EventType, Item: event.Item}); err != nil {
+		return OrderEvent{}, err
+	}
+	return event, nil
 }
 
 // GetOrderDetail compose les trois primitives sans introduire d'ownership.

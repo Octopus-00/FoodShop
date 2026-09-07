@@ -141,12 +141,21 @@ func TestGetOrderItemsPreservesNullAndOrder(t *testing.T) {
 
 func TestGetOrderEventsUsesChronologicalOrder(t *testing.T) {
 	rows := newOrderRows(
-		[]any{int64(1), int64(7), "CREATED", (*int64)(nil), readerTestTime()},
-		[]any{int64(2), int64(7), "VALIDATED", pointerInt64(9), readerTestTime()},
+		[]any{int64(1), int64(7), "CREATED", (*int64)(nil), nil, nil, nil, nil, nil, nil, readerTestTime()},
+		[]any{int64(2), int64(7), "ITEM_ADDED", pointerInt64(9), pointerInt64(20), pointerInt64(30), pointerString("REF-30"), pointerString("Produit 30"), nil, pointerString("2.500"), readerTestTime()},
+		[]any{int64(3), int64(7), "ITEM_UPDATED", pointerInt64(9), pointerInt64(20), pointerInt64(30), pointerString("REF-30"), pointerString("Produit 30"), pointerString("2.500"), pointerString("5.000"), readerTestTime()},
+		[]any{int64(4), int64(7), "ITEM_REMOVED", pointerInt64(9), pointerInt64(20), pointerInt64(30), pointerString("REF-30"), pointerString("Produit 30"), pointerString("5.000"), nil, readerTestTime()},
 	)
 	db := &orderReaderDBDouble{rows: []pgx.Rows{rows}}
 	events, err := (&TransactionStore{db: db}).GetOrderEvents(context.Background(), 7)
-	if err != nil || len(events) != 2 || events[0].EventType != OrderEventCreated || events[0].CreatedByUserID != nil {
+	if err != nil || len(events) != 4 ||
+		events[0].EventType != OrderEventCreated || events[0].CreatedByUserID != nil ||
+		events[1].EventType != OrderEventItemAdded ||
+		events[2].EventType != OrderEventItemUpdated ||
+		events[3].EventType != OrderEventItemRemoved ||
+		events[1].Item == nil || events[1].Item.QuantityBefore != nil || events[1].Item.QuantityAfter.PostgreSQLString() != "2.500" ||
+		events[2].Item == nil || events[2].Item.QuantityBefore.PostgreSQLString() != "2.500" || events[2].Item.QuantityAfter.PostgreSQLString() != "5.000" ||
+		events[3].Item == nil || events[3].Item.QuantityBefore.PostgreSQLString() != "5.000" || events[3].Item.QuantityAfter != nil {
 		t.Fatalf("Events incorrects: %+v err=%v", events, err)
 	}
 	if !strings.Contains(db.queries[0], "ORDER BY created_at ASC, id ASC") {

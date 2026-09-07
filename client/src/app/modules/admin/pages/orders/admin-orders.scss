@@ -1,0 +1,132 @@
+:host {
+  display: block;
+}
+section {
+  max-width: 80rem;
+  margin: 0 auto;
+}
+header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.eyebrow {
+  color: #57715c;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  margin: 0 0 0.35rem;
+  text-transform: uppercase;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(2rem, 8vw, 3.5rem);
+  font-weight: 500;
+  margin: 0;
+}
+.count {
+  color: #5d6961;
+}
+.filters {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+}
+.filters button {
+  background: #fff;
+  border: 1px solid #b7c1ba;
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0.55rem 1rem;
+}
+.filters button.selected {
+  background: #193428;
+  color: #fff;
+}
+.table-wrap {
+  overflow: hidden;
+  border: 1px solid #d9ded9;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  border-bottom: 1px solid #e5e8e5;
+  padding: 0.85rem;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  color: #59655d;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+.status {
+  display: inline-block;
+  border-radius: 999px;
+  background: #e8ece9;
+  padding: 0.25rem 0.6rem;
+  white-space: nowrap;
+}
+.status.pending {
+  background: #fff0c2;
+  color: #6e5000;
+  font-weight: 700;
+}
+.pagination {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+.empty {
+  background: #fff;
+  border-radius: 0.75rem;
+  padding: 2rem;
+  text-align: center;
+}
+@media (max-width: 47.99rem) {
+  header {
+    align-items: start;
+    flex-direction: column;
+  }
+  .table-wrap {
+    background: transparent;
+    border: 0;
+    overflow: visible;
+  }
+  thead {
+    display: none;
+  }
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+  tr {
+    background: #fff;
+    border: 1px solid #d9ded9;
+    border-radius: 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem;
+  }
+  td {
+    border: 0;
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: 7rem 1fr;
+    padding: 0.4rem;
+  }
+  td::before {
+    color: #657068;
+    content: attr(data-label);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+  }
+}

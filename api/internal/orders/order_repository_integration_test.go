@@ -336,6 +336,8 @@ func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM stock_movements WHERE order_item_id IN (SELECT item.id FROM order_items item JOIN orders o ON o.id=item.order_id WHERE o.customer_user_id=ANY($1))`, []int64{fixture.ownerID, fixture.otherOwnerID})
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM invoices WHERE order_id IN (SELECT id FROM orders WHERE customer_user_id=ANY($1))`, []int64{fixture.ownerID, fixture.otherOwnerID})
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM orders WHERE customer_user_id=ANY($1)`, []int64{fixture.ownerID, fixture.otherOwnerID})
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM products WHERE id=ANY($1)`, fixture.productIDs)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM subcategories WHERE id=$1`, fixture.subcategoryID)

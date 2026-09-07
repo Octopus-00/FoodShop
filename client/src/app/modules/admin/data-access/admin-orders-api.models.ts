@@ -1,0 +1,43 @@
+export interface AdminOrderDto {
+  readonly id: string;
+  readonly order_number: string;
+  readonly customer_type: 'INDIVIDUAL' | 'COMPANY';
+  readonly customer_display_name: string;
+  readonly company_name: string | null;
+  readonly status: string;
+  readonly payment_mode: string;
+  readonly payment_status: string;
+  readonly total_ttc_cents: string;
+  readonly created_at: string;
+  readonly planned_delivery_date: string;
+}
+
+export interface AdminOrdersPageDto {
+  readonly items: readonly AdminOrderDto[];
+  readonly page: number;
+  readonly limit: number;
+  readonly total: string;
+}
+
+export interface AdminOrder {
+  readonly id: string;
+  readonly orderNumber: string;
+  readonly customerType: 'INDIVIDUAL' | 'COMPANY';
+  readonly customerDisplayName: string;
+  readonly companyName: string | null;
+  readonly status: string;
+  readonly paymentMode: string;
+  readonly paymentStatus: string;
+  readonly totalTtcCents: string;
+  readonly createdAt: Date;
+  readonly plannedDeliveryDate: string;
+}
+
+export interface AdminOrdersPage {
+  readonly items: readonly AdminOrder[];
+  readonly page: number;
+  readonly limit: number;
+  readonly total: string;
+}
+
+export type AdminOrderStatusFilter = 'PENDING' | null;

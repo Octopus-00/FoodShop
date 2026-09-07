@@ -1,0 +1,93 @@
+<section aria-labelledby="orders-title">
+  <header>
+    <div>
+      <p class="eyebrow">Administration</p>
+      <h1 id="orders-title">Commandes</h1>
+    </div>
+    <p class="count">{{ total() }} commande(s)</p>
+  </header>
+
+  <div class="filters" aria-label="Filtrer les commandes">
+    <button type="button" [class.selected]="status() === null" (click)="selectStatus(null)">
+      Toutes
+    </button>
+    <button
+      type="button"
+      [class.selected]="status() === 'PENDING'"
+      (click)="selectStatus('PENDING')"
+    >
+      À traiter
+    </button>
+  </div>
+
+  @if (loading()) {
+    <p role="status">Chargement des commandes…</p>
+  } @else if (error()) {
+    <div role="alert">
+      <p>Impossible de charger les commandes.</p>
+      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+    </div>
+  } @else if (items().length === 0) {
+    <p class="empty">
+      {{ status() === 'PENDING' ? 'Aucune commande à traiter.' : 'Aucune commande.' }}
+    </p>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Commande</th>
+            <th>Client</th>
+            <th>Type</th>
+            <th>Date</th>
+            <th>Total TTC</th>
+            <th>Paiement</th>
+            <th>Statut</th>
+            <th><span class="visually-hidden">Action</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (order of items(); track order.id) {
+            <tr>
+              <td data-label="Commande">
+                <strong>{{ order.orderNumber }}</strong>
+              </td>
+              <td data-label="Client">{{ order.customerDisplayName || '—' }}</td>
+              <td data-label="Type">
+                {{ order.customerType === 'COMPANY' ? 'Entreprise' : 'Particulier' }}
+              </td>
+              <td data-label="Date">{{ order.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
+              <td data-label="Total TTC">{{ formatCHF(order.totalTtcCents) }}</td>
+              <td data-label="Paiement">{{ paymentLabel(order) }}</td>
+              <td data-label="Statut">
+                <span class="status" [class.pending]="order.status === 'PENDING'">{{
+                  statusLabel(order.status)
+                }}</span>
+              </td>
+              <td data-label="Action">
+                <a [routerLink]="['/admin/orders', order.id]"
+                  >Voir<span class="visually-hidden"> {{ order.orderNumber }}</span></a
+                >
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <nav class="pagination" aria-label="Pagination des commandes">
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="loading() || page() === 1"
+      (click)="previous()"
+    >
+      Précédent
+    </button>
+    <span>Page {{ page() }}</span>
+    <button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">
+      Suivant
+    </button>
+  </nav>
+</section>

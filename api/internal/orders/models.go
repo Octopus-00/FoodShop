@@ -43,7 +43,30 @@ const (
 	OrderEventDeliveryStarted    OrderEventType = "DELIVERY_STARTED"
 	OrderEventDelivered          OrderEventType = "DELIVERED"
 	OrderEventCancelled          OrderEventType = "CANCELLED"
+	OrderEventItemAdded          OrderEventType = "ITEM_ADDED"
+	OrderEventItemUpdated        OrderEventType = "ITEM_UPDATED"
+	OrderEventItemRemoved        OrderEventType = "ITEM_REMOVED"
+	OrderEventPaymentReceived    OrderEventType = "PAYMENT_RECEIVED"
 )
+
+// IsValid ferme le domaine Go sur les valeurs de l'enum PostgreSQL.
+func (eventType OrderEventType) IsValid() bool {
+	switch eventType {
+	case OrderEventCreated,
+		OrderEventValidated,
+		OrderEventPreparationStarted,
+		OrderEventDeliveryStarted,
+		OrderEventDelivered,
+		OrderEventCancelled,
+		OrderEventItemAdded,
+		OrderEventItemUpdated,
+		OrderEventItemRemoved,
+		OrderEventPaymentReceived:
+		return true
+	default:
+		return false
+	}
+}
 
 // OptionalIdempotencyHash représente le BYTEA nullable des Orders historiques.
 // Ses champs privés empêchent un appelant de modifier indirectement le tableau.
@@ -119,7 +142,19 @@ type OrderEvent struct {
 	OrderID         int64
 	EventType       OrderEventType
 	CreatedByUserID *int64
+	Item            *OrderEventItemChange
 	CreatedAt       time.Time
+}
+
+// OrderEventItemChange conserve les identifiants et libellés au moment de
+// l'action. Les pointeurs de quantité représentent exactement les NULL SQL.
+type OrderEventItemChange struct {
+	OrderItemID      int64
+	ProductID        int64
+	ProductReference string
+	ProductName      string
+	QuantityBefore   *Quantity
+	QuantityAfter    *Quantity
 }
 
 // ResolvedCustomer contient le propriétaire commercial, l'acteur réel et les

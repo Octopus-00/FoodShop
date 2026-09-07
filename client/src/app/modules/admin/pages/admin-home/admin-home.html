@@ -1,11 +1,24 @@
-<main class="shell" aria-labelledby="admin-title">
-  <p class="brand">FoodShop</p>
-  <h1 id="admin-title">Administration</h1>
-  <p class="status">Espace d'administration FoodShop.</p>
-  <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
-    {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
-  </button>
-  @if (logoutError(); as message) {
-    <p class="logout-error" role="alert">{{ message }}</p>
+<section class="dashboard" aria-labelledby="dashboard-title">
+  <p class="eyebrow">Administration</p><h1 id="dashboard-title">Tableau de bord</h1>
+  @if (loading()) { <p role="status">Chargement du tableau de bord…</p> }
+  @else if (error()) { <div role="alert"><p>Impossible de charger le tableau de bord.</p><button mat-stroked-button type="button" (click)="retry()">Réessayer</button></div> }
+  @else if (dashboard(); as current) {
+    <section aria-labelledby="summary-title"><h2 id="summary-title">Synthèse opérationnelle</h2><div class="summary">
+      <article class="metric priority"><span>Commandes à traiter</span><strong>{{ current.summary.pendingOrders }}</strong><a routerLink="/admin/orders">Voir les commandes à traiter</a></article>
+      <article class="metric"><span>Produits actifs</span><strong>{{ current.summary.activeProducts }}</strong><a routerLink="/admin/products" [queryParams]="{ active: 'true' }">Voir les produits actifs</a></article>
+      <article class="metric warning"><span>Stock critique</span><strong>{{ current.summary.criticalStockProducts }}</strong><small>Produits actifs à surveiller</small><a routerLink="/admin/stock" [queryParams]="{ critical: 'true' }">Voir le stock</a></article>
+      <article class="metric"><span>Promotions actives</span><strong>{{ current.summary.activePromotions }}</strong><a routerLink="/admin/promotions" [queryParams]="{ status: 'EFFECTIVE' }">Voir les promotions</a></article>
+      <article class="metric"><span>Utilisateurs actifs</span><strong>{{ current.summary.activeUsers }}</strong><a routerLink="/admin/users" [queryParams]="{ active: 'true' }">Voir les utilisateurs</a></article>
+    </div></section>
+    <div class="dashboard-grid">
+      <section class="panel recent" aria-labelledby="recent-title"><div class="panel-title"><h2 id="recent-title">Dernières commandes</h2><a routerLink="/admin/orders">Voir toutes</a></div>
+        @if (current.recentOrders.length === 0) { <p>Aucune commande.</p> } @else { <div class="table-wrap"><table><thead><tr><th>Commande</th><th>Client</th><th>Total TTC</th><th>Statut</th><th>Date</th><th></th></tr></thead><tbody>@for (order of current.recentOrders; track order.id) { <tr><td>{{ order.orderNumber }}</td><td>{{ order.customerDisplayName }}</td><td>{{ formatCHF(order.totalTtcCents) }}</td><td>{{ statusLabel(order.status) }}</td><td>{{ order.createdAt | date:'dd.MM.yyyy HH:mm' }}</td><td><a [routerLink]="['/admin/orders', order.id]">Voir</a></td></tr> }</tbody></table></div> }
+      </section>
+      <section class="panel" aria-labelledby="statuses-title"><h2 id="statuses-title">Commandes par statut</h2><ul class="statuses">@for (item of current.ordersByStatus; track item.status) { <li><span>{{ statusLabel(item.status) }}</span><strong>{{ item.count }}</strong></li> }</ul></section>
+      <section class="panel" aria-labelledby="stock-title"><h2 id="stock-title">Produits en stock critique</h2>
+        @if (current.criticalStock.length === 0) { <p>Aucun produit en stock critique.</p> } @else { <ul class="stock-list">@for (product of current.criticalStock; track product.id) { <li><div><strong>{{ product.name }}</strong><small>{{ product.reference }}</small></div><span>@if (product.quantity === null) { Stock absent } @else { {{ product.quantity }} {{ product.unit }} } / seuil {{ product.minimumStock }} {{ product.unit }}</span></li> }</ul> }
+      </section>
+      <section class="panel actions" aria-labelledby="actions-title"><h2 id="actions-title">Actions rapides</h2><a mat-stroked-button routerLink="/admin/orders">Voir les commandes</a><a mat-flat-button routerLink="/admin/stock" [queryParams]="{ critical: 'true' }">Voir le stock critique</a></section>
+    </div>
   }
-</main>
+</section>

@@ -1,42 +1,32 @@
-import { Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { Router } from '@angular/router';
-
-import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { RouterLink } from '@angular/router';
+import { adminStatusLabel, formatAdminCHF } from '../../admin-formatters';
+import { AdminDashboardApiService } from '../../data-access/admin-dashboard-api.service';
+import { AdminDashboard } from '../../data-access/admin-dashboard-api.models';
 
 @Component({
   selector: 'app-admin-home',
-  imports: [MatButtonModule],
+  imports: [DatePipe, MatButtonModule, RouterLink],
   templateUrl: './admin-home.html',
   styleUrl: './admin-home.scss',
 })
-export class AdminHomePage {
-  private readonly authSession = inject(AuthSessionCoordinator);
-  private readonly router = inject(Router);
-
-  readonly logoutPending = signal(false);
-  readonly logoutError = signal<string | null>(null);
-
-  logout(): void {
-    if (this.logoutPending()) {
-      return;
-    }
-
-    this.logoutPending.set(true);
-    this.logoutError.set(null);
-
-    this.authSession.logout().subscribe({
-      next: () => {
-        void this.router.navigateByUrl('/login').then((navigated) => {
-          if (!navigated) {
-            this.logoutError.set('Déconnexion effectuée. Impossible d’afficher la page de connexion.');
-          }
-        });
-      },
-      error: () => {
-        this.logoutPending.set(false);
-        this.logoutError.set('Impossible de vous déconnecter. Réessayez.');
-      },
+export class AdminHomePage implements OnInit {
+  private readonly api = inject(AdminDashboardApiService);
+  readonly dashboard = signal<AdminDashboard | null>(null);
+  readonly loading = signal(true);
+  readonly error = signal(false);
+  readonly formatCHF = formatAdminCHF;
+  readonly statusLabel = adminStatusLabel;
+  ngOnInit(): void { this.load(); }
+  retry(): void { if (!this.loading()) this.load(); }
+  private load(): void {
+    this.loading.set(true); this.error.set(false);
+    this.api.get().subscribe({
+      next: (value) => { this.dashboard.set(value); this.loading.set(false); },
+      error: (_failure: HttpErrorResponse) => { this.dashboard.set(null); this.error.set(true); this.loading.set(false); },
     });
   }
 }

@@ -1,0 +1,24 @@
+<div class="admin-shell">
+  <aside aria-label="Navigation Administration">
+    <p class="brand">FoodShop Admin</p>
+    <nav>
+      <a routerLink="/admin" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
+        >Tableau de bord</a
+      >
+      <a routerLink="/admin/orders" routerLinkActive="active">Commandes</a>
+      <a routerLink="/admin/products" routerLinkActive="active">Produits</a>
+      <a routerLink="/admin/stock" routerLinkActive="active">Stock</a>
+      <a routerLink="/admin/promotions" routerLinkActive="active">Promotions</a>
+      <a routerLink="/admin/users" routerLinkActive="active">Utilisateurs</a>
+      <a routerLink="/admin/companies" routerLinkActive="active">Sociétés</a>
+      <a routerLink="/admin/settings/seller" routerLinkActive="active">Paramètres entreprise</a>
+    </nav>
+    <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
+      {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
+    </button>
+    @if (logoutError(); as message) {
+      <p class="logout-error" role="alert">{{ message }}</p>
+    }
+  </aside>
+  <main><router-outlet /></main>
+</div>

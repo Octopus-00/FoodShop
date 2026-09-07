@@ -1,0 +1,37 @@
+import { Component, inject, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+
+import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+
+@Component({
+  selector: 'app-admin-layout',
+  imports: [MatButtonModule, RouterLink, RouterLinkActive, RouterOutlet],
+  templateUrl: './admin-layout.html',
+  styleUrl: './admin-layout.scss',
+})
+export class AdminLayout {
+  private readonly authSession = inject(AuthSessionCoordinator);
+  private readonly router = inject(Router);
+  readonly logoutPending = signal(false);
+  readonly logoutError = signal<string | null>(null);
+
+  logout(): void {
+    if (this.logoutPending()) return;
+    this.logoutPending.set(true);
+    this.logoutError.set(null);
+    this.authSession.logout().subscribe({
+      next: () =>
+        void this.router.navigateByUrl('/login').then((navigated) => {
+          if (!navigated)
+            this.logoutError.set(
+              'Déconnexion effectuée. Impossible d’afficher la page de connexion.',
+            );
+        }),
+      error: () => {
+        this.logoutPending.set(false);
+        this.logoutError.set('Impossible de vous déconnecter. Réessayez.');
+      },
+    });
+  }
+}

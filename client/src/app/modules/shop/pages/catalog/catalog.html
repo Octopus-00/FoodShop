@@ -31,6 +31,7 @@
       </span>
     </label>
     <div class="toolbar-meta">
+      @if (isIndividual()) { <a mat-stroked-button routerLink="/shop/profile">Mon profil</a> }
       <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
       <div class="catalog-count" aria-live="polite">
         <span>Produits</span><strong>{{ state.products().length }} / {{ state.total() }}</strong>

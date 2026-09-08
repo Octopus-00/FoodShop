@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../components/quantity-input/quantity-input';
 import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
 import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
@@ -26,12 +27,18 @@ export class CartPage implements OnInit {
   private readonly authSession = inject(AuthSessionCoordinator);
   private readonly checkoutApi = inject(CheckoutApiService);
   private readonly router = inject(Router);
+  private readonly session = inject(SessionState);
   private retryAttempt: CheckoutAttempt | null = null;
 
   readonly logoutPending = signal(false);
   readonly logoutError = signal<string | null>(null);
   readonly checkoutPending = signal(false);
   readonly checkoutError = signal<string | null>(null);
+  readonly isIndividual = computed(
+    () =>
+      this.session.identity()?.role === 'USER' &&
+      this.session.identity()?.customerType === 'INDIVIDUAL',
+  );
   readonly formattedTotalGross = computed(() => formatBigIntCHF(this.cart.totalGrossCents()));
   readonly lineViews = computed(() =>
     this.cart.lines().map((line) => ({

@@ -27,6 +27,7 @@ import (
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
+	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/settings"
@@ -80,6 +81,9 @@ func run() error {
 	log.Println("Pool PostgreSQL HTTP : OK")
 	userRepository := users.NewRepository(pool)
 	adminUsersHandler := users.NewAdminHandler(userRepository)
+	profileRepository := profile.NewRepository(pool)
+	profileService := profile.NewService(profileRepository)
+	profileHandler := profile.NewHandler(profileService)
 	companyRepository := companies.NewRepository(pool)
 	companyHandler := companies.NewHandler(companyRepository)
 	authService, err := auth.NewService(userRepository, auth.VerifyPassword)
@@ -176,7 +180,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.AdminHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

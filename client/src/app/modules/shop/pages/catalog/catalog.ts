@@ -17,6 +17,7 @@ import { MatDrawer, MatSidenavModule } from '@angular/material/sidenav';
 import { Router, RouterLink } from '@angular/router';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../components/quantity-input/quantity-input';
 import { QuantityTarget } from '../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
@@ -53,6 +54,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly cart = inject(CartState);
   private readonly cartSession = inject(CartSessionCoordinator);
   private readonly authSession = inject(AuthSessionCoordinator);
+  private readonly session = inject(SessionState);
   private readonly router = inject(Router);
 
   @ViewChild('loadMoreSentinel', { static: true })
@@ -64,6 +66,11 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly logoutError = signal<string | null>(null);
   readonly searchInput = signal('');
   readonly expandedCategoryId = signal<string | null>(null);
+  readonly isIndividual = computed(
+    () =>
+      this.session.identity()?.role === 'USER' &&
+      this.session.identity()?.customerType === 'INDIVIDUAL',
+  );
   readonly displayedProducts = computed<readonly CatalogProductView[]>(() =>
     this.state.products().map((product) => ({
       product,

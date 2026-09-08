@@ -14,6 +14,7 @@ import (
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
+	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/settings"
 	"foodshop/api/internal/stock"
@@ -21,7 +22,9 @@ import (
 	"foodshop/api/internal/users"
 )
 
-type AdminHandlers struct {
+// ApplicationHandlers regroupe les frontières optionnelles ajoutées après le
+// noyau historique de NewRouter.
+type ApplicationHandlers struct {
 	Dashboard *dashboard.Handler
 	Stock     *stock.Handler
 	Users     *users.AdminHandler
@@ -31,7 +34,11 @@ type AdminHandlers struct {
 	// ClientInvoices reste une frontière dédiée malgré son transport dans ce
 	// groupe optionnel de handlers assemblé par main.
 	ClientInvoices *invoices.ClientHandler
+	Profile        *profile.Handler
 }
+
+// AdminHandlers conserve la compatibilité des appels existants.
+type AdminHandlers = ApplicationHandlers
 
 // NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
 // Elle retourne un *http.ServeMux : pointeur vers un routeur de la bibliothèque standard.
@@ -48,7 +55,7 @@ func NewRouter(
 	orderHandler *orders.Handler,
 	requireAuthentication func(http.Handler) http.Handler,
 	requireMutationAuthentication func(http.Handler) http.Handler,
-	adminHandlers ...AdminHandlers,
+	applicationHandlers ...ApplicationHandlers,
 ) *http.ServeMux {
 	// := crée mux et lui affecte le routeur vide retourné par NewServeMux.
 	// Le point sélectionne une fonction du package, puis une méthode sur mux ci-dessous.
@@ -70,6 +77,10 @@ func NewRouter(
 	// Seule l'identité courante exige une session validée avant le handler Me.
 	// Le motif GET inclut HEAD : cette méthode traverse aussi le middleware.
 	mux.Handle("GET /auth/me", requireAuthentication(http.HandlerFunc(authHandler.Me)))
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Profile != nil {
+		mux.Handle("GET /profile",
+			requireAuthentication(http.HandlerFunc(applicationHandlers[0].Profile.Get)))
+	}
 
 	// Checkout modifie l'état : le middleware valide donc la session et la
 	// preuve CSRF, puis place l'identité dans le contexte. Les rôles USER,
@@ -80,8 +91,8 @@ func NewRouter(
 		requireAuthentication(http.HandlerFunc(orderHandler.ListMyOrders)))
 	mux.Handle("GET /orders/{id}",
 		requireAuthentication(http.HandlerFunc(orderHandler.GetMyOrder)))
-	if len(adminHandlers) > 0 && adminHandlers[0].ClientInvoices != nil {
-		handler := adminHandlers[0].ClientInvoices
+	if len(applicationHandlers) > 0 && applicationHandlers[0].ClientInvoices != nil {
+		handler := applicationHandlers[0].ClientInvoices
 		mux.Handle("GET /orders/{id}/invoice", requireAuthentication(http.HandlerFunc(handler.Get)))
 		mux.Handle("GET /orders/{id}/invoice/logo", requireAuthentication(http.HandlerFunc(handler.GetLogo)))
 		mux.Handle("GET /orders/{id}/invoice/pdf", requireAuthentication(http.HandlerFunc(handler.DownloadPDF)))
@@ -105,15 +116,15 @@ func NewRouter(
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.MarkAdminOrderDelivered))))
 	mux.Handle("POST /admin/orders/{id}/cancel",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.CancelAdminOrder))))
-	if len(adminHandlers) > 0 && adminHandlers[0].Invoices != nil {
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Invoices != nil {
 		mux.Handle("GET /admin/orders/{id}/invoice",
-			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.Get))))
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.Get))))
 		mux.Handle("GET /admin/orders/{id}/invoice/logo",
-			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.GetLogo))))
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.GetLogo))))
 		mux.Handle("POST /admin/orders/{id}/invoice/pdf",
-			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.GeneratePDF))))
+			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.GeneratePDF))))
 		mux.Handle("GET /admin/orders/{id}/invoice/pdf",
-			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Invoices.DownloadPDF))))
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.DownloadPDF))))
 	}
 	mux.Handle("POST /admin/orders/{id}/items",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.AddAdminOrderItem))))
@@ -121,26 +132,26 @@ func NewRouter(
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.UpdateAdminOrderItem))))
 	mux.Handle("DELETE /admin/orders/{id}/items/{itemID}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.RemoveAdminOrderItem))))
-	if len(adminHandlers) > 0 && adminHandlers[0].Dashboard != nil {
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Dashboard != nil {
 		mux.Handle("GET /admin/dashboard",
-			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Dashboard.Get))))
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Dashboard.Get))))
 	}
-	if len(adminHandlers) > 0 && adminHandlers[0].Stock != nil {
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Stock != nil {
 		mux.Handle("GET /admin/stock",
-			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Stock.List))))
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Stock.List))))
 		mux.Handle("GET /admin/stock/movements",
-			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Stock.ListMovements))))
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Stock.ListMovements))))
 		mux.Handle("POST /admin/stock/{productID}/adjust",
-			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Stock.Adjust))))
+			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Stock.Adjust))))
 	}
-	if len(adminHandlers) > 0 && adminHandlers[0].Users != nil {
-		mux.Handle("GET /admin/users", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Users.List))))
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Users != nil {
+		mux.Handle("GET /admin/users", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Users.List))))
 	}
-	if len(adminHandlers) > 0 && adminHandlers[0].Companies != nil {
-		mux.Handle("GET /admin/companies", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(adminHandlers[0].Companies.List))))
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Companies != nil {
+		mux.Handle("GET /admin/companies", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Companies.List))))
 	}
-	if len(adminHandlers) > 0 && adminHandlers[0].Settings != nil {
-		handler := adminHandlers[0].Settings
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Settings != nil {
+		handler := applicationHandlers[0].Settings
 		mux.Handle("GET /admin/settings/seller", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Get))))
 		mux.Handle("PUT /admin/settings/seller", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
 		mux.Handle("GET /admin/settings/seller/logo", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.GetLogo))))

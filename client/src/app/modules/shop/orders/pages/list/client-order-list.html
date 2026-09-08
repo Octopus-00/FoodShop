@@ -3,6 +3,7 @@
     <div><p class="brand">FoodShop</p><h1 id="orders-title">Mes commandes</h1></div>
     <nav aria-label="Navigation client">
       @if (canShop()) { <a mat-stroked-button routerLink="/shop">Catalogue</a><a mat-stroked-button routerLink="/shop/cart">Panier</a> }
+      @if (canViewProfile()) { <a mat-stroked-button routerLink="/shop/profile">Mon profil</a> }
       <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">{{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}</button>
     </nav>
     @if (logoutError()) { <p class="error" role="alert">Impossible de vous déconnecter. Réessayez.</p> }

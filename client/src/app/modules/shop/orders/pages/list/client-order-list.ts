@@ -33,6 +33,11 @@ export class ClientOrderListPage implements OnDestroy {
   readonly logoutPending = signal(false);
   readonly logoutError = signal(false);
   readonly canShop = computed(() => this.session.identity()?.role === 'USER');
+  readonly canViewProfile = computed(
+    () =>
+      this.session.identity()?.role === 'USER' &&
+      this.session.identity()?.customerType === 'INDIVIDUAL',
+  );
   readonly hasNext = computed(() => {
     const result = this.result();
     return result !== null && BigInt(result.page) * BigInt(result.limit) < BigInt(result.total);

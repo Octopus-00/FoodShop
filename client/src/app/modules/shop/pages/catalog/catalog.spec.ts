@@ -63,6 +63,21 @@ describe('CatalogPage', () => {
     ).toBeTruthy();
   });
 
+  it('shows Mon profil only to an Individual customer', () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href="/shop/profile"]')).toBeTruthy();
+
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '43',
+      email: 'company@example.invalid',
+      role: 'USER',
+      customerType: 'COMPANY',
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href="/shop/profile"]')).toBeNull();
+  });
+
   it('renders one accessible category accordion and forwards category and subcategory selection', () => {
     state.categories.set([
       { id: '10', name: 'Fruits', subcategories: [{ id: '11', name: 'Pommes' }] },

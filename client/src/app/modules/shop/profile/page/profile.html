@@ -1,0 +1,50 @@
+<main class="profile-shell" aria-labelledby="profile-title">
+  <header class="profile-toolbar">
+    <div><p class="brand">FoodShop</p><h1 id="profile-title">Mon profil</h1></div>
+    <nav aria-label="Navigation client">
+      <a mat-stroked-button routerLink="/shop">Catalogue</a>
+      <a mat-stroked-button routerLink="/shop/cart">Panier</a>
+      <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
+      <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
+        {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
+      </button>
+    </nav>
+  </header>
+
+  @if (logoutError()) { <p class="toolbar-error" role="alert">Impossible de vous déconnecter. Réessayez.</p> }
+  @if (loading()) {
+    <section class="state" role="status"><mat-spinner diameter="36" /><p>Chargement de votre profil…</p></section>
+  } @else if (error()) {
+    <section class="state" role="alert">
+      <p>Impossible de charger votre profil.</p>
+      <button mat-flat-button type="button" (click)="retry()">Réessayer</button>
+    </section>
+  } @else if (profile(); as current) {
+    <div class="profile-grid">
+      <section aria-labelledby="personal-title">
+        <h2 id="personal-title">Informations personnelles</h2>
+        <dl>
+          <div><dt>Prénom</dt><dd>{{ display(current.firstName) }}</dd></div>
+          <div><dt>Nom</dt><dd>{{ display(current.lastName) }}</dd></div>
+          <div><dt>Email</dt><dd>{{ display(current.email) }}</dd></div>
+          <div><dt>Téléphone</dt><dd>{{ display(current.phone) }}</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="address-title">
+        <h2 id="address-title">Adresse</h2>
+        <dl>
+          <div><dt>Adresse</dt><dd>{{ display(current.address) }}</dd></div>
+          <div><dt>Code postal</dt><dd>{{ display(current.postalCode) }}</dd></div>
+          <div><dt>Localité</dt><dd>{{ display(current.locality) }}</dd></div>
+          <div><dt>Pays</dt><dd>{{ display(current.country) }}</dd></div>
+        </dl>
+      </section>
+      @if (current.customerNumber !== null) {
+        <section aria-labelledby="customer-title">
+          <h2 id="customer-title">Informations client</h2>
+          <dl><div><dt>N° client</dt><dd>{{ display(current.customerNumber) }}</dd></div></dl>
+        </section>
+      }
+    </div>
+  }
+</main>

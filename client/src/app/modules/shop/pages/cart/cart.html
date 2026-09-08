@@ -8,6 +8,7 @@
       </p>
     </div>
     <div class="toolbar-actions">
+      @if (isIndividual()) { <a mat-stroked-button routerLink="/shop/profile">Mon profil</a> }
       <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
       @if (checkoutPending()) {
         <button mat-stroked-button type="button" disabled>Retour au catalogue</button>

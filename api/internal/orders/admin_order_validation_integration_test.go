@@ -14,7 +14,7 @@ func TestAdminOrderValidationPostgreSQL(t *testing.T) {
 	// Les scénarios historiques de validation doivent satisfaire le minimum
 	// Individual maintenant recontrôlé sur les prix courants.
 	_, _ = fixture.pool.Exec(context.Background(), `UPDATE products SET price_cents=4000 WHERE id=ANY($1)`, fixture.productIDs)
-	service := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer())
+	service := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer(t))
 	ctx := context.Background()
 	t.Cleanup(func() {
 		_, _ = fixture.pool.Exec(context.Background(), `DELETE FROM stock_movements WHERE order_item_id IN (SELECT item.id FROM order_items item JOIN orders o ON o.id=item.order_id WHERE o.customer_user_id=$1)`, fixture.ownerID)

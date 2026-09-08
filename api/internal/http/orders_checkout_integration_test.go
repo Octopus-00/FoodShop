@@ -24,6 +24,7 @@ import (
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -285,11 +286,15 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 	if err != nil {
 		t.Fatal(err)
 	}
+	imageStore, err := storage.NewLocalImageStore(cfg.StorageRoot)
+	if err != nil {
+		t.Fatal("initialisation stockage logo impossible")
+	}
 	orderTransactor := orders.NewTransactor(pool)
 	orderHandler := orders.NewAdminHandler(
 		orders.NewCheckoutService(orderTransactor, generator),
 		orders.NewAdminOrderRepository(pool),
-		orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), nil)),
+		orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)),
 	).WithAdminOrderEditor(orders.NewAdminOrderEditService(orderTransactor)).
 		WithAdminOrderPayment(orders.NewAdminOrderPaymentService(orderTransactor)).
 		WithAdminOrderPreparation(orders.NewAdminOrderPreparationService(orderTransactor)).

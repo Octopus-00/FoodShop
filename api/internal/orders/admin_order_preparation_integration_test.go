@@ -17,7 +17,7 @@ func TestAdminOrderPreparationPostgreSQL(t *testing.T) {
 	fixture := newOrderIntegrationFixture(t)
 	ctx := context.Background()
 	_, _ = fixture.pool.Exec(ctx, `UPDATE products SET price_cents=4000 WHERE id=ANY($1)`, fixture.productIDs)
-	validation := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer())
+	validation := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer(t))
 	preparation := NewAdminOrderPreparationService(NewTransactor(fixture.pool))
 	payment := NewAdminOrderPaymentService(NewTransactor(fixture.pool))
 	variant := int64(8000)
@@ -215,7 +215,7 @@ func TestAdminOrderPreparationPostgreSQL(t *testing.T) {
 		pdfs := invoices.NewPDFService(
 			invoices.NewReader(fixture.pool),
 			invoices.NewPDFRepository(fixture.pool),
-			invoices.NewPDFRenderer(nil),
+			invoices.NewPDFRenderer(testInvoiceLogoStore(t)),
 			documents,
 		)
 		generation, err := pdfs.Generate(ctx, order.ID)

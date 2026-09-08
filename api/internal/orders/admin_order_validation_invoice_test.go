@@ -1,9 +1,23 @@
 package orders
 
-import "foodshop/api/internal/invoices"
+import (
+	"testing"
 
-func testInvoiceIssuer() *invoices.Issuer {
-	// Les fixtures existantes n'installent aucun logo vendeur ; nil reste donc
-	// volontairement suffisant pour vérifier l'émission structurée.
-	return invoices.NewIssuer(invoices.NewNumberGenerator(), nil)
+	"foodshop/api/internal/config"
+	"foodshop/api/internal/invoices"
+	"foodshop/api/internal/storage"
+)
+
+func testInvoiceLogoStore(t *testing.T) invoices.LogoStore {
+	t.Helper()
+	store, err := storage.NewLocalImageStore(config.Load().StorageRoot)
+	if err != nil {
+		t.Fatalf("invoice test logo store: %v", err)
+	}
+	return store
+}
+
+func testInvoiceIssuer(t *testing.T) *invoices.Issuer {
+	t.Helper()
+	return invoices.NewIssuer(invoices.NewNumberGenerator(), testInvoiceLogoStore(t))
 }

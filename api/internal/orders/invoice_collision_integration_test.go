@@ -46,7 +46,7 @@ legal_name,address,postal_code,locality,country,email,phone FROM seller_settings
 
 	target := create("invoice-number-retry", 9911)
 	generator := invoices.NewNumberGeneratorWithReader(bytes.NewReader(append(bytes.Repeat([]byte{0}, 6), bytes.Repeat([]byte{1}, 6)...)))
-	service := NewAdminOrderValidationService(NewTransactor(fixture.pool), invoices.NewIssuer(generator, nil))
+	service := NewAdminOrderValidationService(NewTransactor(fixture.pool), invoices.NewIssuer(generator, testInvoiceLogoStore(t)))
 	service.now = func() time.Time { return time.Date(2099, 1, 1, 23, 30, 0, 0, time.UTC) }
 	if err = service.ValidateOrder(ctx, fixture.otherOwnerID, target.ID); err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ legal_name,address,postal_code,locality,country,email,phone FROM seller_settings
 
 	exhausted := create("invoice-number-exhausted", 9912)
 	exhaustedGenerator := invoices.NewNumberGeneratorWithReader(bytes.NewReader(bytes.Repeat([]byte{0}, 6*8)))
-	exhaustedService := NewAdminOrderValidationService(NewTransactor(fixture.pool), invoices.NewIssuer(exhaustedGenerator, nil))
+	exhaustedService := NewAdminOrderValidationService(NewTransactor(fixture.pool), invoices.NewIssuer(exhaustedGenerator, testInvoiceLogoStore(t)))
 	exhaustedService.now = service.now
 	err = exhaustedService.ValidateOrder(ctx, fixture.otherOwnerID, exhausted.ID)
 	if !errors.Is(err, invoices.ErrNumberExhausted) {

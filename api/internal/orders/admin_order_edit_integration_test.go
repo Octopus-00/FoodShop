@@ -100,7 +100,7 @@ func TestAdminOrderEditingPostgreSQL(t *testing.T) {
 		if movements != 0 {
 			t.Fatalf("movements=%d", movements)
 		}
-		validator := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer())
+		validator := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer(t))
 		if err := validator.ValidateOrder(ctx, fixture.otherOwnerID, order.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +179,7 @@ func TestAdminOrderEditingPostgreSQL(t *testing.T) {
 		_, _ = fixture.pool.Exec(ctx, `UPDATE products SET price_cents=4000,active=TRUE WHERE id=$1`, fixture.productIDs[0])
 		_, _ = fixture.pool.Exec(ctx, `UPDATE stocks SET quantity=10 WHERE product_id=$1`, fixture.productIDs[0])
 		order, items := create(t, "edit-validate-race", 1)
-		validator := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer())
+		validator := NewAdminOrderValidationService(NewTransactor(fixture.pool), testInvoiceIssuer(t))
 		start := make(chan struct{})
 		editResult := make(chan error, 1)
 		validationResult := make(chan error, 1)

@@ -8,6 +8,8 @@ import { AdminProductsPage } from './admin-products';
 describe('AdminProductsPage', () => {
   let api: jasmine.SpyObj<AdminProductsApiService>;
 
+  afterEach(() => document.querySelectorAll('app-admin-products').forEach((element) => element.remove()));
+
   beforeEach(async () => {
     api = jasmine.createSpyObj<AdminProductsApiService>('AdminProductsApiService', [
       'list',
@@ -48,6 +50,7 @@ describe('AdminProductsPage', () => {
 
   it('offers both actions and cancels while restoring the trigger focus', async () => {
     const fixture = TestBed.createComponent(AdminProductsPage);
+    document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
     const buttons = stateButtons(fixture.nativeElement);
     expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Désactiver', 'Réactiver']);
@@ -67,6 +70,7 @@ describe('AdminProductsPage', () => {
 
   it('contextualizes state actions and closes the dialog with Escape', async () => {
     const fixture = TestBed.createComponent(AdminProductsPage);
+    document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
     const button = stateButtons(fixture.nativeElement)[0];
     expect(button.getAttribute('aria-label')).toBe('Désactiver Produit');
@@ -87,6 +91,7 @@ describe('AdminProductsPage', () => {
     const response = new Subject<{ id: string; active: boolean; updated_at: string }>();
     api.deactivateProduct.and.returnValue(response);
     const fixture = TestBed.createComponent(AdminProductsPage);
+    document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
     stateButtons(fixture.nativeElement)[0].click();
     fixture.detectChanges();
@@ -146,7 +151,7 @@ describe('AdminProductsPage', () => {
 });
 
 function stateButtons(root: HTMLElement): HTMLButtonElement[] {
-  return Array.from(root.querySelectorAll<HTMLButtonElement>('table tbody button'));
+  return Array.from(root.querySelectorAll<HTMLButtonElement>('.mobile article button'));
 }
 
 function product(stockQuantity: string | null) {

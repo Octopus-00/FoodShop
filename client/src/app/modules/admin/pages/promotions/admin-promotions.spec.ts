@@ -56,6 +56,7 @@ describe('AdminPromotionsPage', () => {
 
 describe('AdminPromotionsPage focus', () => {
   let api: jasmine.SpyObj<AdminPromotionsApiService>;
+  afterEach(() => document.querySelectorAll('app-admin-promotions').forEach((element) => element.remove()));
   beforeEach(async () => {
     api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', [
       'list',
@@ -73,6 +74,7 @@ describe('AdminPromotionsPage focus', () => {
   });
   it('focuses create, traps focus, and restores the trigger on cancel', fakeAsync(() => {
     const f = TestBed.createComponent(AdminPromotionsPage);
+    document.body.appendChild(f.nativeElement);
     f.detectChanges();
     const trigger = [...f.nativeElement.querySelectorAll('button')].find((x: HTMLButtonElement) =>
       x.textContent?.includes('Nouvelle'),
@@ -112,8 +114,9 @@ describe('AdminPromotionsPage focus', () => {
     const pending = new Subject<AdminPromotion>();
     api.update.and.returnValue(pending);
     const f = TestBed.createComponent(AdminPromotionsPage);
+    document.body.appendChild(f.nativeElement);
     f.detectChanges();
-    const trigger = [...f.nativeElement.querySelectorAll('button')].find(
+    const trigger = [...f.nativeElement.querySelectorAll('.mobile button')].find(
       (x: HTMLButtonElement) => x.textContent?.trim() === 'Modifier',
     ) as HTMLButtonElement;
     trigger.click();
@@ -136,8 +139,9 @@ describe('AdminPromotionsPage focus', () => {
   it('keeps an exploitable trapped focus after a server error', fakeAsync(() => {
     api.update.and.returnValue(throwError(() => new HttpErrorResponse({ status: 422 })));
     const f = TestBed.createComponent(AdminPromotionsPage);
+    document.body.appendChild(f.nativeElement);
     f.detectChanges();
-    const trigger = [...f.nativeElement.querySelectorAll('button')].find(
+    const trigger = [...f.nativeElement.querySelectorAll('.mobile button')].find(
       (x: HTMLButtonElement) => x.textContent?.trim() === 'Modifier',
     ) as HTMLButtonElement;
     trigger.click();

@@ -11,9 +11,23 @@ import (
 type AdminReader interface {
 	ListAdmin(context.Context, AdminListInput) (AdminListResult, error)
 }
-type AdminHandler struct{ reader AdminReader }
+type AdminCreator interface {
+	Create(context.Context, AdminCreateActor, AdminCreateInput) (AdminCreatedUser, error)
+}
+type AdminIdentityReader func(context.Context) (AdminCreateActor, bool)
+type AdminHandler struct {
+	reader         AdminReader
+	creator        AdminCreator
+	identityReader AdminIdentityReader
+}
 
 func NewAdminHandler(reader AdminReader) *AdminHandler { return &AdminHandler{reader: reader} }
+
+func (h *AdminHandler) WithCreate(creator AdminCreator, identityReader AdminIdentityReader) *AdminHandler {
+	h.creator = creator
+	h.identityReader = identityReader
+	return h
+}
 
 type adminCompanyDTO struct {
 	ID   string `json:"id"`

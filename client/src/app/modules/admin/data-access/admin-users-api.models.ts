@@ -1,5 +1,91 @@
-export type AdminUserRole='ADMIN'|'USER'|'EMPLOYEE';export type AdminCustomerType='INDIVIDUAL'|'COMPANY';
-export interface AdminUserDto{id:string;email:string;first_name:string;last_name:string;role:AdminUserRole;customer_type:AdminCustomerType;active:boolean;company:{id:string;name:string}|null;created_at:string;updated_at:string}
-export interface AdminUser{id:string;email:string;firstName:string;lastName:string;role:AdminUserRole;customerType:AdminCustomerType;active:boolean;company:{id:string;name:string}|null;createdAt:Date;updatedAt:Date}
-export interface AdminUserPageDto{items:AdminUserDto[];page:number;limit:number;total:string}export interface AdminUserPage{items:AdminUser[];page:number;limit:number;total:bigint}
-export interface AdminUserQuery{page:number;limit:number;search:string;role:''|AdminUserRole;customerType:''|AdminCustomerType;active:''|'true'|'false'}
+export type AdminUserRole = 'ADMIN' | 'USER' | 'EMPLOYEE';
+export type AdminCustomerType = 'INDIVIDUAL' | 'COMPANY';
+export type AdminCreatableUserRole = 'USER' | 'EMPLOYEE' | 'ADMIN';
+
+export interface AdminUserDto {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: AdminUserRole;
+  customer_type: AdminCustomerType;
+  active: boolean;
+  company: { id: string; name: string } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  role: AdminUserRole;
+  customerType: AdminCustomerType;
+  active: boolean;
+  company: { id: string; name: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AdminUserPageDto { items: AdminUserDto[]; page: number; limit: number; total: string }
+export interface AdminUserPage { items: AdminUser[]; page: number; limit: number; total: bigint }
+export interface AdminUserQuery {
+  page: number;
+  limit: number;
+  search: string;
+  role: '' | AdminUserRole;
+  customerType: '' | AdminCustomerType;
+  active: '' | 'true' | 'false';
+}
+
+export interface AdminCreateUserRequest {
+  role: AdminCreatableUserRole;
+  customer_type: 'INDIVIDUAL';
+  customer_number: string | null;
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+  phone: string | null;
+  address: string | null;
+  postal_code: string | null;
+  locality: string | null;
+  country: string | null;
+}
+
+export interface AdminCreatedUserDto {
+  id: string;
+  customer_number: string | null;
+  email: string;
+  first_name: string;
+  last_name: string;
+  phone: string | null;
+  customer_type: 'INDIVIDUAL';
+  role: AdminCreatableUserRole;
+  address: string | null;
+  postal_code: string | null;
+  locality: string | null;
+  country: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminCreatedUser {
+  id: string;
+  customerNumber: string | null;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  customerType: 'INDIVIDUAL';
+  role: AdminCreatableUserRole;
+  address: string | null;
+  postalCode: string | null;
+  locality: string | null;
+  country: string | null;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}

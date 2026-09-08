@@ -1,1 +1,29 @@
-import{HttpClient,HttpParams}from'@angular/common/http';import{inject,Injectable}from'@angular/core';import{map,Observable}from'rxjs';import{mapAdminUserPage}from'./admin-users-api.mapper';import{AdminUserPage,AdminUserPageDto,AdminUserQuery}from'./admin-users-api.models';@Injectable({providedIn:'root'})export class AdminUsersApiService{private readonly http=inject(HttpClient);list(q:AdminUserQuery):Observable<AdminUserPage>{let p=new HttpParams().set('page',q.page).set('limit',q.limit);if(q.search)p=p.set('q',q.search);if(q.role)p=p.set('role',q.role);if(q.customerType)p=p.set('customer_type',q.customerType);if(q.active)p=p.set('active',q.active);return this.http.get<AdminUserPageDto>('/admin/users',{params:p}).pipe(map(mapAdminUserPage))}}
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { map, Observable } from 'rxjs';
+import { mapAdminCreatedUserEnvelope, mapAdminUserPage } from './admin-users-api.mapper';
+import {
+  AdminCreatedUser,
+  AdminCreateUserRequest,
+  AdminUserPage,
+  AdminUserPageDto,
+  AdminUserQuery,
+} from './admin-users-api.models';
+
+@Injectable({ providedIn: 'root' })
+export class AdminUsersApiService {
+  private readonly http = inject(HttpClient);
+
+  list(query: AdminUserQuery): Observable<AdminUserPage> {
+    let params = new HttpParams().set('page', query.page).set('limit', query.limit);
+    if (query.search) params = params.set('q', query.search);
+    if (query.role) params = params.set('role', query.role);
+    if (query.customerType) params = params.set('customer_type', query.customerType);
+    if (query.active) params = params.set('active', query.active);
+    return this.http.get<AdminUserPageDto>('/admin/users', { params }).pipe(map(mapAdminUserPage));
+  }
+
+  createUser(input: AdminCreateUserRequest): Observable<AdminCreatedUser> {
+    return this.http.post<unknown>('/admin/users', input).pipe(map(mapAdminCreatedUserEnvelope));
+  }
+}

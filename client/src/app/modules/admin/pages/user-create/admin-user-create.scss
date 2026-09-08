@@ -1,0 +1,16 @@
+:host { display: block; }
+.page { box-sizing: border-box; max-width: 62rem; margin: auto; }
+h1 { color: #17231c; font-family: Georgia, serif; font-size: clamp(1.8rem, 5vw, 2.7rem); }
+form { display: grid; gap: 1rem; }
+fieldset { display: grid; min-width: 0; gap: .45rem; padding: 1rem; border: 1px solid #ccd7cf; border-radius: .6rem; background: #fff; }
+legend { font-weight: 700; }
+label { margin-top: .35rem; font-weight: 600; }
+label span, legend span { font-weight: 400; }
+input, select { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: .55rem; border: 1px solid #718078; border-radius: .35rem; font: inherit; }
+small, [role="alert"] { color: #9a231c; }
+#password-help { color: #4f5e56; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
+@media (min-width: 48rem) {
+  form { grid-template-columns: 1fr 1fr; }
+  fieldset:nth-child(2), fieldset:nth-child(4), .actions, form > [role="status"], form > [role="alert"] { grid-column: 1 / -1; }
+}

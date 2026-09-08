@@ -1,1 +1,110 @@
-import{AdminUser,AdminUserDto,AdminUserPage,AdminUserPageDto}from'./admin-users-api.models';export function mapAdminUser(x:AdminUserDto):AdminUser{return{id:x.id,email:x.email,firstName:x.first_name,lastName:x.last_name,role:x.role,customerType:x.customer_type,active:x.active,company:x.company,createdAt:new Date(x.created_at),updatedAt:new Date(x.updated_at)}}export function mapAdminUserPage(x:AdminUserPageDto):AdminUserPage{return{items:x.items.map(mapAdminUser),page:x.page,limit:x.limit,total:BigInt(x.total)}}
+import {
+  AdminCreatedUser,
+  AdminCreatableUserRole,
+  AdminUser,
+  AdminUserDto,
+  AdminUserPage,
+  AdminUserPageDto,
+} from './admin-users-api.models';
+
+export function mapAdminUser(value: AdminUserDto): AdminUser {
+  return {
+    id: value.id,
+    email: value.email,
+    firstName: value.first_name,
+    lastName: value.last_name,
+    role: value.role,
+    customerType: value.customer_type,
+    active: value.active,
+    company: value.company,
+    createdAt: new Date(value.created_at),
+    updatedAt: new Date(value.updated_at),
+  };
+}
+
+export function mapAdminUserPage(value: AdminUserPageDto): AdminUserPage {
+  return { items: value.items.map(mapAdminUser), page: value.page, limit: value.limit, total: BigInt(value.total) };
+}
+
+export function mapAdminCreatedUserEnvelope(value: unknown): AdminCreatedUser {
+  const envelope = record(value);
+  exactKeys(envelope, ['user']);
+  const user = record(envelope['user']);
+  exactKeys(user, [
+    'id', 'customer_number', 'email', 'first_name', 'last_name', 'phone',
+    'customer_type', 'role', 'address', 'postal_code', 'locality', 'country',
+    'active', 'created_at', 'updated_at',
+  ]);
+  const role = requiredString(user, 'role');
+  if (!isCreatableRole(role) || requiredString(user, 'customer_type') !== 'INDIVIDUAL') {
+    throw new Error('Invalid created user role');
+  }
+  const id = requiredString(user, 'id');
+  if (!/^[1-9]\d*$/.test(id)) {
+    throw new Error('Invalid created user id');
+  }
+  const active = user['active'];
+  if (typeof active !== 'boolean') {
+    throw new Error('Invalid created user active state');
+  }
+  return {
+    id,
+    customerNumber: nullableString(user, 'customer_number'),
+    email: requiredString(user, 'email'),
+    firstName: requiredString(user, 'first_name'),
+    lastName: requiredString(user, 'last_name'),
+    phone: nullableString(user, 'phone'),
+    customerType: 'INDIVIDUAL',
+    role,
+    address: nullableString(user, 'address'),
+    postalCode: nullableString(user, 'postal_code'),
+    locality: nullableString(user, 'locality'),
+    country: nullableString(user, 'country'),
+    active,
+    createdAt: requiredDate(user, 'created_at'),
+    updatedAt: requiredDate(user, 'updated_at'),
+  };
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Invalid created user response');
+  }
+  return value as Record<string, unknown>;
+}
+
+function exactKeys(value: Record<string, unknown>, expected: readonly string[]): void {
+  const actual = Object.keys(value).sort();
+  const wanted = [...expected].sort();
+  if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
+    throw new Error('Invalid created user fields');
+  }
+}
+
+function requiredString(value: Record<string, unknown>, key: string): string {
+  const field = value[key];
+  if (typeof field !== 'string') {
+    throw new Error(`Invalid created user ${key}`);
+  }
+  return field;
+}
+
+function nullableString(value: Record<string, unknown>, key: string): string | null {
+  const field = value[key];
+  if (field !== null && typeof field !== 'string') {
+    throw new Error(`Invalid created user ${key}`);
+  }
+  return field;
+}
+
+function requiredDate(value: Record<string, unknown>, key: string): Date {
+  const date = new Date(requiredString(value, key));
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`Invalid created user ${key}`);
+  }
+  return date;
+}
+
+function isCreatableRole(value: string): value is AdminCreatableUserRole {
+  return value === 'USER' || value === 'EMPLOYEE' || value === 'ADMIN';
+}

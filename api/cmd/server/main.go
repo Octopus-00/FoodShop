@@ -80,7 +80,12 @@ func run() error {
 	defer pool.Close()
 	log.Println("Pool PostgreSQL HTTP : OK")
 	userRepository := users.NewRepository(pool)
-	adminUsersHandler := users.NewAdminHandler(userRepository)
+	adminUserCreateService := users.NewAdminCreateService(userRepository, auth.HashPassword)
+	adminUsersHandler := users.NewAdminHandler(userRepository).WithCreate(adminUserCreateService,
+		func(ctx context.Context) (users.AdminCreateActor, bool) {
+			identity, ok := auth.IdentityFromContext(ctx)
+			return users.AdminCreateActor{UserID: identity.UserID, Role: identity.Role}, ok
+		})
 	profileRepository := profile.NewRepository(pool)
 	profileService := profile.NewService(profileRepository)
 	profileHandler := profile.NewHandler(profileService)

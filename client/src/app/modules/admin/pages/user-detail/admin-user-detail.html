@@ -13,6 +13,30 @@
     </dl>
     @if (message()) { <p class="success" role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
+    <section class="activation" aria-labelledby="account-state-title">
+      <h2 id="account-state-title">État du compte</h2>
+      @if (user()!.active) {
+        <button #deactivateTrigger mat-stroked-button type="button" (click)="requestDeactivation()" [disabled]="changingActive()">Désactiver</button>
+      } @else {
+        <button mat-flat-button type="button" (click)="activate()" [disabled]="changingActive()">Réactiver</button>
+      }
+      @if (changingActive()) { <p role="status">Modification de l'état en cours…</p> }
+      @if (confirmingDeactivation()) {
+        <div class="dialog-backdrop">
+          <div class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-title" aria-describedby="deactivate-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelDeactivation()">
+            <h3 id="deactivate-title">Confirmer la désactivation</h3>
+            <p id="deactivate-description">L'utilisateur ne pourra plus se connecter. Ses sessions actuelles seront révoquées.</p>
+            @if (user()!.role === 'USER' && user()!.customerType === 'COMPANY') {
+              <p class="warning">La désactivation de ce compte empêchera le compte principal de cette entreprise de se connecter et de passer de nouvelles commandes.</p>
+            }
+            <div class="confirmation-actions">
+              <button mat-stroked-button type="button" (click)="cancelDeactivation()">Annuler</button>
+              <button cdkFocusInitial mat-flat-button type="button" (click)="deactivate()">Confirmer la désactivation</button>
+            </div>
+          </div>
+        </div>
+      }
+    </section>
     <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
       <mat-form-field><mat-label>Numéro client</mat-label><input #field matInput formControlName="customerNumber" [attr.aria-invalid]="form.controls.customerNumber.invalid && form.controls.customerNumber.touched"></mat-form-field>
       <mat-form-field><mat-label>Email</mat-label><input #field matInput type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" required></mat-form-field>

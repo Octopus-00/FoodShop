@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { AdminUsersApiService } from '../../data-access/admin-users-api.service';
@@ -9,7 +9,7 @@ describe('AdminUserDetailPage', () => {
   let api: jasmine.SpyObj<AdminUsersApiService>;
 
   beforeEach(async () => {
-    api = jasmine.createSpyObj('AdminUsersApiService', ['getUser', 'updateUser']);
+    api = jasmine.createSpyObj('AdminUsersApiService', ['getUser', 'updateUser', 'activateUser', 'deactivateUser']);
     await TestBed.configureTestingModule({
       imports: [AdminUserDetailPage],
       providers: [provideRouter([]), { provide: AdminUsersApiService, useValue: api }, {
@@ -96,6 +96,76 @@ describe('AdminUserDetailPage', () => {
       fixture.componentInstance.form.controls.firstName.setValue('Saisie'); fixture.componentInstance.submit();
       expect(fixture.componentInstance.error()).toBe(test.message);
       expect(fixture.componentInstance.form.controls.firstName.value).toBe('Saisie');
+    }
+  });
+
+  it('confirms deactivation, sends the authoritative version once, then reloads', () => {
+    api.getUser.and.returnValues(of(user()), of({ ...user(), active: false, updatedAt: '2026-09-09T11:00:00Z' }));
+    const pending = new Subject<void>(); api.deactivateUser.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.requestDeactivation(); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Confirmer la désactivation');
+    page.deactivate(); page.deactivate();
+    expect(api.deactivateUser).toHaveBeenCalledOnceWith('9007199254740993', '2026-09-09T10:00:00.123456Z');
+    pending.next(); pending.complete(); fixture.detectChanges();
+    expect(api.getUser).toHaveBeenCalledTimes(2);
+    expect(page.user()?.active).toBeFalse();
+    expect(page.message()).toBe('Utilisateur désactivé.');
+  });
+
+  it('warns before deactivating a Company main account', () => {
+    api.getUser.and.returnValue(of({ ...user(), customerType: 'COMPANY' }));
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    fixture.componentInstance.requestDeactivation(); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("compte principal de cette entreprise");
+    expect(api.deactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('closes the confirmation with Escape and restores focus to its trigger', fakeAsync(() => {
+    api.getUser.and.returnValue(of(user()));
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('.activation > button') as HTMLButtonElement;
+    trigger.focus(); trigger.click(); fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('[role="alertdialog"]') as HTMLElement;
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges(); tick();
+    expect(fixture.nativeElement.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(api.deactivateUser).not.toHaveBeenCalled();
+  }));
+
+  it('reactivates once, reloads, and never attempts to reuse a session', () => {
+    api.getUser.and.returnValues(of({ ...user(), active: false }), of({ ...user(), updatedAt: '2026-09-09T11:00:00Z' }));
+    const pending = new Subject<void>(); api.activateUser.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.activate(); page.activate();
+    expect(api.activateUser).toHaveBeenCalledOnceWith('9007199254740993', '2026-09-09T10:00:00.123456Z');
+    pending.next(); pending.complete(); fixture.detectChanges();
+    expect(api.getUser).toHaveBeenCalledTimes(2);
+    expect(page.user()?.active).toBeTrue();
+  });
+
+  it('reloads stale state and maps controlled transition failures', () => {
+    api.getUser.and.returnValues(of(user()), of({ ...user(), updatedAt: '2026-09-09T11:00:00Z' }));
+    api.deactivateUser.and.returnValue(throwError(() => ({ status: 409, error: { error: { code: 'stale_user' } } })));
+    const staleFixture = TestBed.createComponent(AdminUserDetailPage); staleFixture.detectChanges();
+    staleFixture.componentInstance.requestDeactivation(); staleFixture.componentInstance.deactivate(); staleFixture.detectChanges();
+    expect(api.getUser).toHaveBeenCalledTimes(2);
+    expect(staleFixture.componentInstance.message()).toContain('rechargées');
+
+    for (const test of [
+      { code: 'cannot_deactivate_self', message: 'propre compte' },
+      { code: 'last_active_admin', message: 'dernier administrateur actif' },
+      { code: 'already_inactive', message: 'déjà inactif' },
+      { code: 'internal_error', message: "Impossible de modifier l'état" },
+    ]) {
+      api.getUser.and.returnValue(of(user()));
+      api.deactivateUser.and.returnValue(throwError(() => ({ status: 409, error: { error: { code: test.code } } })));
+      const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+      fixture.componentInstance.requestDeactivation(); fixture.componentInstance.deactivate();
+      expect(fixture.componentInstance.error()).toContain(test.message);
     }
   });
 });

@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type adminUsersReaderStub struct{ calls int }
@@ -32,7 +33,7 @@ func (s *adminUsersCreatorStub) Create(context.Context, users.AdminCreateActor, 
 	return users.AdminCreatedUser{ID: 42, Email: "created@example.invalid", FirstName: "Created", LastName: "User", Role: users.RoleAdmin, CustomerType: users.CustomerIndividual, Active: true}, nil
 }
 
-type adminUsersDetailStub struct{ getCalls, updateCalls int }
+type adminUsersDetailStub struct{ getCalls, updateCalls, activateCalls, deactivateCalls int }
 
 func (s *adminUsersDetailStub) Get(context.Context, users.AdminCreateActor, int64) (users.AdminCreatedUser, error) {
 	s.getCalls++
@@ -42,6 +43,16 @@ func (s *adminUsersDetailStub) Get(context.Context, users.AdminCreateActor, int6
 func (s *adminUsersDetailStub) Update(context.Context, users.AdminCreateActor, int64, users.AdminUpdateInput) (users.AdminCreatedUser, error) {
 	s.updateCalls++
 	return users.AdminCreatedUser{ID: 42, Email: "detail@example.invalid", FirstName: "Detail", LastName: "User", Role: users.RoleAdmin, CustomerType: users.CustomerIndividual, Active: true}, nil
+}
+
+func (s *adminUsersDetailStub) Deactivate(context.Context, users.AdminCreateActor, int64, time.Time) error {
+	s.deactivateCalls++
+	return nil
+}
+
+func (s *adminUsersDetailStub) Activate(context.Context, users.AdminCreateActor, int64, time.Time) error {
+	s.activateCalls++
+	return nil
 }
 
 func adminUsersIdentityReader(ctx context.Context) (users.AdminCreateActor, bool) {
@@ -195,5 +206,46 @@ func TestAdminUserUpdateAuthorizationAndCSRF(t *testing.T) {
 				t.Fatalf("status=%d calls=%d", response.Code, detail.updateCalls)
 			}
 		})
+	}
+}
+
+func TestAdminUserActivationAuthorizationAndCSRF(t *testing.T) {
+	for _, action := range []string{"activate", "deactivate"} {
+		for _, test := range []struct {
+			name, role, customerType string
+			cookie, csrf             bool
+			status, calls            int
+		}{
+			{"admin", "ADMIN", "INDIVIDUAL", true, true, 204, 1},
+			{"admin_without_csrf", "ADMIN", "INDIVIDUAL", true, false, 403, 0},
+			{"individual", "USER", "INDIVIDUAL", true, true, 403, 0},
+			{"company", "USER", "COMPANY", true, true, 403, 0},
+			{"employee", "EMPLOYEE", "INDIVIDUAL", true, true, 403, 0},
+			{"anonymous", "", "", false, true, 401, 0},
+		} {
+			t.Run(action+"_"+test.name, func(t *testing.T) {
+				activation := &adminUsersDetailStub{}
+				validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role, CustomerType: test.customerType}}
+				cfg := auth.CookieConfig{LocalHTTP: true}
+				handler := users.NewAdminHandler(&adminUsersReaderStub{}).
+					WithDetailUpdate(activation, adminUsersIdentityReader).
+					WithActivation(activation)
+				router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), AdminHandlers{Users: handler})
+				request := httptest.NewRequest(http.MethodPost, "/admin/users/42/"+action, strings.NewReader(`{"expected_updated_at":"2026-09-09T10:00:00Z"}`))
+				request.Header.Set("Content-Type", "application/json")
+				if test.cookie {
+					request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+				}
+				if test.csrf {
+					request.Header.Set("X-CSRF-Token", "VALID_CSRF")
+				}
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				calls := activation.activateCalls + activation.deactivateCalls
+				if response.Code != test.status || calls != test.calls {
+					t.Fatalf("status=%d calls=%d", response.Code, calls)
+				}
+			})
+		}
 	}
 }

@@ -1,4 +1,5 @@
-import { Component, ElementRef, inject, OnInit, signal, ViewChildren } from '@angular/core';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
+import { Component, ElementRef, inject, OnInit, signal, ViewChild, ViewChildren } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatInputModule } from '@angular/material/input';
@@ -8,7 +9,7 @@ import { AdminUpdateUserRequest, AdminUserDetail } from '../../data-access/admin
 
 @Component({
   selector: 'app-admin-user-detail',
-  imports: [ReactiveFormsModule, MatButtonModule, MatInputModule, RouterLink],
+  imports: [CdkTrapFocus, ReactiveFormsModule, MatButtonModule, MatInputModule, RouterLink],
   templateUrl: './admin-user-detail.html',
   styleUrl: './admin-user-detail.scss',
 })
@@ -16,10 +17,13 @@ export class AdminUserDetailPage implements OnInit {
   private readonly api = inject(AdminUsersApiService);
   private readonly route = inject(ActivatedRoute);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
+  @ViewChild('deactivateTrigger', { read: ElementRef }) private deactivateTrigger?: ElementRef<HTMLButtonElement>;
 
   readonly loading = signal(true);
   readonly loadError = signal('');
   readonly saving = signal(false);
+  readonly changingActive = signal(false);
+  readonly confirmingDeactivation = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly user = signal<AdminUserDetail | null>(null);
@@ -49,7 +53,7 @@ export class AdminUserDetailPage implements OnInit {
     return user?.role === 'USER' && user.customerType === 'INDIVIDUAL';
   }
 
-  load(stale = false): void {
+  load(statusMessage = ''): void {
     this.loading.set(true);
     this.loadError.set('');
     this.api.getUser(this.route.snapshot.paramMap.get('id') ?? '').subscribe({
@@ -57,7 +61,7 @@ export class AdminUserDetailPage implements OnInit {
         this.user.set(user);
         this.resetForm(user);
         this.loading.set(false);
-        if (stale) this.message.set("L'utilisateur a été modifié entre-temps. Les données ont été rechargées.");
+        if (statusMessage) this.message.set(statusMessage);
       },
       error: (failure: unknown) => {
         this.loading.set(false);
@@ -101,7 +105,7 @@ export class AdminUserDetailPage implements OnInit {
         this.saving.set(false);
         const code = publicErrorCode(failure);
         if (code === 'stale_user') {
-          this.load(true);
+          this.load("L'utilisateur a été modifié entre-temps. Les données ont été rechargées.");
           return;
         }
         this.error.set(code === 'email_already_exists'
@@ -112,6 +116,26 @@ export class AdminUserDetailPage implements OnInit {
       },
     });
   }
+
+  requestDeactivation(): void {
+    if (!this.user()?.active || this.changingActive()) return;
+    this.error.set('');
+    this.message.set('');
+    this.confirmingDeactivation.set(true);
+  }
+
+  cancelDeactivation(): void {
+    const trigger = this.deactivateTrigger?.nativeElement;
+    this.confirmingDeactivation.set(false);
+    setTimeout(() => trigger?.focus());
+  }
+
+  deactivate(): void {
+    if (!this.confirmingDeactivation()) return;
+    this.changeActive(false);
+  }
+
+  activate(): void { this.changeActive(true); }
 
   roleLabel(): string {
     return { USER: 'Client', EMPLOYEE: 'Employé', ADMIN: 'Administrateur' }[this.user()?.role ?? 'USER'];
@@ -126,6 +150,39 @@ export class AdminUserDetailPage implements OnInit {
       postalCode: user.postalCode ?? '', locality: user.locality ?? '', country: user.country ?? '',
     });
     for (const control of Object.values(this.form.controls)) control.updateValueAndValidity({ emitEvent: false });
+  }
+
+  private changeActive(active: boolean): void {
+    const user = this.user();
+    if (!user || this.changingActive() || user.active === active) return;
+    this.changingActive.set(true);
+    this.confirmingDeactivation.set(false);
+    this.error.set('');
+    this.message.set('');
+    const request = active
+      ? this.api.activateUser(user.id, user.updatedAt)
+      : this.api.deactivateUser(user.id, user.updatedAt);
+    request.subscribe({
+      next: () => {
+        this.changingActive.set(false);
+        this.load(active ? 'Utilisateur réactivé.' : 'Utilisateur désactivé.');
+      },
+      error: (failure: unknown) => {
+        this.changingActive.set(false);
+        const code = publicErrorCode(failure);
+        if (code === 'stale_user') {
+          this.load("L'utilisateur a été modifié entre-temps. Les données ont été rechargées.");
+          return;
+        }
+        this.error.set({
+          already_active: "L'utilisateur est déjà actif.",
+          already_inactive: "L'utilisateur est déjà inactif.",
+          cannot_deactivate_self: 'Vous ne pouvez pas désactiver votre propre compte.',
+          last_active_admin: 'Le dernier administrateur actif ne peut pas être désactivé.',
+          not_found: 'Utilisateur introuvable.',
+        }[code ?? ''] ?? "Impossible de modifier l'état de l'utilisateur.");
+      },
+    });
   }
 
   private focusFirstInvalid(): void {

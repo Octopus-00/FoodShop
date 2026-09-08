@@ -82,6 +82,7 @@ func run() error {
 	userRepository := users.NewRepository(pool)
 	adminUserCreateService := users.NewAdminCreateService(userRepository, auth.HashPassword)
 	adminUserDetailService := users.NewAdminDetailService(userRepository)
+	adminUserActivationService := users.NewAdminActivationService(users.NewPostgreSQLAdminActivationRepository(pool))
 	adminUsersHandler := users.NewAdminHandler(userRepository).WithCreate(adminUserCreateService,
 		func(ctx context.Context) (users.AdminCreateActor, bool) {
 			identity, ok := auth.IdentityFromContext(ctx)
@@ -90,7 +91,7 @@ func run() error {
 		func(ctx context.Context) (users.AdminCreateActor, bool) {
 			identity, ok := auth.IdentityFromContext(ctx)
 			return users.AdminCreateActor{UserID: identity.UserID, Role: identity.Role}, ok
-		})
+		}).WithActivation(adminUserActivationService)
 	profileRepository := profile.NewRepository(pool)
 	profileService := profile.NewService(profileRepository)
 	profileHandler := profile.NewHandler(profileService)

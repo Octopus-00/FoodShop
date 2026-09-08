@@ -79,6 +79,21 @@ describe('AdminUsersApiService', () => {
     expect(request.request.body).toEqual(input);
     request.flush(detailEnvelope());
   });
+
+  it('posts the exact optimistic-locking body for activation transitions', () => {
+    const expected = '2026-09-09T10:00:00.123456Z';
+    api.deactivateUser('9007199254740993', expected).subscribe();
+    const deactivate = http.expectOne('/admin/users/9007199254740993/deactivate');
+    expect(deactivate.request.method).toBe('POST');
+    expect(deactivate.request.body).toEqual({ expected_updated_at: expected });
+    deactivate.flush(null);
+
+    api.activateUser('9007199254740993', expected).subscribe();
+    const activate = http.expectOne('/admin/users/9007199254740993/activate');
+    expect(activate.request.method).toBe('POST');
+    expect(activate.request.body).toEqual({ expected_updated_at: expected });
+    activate.flush(null);
+  });
 });
 
 function createRequest(): AdminCreateUserRequest {

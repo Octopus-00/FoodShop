@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type AdminReader interface {
@@ -18,12 +19,22 @@ type AdminDetailUpdater interface {
 	Get(context.Context, AdminCreateActor, int64) (AdminCreatedUser, error)
 	Update(context.Context, AdminCreateActor, int64, AdminUpdateInput) (AdminCreatedUser, error)
 }
+type AdminActivationManager interface {
+	Deactivate(context.Context, AdminCreateActor, int64, time.Time) error
+	Activate(context.Context, AdminCreateActor, int64, time.Time) error
+}
 type AdminIdentityReader func(context.Context) (AdminCreateActor, bool)
 type AdminHandler struct {
 	reader         AdminReader
 	creator        AdminCreator
 	detailUpdater  AdminDetailUpdater
+	activation     AdminActivationManager
 	identityReader AdminIdentityReader
+}
+
+func (h *AdminHandler) WithActivation(service AdminActivationManager) *AdminHandler {
+	h.activation = service
+	return h
 }
 
 func NewAdminHandler(reader AdminReader) *AdminHandler { return &AdminHandler{reader: reader} }

@@ -8,4 +8,10 @@ dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.5rem; }
 button[type='submit'] { justify-self: start; }
 .success { color: var(--mat-sys-primary); }
+.activation { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--mat-sys-outline-variant); border-radius: .75rem; }
+.activation h2, .confirmation h3 { margin-top: 0; }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 48%); }
+.confirmation { width: min(100%, 32rem); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; background: var(--mat-sys-surface); border-radius: .5rem; }
+.confirmation-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.warning { font-weight: 600; }
 @media (max-width: 47.99rem) { .identity, form { grid-template-columns: 1fr; } }

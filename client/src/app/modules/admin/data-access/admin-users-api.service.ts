@@ -36,4 +36,12 @@ export class AdminUsersApiService {
   updateUser(id: string, input: AdminUpdateUserRequest): Observable<AdminUserDetail> {
     return this.http.put<unknown>(`/admin/users/${id}`, input).pipe(map(mapAdminUserDetailEnvelope));
   }
+
+  deactivateUser(id: string, expectedUpdatedAt: string): Observable<void> {
+    return this.http.post<void>(`/admin/users/${id}/deactivate`, { expected_updated_at: expectedUpdatedAt });
+  }
+
+  activateUser(id: string, expectedUpdatedAt: string): Observable<void> {
+    return this.http.post<void>(`/admin/users/${id}/activate`, { expected_updated_at: expectedUpdatedAt });
+  }
 }

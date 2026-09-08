@@ -26,7 +26,15 @@ func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 	var originalLegal string
 	var originalPath *string
 	var originalHash []byte
+	var invoiceTimezone string
 	if err := fixture.pool.QueryRow(ctx, `SELECT legal_name,logo_path,logo_sha256 FROM seller_settings WHERE id=1`).Scan(&originalLegal, &originalPath, &originalHash); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.pool.QueryRow(ctx, `SELECT timezone FROM store_settings`).Scan(&invoiceTimezone); err != nil {
+		t.Fatal(err)
+	}
+	invoiceLocation, err := time.LoadLocation(invoiceTimezone)
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -67,7 +75,8 @@ func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 	}
 	issuer := invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)
 	service := NewAdminOrderValidationService(NewTransactor(fixture.pool), issuer)
-	service.now = func() time.Time { return time.Date(2026, 9, 7, 22, 30, 0, 0, time.UTC) }
+	fakeNow := time.Date(2026, 9, 7, 22, 30, 0, 0, time.UTC)
+	service.now = func() time.Time { return fakeNow }
 	if err = service.ValidateOrder(ctx, fixture.otherOwnerID, order.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -77,8 +86,12 @@ func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`^INV-20260908-[A-Z0-9]{6}$`).MatchString(issued.InvoiceNumber) ||
-		issued.InvoiceDate.Format("2006-01-02") != "2026-09-08" || issued.Seller.LegalName != "Seller A" ||
+	expectedDate := issued.CreatedAt.In(invoiceLocation)
+	if issued.CreatedAt.Before(fakeNow) || !issued.CreatedAt.After(order.UpdatedAt) {
+		t.Fatalf("instant facture non monotone: fake=%s order=%s invoice=%s", fakeNow, order.UpdatedAt, issued.CreatedAt)
+	}
+	if !regexp.MustCompile(`^INV-`+expectedDate.Format("20060102")+`-[A-Z0-9]{6}$`).MatchString(issued.InvoiceNumber) ||
+		issued.InvoiceDate.Format(time.DateOnly) != expectedDate.Format(time.DateOnly) || issued.Seller.LegalName != "Seller A" ||
 		issued.Seller.LogoPath == nil || *issued.Seller.LogoPath != logoKey || issued.Seller.LogoSHA256 == nil ||
 		*issued.Seller.LogoSHA256 != logoHash || issued.TotalHTCents != "5000" || issued.TotalVATCents != "405" ||
 		issued.TotalTTCCents != "5405" || issued.PaymentMode != "DELIVERY" || issued.PaymentStatus != "PENDING" ||

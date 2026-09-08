@@ -27,7 +27,8 @@ var _ Authenticator = (*Service)(nil)
 func TestLogin(t *testing.T) {
 	const secret = "  SENTINEL_PASSWORD_38E  "
 	const sensitive = "SENTINEL_INTERNAL_HASH_38E"
-	const email = "Client@example.com"
+	const email = "Client@Example.COM"
+	const canonicalEmail = "client@example.com"
 	encode := func(email, password string) string {
 		data, err := json.Marshal(map[string]string{"email": email, "password": password})
 		if err != nil {
@@ -79,10 +80,10 @@ func TestLogin(t *testing.T) {
 			calls := 0
 			fake := authenticatorFunc(func(gotCtx context.Context, gotEmail, gotPassword string) (AuthenticatedUser, error) {
 				calls++
-				if gotCtx != ctx || gotEmail != email || gotPassword != secret {
-					t.Fatal("S/T: contexte ou identifiants transformés")
+				if gotCtx != ctx || gotEmail != canonicalEmail || gotPassword != secret {
+					t.Fatal("S/T: contexte, email canonique ou password incorrect")
 				}
-				return AuthenticatedUser{ID: 9223372036854775807, Email: email, FirstName: "Camille", LastName: "Martin", Role: "USER", CustomerType: "INDIVIDUAL"}, tc.serviceErr
+				return AuthenticatedUser{ID: 9223372036854775807, Email: canonicalEmail, FirstName: "Camille", LastName: "Martin", Role: "USER", CustomerType: "INDIVIDUAL"}, tc.serviceErr
 			})
 			// NewRequest construit une requête en mémoire ; NewRecorder capture la réponse.
 			request := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(tc.body)).WithContext(ctx)
@@ -136,7 +137,7 @@ func TestLogin(t *testing.T) {
 				t.Fatal("réponse JSON multiple")
 			}
 			if tc.status == 200 {
-				want := map[string]any{"user": map[string]any{"id": "9223372036854775807", "email": email, "first_name": "Camille", "last_name": "Martin", "role": "USER", "customer_type": "INDIVIDUAL"}}
+				want := map[string]any{"user": map[string]any{"id": "9223372036854775807", "email": canonicalEmail, "first_name": "Camille", "last_name": "Martin", "role": "USER", "customer_type": "INDIVIDUAL"}}
 				if !reflect.DeepEqual(got, want) {
 					t.Fatal("A/U/V: DTO public incorrect")
 				}

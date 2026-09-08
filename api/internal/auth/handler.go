@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/users"
 	"io"
 	"mime"
 	"net/http"
-	"net/mail"
 	"strconv"
 	"unicode/utf8"
 )
@@ -142,16 +142,15 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		invalidLoginRequest(w)
 		return
 	}
-	// net/mail vérifie la syntaxe. Exiger l'adresse exacte exclut nom d'affichage
-	// et espaces périphériques sans changer silencieusement l'email ni sa casse.
-	address, err := mail.ParseAddress(input.Email)
-	if input.Email == "" || utf8.RuneCountInString(input.Email) > 255 || err != nil || address.Address != input.Email ||
-		len(input.Password) == 0 || len(input.Password) > 1024 {
+	// La primitive Users commune refuse notamment les espaces périphériques et
+	// produit l'adresse lowercase utilisée par Login et les futures créations.
+	email, err := users.CanonicalizeEmail(input.Email)
+	if err != nil || len(input.Password) == 0 || len(input.Password) > 1024 {
 		invalidLoginRequest(w)
 		return
 	}
 	// r.Context transmet annulation et délai au service. Aucun TrimSpace du password.
-	user, err := h.auth.Authenticate(r.Context(), input.Email, input.Password)
+	user, err := h.auth.Authenticate(r.Context(), email, input.Password)
 	if errors.Is(err, ErrInvalidCredentials) {
 		writeLoginError(w, http.StatusUnauthorized, "invalid_credentials", "Email ou mot de passe incorrect.")
 		return

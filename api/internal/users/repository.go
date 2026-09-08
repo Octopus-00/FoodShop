@@ -74,13 +74,18 @@ FROM users
 WHERE email = $1;`
 
 // FindByEmail est une méthode : r est le pointeur vers le repository qui la reçoit.
-// L'email est déjà validé par l'appelant ; aucune normalisation n'est faite ici.
+// La frontière appelante fournit déjà la forme canonique ; la répétition de la
+// primitive commune constitue une défense en profondeur avant la requête exacte.
 // Le contexte reçu est transmis tel quel, sans le remplacer par Background.
 func (r *Repository) FindByEmail(ctx context.Context, email string) (User, error) {
+	canonicalEmail, err := CanonicalizeEmail(email)
+	if err != nil {
+		return User{}, ErrUserNotFound
+	}
 	var user User
 	// QueryRow prépare la lecture d'une ligne ; les erreurs sont rendues par Scan.
 	// & donne à Scan l'adresse des champs qu'il doit remplir, dans l'ordre du SELECT.
-	err := r.db.QueryRow(ctx, findByEmailSQL, email).Scan(
+	err = r.db.QueryRow(ctx, findByEmailSQL, canonicalEmail).Scan(
 		&user.ID, &user.Email, &user.PasswordHash, &user.FirstName,
 		&user.LastName, &user.CustomerType, &user.Role, &user.Active,
 	)

@@ -24,7 +24,8 @@ var _ UserFinder = (*users.Repository)(nil)
 // Table-driven : chaque scénario possède ses résultats de dépendances.
 // Les assertions contrôlent le résultat ET les appels, sans mesurer de durée.
 func TestAuthenticate(t *testing.T) {
-	const email = "  Mixed@Example.invalid  "
+	const email = "Mixed@Example.invalid"
+	const canonicalEmail = "mixed@example.invalid"
 	const password = "  fictitious password  "
 	const hash = "fictitious stored hash"
 	sensitive := errors.New(email + password + hash)
@@ -47,13 +48,13 @@ func TestAuthenticate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			user := users.User{ID: 7, Email: email, PasswordHash: hash, FirstName: "First",
-				LastName: "Last", Role: "ADMIN", CustomerType: "COMPANY", Active: tc.active}
+			user := users.User{ID: 7, Email: canonicalEmail, PasswordHash: hash, FirstName: "First",
+				LastName: "Last", Role: "ADMIN", CustomerType: "INDIVIDUAL", Active: tc.active}
 			repoCalls, verifyCalls := 0, 0
 			finder := finderFunc(func(gotCtx context.Context, gotEmail string) (users.User, error) {
 				repoCalls++
-				if gotCtx != ctx || gotEmail != email {
-					t.Fatal("I/J: contexte ou email transformé")
+				if gotCtx != ctx || gotEmail != canonicalEmail {
+					t.Fatal("I/J: contexte ou email canonique incorrect")
 				}
 				return user, tc.repoErr
 			})
@@ -75,7 +76,7 @@ func TestAuthenticate(t *testing.T) {
 				t.Fatal("un appel repository attendu")
 			}
 			if tc.wantErr == nil {
-				want := AuthenticatedUser{ID: 7, Email: email, FirstName: "First", LastName: "Last", Role: "ADMIN", CustomerType: "COMPANY"}
+				want := AuthenticatedUser{ID: 7, Email: canonicalEmail, FirstName: "First", LastName: "Last", Role: "ADMIN", CustomerType: "INDIVIDUAL"}
 				if err != nil || got != want {
 					t.Fatal("A: résultat public incorrect")
 				}

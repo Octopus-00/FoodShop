@@ -46,14 +46,15 @@ func TestFindByEmailFound(t *testing.T) {
 		active       bool
 	}{
 		{"USER", "INDIVIDUAL", true},
-		{"EMPLOYEE", "COMPANY", false},
-		{"ADMIN", "COMPANY", true},
+		{"EMPLOYEE", "INDIVIDUAL", false},
+		{"ADMIN", "INDIVIDUAL", true},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			// A/G : valeurs différentes pour détecter une inversion de colonnes.
-			want := users.User{ID: 42, Email: "Test@Example.invalid", PasswordHash: "fictive-hash",
+			want := users.User{ID: 42, Email: "test@example.invalid", PasswordHash: "fictive-hash",
 				FirstName: "Prenom", LastName: "Nom", CustomerType: tc.customerType,
 				Role: tc.role, Active: tc.active}
+			inputEmail := "Test@Example.INVALID"
 			db := &queryDouble{row: rowDouble(func(dest ...any) error {
 				values := []any{want.ID, want.Email, want.PasswordHash, want.FirstName,
 					want.LastName, want.CustomerType, want.Role, want.Active}
@@ -73,7 +74,7 @@ func TestFindByEmailFound(t *testing.T) {
 			// E : un contexte annulable distinct permet de détecter son remplacement.
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			got, err := users.NewRepository(db).FindByEmail(ctx, want.Email)
+			got, err := users.NewRepository(db).FindByEmail(ctx, inputEmail)
 			if err != nil || got != want {
 				t.Fatal("A/G : utilisateur incorrectement mappé")
 			}
@@ -89,7 +90,7 @@ func TestFindByEmailFound(t *testing.T) {
 				t.Fatal("D/F : requête SQL inattendue")
 			}
 			if len(db.args) != 1 || db.args[0] != want.Email {
-				t.Fatal("D : email non transmis séparément")
+				t.Fatal("D : email canonique non transmis séparément")
 			}
 		})
 	}
@@ -135,17 +136,17 @@ func TestFindByEmailErrors(t *testing.T) {
 	}
 }
 
-func TestFindByEmailPreservesParameter(t *testing.T) {
-	// D : cette entrée fictive n'est volontairement pas un email valide.
-	// Le repository ne valide pas : même des caractères SQL restent un argument.
+func TestFindByEmailRejectsInvalidParameterBeforeSQL(t *testing.T) {
+	// Une entrée invalide n'atteint jamais PostgreSQL et son contenu ne peut donc
+	// être concaténé ou copié dans une erreur du pilote.
 	email := "  MiXeD@example.invalid' OR 1=1 --  "
 	db := &queryDouble{row: rowDouble(func(...any) error { return pgx.ErrNoRows })}
 	_, err := users.NewRepository(db).FindByEmail(context.Background(), email)
 	if !errors.Is(err, users.ErrUserNotFound) {
 		t.Fatal("erreur inattendue")
 	}
-	if len(db.args) != 1 || db.args[0] != email || strings.Contains(db.sql, email) {
-		t.Fatal("D : email transformé ou concaténé au SQL")
+	if db.calls != 0 {
+		t.Fatal("D : email invalide transmis à PostgreSQL")
 	}
 }
 

@@ -276,7 +276,7 @@ func newCatalogE2EFixture(t *testing.T) *catalogE2EFixture {
 	})
 	for name, profile := range map[string][2]string{"individual": {"INDIVIDUAL", "USER"}, "company": {"COMPANY", "USER"}, "employee": {"INDIVIDUAL", "EMPLOYEE"}, "admin": {"INDIVIDUAL", "ADMIN"}} {
 		var userID int64
-		f.scan(t, `INSERT INTO users(email,password_hash,first_name,last_name,customer_type,role,active) VALUES($1,'fixture-not-a-password','G7F','User',$2,$3,TRUE) RETURNING id`, &userID, fmt.Sprintf("%s-%s@example.invalid", f.marker, name), profile[0], profile[1])
+		f.scan(t, `INSERT INTO users(email,password_hash,first_name,last_name,customer_type,role,active) VALUES($1,'fixture-not-a-password','G7F','User',$2,$3,TRUE) RETURNING id`, &userID, strings.ToLower(fmt.Sprintf("%s-%s@example.invalid", f.marker, name)), profile[0], profile[1])
 		f.users[name] = userID
 	}
 	insertCategory := func(name string, active bool) int64 {

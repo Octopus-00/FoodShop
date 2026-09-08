@@ -61,10 +61,18 @@ func NewService(finder UserFinder, verifier PasswordVerifier) (*Service, error) 
 	return &Service{finder: finder, verifier: verifier, dummyHash: dummyHash}, nil
 }
 
-// Authenticate reçoit des valeurs déjà validées, sans les normaliser.
+// Authenticate reçoit normalement un email déjà validé et canonique. Il
+// réapplique néanmoins la primitive commune comme défense en profondeur.
 // Un succès vérifie les identifiants mais ne crée pas encore de session.
 func (s *Service) Authenticate(ctx context.Context, email, password string) (AuthenticatedUser, error) {
-	user, err := s.finder.FindByEmail(ctx, email)
+	canonicalEmail, canonicalErr := users.CanonicalizeEmail(email)
+	var user users.User
+	var err error
+	if canonicalErr == nil {
+		user, err = s.finder.FindByEmail(ctx, canonicalEmail)
+	} else {
+		err = users.ErrUserNotFound
+	}
 	// errors.Is reconnaît également une erreur encapsulée avec %w.
 	missing := errors.Is(err, users.ErrUserNotFound)
 	if err != nil && !missing {

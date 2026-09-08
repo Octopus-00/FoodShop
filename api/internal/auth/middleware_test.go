@@ -252,7 +252,7 @@ func TestRequireMutationAuthentication(t *testing.T) {
 func TestRequireAdminAllowsExactAdmin(t *testing.T) {
 	identity := sessions.Identity{
 		UserID: 42, Email: "admin-sensitive@example.invalid",
-		Role: "ADMIN", CustomerType: "COMPANY",
+		Role: "ADMIN", CustomerType: "INDIVIDUAL",
 	}
 	ctx := context.WithValue(context.Background(), identityContextKey{}, identity)
 	req := httptest.NewRequest("TRACE", "/admin/test", nil).WithContext(ctx)

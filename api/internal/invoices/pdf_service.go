@@ -81,6 +81,13 @@ func (service *PDFService) Open(ctx context.Context, orderID int64) (Invoice, st
 	if err != nil {
 		return Invoice{}, storage.OpenedDocument{}, err
 	}
+	return service.OpenInvoice(ctx, invoice)
+}
+
+// OpenInvoice vérifie un artefact appartenant à une Invoice déjà autorisée.
+// La frontière client peut ainsi contrôler l'ownership avant tout accès au
+// Storage, sans refaire une lecture Admin non filtrée par l'utilisateur.
+func (service *PDFService) OpenInvoice(ctx context.Context, invoice Invoice) (Invoice, storage.OpenedDocument, error) {
 	if invoice.PDF == nil {
 		return Invoice{}, storage.OpenedDocument{}, ErrPDFNotGenerated
 	}

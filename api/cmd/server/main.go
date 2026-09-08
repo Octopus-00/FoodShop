@@ -146,6 +146,7 @@ func run() error {
 	invoicePDFRenderer := invoices.NewPDFRenderer(imageStore)
 	invoicePDFService := invoices.NewPDFService(invoiceReader, invoicePDFRepository, invoicePDFRenderer, documentStore)
 	invoiceHandler := invoices.NewHandler(invoiceReader, imageStore).WithPDFService(invoicePDFService)
+	clientInvoiceHandler := invoices.NewClientHandler(invoices.NewClientReader(pool), imageStore).WithPDFService(invoicePDFService)
 	adminOrderValidationService := orders.NewAdminOrderValidationService(orderTransactor, invoiceIssuer)
 	adminOrderEditService := orders.NewAdminOrderEditService(orderTransactor)
 	adminOrderPaymentService := orders.NewAdminOrderPaymentService(orderTransactor)
@@ -175,7 +176,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.AdminHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Invoices: invoiceHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.AdminHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

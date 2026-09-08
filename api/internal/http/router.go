@@ -28,6 +28,9 @@ type AdminHandlers struct {
 	Companies *companies.Handler
 	Settings  *settings.Handler
 	Invoices  *invoices.Handler
+	// ClientInvoices reste une frontière dédiée malgré son transport dans ce
+	// groupe optionnel de handlers assemblé par main.
+	ClientInvoices *invoices.ClientHandler
 }
 
 // NewRouter reçoit le handler assemblé par api/cmd/server/main.go.
@@ -77,6 +80,12 @@ func NewRouter(
 		requireAuthentication(http.HandlerFunc(orderHandler.ListMyOrders)))
 	mux.Handle("GET /orders/{id}",
 		requireAuthentication(http.HandlerFunc(orderHandler.GetMyOrder)))
+	if len(adminHandlers) > 0 && adminHandlers[0].ClientInvoices != nil {
+		handler := adminHandlers[0].ClientInvoices
+		mux.Handle("GET /orders/{id}/invoice", requireAuthentication(http.HandlerFunc(handler.Get)))
+		mux.Handle("GET /orders/{id}/invoice/logo", requireAuthentication(http.HandlerFunc(handler.GetLogo)))
+		mux.Handle("GET /orders/{id}/invoice/pdf", requireAuthentication(http.HandlerFunc(handler.DownloadPDF)))
+	}
 
 	// La liste des commandes est une projection en lecture seule. Le middleware
 	// authentifie d'abord la session, puis RequireAdmin refuse tout autre rôle.

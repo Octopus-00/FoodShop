@@ -38,6 +38,8 @@ describe('ClientOrderDetailPage', () => {
     expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
     expect(fixture.nativeElement.textContent).toContain('Commande reçue');
     expect(fixture.nativeElement.textContent).toContain('Commande livrée');
+    const invoiceLink = [...fixture.nativeElement.querySelectorAll('a')].find((link: HTMLAnchorElement) => link.textContent?.includes('Consulter la facture')) as HTMLAnchorElement;
+    expect(invoiceLink.getAttribute('href')).toBe('/shop/orders/9007199254740993/invoice');
   });
 
   it('maps 404 to the indistinguishable not-found view', () => {

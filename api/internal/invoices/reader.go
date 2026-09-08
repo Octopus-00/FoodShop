@@ -14,19 +14,28 @@ type Reader struct{ db Executor }
 
 func NewReader(db Executor) *Reader { return &Reader{db: db} }
 
-func (reader *Reader) GetByOrderID(ctx context.Context, orderID int64) (Invoice, error) {
-	var result Invoice
-	var id, storedOrderID int64
-	var logoHash []byte
-	var pdfPath, pdfTemplateVersion *string
-	var pdfHash []byte
-	err := reader.db.QueryRow(ctx, `SELECT i.id,i.order_id,i.invoice_number,o.order_number,i.invoice_date,i.created_at,
+const invoiceAggregateSelect = `SELECT i.id,i.order_id,i.invoice_number,o.order_number,i.invoice_date,i.created_at,
 i.seller_legal_name,i.seller_address,i.seller_postal_code,i.seller_locality,i.seller_country,i.seller_uid,
 i.seller_vat_number,i.seller_email,i.seller_phone,i.seller_logo_path,i.seller_logo_sha256,
 i.customer_number,i.customer_name,i.customer_email,i.customer_phone,i.billing_address,i.billing_postal_code,
 i.billing_locality,i.billing_country,o.payment_mode::text,o.payment_status::text,i.total_ht_cents::text,
 i.total_vat_cents::text,i.total_ttc_cents::text,i.locked,i.pdf_path,i.pdf_sha256,i.pdf_template_version
-FROM invoices i JOIN orders o ON o.id=i.order_id WHERE i.order_id=$1`, orderID).Scan(&id, &storedOrderID,
+FROM invoices i JOIN orders o ON o.id=i.order_id`
+
+func (reader *Reader) GetByOrderID(ctx context.Context, orderID int64) (Invoice, error) {
+	return reader.get(ctx, invoiceAggregateSelect+` WHERE i.order_id=$1`, orderID)
+}
+
+// get charge l'en-tête autorisé puis les deux collections persistées. Les
+// variantes clientes fournissent uniquement des clauses SQL fixes définies par
+// le programme : aucune donnée HTTP n'est concaténée à la requête.
+func (reader *Reader) get(ctx context.Context, query string, arguments ...any) (Invoice, error) {
+	var result Invoice
+	var id, storedOrderID int64
+	var logoHash []byte
+	var pdfPath, pdfTemplateVersion *string
+	var pdfHash []byte
+	err := reader.db.QueryRow(ctx, query, arguments...).Scan(&id, &storedOrderID,
 		&result.InvoiceNumber, &result.OrderNumber, &result.InvoiceDate, &result.CreatedAt, &result.Seller.LegalName,
 		&result.Seller.Address, &result.Seller.PostalCode, &result.Seller.Locality, &result.Seller.Country,
 		&result.Seller.UID, &result.Seller.VATNumber, &result.Seller.Email, &result.Seller.Phone,

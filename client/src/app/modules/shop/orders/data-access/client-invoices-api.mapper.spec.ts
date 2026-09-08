@@ -1,0 +1,56 @@
+import { mapClientInvoice } from './client-invoices-api.mapper';
+
+describe('client invoice mapper', () => {
+  it('preserves BIGINT, money, quantity and VAT decimals as exact strings', () => {
+    const invoice = mapClientInvoice(fixture());
+    expect(invoice.id).toBe('9223372036854775807');
+    expect(invoice.items[0].id).toBe('9007199254740993');
+    expect(invoice.items.map((item) => item.quantity)).toEqual(['2.000', '2.500', '0.125']);
+    expect(invoice.items.map((item) => item.unitPriceCents)).toEqual(['1', '450', '6551']);
+    expect(invoice.vatSummaries[0].taxableBaseExactCents).toBe('7002.125');
+    expect(invoice.totals.totalTtcCents).toBe('7570');
+    expect(invoice.issuedAt.toISOString()).toBe('2026-09-08T10:00:00.000Z');
+  });
+
+  it('accepts only the real payment enums and nullable snapshots', () => {
+    for (const paymentMode of ['INVOICE', 'DELIVERY']) {
+      for (const paymentStatus of ['PENDING', 'PAID', 'OVERDUE']) {
+        const invoice = mapClientInvoice({ ...fixture(), payment_mode: paymentMode, payment_status: paymentStatus });
+        expect(invoice.paymentMode).toBe(paymentMode);
+        expect(invoice.paymentStatus).toBe(paymentStatus);
+      }
+    }
+    const invoice = mapClientInvoice(fixture());
+    expect(invoice.customer.email).toBeNull();
+    expect(invoice.items[0].productId).toBeNull();
+  });
+
+  it('rejects unsafe identifiers, numbers, enums, dates and booleans', () => {
+    expect(() => mapClientInvoice({ ...fixture(), id: 9007199254740993 })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), id: '01' })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), payment_mode: 'CARD' })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), payment_status: 'REFUNDED' })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), invoice_date: '08.09.2026' })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), has_pdf: 'true' })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), totals: { total_ht_cents: 7002, total_vat_cents: '568', total_ttc_cents: '7570' } })).toThrowError(TypeError);
+  });
+});
+
+export function fixture() {
+  const item = (id: string, quantity: string, price: string, total: string) => ({
+    id, product_id: null, product_reference: 'REF', product_name: 'Snapshot', product_detail: null,
+    product_origin: null, product_unit: 'KG', quantity, unit_price_cents: price, vat_rate: '8.10',
+    line_ht_exact_cents: `${total}.000`, total_ht_cents: total, total_vat_cents: '1', total_ttc_cents: `${BigInt(total) + 1n}`,
+  });
+  return {
+    id: '9223372036854775807', invoice_number: 'INV-20260908-A1B2C3', invoice_date: '2026-09-08',
+    issued_at: '2026-09-08T10:00:00Z', order_number: 'FS-48C',
+    seller: { legal_name: 'FoodShop', address: 'Rue 1', postal_code: '1000', locality: 'Lausanne', country: 'CH', uid: null, vat_number: null, email: 'seller@example.invalid', phone: '+41000', has_logo: true },
+    customer: { number: null, name: 'Client snapshot', email: null, phone: null },
+    billing_address: { address: 'Rue 2', postal_code: '2000', locality: 'Neuchâtel', country: 'CH' },
+    payment_mode: 'INVOICE', payment_status: 'PENDING',
+    items: [item('9007199254740993', '2.000', '1', '1'), item('9007199254740994', '2.500', '450', '450'), item('9007199254740995', '0.125', '6551', '6551')],
+    vat_summaries: [{ vat_rate: '8.10', taxable_base_exact_cents: '7002.125', taxable_base_cents: '7002', vat_amount_cents: '568' }],
+    totals: { total_ht_cents: '7002', total_vat_cents: '568', total_ttc_cents: '7570' }, has_pdf: true,
+  };
+}

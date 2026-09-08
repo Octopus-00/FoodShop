@@ -1,0 +1,99 @@
+<main class="invoice-page" aria-labelledby="invoice-page-title">
+  <nav aria-label="Navigation facture">
+    <a mat-stroked-button [routerLink]="['/shop/orders', orderId]">Retour à la commande</a>
+  </nav>
+
+  @if (loading()) {
+    <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de la facture…</section>
+  } @else if (notFound()) {
+    <section class="state" role="alert">
+      <h1 id="invoice-page-title">Facture introuvable</h1>
+      <p>Cette facture n’est pas disponible.</p>
+      <a mat-flat-button routerLink="/shop/orders">Mes commandes</a>
+    </section>
+  } @else if (error()) {
+    <section class="state" role="alert">
+      <h1 id="invoice-page-title">Impossible de charger la facture</h1>
+      <button mat-stroked-button type="button" (click)="refresh()">Réessayer</button>
+    </section>
+  } @else if (invoice(); as current) {
+    <div class="pdf-actions">
+      @if (current.hasPdf) {
+        <a mat-flat-button [href]="pdfUrl()" [attr.aria-label]="'Télécharger la facture ' + current.invoiceNumber + ' au format PDF'">Télécharger le PDF</a>
+      } @else {
+        <p>PDF non disponible.</p>
+      }
+    </div>
+
+    <article aria-labelledby="invoice-page-title">
+      <div class="parties">
+        <section aria-label="Vendeur">
+          @if (current.seller.hasLogo && !logoFailed()) {
+            <img [src]="logoUrl()" alt="Logo du vendeur" (error)="logoFailed.set(true)">
+          }
+          <h2>{{ current.seller.legalName }}</h2>
+          <address>{{ current.seller.address }}<br>{{ current.seller.postalCode }} {{ current.seller.locality }}<br>{{ current.seller.country }}</address>
+          @if (current.seller.uid) { <p>IDE : {{ current.seller.uid }}</p> }
+          @if (current.seller.vatNumber) { <p>N° TVA : {{ current.seller.vatNumber }}</p> }
+          <p>{{ current.seller.email }}<br>{{ current.seller.phone }}</p>
+        </section>
+        <section aria-labelledby="billing-title">
+          <h2 id="billing-title">ADRESSE DE FACTURATION</h2>
+          @if (current.customer.name) { <strong>{{ current.customer.name }}</strong> }
+          <address>{{ current.billingAddress.address }}<br>{{ current.billingAddress.postalCode }} {{ current.billingAddress.locality }}<br>{{ current.billingAddress.country }}</address>
+        </section>
+      </div>
+
+      <header>
+        <h1 id="invoice-page-title">FACTURE</h1>
+        <dl>
+          <div><dt>N° :</dt><dd>{{ current.invoiceNumber }}</dd></div>
+          <div><dt>Date :</dt><dd>{{ current.invoiceDate | date:'dd.MM.yyyy':'UTC' }}</dd></div>
+          <div><dt>Commande :</dt><dd>{{ current.orderNumber }}</dd></div>
+        </dl>
+      </header>
+
+      <p class="payment">Paiement : {{ current.paymentMode === 'INVOICE' ? 'Facture' : 'À la livraison' }} · {{ current.paymentStatus === 'PENDING' ? 'en attente' : current.paymentStatus === 'PAID' ? 'payé' : 'en retard' }}</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Référence</th><th>Produit</th><th>Quantité</th><th>Prix HT</th><th>TVA</th><th>Montant HT</th></tr></thead>
+          <tbody>
+            @for (item of current.items; track item.id) {
+              <tr>
+                <td data-label="Référence">{{ item.productReference }}</td>
+                <td data-label="Produit">{{ item.productName }}</td>
+                <td data-label="Quantité">{{ quantity(item.quantity) }} {{ item.productUnit }}</td>
+                <td data-label="Prix HT">{{ money(item.unitPriceCents) }}</td>
+                <td data-label="TVA">{{ quantity(item.vatRate) }} %</td>
+                <td data-label="Montant HT">{{ money(item.totalHtCents) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <section class="vat" aria-labelledby="vat-title">
+        <h2 id="vat-title">Récapitulatif TVA</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Taux TVA</th><th>Base HT</th><th>Montant TVA</th></tr></thead>
+            <tbody>
+              @for (group of current.vatSummaries; track group.vatRate) {
+                <tr><td>{{ quantity(group.vatRate) }} %</td><td>{{ money(group.taxableBaseCents) }}</td><td>{{ money(group.vatAmountCents) }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="totals" aria-label="Totaux">
+        <dl>
+          <div><dt>Total HT</dt><dd>{{ money(current.totals.totalHtCents) }}</dd></div>
+          <div><dt>Total TVA</dt><dd>{{ money(current.totals.totalVatCents) }}</dd></div>
+          <div class="grand"><dt>TOTAL TTC</dt><dd>{{ money(current.totals.totalTtcCents) }}</dd></div>
+        </dl>
+      </section>
+    </article>
+  }
+</main>

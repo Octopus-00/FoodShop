@@ -1,0 +1,81 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+
+import { ClientInvoicesApiService } from '../../data-access/client-invoices-api.service';
+import { ClientInvoice } from '../../models/client-invoices.models';
+import { ClientInvoicePage } from './client-invoice';
+
+describe('ClientInvoicePage', () => {
+  let api: jasmine.SpyObj<ClientInvoicesApiService>;
+
+  beforeEach(async () => {
+    api = jasmine.createSpyObj<ClientInvoicesApiService>('ClientInvoicesApiService', ['getInvoice', 'invoiceLogoUrl', 'invoicePdfUrl']);
+    api.invoiceLogoUrl.and.returnValue('/orders/9007199254740993/invoice/logo');
+    api.invoicePdfUrl.and.returnValue('/orders/9007199254740993/invoice/pdf');
+    await TestBed.configureTestingModule({
+      imports: [ClientInvoicePage],
+      providers: [provideRouter([]), { provide: ClientInvoicesApiService, useValue: api },
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }],
+    }).compileComponents();
+  });
+
+  it('renders persisted snapshots, exact values, logo and existing PDF', () => {
+    const response = new Subject<ClientInvoice>();
+    api.getInvoice.and.returnValue(response);
+    const fixture = TestBed.createComponent(ClientInvoicePage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Chargement de la facture');
+
+    response.next(invoice());
+    fixture.detectChanges();
+    expect(api.getInvoice).toHaveBeenCalledWith('9007199254740993');
+    expect(fixture.nativeElement.textContent).toContain('Client snapshot');
+    expect(fixture.nativeElement.textContent).toContain('0.125 KG');
+    expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
+    expect(fixture.nativeElement.querySelector('img').getAttribute('src')).toBe('/orders/9007199254740993/invoice/logo');
+    const download = fixture.nativeElement.querySelector('.pdf-actions a');
+    expect(download.getAttribute('href')).toBe('/orders/9007199254740993/invoice/pdf');
+    expect(download.getAttribute('aria-label')).toBe('Télécharger la facture INV-20260908-A1B2C3 au format PDF');
+  });
+
+  it('keeps the invoice readable without logo or PDF and offers no generation', () => {
+    api.getInvoice.and.returnValue(of({ ...invoice(), seller: { ...invoice().seller, hasLogo: false }, hasPdf: false }));
+    const fixture = TestBed.createComponent(ClientInvoicePage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('img')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('PDF non disponible');
+    expect(fixture.nativeElement.textContent).not.toContain('Générer');
+    expect(fixture.nativeElement.querySelector('.pdf-actions a')).toBeNull();
+  });
+
+  it('maps 404 to a neutral unavailable view and retries temporary failures', () => {
+    api.getInvoice.and.returnValues(throwError(() => new HttpErrorResponse({ status: 404 })), of(invoice()));
+    let fixture = TestBed.createComponent(ClientInvoicePage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Facture introuvable');
+    expect(fixture.nativeElement.textContent).not.toContain('interdit');
+
+    api.getInvoice.calls.reset();
+    api.getInvoice.and.returnValues(throwError(() => new HttpErrorResponse({ status: 500 })), of(invoice()));
+    fixture.destroy();
+    fixture = TestBed.createComponent(ClientInvoicePage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Impossible de charger la facture');
+    const retry = [...fixture.nativeElement.querySelectorAll('button')].find((button: HTMLButtonElement) => button.textContent?.includes('Réessayer')) as HTMLButtonElement;
+    retry.click();
+    fixture.detectChanges();
+    expect(api.getInvoice).toHaveBeenCalledTimes(2);
+  });
+});
+
+function invoice(): ClientInvoice {
+  return {
+    id: '9223372036854775807', invoiceNumber: 'INV-20260908-A1B2C3', invoiceDate: '2026-09-08', issuedAt: new Date('2026-09-08T10:00:00Z'), orderNumber: 'FS-48C',
+    seller: { legalName: 'FoodShop', address: 'Rue 1', postalCode: '1000', locality: 'Lausanne', country: 'CH', uid: null, vatNumber: null, email: 'seller@example.invalid', phone: '+41000', hasLogo: true },
+    customer: { number: null, name: 'Client snapshot', email: null, phone: null }, billingAddress: { address: 'Rue 2', postalCode: '2000', locality: 'Neuchâtel', country: 'CH' },
+    paymentMode: 'INVOICE', paymentStatus: 'PENDING', items: [{ id: '9007199254740993', productId: null, productReference: 'REF', productName: 'Snapshot', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '0.125', unitPriceCents: '6551', vatRate: '8.10', lineHtExactCents: '6551.000', totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }],
+    vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }, hasPdf: true,
+  };
+}

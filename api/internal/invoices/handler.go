@@ -86,6 +86,10 @@ func (handler *Handler) DownloadPDF(w http.ResponseWriter, r *http.Request) {
 		invoiceError(w, 500, "internal_error", "Impossible de télécharger le PDF de la facture.")
 		return
 	}
+	serveInvoicePDF(w, r, invoice, opened)
+}
+
+func serveInvoicePDF(w http.ResponseWriter, r *http.Request, invoice Invoice, opened storage.OpenedDocument) {
 	defer opened.Content.Close()
 	etag := fmt.Sprintf("\"%x\"", invoice.PDF.SHA256[:])
 	w.Header().Set("ETag", etag)
@@ -142,7 +146,7 @@ func (handler *Handler) GetLogo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invoice, err := handler.reader.GetByOrderID(r.Context(), orderID)
-	if errors.Is(err, ErrNotFound) || invoice.Seller.LogoPath == nil || invoice.Seller.LogoSHA256 == nil {
+	if errors.Is(err, ErrNotFound) {
 		invoiceError(w, 404, "not_found", "Logo introuvable.")
 		return
 	}
@@ -150,7 +154,19 @@ func (handler *Handler) GetLogo(w http.ResponseWriter, r *http.Request) {
 		invoiceError(w, 500, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	opened, err := handler.logos.Open(r.Context(), *invoice.Seller.LogoPath)
+	if invoice.Seller.LogoPath == nil || invoice.Seller.LogoSHA256 == nil {
+		invoiceError(w, 404, "not_found", "Logo introuvable.")
+		return
+	}
+	serveInvoiceLogo(w, r, invoice, handler.logos)
+}
+
+func serveInvoiceLogo(w http.ResponseWriter, r *http.Request, invoice Invoice, logos LogoStore) {
+	if logos == nil {
+		invoiceError(w, 500, "internal_error", "Une erreur interne est survenue.")
+		return
+	}
+	opened, err := logos.Open(r.Context(), *invoice.Seller.LogoPath)
 	if err != nil {
 		invoiceError(w, 500, "internal_error", "Une erreur interne est survenue.")
 		return

@@ -38,6 +38,8 @@ type checkoutE2EFixture struct {
 	company, product           int64
 	sessions                   map[int64]sessions.CreatedSession
 	stamp                      int64
+	validation                 *orders.AdminOrderValidationService
+	pdfs                       *invoices.PDFService
 }
 
 type checkoutE2EResponse struct {
@@ -291,10 +293,17 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 		t.Fatal("initialisation stockage logo impossible")
 	}
 	orderTransactor := orders.NewTransactor(pool)
+	invoiceReader := invoices.NewReader(pool)
+	documentStore, err := storage.NewLocalDocumentStore(t.TempDir())
+	if err != nil {
+		t.Fatal("initialisation stockage PDF impossible")
+	}
+	fixture.pdfs = invoices.NewPDFService(invoiceReader, invoices.NewPDFRepository(pool), invoices.NewPDFRenderer(imageStore), documentStore)
+	fixture.validation = orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore))
 	orderHandler := orders.NewAdminHandler(
 		orders.NewCheckoutService(orderTransactor, generator),
 		orders.NewAdminOrderRepository(pool),
-		orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)),
+		fixture.validation,
 	).WithAdminOrderEditor(orders.NewAdminOrderEditService(orderTransactor)).
 		WithClientOrders(orders.NewClientOrderService(orders.NewClientOrderRepository(pool))).
 		WithAdminOrderPayment(orders.NewAdminOrderPaymentService(orderTransactor)).
@@ -306,7 +315,8 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 	fixture.router = apihttp.NewRouter(auth.NewHandler(nil, sessionService, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
 		products.NewHandler(nil), promotions.NewHandler(nil), orderHandler,
 		auth.RequireAuthentication(sessionService, cookie), auth.RequireMutationAuthentication(sessionService, cookie),
-		apihttp.AdminHandlers{Invoices: invoices.NewHandler(invoices.NewReader(pool), nil)})
+		apihttp.AdminHandlers{Invoices: invoices.NewHandler(invoiceReader, imageStore).WithPDFService(fixture.pdfs),
+			ClientInvoices: invoices.NewClientHandler(invoices.NewClientReader(pool), imageStore).WithPDFService(fixture.pdfs)})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -372,6 +382,78 @@ func TestClientOrdersHTTPPostgreSQLOwnershipEndToEnd(t *testing.T) {
 
 	if response := fixture.get(fixture.admin, "/orders"); response.Code != 403 {
 		t.Fatalf("admin client orders=%d", response.Code)
+	}
+}
+
+func TestClientInvoicesHTTPPostgreSQLOwnershipAndArtifacts(t *testing.T) {
+	fixture := newCheckoutE2EFixture(t)
+	individual := fixture.post(t, fixture.individual, fixture.key("invoice-individual"), fixture.body(nil, fixture.product, "1.000"))
+	main := fixture.post(t, fixture.main, fixture.key("invoice-main"), fixture.body(nil, fixture.product, "1.000"))
+	employee := fixture.post(t, fixture.employee, fixture.key("invoice-employee"), fixture.body(&fixture.company, fixture.product, "1.000"))
+	pending := fixture.post(t, fixture.individual, fixture.key("invoice-pending"), fixture.body(nil, fixture.product, "1.000"))
+
+	validate := func(orderID string) {
+		t.Helper()
+		id, err := strconv.ParseInt(orderID, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = fixture.validation.ValidateOrder(t.Context(), fixture.admin, id); err != nil {
+			t.Fatalf("validation %s: %v", orderID, err)
+		}
+	}
+	validate(individual.Order.ID)
+	validate(main.Order.ID)
+	validate(employee.Order.ID)
+	fixture.exec(t, `UPDATE company_employee_permissions SET active=FALSE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
+
+	assertInvoice := func(user int64, orderID string) *httptest.ResponseRecorder {
+		t.Helper()
+		response := fixture.get(user, "/orders/"+orderID+"/invoice")
+		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
+			!strings.Contains(response.Body.String(), `"invoice_number":"INV-`) || strings.Contains(response.Body.String(), "pdf_path") {
+			t.Fatalf("invoice user=%d order=%s status=%d body=%s", user, orderID, response.Code, response.Body.String())
+		}
+		return response
+	}
+	assertInvoice(fixture.individual, individual.Order.ID)
+	assertInvoice(fixture.main, main.Order.ID)
+	companyEmployeeInvoice := assertInvoice(fixture.main, employee.Order.ID)
+	employeeInvoice := assertInvoice(fixture.employee, employee.Order.ID)
+	if companyEmployeeInvoice.Body.String() != employeeInvoice.Body.String() {
+		t.Fatal("Company main et Employee ne lisent pas le même snapshot")
+	}
+
+	foreign := fixture.get(fixture.individual, "/orders/"+employee.Order.ID+"/invoice")
+	absent := fixture.get(fixture.individual, "/orders/9223372036854775807/invoice")
+	ownedWithoutInvoice := fixture.get(fixture.individual, "/orders/"+pending.Order.ID+"/invoice")
+	if foreign.Code != 404 || absent.Code != 404 || ownedWithoutInvoice.Code != 404 ||
+		foreign.Body.String() != absent.Body.String() || foreign.Body.String() != ownedWithoutInvoice.Body.String() {
+		t.Fatalf("404 non neutres foreign=%d/%q absent=%d/%q owned=%d/%q", foreign.Code, foreign.Body.String(), absent.Code, absent.Body.String(), ownedWithoutInvoice.Code, ownedWithoutInvoice.Body.String())
+	}
+	if response := fixture.get(fixture.employee, "/orders/"+main.Order.ID+"/invoice"); response.Code != 404 {
+		t.Fatalf("Employee foreign=%d", response.Code)
+	}
+	if response := fixture.get(fixture.admin, "/orders/"+employee.Order.ID+"/invoice"); response.Code != 404 {
+		t.Fatalf("Admin shop invoice=%d", response.Code)
+	}
+
+	if response := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/pdf"); response.Code != 404 {
+		t.Fatalf("PDF absent=%d", response.Code)
+	}
+	employeeID, _ := strconv.ParseInt(employee.Order.ID, 10, 64)
+	if _, err := fixture.pdfs.Generate(t.Context(), employeeID); err != nil {
+		t.Fatal(err)
+	}
+	pdf := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/pdf")
+	if pdf.Code != 200 || pdf.Header().Get("Content-Type") != "application/pdf" || pdf.Header().Get("ETag") == "" {
+		t.Fatalf("PDF présent=%d headers=%v", pdf.Code, pdf.Header())
+	}
+	if strings.Contains(employeeInvoice.Body.String(), `"has_logo":true`) {
+		logo := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/logo")
+		if logo.Code != 200 || (logo.Header().Get("Content-Type") != "image/png" && logo.Header().Get("Content-Type") != "image/jpeg") {
+			t.Fatalf("logo=%d headers=%v", logo.Code, logo.Header())
+		}
 	}
 }
 

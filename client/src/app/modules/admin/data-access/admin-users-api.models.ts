@@ -89,3 +89,52 @@ export interface AdminCreatedUser {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface AdminUserDetailDto {
+  id: string;
+  customer_number: string | null;
+  email: string;
+  first_name: string;
+  last_name: string;
+  phone: string | null;
+  customer_type: AdminCustomerType;
+  role: AdminUserRole;
+  address: string | null;
+  postal_code: string | null;
+  locality: string | null;
+  country: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUserDetail {
+  id: string;
+  customerNumber: string | null;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  customerType: AdminCustomerType;
+  role: AdminUserRole;
+  address: string | null;
+  postalCode: string | null;
+  locality: string | null;
+  country: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUpdateUserRequest {
+  customer_number: string | null;
+  email: string;
+  first_name: string;
+  last_name: string;
+  phone: string | null;
+  address: string | null;
+  postal_code: string | null;
+  locality: string | null;
+  country: string | null;
+  expected_updated_at: string;
+}

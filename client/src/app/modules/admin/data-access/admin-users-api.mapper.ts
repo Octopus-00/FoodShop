@@ -2,6 +2,7 @@ import {
   AdminCreatedUser,
   AdminCreatableUserRole,
   AdminUser,
+  AdminUserDetail,
   AdminUserDto,
   AdminUserPage,
   AdminUserPageDto,
@@ -66,6 +67,46 @@ export function mapAdminCreatedUserEnvelope(value: unknown): AdminCreatedUser {
   };
 }
 
+export function mapAdminUserDetailEnvelope(value: unknown): AdminUserDetail {
+  const envelope = record(value);
+  exactKeys(envelope, ['user']);
+  const user = record(envelope['user']);
+  exactKeys(user, [
+    'id', 'customer_number', 'email', 'first_name', 'last_name', 'phone',
+    'customer_type', 'role', 'address', 'postal_code', 'locality', 'country',
+    'active', 'created_at', 'updated_at',
+  ]);
+  const id = requiredString(user, 'id');
+  if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid admin user id');
+  const role = requiredString(user, 'role');
+  const customerType = requiredString(user, 'customer_type');
+  if (!isAdminRole(role) || !isCustomerType(customerType)) throw new Error('Invalid admin user identity');
+  const active = user['active'];
+  if (typeof active !== 'boolean') throw new Error('Invalid admin user active state');
+  const createdAt = requiredString(user, 'created_at');
+  const updatedAt = requiredString(user, 'updated_at');
+  if (Number.isNaN(Date.parse(createdAt)) || Number.isNaN(Date.parse(updatedAt))) {
+    throw new Error('Invalid admin user timestamp');
+  }
+  return {
+    id,
+    customerNumber: nullableString(user, 'customer_number'),
+    email: requiredString(user, 'email'),
+    firstName: requiredString(user, 'first_name'),
+    lastName: requiredString(user, 'last_name'),
+    phone: nullableString(user, 'phone'),
+    customerType,
+    role,
+    address: nullableString(user, 'address'),
+    postalCode: nullableString(user, 'postal_code'),
+    locality: nullableString(user, 'locality'),
+    country: nullableString(user, 'country'),
+    active,
+    createdAt,
+    updatedAt,
+  };
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Invalid created user response');
@@ -107,4 +148,12 @@ function requiredDate(value: Record<string, unknown>, key: string): Date {
 
 function isCreatableRole(value: string): value is AdminCreatableUserRole {
   return value === 'USER' || value === 'EMPLOYEE' || value === 'ADMIN';
+}
+
+function isAdminRole(value: string): value is 'USER' | 'EMPLOYEE' | 'ADMIN' {
+  return value === 'USER' || value === 'EMPLOYEE' || value === 'ADMIN';
+}
+
+function isCustomerType(value: string): value is 'INDIVIDUAL' | 'COMPANY' {
+  return value === 'INDIVIDUAL' || value === 'COMPANY';
 }

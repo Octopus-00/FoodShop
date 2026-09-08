@@ -1,10 +1,12 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
-import { mapAdminCreatedUserEnvelope, mapAdminUserPage } from './admin-users-api.mapper';
+import { mapAdminCreatedUserEnvelope, mapAdminUserDetailEnvelope, mapAdminUserPage } from './admin-users-api.mapper';
 import {
   AdminCreatedUser,
   AdminCreateUserRequest,
+  AdminUpdateUserRequest,
+  AdminUserDetail,
   AdminUserPage,
   AdminUserPageDto,
   AdminUserQuery,
@@ -25,5 +27,13 @@ export class AdminUsersApiService {
 
   createUser(input: AdminCreateUserRequest): Observable<AdminCreatedUser> {
     return this.http.post<unknown>('/admin/users', input).pipe(map(mapAdminCreatedUserEnvelope));
+  }
+
+  getUser(id: string): Observable<AdminUserDetail> {
+    return this.http.get<unknown>(`/admin/users/${id}`).pipe(map(mapAdminUserDetailEnvelope));
+  }
+
+  updateUser(id: string, input: AdminUpdateUserRequest): Observable<AdminUserDetail> {
+    return this.http.put<unknown>(`/admin/users/${id}`, input).pipe(map(mapAdminUserDetailEnvelope));
   }
 }

@@ -20,6 +20,7 @@ describe('AdminUsersPage', () => {
     for (const value of ['Utilisateurs', 'Créer un utilisateur', 'Admin', 'Employé', 'Client', 'Particulier', 'Entreprise', 'Actif', 'Inactif']) expect(text).toContain(value);
     for (const forbidden of ['Modifier', 'Désactiver', 'Supprimer', 'mot de passe']) expect(text).not.toContain(forbidden);
     expect(fixture.nativeElement.querySelector('a[href="/admin/users/new"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/users/ADMIN"]')?.getAttribute('aria-label')).toContain('Voir ou modifier');
   });
 
   it('shows controlled error and retries', () => {

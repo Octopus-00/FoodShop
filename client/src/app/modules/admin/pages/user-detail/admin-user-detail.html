@@ -1,0 +1,30 @@
+<section class="page">
+  <a routerLink="/admin/users">← Retour à la liste des utilisateurs</a>
+  <h1>Modifier un utilisateur</h1>
+
+  @if (loading()) { <p role="status">Chargement de l'utilisateur…</p> }
+  @else if (loadError()) {
+    <div role="alert"><p>{{ loadError() }}</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div>
+  } @else if (user()) {
+    <dl class="identity">
+      <div><dt>Rôle</dt><dd>{{ roleLabel() }}</dd></div>
+      <div><dt>Type client</dt><dd>{{ typeLabel() }}</dd></div>
+      <div><dt>État</dt><dd>{{ user()!.active ? 'Actif' : 'Inactif' }}</dd></div>
+    </dl>
+    @if (message()) { <p class="success" role="status">{{ message() }}</p> }
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <mat-form-field><mat-label>Numéro client</mat-label><input #field matInput formControlName="customerNumber" [attr.aria-invalid]="form.controls.customerNumber.invalid && form.controls.customerNumber.touched"></mat-form-field>
+      <mat-form-field><mat-label>Email</mat-label><input #field matInput type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" required></mat-form-field>
+      <mat-form-field><mat-label>Prénom</mat-label><input #field matInput formControlName="firstName" [attr.aria-invalid]="form.controls.firstName.invalid && form.controls.firstName.touched" required></mat-form-field>
+      <mat-form-field><mat-label>Nom</mat-label><input #field matInput formControlName="lastName" [attr.aria-invalid]="form.controls.lastName.invalid && form.controls.lastName.touched" required></mat-form-field>
+      <mat-form-field><mat-label>Téléphone</mat-label><input #field matInput formControlName="phone" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched"></mat-form-field>
+      <mat-form-field><mat-label>Adresse</mat-label><input #field matInput formControlName="address" [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched" [required]="addressRequired()"></mat-form-field>
+      <mat-form-field><mat-label>Code postal</mat-label><input #field matInput formControlName="postalCode" [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched" [required]="addressRequired()"></mat-form-field>
+      <mat-form-field><mat-label>Localité</mat-label><input #field matInput formControlName="locality" [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched" [required]="addressRequired()"></mat-form-field>
+      <mat-form-field><mat-label>Pays</mat-label><input #field matInput formControlName="country" [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched" [required]="addressRequired()"></mat-form-field>
+      <button mat-flat-button type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
+      @if (saving()) { <span role="status">Enregistrement en cours…</span> }
+    </form>
+  }
+</section>

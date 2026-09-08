@@ -14,10 +14,15 @@ type AdminReader interface {
 type AdminCreator interface {
 	Create(context.Context, AdminCreateActor, AdminCreateInput) (AdminCreatedUser, error)
 }
+type AdminDetailUpdater interface {
+	Get(context.Context, AdminCreateActor, int64) (AdminCreatedUser, error)
+	Update(context.Context, AdminCreateActor, int64, AdminUpdateInput) (AdminCreatedUser, error)
+}
 type AdminIdentityReader func(context.Context) (AdminCreateActor, bool)
 type AdminHandler struct {
 	reader         AdminReader
 	creator        AdminCreator
+	detailUpdater  AdminDetailUpdater
 	identityReader AdminIdentityReader
 }
 
@@ -25,6 +30,12 @@ func NewAdminHandler(reader AdminReader) *AdminHandler { return &AdminHandler{re
 
 func (h *AdminHandler) WithCreate(creator AdminCreator, identityReader AdminIdentityReader) *AdminHandler {
 	h.creator = creator
+	h.identityReader = identityReader
+	return h
+}
+
+func (h *AdminHandler) WithDetailUpdate(service AdminDetailUpdater, identityReader AdminIdentityReader) *AdminHandler {
+	h.detailUpdater = service
 	h.identityReader = identityReader
 	return h
 }

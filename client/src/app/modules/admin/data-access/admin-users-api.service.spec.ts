@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AdminUsersApiService } from './admin-users-api.service';
-import { AdminCreateUserRequest } from './admin-users-api.models';
+import { AdminCreateUserRequest, AdminUpdateUserRequest } from './admin-users-api.models';
 
 describe('AdminUsersApiService', () => {
   let api: AdminUsersApiService;
@@ -56,6 +56,29 @@ describe('AdminUsersApiService', () => {
       expect(received).toBe(status);
     }
   });
+
+  it('gets a user and preserves BIGINT and optimistic-locking strings', () => {
+    api.getUser('9007199254740993').subscribe((user) => {
+      expect(user.id).toBe('9007199254740993');
+      expect(user.updatedAt).toBe('2026-09-09T10:00:00.123456Z');
+    });
+    const request = http.expectOne('/admin/users/9007199254740993');
+    expect(request.request.method).toBe('GET');
+    request.flush(detailEnvelope());
+  });
+
+  it('puts the exact update body including the unchanged expected timestamp', () => {
+    const input: AdminUpdateUserRequest = {
+      customer_number: null, email: 'User@Example.INVALID', first_name: 'Alice', last_name: 'Exemple',
+      phone: null, address: 'Rue Exemple 1', postal_code: '1000', locality: 'Lausanne', country: 'Suisse',
+      expected_updated_at: '2026-09-09T10:00:00.123456Z',
+    };
+    api.updateUser('9007199254740993', input).subscribe();
+    const request = http.expectOne('/admin/users/9007199254740993');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual(input);
+    request.flush(detailEnvelope());
+  });
 });
 
 function createRequest(): AdminCreateUserRequest {
@@ -65,6 +88,15 @@ function createRequest(): AdminCreateUserRequest {
     first_name: 'Alice', last_name: 'Exemple', phone: null,
     address: 'Rue Exemple 1', postal_code: '1000', locality: 'Lausanne', country: 'Suisse',
   };
+}
+
+function detailEnvelope(): object {
+  return { user: {
+    id: '9007199254740993', customer_number: null, email: 'user@example.invalid', first_name: 'Alice',
+    last_name: 'Exemple', phone: null, customer_type: 'INDIVIDUAL', role: 'USER', address: 'Rue Exemple 1',
+    postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true,
+    created_at: '2026-09-08T12:00:00Z', updated_at: '2026-09-09T10:00:00.123456Z',
+  } };
 }
 
 function createdEnvelope(): object {

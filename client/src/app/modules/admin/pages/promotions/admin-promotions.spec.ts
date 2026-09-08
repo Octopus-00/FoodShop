@@ -116,9 +116,7 @@ describe('AdminPromotionsPage focus', () => {
     const f = TestBed.createComponent(AdminPromotionsPage);
     document.body.appendChild(f.nativeElement);
     f.detectChanges();
-    const trigger = [...f.nativeElement.querySelectorAll('.mobile button')].find(
-      (x: HTMLButtonElement) => x.textContent?.trim() === 'Modifier',
-    ) as HTMLButtonElement;
+    const trigger = visibleButton(f.nativeElement, 'Modifier');
     trigger.click();
     f.detectChanges();
     tick();
@@ -141,9 +139,7 @@ describe('AdminPromotionsPage focus', () => {
     const f = TestBed.createComponent(AdminPromotionsPage);
     document.body.appendChild(f.nativeElement);
     f.detectChanges();
-    const trigger = [...f.nativeElement.querySelectorAll('.mobile button')].find(
-      (x: HTMLButtonElement) => x.textContent?.trim() === 'Modifier',
-    ) as HTMLButtonElement;
+    const trigger = visibleButton(f.nativeElement, 'Modifier');
     trigger.click();
     f.detectChanges();
     tick();
@@ -172,4 +168,10 @@ function promotion(): AdminPromotion {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+}
+
+function visibleButton(root: HTMLElement, label: string): HTMLButtonElement {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+    (button) => button.textContent?.trim() === label && button.getClientRects().length > 0,
+  ) as HTMLButtonElement;
 }

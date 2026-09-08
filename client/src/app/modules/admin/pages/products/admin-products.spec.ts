@@ -151,7 +151,9 @@ describe('AdminProductsPage', () => {
 });
 
 function stateButtons(root: HTMLElement): HTMLButtonElement[] {
-  return Array.from(root.querySelectorAll<HTMLButtonElement>('.mobile article button'));
+  return Array.from(
+    root.querySelectorAll<HTMLButtonElement>('.desktop tbody button, .mobile article button'),
+  ).filter((button) => button.getClientRects().length > 0);
 }
 
 function product(stockQuantity: string | null) {

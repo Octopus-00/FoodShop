@@ -38,11 +38,44 @@ func TestSeedCatalogPostgreSQLIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := seedCounts(t, tx)
+	var stockProductID int64
+	if err := tx.QueryRow(context.Background(), `SELECT s.product_id
+FROM stocks s JOIN products p ON p.id=s.product_id
+WHERE p.reference LIKE 'DEV-CAT-%' ORDER BY p.reference LIMIT 1`).Scan(&stockProductID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(context.Background(), `UPDATE stocks SET quantity=987.000 WHERE product_id=$1`, stockProductID); err != nil {
+		t.Fatal(err)
+	}
+	var promotionProductID int64
+	if err := tx.QueryRow(context.Background(), `SELECT pp.product_id
+FROM product_promotions pp JOIN products p ON p.id=pp.product_id
+WHERE p.reference LIKE 'DEV-CAT-%' ORDER BY p.reference LIMIT 1`).Scan(&promotionProductID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(context.Background(), `UPDATE product_promotions SET promotional_price_cents=1,active=FALSE WHERE product_id=$1`, promotionProductID); err != nil {
+		t.Fatal(err)
+	}
 	if err := seedCatalog(context.Background(), tx); err != nil {
 		t.Fatal(err)
 	}
 	second := seedCounts(t, tx)
-	if first != second || first.products != len(developmentProducts) || first.categories != 5 || first.promotions != 3 || first.stocks != 11 {
+	var preservedStock string
+	if err := tx.QueryRow(context.Background(), `SELECT quantity::text FROM stocks WHERE product_id=$1`, stockProductID).Scan(&preservedStock); err != nil {
+		t.Fatal(err)
+	}
+	if preservedStock != "987.000" {
+		t.Fatalf("existing stock overwritten: %s", preservedStock)
+	}
+	var preservedPrice int32
+	var preservedActive bool
+	if err := tx.QueryRow(context.Background(), `SELECT promotional_price_cents,active FROM product_promotions WHERE product_id=$1`, promotionProductID).Scan(&preservedPrice, &preservedActive); err != nil {
+		t.Fatal(err)
+	}
+	if preservedPrice != 1 || preservedActive {
+		t.Fatalf("existing promotion overwritten: price=%d active=%t", preservedPrice, preservedActive)
+	}
+	if first != second || first.products != len(developmentProducts) || first.categories != 5 {
 		t.Fatalf("counts first=%+v second=%+v", first, second)
 	}
 }

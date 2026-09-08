@@ -234,24 +234,16 @@ func developmentMetadata(unit string) (unitQuantity, contentValue, contentUnit, 
 func ensureStock(ctx context.Context, tx pgx.Tx, productID int64, wanted int32) error {
 	var quantity string
 	err := tx.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1 FOR UPDATE`, productID).Scan(&quantity)
-	if wanted < 0 {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return errors.New("dev catalog seed: inspect absent stock failed")
-		}
-		return errors.New("dev catalog seed: expected product without stock")
-	}
-	expected := fmt.Sprintf("%d.000", wanted)
+	// Le seed fournit uniquement le stock initial. Une quantité déjà présente a
+	// pu évoluer par des mouvements métier et ne doit jamais être réinitialisée.
 	if err == nil {
-		if quantity != expected {
-			return errors.New("dev catalog seed: existing stock is incompatible")
-		}
 		return nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("dev catalog seed: inspect stock failed")
+	}
+	if wanted < 0 {
+		return nil
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO stocks(product_id,quantity) VALUES($1,$2)`, productID, wanted)
 	return wrapSeedError("create stock", err)
@@ -261,23 +253,16 @@ func ensurePromotion(ctx context.Context, tx pgx.Tx, productID int64, wanted *in
 	var price int32
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT promotional_price_cents,active FROM product_promotions WHERE product_id=$1 FOR UPDATE`, productID).Scan(&price, &active)
-	if wanted == nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return errors.New("dev catalog seed: inspect absent promotion failed")
-		}
-		return errors.New("dev catalog seed: unexpected existing promotion")
-	}
+	// Comme le stock, une promotion existante appartient ensuite au métier : le
+	// seed ne réactive ni ne réécrit son prix lors d'une relance.
 	if err == nil {
-		if price != *wanted || !active {
-			return errors.New("dev catalog seed: existing promotion is incompatible")
-		}
 		return nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("dev catalog seed: inspect promotion failed")
+	}
+	if wanted == nil {
+		return nil
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO product_promotions(product_id,promotional_price_cents,active) VALUES($1,$2,TRUE)`, productID, *wanted)
 	return wrapSeedError("create promotion", err)

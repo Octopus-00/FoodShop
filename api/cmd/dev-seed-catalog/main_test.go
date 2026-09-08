@@ -22,6 +22,7 @@ func TestValidateOptIn(t *testing.T) {
 
 func TestDevelopmentCatalogHasIsolatedReferences(t *testing.T) {
 	seen := make(map[string]bool)
+	stockCount, promotionCount := 0, 0
 	if len(developmentProducts) < 12 || len(developmentProducts) > 20 {
 		t.Fatalf("products=%d", len(developmentProducts))
 	}
@@ -30,5 +31,14 @@ func TestDevelopmentCatalogHasIsolatedReferences(t *testing.T) {
 			t.Fatalf("invalid product spec: %+v", product)
 		}
 		seen[product.reference] = true
+		if product.stock >= 0 {
+			stockCount++
+		}
+		if product.promotionalPrice != nil {
+			promotionCount++
+		}
+	}
+	if stockCount != 11 || promotionCount != 3 {
+		t.Fatalf("stocks=%d promotions=%d", stockCount, promotionCount)
 	}
 }

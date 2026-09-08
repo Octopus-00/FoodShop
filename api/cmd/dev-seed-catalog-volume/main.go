@@ -301,24 +301,16 @@ func volumeMetadata(unit, reference string) (unitQuantity, contentValue, content
 func ensureVolumeStock(ctx context.Context, tx pgx.Tx, productID int64, wanted int32) error {
 	var quantity string
 	err := tx.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1 FOR UPDATE`, productID).Scan(&quantity)
-	if wanted < 0 {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return errors.New("dev catalog volume seed: inspect absent stock failed")
-		}
-		return errors.New("dev catalog volume seed: expected product without stock")
-	}
-	expected := fmt.Sprintf("%d.000", wanted)
+	// Le stock du catalogue volumineux est une valeur d'initialisation. Les
+	// relances préservent les quantités modifiées par les scénarios locaux.
 	if err == nil {
-		if quantity != expected {
-			return errors.New("dev catalog volume seed: existing stock is incompatible")
-		}
 		return nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("dev catalog volume seed: inspect stock failed")
+	}
+	if wanted < 0 {
+		return nil
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO stocks(product_id,quantity) VALUES($1,$2)`, productID, wanted)
 	return wrapVolumeError("create stock", err)
@@ -328,23 +320,16 @@ func ensureVolumePromotion(ctx context.Context, tx pgx.Tx, productID int64, want
 	var price int32
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT promotional_price_cents,active FROM product_promotions WHERE product_id=$1 FOR UPDATE`, productID).Scan(&price, &active)
-	if wanted == nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return errors.New("dev catalog volume seed: inspect absent promotion failed")
-		}
-		return errors.New("dev catalog volume seed: unexpected existing promotion")
-	}
+	// Les promotions déjà présentes restent administrables : le seed volumique
+	// les initialise une fois sans imposer ensuite leur prix ou leur état.
 	if err == nil {
-		if price != *wanted || !active {
-			return errors.New("dev catalog volume seed: existing promotion is incompatible")
-		}
 		return nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("dev catalog volume seed: inspect promotion failed")
+	}
+	if wanted == nil {
+		return nil
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO product_promotions(product_id,promotional_price_cents,active) VALUES($1,$2,TRUE)`, productID, *wanted)
 	return wrapVolumeError("create promotion", err)

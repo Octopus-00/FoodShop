@@ -14,6 +14,10 @@
       <h1 id="confirmation-title">Confirmation indisponible</h1>
       <p>Cette page ne correspond pas à une commande confirmée dans cette navigation.</p>
     }
-    <a mat-flat-button routerLink="/shop">Retour au catalogue</a>
+    <div class="actions">
+      @if (orderId; as id) { <a mat-flat-button [routerLink]="['/shop/orders', id]">Voir ma commande</a> }
+      <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
+      <a mat-stroked-button routerLink="/shop">Retour au catalogue</a>
+    </div>
   </section>
 </main>

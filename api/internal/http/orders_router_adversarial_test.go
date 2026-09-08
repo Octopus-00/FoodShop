@@ -101,7 +101,7 @@ func TestRouterCheckoutOptionsAndPathCleaning(t *testing.T) {
 		allow              string
 		location           string
 	}{
-		{name: "options", method: http.MethodOptions, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "POST"},
+		{name: "options", method: http.MethodOptions, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "GET, HEAD, POST"},
 		{name: "trailing_slash", method: http.MethodPost, path: "/orders/checkout/", status: http.StatusNotFound},
 		{name: "double_slash", method: http.MethodPost, path: "/orders//checkout", status: http.StatusMovedPermanently, location: "/orders/checkout"},
 	}

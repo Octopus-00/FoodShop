@@ -10,6 +10,7 @@ describe('OrderSuccessPage', () => {
     window.history.replaceState(
       {
         confirmedOrderNumber: 'FS-20260907-ABC',
+        confirmedOrderId: '9223372036854775807',
         totalTtcCents: '9223372036854775807',
       },
       '',
@@ -34,7 +35,10 @@ describe('OrderSuccessPage', () => {
     expect(fixture.nativeElement.textContent).toContain('FS-20260907-ABC');
     expect(fixture.nativeElement.textContent).toContain("CHF 92'233'720'368'547'758.07");
     expect(fixture.nativeElement.textContent).not.toContain('validée');
-    expect(fixture.nativeElement.querySelector('a').getAttribute('href')).toBe('/shop');
+    const links = [...fixture.nativeElement.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+    expect(links).toContain('/shop/orders/9223372036854775807');
+    expect(links).toContain('/shop/orders');
+    expect(links).toContain('/shop');
   });
 
   it('never presents an arbitrary direct URL as a successful order', async () => {

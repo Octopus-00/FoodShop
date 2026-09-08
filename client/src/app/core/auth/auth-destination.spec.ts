@@ -17,7 +17,7 @@ describe('destinationForIdentity', () => {
     expect(destinationForIdentity(identity('USER', 'COMPANY'))).toBe('/shop');
   });
 
-  it('should keep an EMPLOYEE on the neutral fallback', () => {
-    expect(destinationForIdentity(identity('EMPLOYEE', 'COMPANY'))).toBe('/');
+  it('should send an EMPLOYEE to their historical orders', () => {
+    expect(destinationForIdentity(identity('EMPLOYEE', 'COMPANY'))).toBe('/shop/orders');
   });
 });

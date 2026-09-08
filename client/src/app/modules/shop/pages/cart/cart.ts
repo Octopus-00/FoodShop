@@ -78,6 +78,7 @@ export class CartPage implements OnInit {
           void this.router.navigate(['/shop/order-success', result.orderNumber], {
             state: {
               confirmedOrderNumber: result.orderNumber,
+              confirmedOrderId: result.orderId,
               totalTtcCents: result.totalTtcCents,
             },
           });

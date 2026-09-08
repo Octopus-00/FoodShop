@@ -12,5 +12,9 @@ export function destinationForIdentity(identity: AuthIdentity): string {
     return '/shop';
   }
 
+  if (identity.role === 'EMPLOYEE') {
+    return '/shop/orders';
+  }
+
   return '/';
 }

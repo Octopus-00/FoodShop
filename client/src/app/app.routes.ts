@@ -3,6 +3,7 @@ import { Routes } from '@angular/router';
 import { adminGuard } from './core/guards/admin.guard';
 import { guestGuard } from './core/guards/guest.guard';
 import { shopGuard } from './core/guards/shop.guard';
+import { customerOrdersGuard } from './core/guards/customer-orders.guard';
 
 export const routes: Routes = [
   {
@@ -16,6 +17,12 @@ export const routes: Routes = [
     canActivate: [guestGuard],
     loadChildren: () =>
       import('./modules/auth/auth.routes').then(({ AUTH_ROUTES }) => AUTH_ROUTES),
+  },
+  {
+    path: 'shop/orders',
+    canActivate: [customerOrdersGuard],
+    loadChildren: () =>
+      import('./modules/shop/orders/client-orders.routes').then(({ CLIENT_ORDER_ROUTES }) => CLIENT_ORDER_ROUTES),
   },
   {
     path: 'shop',

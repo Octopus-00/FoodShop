@@ -36,6 +36,9 @@ describe('application routes', () => {
 
     result = await navigate('/shop/cart', (session) => session.setAnonymous());
     expect(result.router.url).toBe('/login');
+
+    result = await navigate('/shop/orders', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/login');
   });
 
   it('should allow ADMIN administration and redirect shop or login to admin', async () => {
@@ -63,6 +66,10 @@ describe('application routes', () => {
       expect(result.router.url).toBe('/shop/cart');
       expect(result.fixture.nativeElement.querySelector('app-cart')).toBeTruthy();
 
+      result = await navigate('/shop/orders', authenticated('USER', customerType));
+      expect(result.router.url).toBe('/shop/orders');
+      expect(result.fixture.nativeElement.querySelector('app-client-order-list')).toBeTruthy();
+
       result = await navigate('/admin', authenticated('USER', customerType));
       expect(result.router.url).toBe('/shop');
 
@@ -71,12 +78,14 @@ describe('application routes', () => {
     });
   }
 
-  it('should redirect an EMPLOYEE away from shop, admin, and login', async () => {
+  it('should isolate an EMPLOYEE to client orders', async () => {
     for (const url of ['/shop', '/shop/cart', '/admin', '/login']) {
       const result = await navigate(url, authenticated('EMPLOYEE', 'COMPANY'));
-      expect(result.router.url).toBe('/');
-      expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
+      expect(result.router.url).toBe('/shop/orders');
+      expect(result.fixture.nativeElement.querySelector('app-client-order-list')).toBeTruthy();
     }
+    const result = await navigate('/shop/orders', authenticated('EMPLOYEE', 'COMPANY'));
+    expect(result.router.url).toBe('/shop/orders');
   });
 
   it('should redirect an unknown session away from shop, admin, and login', async () => {

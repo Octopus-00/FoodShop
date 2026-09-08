@@ -1,0 +1,39 @@
+<main class="orders-shell" aria-labelledby="orders-title">
+  <header class="orders-toolbar">
+    <div><p class="brand">FoodShop</p><h1 id="orders-title">Mes commandes</h1></div>
+    <nav aria-label="Navigation client">
+      @if (canShop()) { <a mat-stroked-button routerLink="/shop">Catalogue</a><a mat-stroked-button routerLink="/shop/cart">Panier</a> }
+      <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">{{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}</button>
+    </nav>
+    @if (logoutError()) { <p class="error" role="alert">Impossible de vous déconnecter. Réessayez.</p> }
+  </header>
+
+  @if (loading()) {
+    <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de vos commandes…</section>
+  } @else if (error()) {
+    <section class="state error" role="alert"><p>Impossible de charger vos commandes.</p><button mat-stroked-button type="button" (click)="retry()">Réessayer</button></section>
+  } @else if (result(); as current) {
+    @if (current.items.length === 0) {
+      <section class="state"><p>Vous n'avez aucune commande pour le moment.</p>@if (canShop()) { <a mat-flat-button routerLink="/shop">Retour au catalogue</a> }</section>
+    } @else {
+      <section class="order-list" aria-label="Liste de vos commandes">
+        @for (order of current.items; track order.id) {
+          <article class="order-card">
+            <div><span>Commande</span><strong>{{ order.orderNumber }}</strong></div>
+            <div><span>Date</span><strong>{{ order.createdAt | date:'dd.MM.yyyy HH:mm' }}</strong></div>
+            <div><span>Livraison prévue</span><strong>{{ order.plannedDeliveryDate | date:'dd.MM.yyyy':'UTC' }}</strong></div>
+            <div><span>Statut</span><strong>{{ statusLabel(order.status) }}</strong></div>
+            <div><span>Paiement</span><strong>{{ paymentLabel(order.paymentMode, order.paymentStatus, order.status) }}</strong></div>
+            <div><span>Total TTC</span><strong>{{ money(order.totalTtcCents) }}</strong></div>
+            <a mat-flat-button [routerLink]="['/shop/orders', order.id]" [attr.aria-label]="'Voir la commande ' + order.orderNumber">Voir</a>
+          </article>
+        }
+      </section>
+      <nav class="pagination" aria-label="Pagination des commandes">
+        <button mat-stroked-button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Précédente</button>
+        <span>Page {{ page() }}</span>
+        <button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">Suivante</button>
+      </nav>
+    }
+  }
+</main>

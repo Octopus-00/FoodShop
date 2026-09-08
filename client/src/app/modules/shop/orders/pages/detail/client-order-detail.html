@@ -1,0 +1,16 @@
+<main class="detail-shell" aria-labelledby="order-title">
+  <nav aria-label="Navigation commande"><a mat-stroked-button routerLink="/shop/orders">Retour à mes commandes</a></nav>
+  @if (loading()) { <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de la commande…</section> }
+  @else if (notFound()) { <section class="state" role="alert"><h1 id="order-title">Commande introuvable</h1><a mat-flat-button routerLink="/shop/orders">Mes commandes</a></section> }
+  @else if (error()) { <section class="state" role="alert"><h1 id="order-title">Impossible de charger la commande</h1><button mat-stroked-button type="button" (click)="refresh()">Réessayer</button></section> }
+  @else if (order(); as current) {
+    <header><p class="brand">FoodShop</p><h1 id="order-title">Commande {{ current.orderNumber }}</h1><button mat-stroked-button type="button" (click)="refresh()">Actualiser</button></header>
+    <section class="summary" aria-label="Résumé de la commande">
+      <div><span>Date</span><strong>{{current.createdAt|date:'dd.MM.yyyy HH:mm'}}</strong></div><div><span>Statut</span><strong>{{statusLabel(current.status)}}</strong></div><div><span>Paiement</span><strong>{{paymentLabel(current.paymentMode,current.paymentStatus,current.status)}}</strong></div><div><span>Livraison prévue</span><strong>{{current.plannedDeliveryDate|date:'dd.MM.yyyy':'UTC'}}</strong></div>
+    </section>
+    <section><h2>Adresse de livraison</h2><address>{{current.deliveryAddress.address}}<br>{{current.deliveryAddress.postalCode}} {{current.deliveryAddress.locality}}<br>{{current.deliveryAddress.country}}</address></section>
+    <section><h2>Articles</h2><div class="items">@for(item of current.items;track $index){<article><h3>{{item.productName}}</h3><p>{{item.productReference}}</p>@if(item.productDetail){<p>{{item.productDetail}}</p>}@if(item.productOrigin){<p>Origine : {{item.productOrigin}}</p>}<dl><div><dt>Quantité</dt><dd>{{quantity(item.quantity)}} {{item.productUnit}}</dd></div><div><dt>Prix unitaire HT</dt><dd>{{money(item.unitPriceCents.toString())}}</dd></div><div><dt>TVA</dt><dd>{{quantity(item.vatRate)}} %</dd></div><div><dt>Total HT</dt><dd>{{money(item.lineTotalCents)}}</dd></div></dl></article>}</div></section>
+    <section><h2>Totaux</h2><dl class="totals"><div><dt>Total HT</dt><dd>{{money(current.totals.totalHtCents)}}</dd></div><div><dt>TVA</dt><dd>{{money(current.totals.totalVatCents)}}</dd></div><div><dt>Total TTC</dt><dd><strong>{{money(current.totals.totalTtcCents)}}</strong></dd></div></dl></section>
+    <section><h2>Suivi</h2><ol class="timeline">@for(event of current.timeline;track $index){<li><strong>{{eventLabel(event.eventType)}}</strong><time [attr.datetime]="event.createdAt.toISOString()">{{event.createdAt|date:'dd.MM.yyyy HH:mm'}}</time></li>}</ol></section>
+  }
+</main>

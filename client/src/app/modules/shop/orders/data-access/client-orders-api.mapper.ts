@@ -1,0 +1,154 @@
+import {
+  ClientOrderDetail,
+  ClientOrderItem,
+  ClientOrderPage,
+  ClientOrderStatus,
+  ClientOrderSummary,
+  ClientPaymentMode,
+  ClientPaymentStatus,
+  PublicOrderEvent,
+  PublicOrderEventType,
+} from '../models/client-orders.models';
+
+const POSITIVE_ID = /^[1-9][0-9]*$/;
+const CENTS = /^(0|[1-9][0-9]*)$/;
+const DECIMAL = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const STATUSES: readonly ClientOrderStatus[] = ['PENDING', 'VALIDATED', 'PREPARATION', 'DELIVERY', 'DELIVERED', 'CANCELLED'];
+const PAYMENT_MODES: readonly ClientPaymentMode[] = ['INVOICE', 'DELIVERY'];
+const PAYMENT_STATUSES: readonly ClientPaymentStatus[] = ['PENDING', 'PAID', 'OVERDUE'];
+const EVENT_TYPES: readonly PublicOrderEventType[] = ['CREATED', 'VALIDATED', 'PREPARATION_STARTED', 'DELIVERY_STARTED', 'DELIVERED', 'CANCELLED'];
+const PRODUCT_UNITS = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'] as const;
+
+export function mapClientOrderPage(value: unknown): ClientOrderPage {
+  const dto = record(value, 'orders page');
+  if (!Array.isArray(dto['items'])) throw new TypeError('orders page items are invalid');
+  return {
+    items: dto['items'].map(mapClientOrderSummary),
+    page: safePositiveNumber(dto['page'], 'page'),
+    limit: safePositiveNumber(dto['limit'], 'limit'),
+    total: decimal(dto['total'], CENTS, 'total'),
+  };
+}
+
+export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
+  const dto = record(value, 'order detail');
+  const summary = mapClientOrderSummary(dto);
+  const customer = record(dto['customer'], 'customer');
+  const address = record(dto['delivery_address'], 'delivery address');
+  const totals = record(dto['totals'], 'totals');
+  if (!Array.isArray(dto['items']) || !Array.isArray(dto['timeline'])) {
+    throw new TypeError('order detail collections are invalid');
+  }
+  return {
+    ...summary,
+    customer: {
+      number: nullableString(customer['number'], 'customer.number'),
+      name: nullableString(customer['name'], 'customer.name'),
+      email: nullableString(customer['email'], 'customer.email'),
+      phone: nullableString(customer['phone'], 'customer.phone'),
+    },
+    deliveryAddress: {
+      address: nonEmptyString(address['address'], 'delivery_address.address'),
+      postalCode: nonEmptyString(address['postal_code'], 'delivery_address.postal_code'),
+      locality: nonEmptyString(address['locality'], 'delivery_address.locality'),
+      country: nonEmptyString(address['country'], 'delivery_address.country'),
+    },
+    items: dto['items'].map(mapClientOrderItem),
+    totals: {
+      totalHtExactCents: decimal(totals['total_ht_exact_cents'], DECIMAL, 'totals.total_ht_exact_cents'),
+      totalHtCents: decimal(totals['total_ht_cents'], CENTS, 'totals.total_ht_cents'),
+      totalVatCents: decimal(totals['total_vat_cents'], CENTS, 'totals.total_vat_cents'),
+      totalTtcCents: decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents'),
+    },
+    timeline: dto['timeline'].map(mapPublicOrderEvent),
+  };
+}
+
+function mapClientOrderSummary(value: unknown): ClientOrderSummary {
+  const dto = record(value, 'order summary');
+  return {
+    id: decimal(dto['id'], POSITIVE_ID, 'id'),
+    orderNumber: nonEmptyString(dto['order_number'], 'order_number'),
+    createdAt: timestamp(dto['created_at'], 'created_at'),
+    plannedDeliveryDate: dateOnly(dto['planned_delivery_date'], 'planned_delivery_date'),
+    status: enumValue(dto['status'], STATUSES, 'status'),
+    paymentMode: enumValue(dto['payment_mode'], PAYMENT_MODES, 'payment_mode'),
+    paymentStatus: enumValue(dto['payment_status'], PAYMENT_STATUSES, 'payment_status'),
+    totalTtcCents: decimal(dto['total_ttc_cents'], CENTS, 'total_ttc_cents'),
+  };
+}
+
+function mapClientOrderItem(value: unknown): ClientOrderItem {
+  const dto = record(value, 'order item');
+  const price = dto['unit_price_cents'];
+  if (typeof price !== 'number' || !Number.isSafeInteger(price) || price < 0) {
+    throw new TypeError('unit_price_cents is invalid');
+  }
+  return {
+    productReference: nonEmptyString(dto['product_reference'], 'product_reference'),
+    productName: nonEmptyString(dto['product_name'], 'product_name'),
+    productDetail: nullableString(dto['product_detail'], 'product_detail'),
+    productOrigin: nullableString(dto['product_origin'], 'product_origin'),
+    productUnit: enumValue(dto['product_unit'], PRODUCT_UNITS, 'product_unit'),
+    quantity: decimal(dto['quantity'], DECIMAL, 'quantity'),
+    unitPriceCents: price,
+    vatRate: decimal(dto['vat_rate'], DECIMAL, 'vat_rate'),
+    lineHtExactCents: decimal(dto['line_ht_exact_cents'], DECIMAL, 'line_ht_exact_cents'),
+    lineTotalCents: decimal(dto['line_total_cents'], CENTS, 'line_total_cents'),
+  };
+}
+
+function mapPublicOrderEvent(value: unknown): PublicOrderEvent {
+  const dto = record(value, 'timeline event');
+  return {
+    eventType: enumValue(dto['event_type'], EVENT_TYPES, 'event_type'),
+    createdAt: timestamp(dto['created_at'], 'timeline.created_at'),
+  };
+}
+
+function record(value: unknown, name: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError(`${name} is invalid`);
+  return value as Record<string, unknown>;
+}
+
+function nonEmptyString(value: unknown, name: string): string {
+  if (typeof value !== 'string' || value === '') throw new TypeError(`${name} is invalid`);
+  return value;
+}
+
+function nullableString(value: unknown, name: string): string | null {
+  if (value === null) return null;
+  return nonEmptyString(value, name);
+}
+
+function decimal(value: unknown, pattern: RegExp, name: string): string {
+  const text = nonEmptyString(value, name);
+  if (!pattern.test(text)) throw new TypeError(`${name} is invalid`);
+  return text;
+}
+
+function enumValue<T extends string>(value: unknown, allowed: readonly T[], name: string): T {
+  if (typeof value !== 'string' || !allowed.includes(value as T)) throw new TypeError(`${name} is invalid`);
+  return value as T;
+}
+
+function safePositiveNumber(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new TypeError(`${name} is invalid`);
+  return value;
+}
+
+function timestamp(value: unknown, name: string): Date {
+  const text = nonEmptyString(value, name);
+  if (!TIMESTAMP.test(text)) throw new TypeError(`${name} is invalid`);
+  const parsed = new Date(text);
+  if (isNaN(parsed.getTime())) throw new TypeError(`${name} is invalid`);
+  return parsed;
+}
+
+function dateOnly(value: unknown, name: string): string {
+  const text = nonEmptyString(value, name);
+  if (!DATE_ONLY.test(text) || isNaN(new Date(`${text}T00:00:00Z`).getTime())) throw new TypeError(`${name} is invalid`);
+  return text;
+}

@@ -279,10 +279,10 @@ func TestRouterCheckoutMethodsAndUnknownRoute(t *testing.T) {
 		status int
 		allow  string
 	}{
-		{method: http.MethodGet, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "POST"},
-		{method: http.MethodPut, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "POST"},
-		{method: http.MethodDelete, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "POST"},
-		{method: http.MethodGet, path: "/orders/unknown", status: http.StatusNotFound},
+		{method: http.MethodGet, path: "/orders/checkout", status: http.StatusUnauthorized},
+		{method: http.MethodPut, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "GET, HEAD, POST"},
+		{method: http.MethodDelete, path: "/orders/checkout", status: http.StatusMethodNotAllowed, allow: "GET, HEAD, POST"},
+		{method: http.MethodGet, path: "/orders/unknown", status: http.StatusUnauthorized},
 	} {
 		t.Run(test.method+test.path, func(t *testing.T) {
 			processor := &orderProcessorDouble{}

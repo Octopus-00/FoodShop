@@ -16,6 +16,7 @@ type CheckoutProcessor interface {
 
 type Handler struct {
 	checkout          CheckoutProcessor
+	clientOrders      ClientOrderReader
 	adminOrders       AdminOrderLister
 	adminDetail       AdminOrderDetailFinder
 	adminValidation   AdminOrderValidator

@@ -24,7 +24,7 @@ describe('guestGuard', () => {
     { name: 'ADMIN', identity: identity('ADMIN', 'INDIVIDUAL'), destination: '/admin' },
     { name: 'individual USER', identity: identity('USER', 'INDIVIDUAL'), destination: '/shop' },
     { name: 'company USER', identity: identity('USER', 'COMPANY'), destination: '/shop' },
-    { name: 'EMPLOYEE', identity: identity('EMPLOYEE', 'COMPANY'), destination: '/' },
+    { name: 'EMPLOYEE', identity: identity('EMPLOYEE', 'COMPANY'), destination: '/shop/orders' },
   ]) {
     it(`should redirect an authenticated ${test.name}`, () => {
       session.setAuthenticated(test.identity);

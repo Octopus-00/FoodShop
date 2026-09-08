@@ -133,6 +133,8 @@ func run() error {
 		return fmt.Errorf("initialisation générateur de commandes : %w", err)
 	}
 	checkoutService := orders.NewCheckoutService(orderTransactor, orderNumberGenerator)
+	clientOrderRepository := orders.NewClientOrderRepository(pool)
+	clientOrderService := orders.NewClientOrderService(clientOrderRepository)
 	adminOrderRepository := orders.NewAdminOrderRepository(pool)
 	invoiceIssuer := invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)
 	invoiceReader := invoices.NewReader(pool)
@@ -152,6 +154,7 @@ func run() error {
 	adminOrderDeliveredService := orders.NewAdminOrderDeliveredService(orderTransactor)
 	adminOrderCancellationService := orders.NewAdminOrderCancellationService(orderTransactor)
 	orderHandler := orders.NewAdminHandler(checkoutService, adminOrderRepository, adminOrderValidationService).
+		WithClientOrders(clientOrderService).
 		WithAdminOrderEditor(adminOrderEditService).
 		WithAdminOrderPayment(adminOrderPaymentService).
 		WithAdminOrderPreparation(adminOrderPreparationService).

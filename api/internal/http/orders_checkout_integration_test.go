@@ -296,6 +296,7 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 		orders.NewAdminOrderRepository(pool),
 		orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)),
 	).WithAdminOrderEditor(orders.NewAdminOrderEditService(orderTransactor)).
+		WithClientOrders(orders.NewClientOrderService(orders.NewClientOrderRepository(pool))).
 		WithAdminOrderPayment(orders.NewAdminOrderPaymentService(orderTransactor)).
 		WithAdminOrderPreparation(orders.NewAdminOrderPreparationService(orderTransactor)).
 		WithAdminOrderDelivery(orders.NewAdminOrderDeliveryService(orderTransactor)).
@@ -309,19 +310,94 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _ = pool.Exec(ctx, `DELETE FROM stock_movements WHERE order_item_id IN (SELECT oi.id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.customer_user_id=ANY($1))`, []int64{fixture.individual, fixture.main})
-		_, _ = pool.Exec(ctx, `DELETE FROM invoices WHERE order_id IN (SELECT id FROM orders WHERE customer_user_id=ANY($1))`, []int64{fixture.individual, fixture.main})
-		_, _ = pool.Exec(ctx, `DELETE FROM orders WHERE customer_user_id=ANY($1)`, []int64{fixture.individual, fixture.main})
-		_, _ = pool.Exec(ctx, `DELETE FROM sessions WHERE user_id=ANY($1)`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})
-		_, _ = pool.Exec(ctx, `DELETE FROM products WHERE id=$1`, fixture.product)
-		_, _ = pool.Exec(ctx, `DELETE FROM subcategories WHERE id=$1`, subcategory)
-		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE id=$1`, category)
-		_, _ = pool.Exec(ctx, `DELETE FROM tax_categories WHERE id=$1`, tax)
-		_, _ = pool.Exec(ctx, `DELETE FROM companies WHERE id=$1`, fixture.company)
-		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=ANY($1)`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})
+		cleanup := func(query string, arguments ...any) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, query, arguments...); err != nil {
+				t.Errorf("checkout E2E cleanup: %v", err)
+			}
+		}
+		cleanup(`DELETE FROM stock_movements WHERE order_item_id IN (SELECT oi.id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.idempotency_key LIKE $1)`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
+		cleanup(`DELETE FROM invoices WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE $1)`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
+		cleanup(`DELETE FROM orders WHERE idempotency_key LIKE $1`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
+		cleanup(`DELETE FROM sessions WHERE user_id=ANY($1::bigint[])`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})
+		cleanup(`DELETE FROM company_employee_permissions WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
+		cleanup(`DELETE FROM products WHERE id=$1`, fixture.product)
+		cleanup(`DELETE FROM subcategories WHERE id=$1`, subcategory)
+		cleanup(`DELETE FROM categories WHERE id=$1`, category)
+		cleanup(`DELETE FROM tax_categories WHERE id=$1`, tax)
+		cleanup(`DELETE FROM companies WHERE id=$1`, fixture.company)
+		cleanup(`DELETE FROM users WHERE id=ANY($1::bigint[])`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})
 		pool.Close()
 	})
 	return fixture
+}
+
+func TestClientOrdersHTTPPostgreSQLOwnershipEndToEnd(t *testing.T) {
+	fixture := newCheckoutE2EFixture(t)
+	individual := fixture.post(t, fixture.individual, fixture.key("history-individual"), fixture.body(nil, fixture.product, "1.000"))
+	main := fixture.post(t, fixture.main, fixture.key("history-main"), fixture.body(nil, fixture.product, "1.000"))
+	fixture.exec(t, `UPDATE company_employee_permissions SET active=TRUE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
+	employee := fixture.post(t, fixture.employee, fixture.key("history-employee"), fixture.body(&fixture.company, fixture.product, "1.000"))
+	fixture.exec(t, `UPDATE company_employee_permissions SET active=FALSE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
+
+	individualList := fixture.get(fixture.individual, "/orders?page=1&limit=40")
+	assertClientOrderListContains(t, individualList, individual.Order.ID, true)
+	assertClientOrderListContains(t, individualList, main.Order.ID, false)
+	if response := fixture.get(fixture.individual, "/orders/"+individual.Order.ID); response.Code != 200 {
+		t.Fatalf("own individual=%d %s", response.Code, response.Body.String())
+	}
+	foreign := fixture.get(fixture.individual, "/orders/"+main.Order.ID)
+	absent := fixture.get(fixture.individual, "/orders/9223372036854775807")
+	if foreign.Code != 404 || absent.Code != 404 || foreign.Body.String() != absent.Body.String() {
+		t.Fatalf("404 equivalence foreign=%d %q absent=%d %q", foreign.Code, foreign.Body.String(), absent.Code, absent.Body.String())
+	}
+
+	companyList := fixture.get(fixture.main, "/orders")
+	assertClientOrderListContains(t, companyList, main.Order.ID, true)
+	assertClientOrderListContains(t, companyList, employee.Order.ID, true)
+	if response := fixture.get(fixture.main, "/orders/"+employee.Order.ID); response.Code != 200 {
+		t.Fatalf("company employee order=%d", response.Code)
+	}
+
+	employeeList := fixture.get(fixture.employee, "/orders")
+	assertClientOrderListContains(t, employeeList, employee.Order.ID, true)
+	assertClientOrderListContains(t, employeeList, main.Order.ID, false)
+	if response := fixture.get(fixture.employee, "/orders/"+employee.Order.ID); response.Code != 200 {
+		t.Fatalf("employee history=%d %s", response.Code, response.Body.String())
+	}
+	if response := fixture.get(fixture.employee, "/orders/"+main.Order.ID); response.Code != 404 {
+		t.Fatalf("employee main order=%d", response.Code)
+	}
+	assertCheckoutE2EError(t, fixture.rawPost(fixture.employee, fixture.key("history-denied"), fixture.body(&fixture.company, fixture.product, "1.000"), true, true), 403, "forbidden")
+
+	if response := fixture.get(fixture.admin, "/orders"); response.Code != 403 {
+		t.Fatalf("admin client orders=%d", response.Code)
+	}
+}
+
+func assertClientOrderListContains(t *testing.T, response *httptest.ResponseRecorder, id string, want bool) {
+	t.Helper()
+	if response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("list status=%d body=%s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		Total string `json:"total"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range body.Items {
+		if item.ID == id {
+			found = true
+		}
+	}
+	if found != want {
+		t.Fatalf("id=%s found=%v want=%v body=%s", id, found, want, response.Body.String())
+	}
 }
 
 func (f *checkoutE2EFixture) key(label string) string {
@@ -337,6 +413,13 @@ func (f *checkoutE2EFixture) body(company *int64, product int64, quantity string
 }
 func (f *checkoutE2EFixture) rawPost(user int64, key, body string, cookie, csrf bool) *httptest.ResponseRecorder {
 	return f.rawPostWithType(user, key, body, "application/json", cookie, csrf)
+}
+func (f *checkoutE2EFixture) get(user int64, target string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	req.AddCookie(&http.Cookie{Name: "foodshop_session", Value: f.sessions[user].Token})
+	recorder := httptest.NewRecorder()
+	f.router.ServeHTTP(recorder, req)
+	return recorder
 }
 func (f *checkoutE2EFixture) rawPostWithType(user int64, key, body, contentType string, cookie, csrf bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/orders/checkout", strings.NewReader(body))

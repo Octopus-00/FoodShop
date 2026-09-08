@@ -1,0 +1,33 @@
+import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+
+import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
+import { clientMoney, clientOrderStatusLabel, clientPaymentLabel, clientQuantity, publicOrderEventLabel } from '../../models/client-order-formatters';
+import { ClientOrderDetail } from '../../models/client-orders.models';
+
+@Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
+export class ClientOrderDetailPage {
+  private readonly api=inject(ClientOrdersApiService);
+  private readonly id=inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
+  readonly order=signal<ClientOrderDetail|null>(null);
+  readonly loading=signal(true);
+  readonly notFound=signal(false);
+  readonly error=signal(false);
+  readonly statusLabel=clientOrderStatusLabel;
+  readonly paymentLabel=clientPaymentLabel;
+  readonly money=clientMoney;
+  readonly quantity=clientQuantity;
+  readonly eventLabel=publicOrderEventLabel;
+  readonly title=computed(()=>this.order()?.orderNumber ?? 'Commande');
+
+  constructor(){this.load();}
+  refresh():void{if(!this.loading())this.load();}
+  private load():void{
+    this.loading.set(true);this.notFound.set(false);this.error.set(false);
+    this.api.getOrder(this.id).subscribe({next:order=>{this.order.set(order);this.loading.set(false);},error:(failure:HttpErrorResponse)=>{this.loading.set(false);if(failure.status===404)this.notFound.set(true);else this.error.set(true);}});
+  }
+}

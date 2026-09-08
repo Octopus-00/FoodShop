@@ -27,9 +27,9 @@ describe('shopGuard', () => {
     expect(destination(evaluate())).toBe('/admin');
   });
 
-  it('should redirect an EMPLOYEE to home', () => {
+  it('should redirect an EMPLOYEE to its orders', () => {
     session.setAuthenticated(identity('EMPLOYEE', 'COMPANY'));
-    expect(destination(evaluate())).toBe('/');
+    expect(destination(evaluate())).toBe('/shop/orders');
   });
 
   it('should redirect an anonymous visitor to login', () => {

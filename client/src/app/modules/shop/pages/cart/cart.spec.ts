@@ -172,6 +172,7 @@ describe('CartPage', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/shop/order-success', 'FS-20260907-ABC'], {
       state: {
         confirmedOrderNumber: 'FS-20260907-ABC',
+        confirmedOrderId: '9007199254740993',
         totalTtcCents: '4860',
       },
     });

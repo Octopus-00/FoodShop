@@ -1,0 +1,68 @@
+import { mapClientOrderDetail, mapClientOrderPage } from './client-orders-api.mapper';
+
+describe('client orders mapper', () => {
+  for (const total of ['0', '357', '9007199254740993', '9223372036854775807']) {
+    it(`preserves total ${total} as an exact string`, () => {
+      expect(mapClientOrderPage({ items: [], page: 1, limit: 40, total }).total).toBe(total);
+    });
+  }
+
+  it('preserves BIGINT, money, quantity and dates exactly', () => {
+    const page = mapClientOrderPage({ items: [summary()], page: 1, limit: 40, total: '9007199254740993' });
+    expect(page.total).toBe('9007199254740993');
+    expect(page.items[0].id).toBe('9223372036854775807');
+    expect(page.items[0].totalTtcCents).toBe('6551');
+
+    const detail = mapClientOrderDetail(detailDto());
+    expect(detail.items.map((item) => item.quantity)).toEqual(['2.000', '2.500', '0.125']);
+    expect(detail.items[0].lineTotalCents).toBe('1');
+    expect(detail.timeline.map((event) => event.eventType)).toEqual(['CREATED', 'DELIVERED']);
+  });
+
+  for (const status of ['PENDING', 'VALIDATED', 'PREPARATION', 'DELIVERY', 'DELIVERED', 'CANCELLED']) {
+    it(`accepts status ${status}`, () => expect(mapClientOrderPage({ items: [{ ...summary(), status }], page: 1, limit: 40, total: '1' }).items[0].status).toBe(status));
+  }
+
+  for (const paymentMode of ['INVOICE', 'DELIVERY']) {
+    for (const paymentStatus of ['PENDING', 'PAID', 'OVERDUE']) {
+      it(`accepts payment ${paymentMode}/${paymentStatus}`, () => {
+        const result = mapClientOrderPage({
+          items: [{ ...summary(), payment_mode: paymentMode, payment_status: paymentStatus }],
+          page: 1,
+          limit: 40,
+          total: '1',
+        });
+        expect(result.items[0].paymentMode).toBe(paymentMode);
+        expect(result.items[0].paymentStatus).toBe(paymentStatus);
+      });
+    }
+  }
+
+  it('accepts every public timeline event', () => {
+    const events = ['CREATED', 'VALIDATED', 'PREPARATION_STARTED', 'DELIVERY_STARTED', 'DELIVERED', 'CANCELLED'];
+    const value = detailDto();
+    const result = mapClientOrderDetail({
+      ...value,
+      timeline: events.map((event_type) => ({ event_type, created_at: '2026-09-08T10:00:00Z' })),
+    });
+    expect(result.timeline.map((event) => event.eventType)).toEqual([
+      'CREATED', 'VALIDATED', 'PREPARATION_STARTED', 'DELIVERY_STARTED', 'DELIVERED', 'CANCELLED',
+    ]);
+  });
+
+  it('rejects unknown status, payment and internal timeline events', () => {
+    expect(() => mapClientOrderPage({ items: [{ ...summary(), status: 'UNKNOWN' }], page: 1, limit: 40, total: '1' })).toThrowError(TypeError);
+    expect(() => mapClientOrderPage({ items: [{ ...summary(), payment_mode: 'CARD' }], page: 1, limit: 40, total: '1' })).toThrowError(TypeError);
+    const value = detailDto();
+    expect(() => mapClientOrderDetail({ ...value, timeline: [{ event_type: 'ITEM_ADDED', created_at: '2026-09-08T10:00:00Z' }] })).toThrowError(TypeError);
+  });
+});
+
+function summary() {
+  return { id: '9223372036854775807', order_number: 'FS-20260908-ABC123', created_at: '2026-09-08T10:00:00Z', planned_delivery_date: '2026-09-10', status: 'DELIVERED', payment_mode: 'DELIVERY', payment_status: 'PAID', total_ttc_cents: '6551' };
+}
+
+function detailDto() {
+  const item = (quantity: string, total: string) => ({ product_reference: 'REF', product_name: 'Produit snapshot', product_detail: null, product_origin: null, product_unit: 'KG', quantity, unit_price_cents: 1, vat_rate: '8.10', line_ht_exact_cents: '1.000', line_total_cents: total });
+  return { ...summary(), customer: { number: null, name: 'Client', email: null, phone: null }, delivery_address: { address: 'Rue 1', postal_code: '1000', locality: 'Lausanne', country: 'CH' }, items: [item('2.000', '1'), item('2.500', '450'), item('0.125', '6551')], totals: { total_ht_exact_cents: '6060.000', total_ht_cents: '6060', total_vat_cents: '491', total_ttc_cents: '6551' }, timeline: [{ event_type: 'CREATED', created_at: '2026-09-08T10:00:00Z' }, { event_type: 'DELIVERED', created_at: '2026-09-09T10:00:00Z' }] };
+}

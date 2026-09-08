@@ -17,9 +17,16 @@ export class OrderSuccessPage {
   readonly orderNumber = this.route.snapshot.paramMap.get('orderNumber') ?? '';
   private readonly navigationState = this.document.defaultView?.history.state;
   readonly confirmed = confirmedOrderFromHistory(this.navigationState) === this.orderNumber;
+  readonly orderId = this.confirmed ? confirmedOrderIDFromHistory(this.navigationState) : null;
   readonly definitiveTotal = this.confirmed
     ? definitiveTotalFromHistory(this.navigationState)
     : null;
+}
+
+function confirmedOrderIDFromHistory(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const id = (value as Record<string, unknown>)['confirmedOrderId'];
+  return typeof id === 'string' && /^[1-9][0-9]*$/.test(id) ? id : null;
 }
 
 function confirmedOrderFromHistory(value: unknown): string | null {

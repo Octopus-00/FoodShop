@@ -73,6 +73,10 @@ func NewRouter(
 	// EMPLOYEE et ADMIN atteignent tous le Service, seul responsable du métier.
 	mux.Handle("POST /orders/checkout",
 		requireMutationAuthentication(http.HandlerFunc(orderHandler.Checkout)))
+	mux.Handle("GET /orders",
+		requireAuthentication(http.HandlerFunc(orderHandler.ListMyOrders)))
+	mux.Handle("GET /orders/{id}",
+		requireAuthentication(http.HandlerFunc(orderHandler.GetMyOrder)))
 
 	// La liste des commandes est une projection en lecture seule. Le middleware
 	// authentifie d'abord la session, puis RequireAdmin refuse tout autre rôle.

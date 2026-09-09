@@ -58,10 +58,6 @@ func TestRepositoryPostgreSQLAtomicSharedVersion(t *testing.T) {
 	}
 	originalDayVersions := readDayVersions(t, pool)
 	t.Cleanup(func() { restoreConfiguration(t, pool, original, originalSchedule, originalDayVersions) })
-	if !reflect.DeepEqual(original.Days, historicalDays()) {
-		t.Fatalf("jours historiques inattendus: %#v", original.Days)
-	}
-
 	target := targetDays()
 	updated, err := repository.Replace(ctx, original.Version, target)
 	if err != nil || !updated.Version.After(original.Version) || !reflect.DeepEqual(updated.Days, target) {

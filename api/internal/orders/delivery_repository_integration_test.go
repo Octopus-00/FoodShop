@@ -64,9 +64,10 @@ func TestDeliveryConfigurationPostgreSQL(t *testing.T) {
 		}
 
 		closedTuesday := monday.AddDate(0, 0, 1)
-		if _, err := store.db.Exec(ctx, `INSERT INTO store_exceptions (exception_date, closed, reason)
-VALUES ($1, TRUE, '47E-4 fixture')
-ON CONFLICT (exception_date) DO UPDATE SET closed=TRUE, reason=EXCLUDED.reason;`, closedTuesday.Format("2006-01-02")); err != nil {
+		openWednesday := monday.AddDate(0, 0, 2)
+		if _, err := store.db.Exec(ctx, `INSERT INTO delivery_date_exceptions (exception_date, available, reason)
+VALUES ($1, FALSE, '49B5-B4-B2 closed fixture'),
+       ($2, TRUE, '49B5-B4-B2 open fixture');`, closedTuesday.Format("2006-01-02"), openWednesday.Format("2006-01-02")); err != nil {
 			return err
 		}
 		configuration, err = store.LoadDeliveryConfiguration(ctx, monday)
@@ -74,8 +75,21 @@ ON CONFLICT (exception_date) DO UPDATE SET closed=TRUE, reason=EXCLUDED.reason;`
 			return err
 		}
 		got, err := CalculateCompanyDeliveryDate(monday, configuration)
-		if err != nil || !sameDeliveryDate(got, monday.AddDate(0, 0, 3)) {
+		if err != nil || !sameDeliveryDate(got, openWednesday) {
 			t.Fatalf("exception PostgreSQL: date=%s err=%v", got, err)
+		}
+
+		if _, err := store.db.Exec(ctx, `INSERT INTO store_exceptions (exception_date, closed, reason)
+VALUES ($1, TRUE, '49B5-B4-B2 ignored legacy fixture');`, monday.AddDate(0, 0, 3).Format("2006-01-02")); err != nil {
+			return err
+		}
+		configuration, err = store.LoadDeliveryConfiguration(ctx, monday.AddDate(0, 0, 2))
+		if err != nil {
+			return err
+		}
+		got, err = CalculateCompanyDeliveryDate(monday.AddDate(0, 0, 2), configuration)
+		if err != nil || !sameDeliveryDate(got, monday.AddDate(0, 0, 3)) {
+			t.Fatalf("legacy store_exceptions a influencé le calcul: date=%s err=%v", got, err)
 		}
 		return rollbackFixture
 	})
@@ -83,8 +97,9 @@ ON CONFLICT (exception_date) DO UPDATE SET closed=TRUE, reason=EXCLUDED.reason;`
 		t.Fatalf("rollback transactionnel non confirmé: %v", err)
 	}
 	var retained int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM store_exceptions
-WHERE exception_date=$1 AND reason='47E-4 fixture';`, monday.AddDate(0, 0, 1).Format("2006-01-02")).Scan(&retained); err != nil || retained != 0 {
+	if err := pool.QueryRow(ctx, `SELECT
+    (SELECT COUNT(*) FROM delivery_date_exceptions WHERE reason LIKE '49B5-B4-B2%') +
+    (SELECT COUNT(*) FROM store_exceptions WHERE reason LIKE '49B5-B4-B2%');`).Scan(&retained); err != nil || retained != 0 {
 		t.Fatalf("fixture d'exception conservée: count=%d err=%v", retained, err)
 	}
 }

@@ -54,19 +54,67 @@ func TestCalculateCompanyDeliveryDateCutoffAndStrictFuture(t *testing.T) {
 	}
 }
 
-func TestCalculateCompanyDeliveryDateSkipsClosedDates(t *testing.T) {
+func TestCalculateCompanyDeliveryDateAppliesExceptionPrecedence(t *testing.T) {
 	configuration := deliveryTestConfiguration(t)
 	location := mustDeliveryLocation(t, configuration.Timezone)
-	configuration.ClosedDates = []time.Time{time.Date(2026, 9, 8, 0, 0, 0, 0, location)}
-	got, err := CalculateCompanyDeliveryDate(time.Date(2026, 9, 7, 9, 0, 0, 0, location), configuration)
-	if err != nil || got.Format("2006-01-02") != "2026-09-10" {
-		t.Fatalf("exception simple: date=%s err=%v", got, err)
+	configuration.DeliveryDateExceptions = []DeliveryDateException{
+		{Date: time.Date(2026, 9, 8, 0, 0, 0, 0, location), Available: false},
+		{Date: time.Date(2026, 9, 9, 0, 0, 0, 0, location), Available: true},
+		{Date: time.Date(2026, 9, 10, 0, 0, 0, 0, location), Available: false},
 	}
+	got, err := CalculateCompanyDeliveryDate(time.Date(2026, 9, 7, 9, 0, 0, 0, location), configuration)
+	if err != nil || got.Format("2006-01-02") != "2026-09-09" {
+		t.Fatalf("priorité des exceptions: date=%s err=%v", got, err)
+	}
+}
 
-	configuration.ClosedDates = append(configuration.ClosedDates, time.Date(2026, 9, 10, 0, 0, 0, 0, location))
-	got, err = CalculateCompanyDeliveryDate(time.Date(2026, 9, 7, 9, 0, 0, 0, location), configuration)
-	if err != nil || got.Format("2006-01-02") != "2026-09-15" {
-		t.Fatalf("exceptions successives: date=%s err=%v", got, err)
+func TestCalculateCompanyDeliveryDateUsesWeekdaysWithoutExceptions(t *testing.T) {
+	configuration := deliveryTestConfiguration(t)
+	location := mustDeliveryLocation(t, configuration.Timezone)
+	for _, test := range []struct {
+		name       string
+		exceptions []DeliveryDateException
+		want       string
+	}{
+		{"active weekday", nil, "2026-09-08"},
+		{"inactive weekday", []DeliveryDateException{{Date: time.Date(2026, 9, 8, 0, 0, 0, 0, location), Available: false}}, "2026-09-10"},
+		{"successive unavailable dates", []DeliveryDateException{
+			{Date: time.Date(2026, 9, 8, 0, 0, 0, 0, location), Available: false},
+			{Date: time.Date(2026, 9, 10, 0, 0, 0, 0, location), Available: false},
+		}, "2026-09-15"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			configuration.DeliveryDateExceptions = test.exceptions
+			got, err := CalculateCompanyDeliveryDate(time.Date(2026, 9, 7, 9, 0, 0, 0, location), configuration)
+			if err != nil || got.Format("2006-01-02") != test.want {
+				t.Fatalf("date=%s err=%v, attendue=%s", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestCalculateCompanyDeliveryDatePreservesCutoffSearchStart(t *testing.T) {
+	configuration := deliveryTestConfiguration(t)
+	location := mustDeliveryLocation(t, configuration.Timezone)
+	configuration.DeliveryDateExceptions = []DeliveryDateException{
+		{Date: time.Date(2026, 9, 8, 0, 0, 0, 0, location), Available: true},
+		{Date: time.Date(2026, 9, 9, 0, 0, 0, 0, location), Available: true},
+	}
+	got, err := CalculateCompanyDeliveryDate(time.Date(2026, 9, 7, 10, 0, 0, 0, location), configuration)
+	if err != nil || got.Format("2006-01-02") != "2026-09-09" {
+		t.Fatalf("cut-off: date=%s err=%v", got, err)
+	}
+}
+
+func TestCalculateCompanyDeliveryDateKeepsCivilExceptionDatesAcrossDST(t *testing.T) {
+	configuration := deliveryTestConfiguration(t)
+	location := mustDeliveryLocation(t, configuration.Timezone)
+	configuration.DeliveryDateExceptions = []DeliveryDateException{
+		{Date: time.Date(2026, 3, 29, 0, 0, 0, 0, location), Available: true},
+	}
+	got, err := CalculateCompanyDeliveryDate(time.Date(2026, 3, 28, 9, 0, 0, 0, location), configuration)
+	if err != nil || got.Format("2006-01-02") != "2026-03-29" {
+		t.Fatalf("DST: date=%s err=%v", got, err)
 	}
 }
 
@@ -83,6 +131,11 @@ func TestCalculateCompanyDeliveryDateRejectsInvalidConfiguration(t *testing.T) {
 		}},
 		{"cutoff_after_day", func(configuration *DeliveryConfiguration) {
 			configuration.CompanyOrderCutoff.microsecondsSinceMidnight = 24 * 60 * 60 * microsecondsPerSecond
+		}},
+		{"duplicate_exception", func(configuration *DeliveryConfiguration) {
+			location := mustDeliveryLocation(t, configuration.Timezone)
+			date := time.Date(2026, 9, 8, 0, 0, 0, 0, location)
+			configuration.DeliveryDateExceptions = []DeliveryDateException{{Date: date}, {Date: date, Available: true}}
 		}},
 	}
 	for _, test := range tests {

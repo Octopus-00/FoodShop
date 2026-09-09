@@ -16,9 +16,9 @@ const loadDeliveryDaysSQL = `SELECT day_of_week, active
 FROM delivery_days
 ORDER BY day_of_week;`
 
-const loadStoreExceptionsSQL = `SELECT exception_date::text, closed
-FROM store_exceptions
-WHERE exception_date >= $1
+const loadDeliveryDateExceptionsSQL = `SELECT exception_date::text, available
+FROM delivery_date_exceptions
+WHERE exception_date BETWEEN $1 AND $2
 ORDER BY exception_date;`
 
 // LoadDeliveryConfiguration lit un snapshot de configuration au moyen de la
@@ -34,7 +34,7 @@ func (store *TransactionStore) LoadDeliveryConfiguration(
 	if err := store.loadDeliveryDays(ctx, &configuration); err != nil {
 		return DeliveryConfiguration{}, err
 	}
-	if err := store.loadClosedDates(ctx, fromDate, &configuration); err != nil {
+	if err := store.loadDeliveryDateExceptions(ctx, fromDate, &configuration); err != nil {
 		return DeliveryConfiguration{}, err
 	}
 	if _, err := validateDeliveryConfiguration(configuration); err != nil {
@@ -100,7 +100,7 @@ func (store *TransactionStore) loadDeliveryDays(ctx context.Context, configurati
 	return nil
 }
 
-func (store *TransactionStore) loadClosedDates(
+func (store *TransactionStore) loadDeliveryDateExceptions(
 	ctx context.Context,
 	fromDate time.Time,
 	configuration *DeliveryConfiguration,
@@ -110,28 +110,28 @@ func (store *TransactionStore) loadClosedDates(
 		return ErrInvalidDeliveryConfiguration
 	}
 	fromDateText := fromDate.In(location).Format("2006-01-02")
-	rows, err := store.db.Query(ctx, loadStoreExceptionsSQL, fromDateText)
+	throughDateText := fromDate.In(location).AddDate(0, 0, maxDeliverySearchDays).Format("2006-01-02")
+	rows, err := store.db.Query(ctx, loadDeliveryDateExceptionsSQL, fromDateText, throughDateText)
 	if err != nil {
-		return newDeliveryRepositoryFailure("load store exceptions", err)
+		return newDeliveryRepositoryFailure("load delivery date exceptions", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var dateText string
-		var closed bool
-		if err := rows.Scan(&dateText, &closed); err != nil {
-			return newDeliveryRepositoryFailure("scan store exception", err)
-		}
-		if !closed {
-			continue
+		var available bool
+		if err := rows.Scan(&dateText, &available); err != nil {
+			return newDeliveryRepositoryFailure("scan delivery date exception", err)
 		}
 		date, err := time.ParseInLocation("2006-01-02", dateText, location)
 		if err != nil {
 			return ErrInvalidDeliveryConfiguration
 		}
-		configuration.ClosedDates = append(configuration.ClosedDates, date)
+		configuration.DeliveryDateExceptions = append(configuration.DeliveryDateExceptions, DeliveryDateException{
+			Date: date, Available: available,
+		})
 	}
 	if err := rows.Err(); err != nil {
-		return newDeliveryRepositoryFailure("read store exceptions", err)
+		return newDeliveryRepositoryFailure("read delivery date exceptions", err)
 	}
 	return nil
 }

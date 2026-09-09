@@ -18,6 +18,7 @@ import (
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/deliveryexceptions"
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
@@ -115,6 +116,47 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 			t.Fatal("replay idempotent refusé après fermeture du Shop")
 		}
 		assertCheckoutE2EError(t, fixture.rawPost(fixture.main, key, fixture.body(nil, fixture.product, "2.000"), true, true), 409, "conflict")
+	})
+
+	t.Run("admin_delivery_exception_controls_new_company_checkout", func(t *testing.T) {
+		originalNow := fixture.logicalNow
+		location := originalNow.Location()
+		monday := nextHTTPWeekday(time.Date(2196, 1, 1, 9, 0, 0, 0, location), time.Monday)
+		for {
+			var collisions int
+			fixture.scan(t, `SELECT COUNT(*) FROM delivery_date_exceptions WHERE exception_date BETWEEN $1 AND $2`, &collisions, monday, monday.AddDate(0, 0, 2))
+			if collisions == 0 {
+				break
+			}
+			monday = monday.AddDate(0, 0, 7)
+		}
+		fixture.logicalNow = monday
+		reason := fmt.Sprintf("49B5-B4-B2 HTTP %d", fixture.stamp)
+		defer func() {
+			fixture.logicalNow = originalNow
+			fixture.exec(t, `DELETE FROM delivery_date_exceptions WHERE reason=$1`, reason)
+		}()
+
+		postException := func(date time.Time, available bool) {
+			body := fmt.Sprintf(`{"exception_date":%q,"available":%t,"reason":%q}`, date.Format("2006-01-02"), available, reason)
+			request := httptest.NewRequest(http.MethodPost, "/admin/settings/delivery-exceptions", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", fixture.sessions[fixture.admin].CSRFToken)
+			request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: fixture.sessions[fixture.admin].Token})
+			response := httptest.NewRecorder()
+			fixture.router.ServeHTTP(response, request)
+			if response.Code != http.StatusCreated {
+				t.Fatalf("POST exception=%d %s", response.Code, response.Body.String())
+			}
+		}
+		postException(monday.AddDate(0, 0, 1), false)
+		postException(monday.AddDate(0, 0, 2), true)
+
+		result := fixture.post(t, fixture.main, fixture.key("delivery-exception"), fixture.body(nil, fixture.product, "1.000"))
+		if result.Order.PlannedDeliveryDate != monday.AddDate(0, 0, 2).Format("2006-01-02") {
+			t.Fatalf("date HTTP=%s", result.Order.PlannedDeliveryDate)
+		}
+		fixture.assertDatePersisted(t, result.Order.ID, result.Order.PlannedDeliveryDate)
 	})
 
 	t.Run("employee_and_permission_lifecycle", func(t *testing.T) {
@@ -341,7 +383,8 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 		products.NewHandler(nil), promotions.NewHandler(nil), orderHandler,
 		auth.RequireAuthentication(sessionService, cookie), auth.RequireMutationAuthentication(sessionService, cookie),
 		apihttp.AdminHandlers{Invoices: invoices.NewHandler(invoiceReader, imageStore).WithPDFService(fixture.pdfs),
-			ClientInvoices: invoices.NewClientHandler(invoices.NewClientReader(pool), imageStore).WithPDFService(fixture.pdfs)})
+			ClientInvoices:     invoices.NewClientHandler(invoices.NewClientReader(pool), imageStore).WithPDFService(fixture.pdfs),
+			DeliveryExceptions: deliveryexceptions.NewHandler(deliveryexceptions.NewService(deliveryexceptions.NewRepository(pool)))})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -365,6 +408,13 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 		pool.Close()
 	})
 	return fixture
+}
+
+func nextHTTPWeekday(value time.Time, weekday time.Weekday) time.Time {
+	for value.Weekday() != weekday {
+		value = value.AddDate(0, 0, 1)
+	}
+	return value
 }
 
 func TestClientOrdersHTTPPostgreSQLOwnershipEndToEnd(t *testing.T) {

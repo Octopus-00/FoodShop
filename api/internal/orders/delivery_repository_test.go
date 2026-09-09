@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func TestLoadDeliveryConfigurationMapsSettingsDaysAndClosedDates(t *testing.T) {
+func TestLoadDeliveryConfigurationMapsSettingsDaysAndExceptions(t *testing.T) {
 	settings := newOrderRows([]any{"Europe/Zurich", "10:00:00.123456"})
 	days := newOrderRows([]any{int16(1), false}, []any{int16(2), true}, []any{int16(4), true})
 	exceptions := newOrderRows([]any{"2026-09-08", true}, []any{"2026-09-09", false})
@@ -24,11 +24,14 @@ func TestLoadDeliveryConfigurationMapsSettingsDaysAndClosedDates(t *testing.T) {
 	}
 	wantCutoff := int64((10*time.Hour + 123456*time.Microsecond) / time.Microsecond)
 	if configuration.Timezone != "Europe/Zurich" || configuration.CompanyOrderCutoff.microsecondsSinceMidnight != wantCutoff ||
-		!configuration.ActiveWeekdays[1] || !configuration.ActiveWeekdays[3] || len(configuration.ClosedDates) != 1 ||
-		configuration.ClosedDates[0].Format("2006-01-02") != "2026-09-08" {
+		!configuration.ActiveWeekdays[1] || !configuration.ActiveWeekdays[3] || len(configuration.DeliveryDateExceptions) != 2 ||
+		configuration.DeliveryDateExceptions[0].Date.Format("2006-01-02") != "2026-09-08" ||
+		!configuration.DeliveryDateExceptions[0].Available ||
+		configuration.DeliveryDateExceptions[1].Date.Format("2006-01-02") != "2026-09-09" ||
+		configuration.DeliveryDateExceptions[1].Available {
 		t.Fatalf("configuration incorrecte: %+v", configuration)
 	}
-	if len(db.queries) != 3 || !reflect.DeepEqual(db.queryArgs[2], []any{"2026-09-08"}) {
+	if len(db.queries) != 3 || !reflect.DeepEqual(db.queryArgs[2], []any{"2026-09-08", "2036-09-15"}) {
 		t.Fatalf("requêtes=%d arguments exceptions=%#v", len(db.queries), db.queryArgs)
 	}
 	if !settings.closed || !days.closed || !exceptions.closed {

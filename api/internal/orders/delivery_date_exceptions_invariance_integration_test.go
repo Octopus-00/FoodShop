@@ -12,9 +12,9 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// B1 rend les nouvelles exceptions administrables, mais Checkout reste
-// volontairement branché sur store_exceptions jusqu'à la bascule B2.
-func TestDeliveryDateExceptionsDoNotAffectCheckoutConfigurationPostgreSQL(t *testing.T) {
+// B2 fait de delivery_date_exceptions l'unique autorité fonctionnelle des
+// exceptions de livraison utilisées pour les nouvelles commandes Company.
+func TestDeliveryDateExceptionsOverrideCheckoutConfigurationPostgreSQL(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1")
 	}
@@ -37,7 +37,7 @@ func TestDeliveryDateExceptionsDoNotAffectCheckoutConfigurationPostgreSQL(t *tes
 		t.Fatal(err)
 	}
 	monday := nextDeliveryWeekday(time.Date(2092, 1, 1, 9, 0, 0, 0, location), time.Monday)
-	rollback := errors.New("rollback B1 delivery exception invariance")
+	rollback := errors.New("rollback B2 delivery exception precedence")
 	err = NewTransactor(pool).WithinTransaction(ctx, func(store *TransactionStore) error {
 		if _, insertErr := store.db.Exec(ctx, `INSERT INTO delivery_date_exceptions(exception_date,available,reason)
 VALUES($1,FALSE,'49B5-B4-B1 closed fixture'),($2,TRUE,'49B5-B4-B1 open fixture')`,
@@ -48,11 +48,11 @@ VALUES($1,FALSE,'49B5-B4-B1 closed fixture'),($2,TRUE,'49B5-B4-B1 open fixture')
 		if loadErr != nil {
 			return loadErr
 		}
-		if len(configuration.ClosedDates) != 0 {
-			t.Fatalf("delivery_date_exceptions leaked into Checkout: %#v", configuration.ClosedDates)
+		if len(configuration.DeliveryDateExceptions) != 2 {
+			t.Fatalf("delivery_date_exceptions absentes du Checkout: %#v", configuration.DeliveryDateExceptions)
 		}
 		planned, calculateErr := CalculateCompanyDeliveryDate(monday, configuration)
-		if calculateErr != nil || !sameDeliveryDate(planned, monday.AddDate(0, 0, 1)) {
+		if calculateErr != nil || !sameDeliveryDate(planned, monday.AddDate(0, 0, 2)) {
 			t.Fatalf("planned=%s err=%v", planned, calculateErr)
 		}
 		return rollback

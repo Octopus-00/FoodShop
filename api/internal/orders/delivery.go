@@ -18,10 +18,18 @@ type LocalTime struct {
 // ActiveWeekdays utilise les indices ISO 0=lundi ... 6=dimanche. Les fonctions
 // de calcul retournent un minuit local dont seule la partie date sera persistée.
 type DeliveryConfiguration struct {
-	Timezone           string
-	CompanyOrderCutoff LocalTime
-	ActiveWeekdays     [7]bool
-	ClosedDates        []time.Time
+	Timezone               string
+	CompanyOrderCutoff     LocalTime
+	ActiveWeekdays         [7]bool
+	DeliveryDateExceptions []DeliveryDateException
+}
+
+// DeliveryDateException porte la décision exceptionnelle d'une date civile.
+// Available autorise la date lorsqu'il vaut true et l'interdit lorsqu'il vaut
+// false, indépendamment du jour de semaine normalement configuré.
+type DeliveryDateException struct {
+	Date      time.Time
+	Available bool
 }
 
 // CalculateIndividualDeliveryDate retourne le lendemain civil à minuit dans
@@ -36,8 +44,9 @@ func CalculateIndividualDeliveryDate(logicalNow time.Time) (time.Time, error) {
 }
 
 // CalculateCompanyDeliveryDate sélectionne le prochain jour de livraison actif
-// strictement futur. Une commande au cut-off ou après saute ce premier jour
-// actif, puis les exceptions fermées sont exclues.
+// strictement futur. Une commande au cut-off ou après saute le premier jour
+// actif du calendrier hebdomadaire. À partir de ce point, une exception décide
+// seule de l'éligibilité de sa date ; sans exception, le weekday décide.
 func CalculateCompanyDeliveryDate(logicalNow time.Time, config DeliveryConfiguration) (time.Time, error) {
 	location, err := validateDeliveryConfiguration(config)
 	if err != nil {
@@ -45,25 +54,36 @@ func CalculateCompanyDeliveryDate(logicalNow time.Time, config DeliveryConfigura
 	}
 	localNow := logicalNow.In(location)
 	today := localDate(localNow)
-	skipFirstActive := localTimeMicroseconds(localNow) >= config.CompanyOrderCutoff.microsecondsSinceMidnight
-	closed := make(map[civilDate]struct{}, len(config.ClosedDates))
-	for _, date := range config.ClosedDates {
-		closed[newCivilDate(date.In(location))] = struct{}{}
+	searchStartOffset := 1
+	if localTimeMicroseconds(localNow) >= config.CompanyOrderCutoff.microsecondsSinceMidnight {
+		for offset := 1; offset <= maxDeliverySearchDays; offset++ {
+			candidate := today.AddDate(0, 0, offset)
+			if config.ActiveWeekdays[isoWeekdayIndex(candidate)] {
+				searchStartOffset = offset + 1
+				break
+			}
+		}
+	}
+	exceptions := make(map[civilDate]bool, len(config.DeliveryDateExceptions))
+	for _, exception := range config.DeliveryDateExceptions {
+		date := newCivilDate(exception.Date.In(location))
+		if _, duplicate := exceptions[date]; duplicate {
+			return time.Time{}, ErrInvalidDeliveryConfiguration
+		}
+		exceptions[date] = exception.Available
 	}
 
-	for offset := 1; offset <= maxDeliverySearchDays; offset++ {
+	for offset := searchStartOffset; offset <= maxDeliverySearchDays; offset++ {
 		candidate := today.AddDate(0, 0, offset)
-		if !config.ActiveWeekdays[isoWeekdayIndex(candidate)] {
+		if available, exists := exceptions[newCivilDate(candidate)]; exists {
+			if available {
+				return candidate, nil
+			}
 			continue
 		}
-		if skipFirstActive {
-			skipFirstActive = false
-			continue
+		if config.ActiveWeekdays[isoWeekdayIndex(candidate)] {
+			return candidate, nil
 		}
-		if _, unavailable := closed[newCivilDate(candidate)]; unavailable {
-			continue
-		}
-		return candidate, nil
 	}
 	return time.Time{}, ErrInvalidDeliveryConfiguration
 }

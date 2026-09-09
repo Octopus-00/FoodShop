@@ -90,7 +90,7 @@ func TestCheckoutServicePostgreSQL(t *testing.T) {
 	monday := nextDeliveryWeekday(time.Date(2199, 1, 1, 9, 0, 0, 0, mustZurichLocation()), time.Monday)
 	for {
 		var existingExceptions int
-		if err := customers.pool.QueryRow(ctx, `SELECT COUNT(*) FROM store_exceptions WHERE exception_date IN ($1,$2)`,
+		if err := customers.pool.QueryRow(ctx, `SELECT COUNT(*) FROM delivery_date_exceptions WHERE exception_date IN ($1,$2)`,
 			monday.AddDate(0, 0, 1).Format("2006-01-02"), monday.AddDate(0, 0, 3).Format("2006-01-02")).Scan(&existingExceptions); err != nil {
 			t.Fatal(err)
 		}
@@ -123,13 +123,13 @@ func TestCheckoutServicePostgreSQL(t *testing.T) {
 	}
 
 	closedTuesday := monday.AddDate(0, 0, 1)
-	if _, err := customers.pool.Exec(ctx, `INSERT INTO store_exceptions(exception_date,closed,reason)
-VALUES($1,TRUE,'47E-7 fixture')`,
+	if _, err := customers.pool.Exec(ctx, `INSERT INTO delivery_date_exceptions(exception_date,available,reason)
+VALUES($1,FALSE,'49B5-B4-B2 checkout fixture')`,
 		closedTuesday.Format("2006-01-02")); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = customers.pool.Exec(context.Background(), `DELETE FROM store_exceptions WHERE exception_date=$1 AND reason='47E-7 fixture'`, closedTuesday.Format("2006-01-02"))
+		_, _ = customers.pool.Exec(context.Background(), `DELETE FROM delivery_date_exceptions WHERE exception_date=$1 AND reason='49B5-B4-B2 checkout fixture'`, closedTuesday.Format("2006-01-02"))
 	})
 	withException, err := checkout(companyIdentityForIntegration(customers.mainID), nil, "1.000",
 		fmt.Sprintf("47e7-%d-company-exception", stamp), monday)

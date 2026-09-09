@@ -1,0 +1,45 @@
+<section class="delivery-days" aria-labelledby="delivery-days-title">
+  <header>
+    <p class="eyebrow">ADMINISTRATION</p>
+    <h1 id="delivery-days-title">Jours de livraison</h1>
+    <p>Ces jours sont utilisés globalement pour les nouvelles commandes Company.</p>
+  </header>
+
+  @if (loading()) {
+    <p role="status">Chargement des jours de livraison…</p>
+  } @else if (configuration()) {
+    <fieldset [attr.aria-describedby]="validation() ? 'delivery-days-validation' : null">
+      <legend>Jours actifs</legend>
+      @for (day of days(); track day.dayOfWeek; let index = $index) {
+        <label>
+          <input
+            #dayCheckbox
+            type="checkbox"
+            [checked]="day.active"
+            [attr.aria-invalid]="validation() ? true : null"
+            (change)="setActive(index, $event)"
+          />
+          {{ dayNames[index] }}
+        </label>
+      }
+    </fieldset>
+
+    @if (validation()) {
+      <p id="delivery-days-validation" class="error" role="alert">{{ validation() }}</p>
+    }
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    @if (message()) {
+      <p class="success" role="status">{{ message() }}</p>
+    }
+    <button mat-flat-button type="button" [disabled]="saving()" (click)="submit()">
+      {{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer les jours de livraison' }}
+    </button>
+  } @else {
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+  }
+</section>

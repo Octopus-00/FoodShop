@@ -32,6 +32,18 @@ func TestRepositoryPostgreSQLAtomicSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	lockConnection, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = lockConnection.Exec(ctx, `SELECT pg_advisory_lock(495003)`); err != nil {
+		lockConnection.Release()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = lockConnection.Exec(context.Background(), `SELECT pg_advisory_unlock(495003)`)
+		lockConnection.Release()
+	})
 	repository := schedule.NewRepository(pool)
 	original, err := repository.Get(ctx)
 	if err != nil {

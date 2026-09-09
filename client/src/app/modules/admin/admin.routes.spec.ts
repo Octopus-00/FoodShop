@@ -4,6 +4,7 @@ import { AdminUserDetailPage } from './pages/user-detail/admin-user-detail';
 import { AdminCompanyCreatePage } from './pages/company-create/admin-company-create';
 import { AdminCompanyDetailPage } from './pages/company-detail/admin-company-detail';
 import { AdminCompanyShopSchedulePage } from './pages/company-shop-schedule/admin-company-shop-schedule';
+import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days';
 
 describe('ADMIN_ROUTES users', () => {
   it('resolves the static create route before the dynamic detail route', () => {
@@ -23,5 +24,12 @@ describe('ADMIN_ROUTES users', () => {
   it('exposes the global Company Shop schedule route', () => {
     const children = ADMIN_ROUTES[0].children ?? [];
     expect(children.find((route) => route.path === 'settings/company-shop-schedule')?.component).toBe(AdminCompanyShopSchedulePage);
+  });
+
+  it('exposes the global delivery days route', () => {
+    const children = ADMIN_ROUTES[0].children ?? [];
+    expect(children.find((route) => route.path === 'settings/delivery-days')?.component).toBe(
+      AdminDeliveryDaysPage,
+    );
   });
 });

@@ -1,0 +1,62 @@
+:host {
+  display: block;
+}
+
+.delivery-days {
+  max-width: 760px;
+  margin: auto;
+  padding: clamp(0.75rem, 3vw, 2.5rem);
+}
+
+header,
+fieldset {
+  background: #fff;
+  border: 1px solid #dedbd3;
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.eyebrow {
+  color: #526349;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  min-width: 0;
+}
+
+legend {
+  font-weight: 800;
+  padding: 0 0.35rem;
+}
+
+label {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+}
+
+input {
+  block-size: 1.25rem;
+  inline-size: 1.25rem;
+}
+
+.success {
+  color: #216124;
+}
+
+.error {
+  color: #a32020;
+}
+
+@media (min-width: 768px) {
+  fieldset {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

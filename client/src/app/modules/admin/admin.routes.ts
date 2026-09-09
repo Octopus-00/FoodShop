@@ -19,6 +19,7 @@ import { AdminUserDetailPage } from './pages/user-detail/admin-user-detail';
 import { AdminCompanyCreatePage } from './pages/company-create/admin-company-create';
 import { AdminCompanyDetailPage } from './pages/company-detail/admin-company-detail';
 import { AdminCompanyShopSchedulePage } from './pages/company-shop-schedule/admin-company-shop-schedule';
+import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days';
 
 export const ADMIN_ROUTES: Routes = [
   {
@@ -43,6 +44,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'companies', component: AdminCompaniesPage },
       { path: 'settings/seller', component: AdminSellerSettingsPage },
       { path: 'settings/company-shop-schedule', component: AdminCompanyShopSchedulePage },
+      { path: 'settings/delivery-days', component: AdminDeliveryDaysPage },
     ],
   },
 ];

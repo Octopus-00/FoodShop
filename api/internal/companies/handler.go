@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 type Reader interface {
@@ -17,12 +18,22 @@ type DetailUpdater interface {
 	Get(context.Context, AdminActor, int64) (CreatedCompany, error)
 	Update(context.Context, AdminActor, int64, UpdateInput) (CreatedCompany, error)
 }
+type ActivationManager interface {
+	Deactivate(context.Context, AdminActor, int64, time.Time) error
+	Activate(context.Context, AdminActor, int64, time.Time) error
+}
 type IdentityReader func(context.Context) (AdminActor, bool)
 type Handler struct {
 	reader         Reader
 	creator        Creator
 	detailUpdater  DetailUpdater
+	activation     ActivationManager
 	identityReader IdentityReader
+}
+
+func (h *Handler) WithActivation(activation ActivationManager) *Handler {
+	h.activation = activation
+	return h
 }
 
 func (h *Handler) WithDetailUpdate(detailUpdater DetailUpdater, identityReader IdentityReader) *Handler {

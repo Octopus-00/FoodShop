@@ -64,6 +64,21 @@ describe('AdminCompaniesApiService', () => {
     expect(request.request.method).toBe('PUT'); expect(request.request.body).toEqual(input);
     request.flush(detailEnvelope());
   });
+
+  it('posts the exact optimistic-locking body for activation transitions', () => {
+    const expected = '2026-09-09T12:00:00.123456Z';
+    api.deactivateCompany('9007199254740993', expected).subscribe();
+    const deactivate = http.expectOne('/admin/companies/9007199254740993/deactivate');
+    expect(deactivate.request.method).toBe('POST');
+    expect(deactivate.request.body).toEqual({ expected_updated_at: expected });
+    deactivate.flush(null);
+
+    api.activateCompany('9007199254740993', expected).subscribe();
+    const activate = http.expectOne('/admin/companies/9007199254740993/activate');
+    expect(activate.request.method).toBe('POST');
+    expect(activate.request.body).toEqual({ expected_updated_at: expected });
+    activate.flush(null);
+  });
 });
 
 function createRequest(): AdminCreateCompanyRequest {

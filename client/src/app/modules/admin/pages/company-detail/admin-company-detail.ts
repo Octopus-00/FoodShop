@@ -1,4 +1,5 @@
-import { Component, ElementRef, inject, OnInit, signal, ViewChildren } from '@angular/core';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
+import { Component, ElementRef, inject, OnInit, signal, ViewChild, ViewChildren } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatInputModule } from '@angular/material/input';
@@ -8,7 +9,7 @@ import { AdminCompanyDetail, AdminUpdateCompanyRequest } from '../../data-access
 
 @Component({
   selector: 'app-admin-company-detail',
-  imports: [ReactiveFormsModule, MatButtonModule, MatInputModule, RouterLink],
+  imports: [CdkTrapFocus, ReactiveFormsModule, MatButtonModule, MatInputModule, RouterLink],
   templateUrl: './admin-company-detail.html',
   styleUrl: './admin-company-detail.scss',
 })
@@ -16,10 +17,13 @@ export class AdminCompanyDetailPage implements OnInit {
   private readonly api = inject(AdminCompaniesApiService);
   private readonly route = inject(ActivatedRoute);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
+  @ViewChild('deactivateTrigger', { read: ElementRef }) private deactivateTrigger?: ElementRef<HTMLButtonElement>;
 
   readonly loading = signal(true);
   readonly loadError = signal('');
   readonly saving = signal(false);
+  readonly changingActive = signal(false);
+  readonly confirmingDeactivation = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly company = signal<AdminCompanyDetail | null>(null);
@@ -87,8 +91,59 @@ export class AdminCompanyDetailPage implements OnInit {
     });
   }
 
+  requestDeactivation(): void {
+    if (!this.company()?.active || this.changingActive()) return;
+    this.error.set('');
+    this.message.set('');
+    this.confirmingDeactivation.set(true);
+  }
+
+  cancelDeactivation(): void {
+    const trigger = this.deactivateTrigger?.nativeElement;
+    this.confirmingDeactivation.set(false);
+    setTimeout(() => trigger?.focus());
+  }
+
+  deactivate(): void {
+    if (!this.confirmingDeactivation()) return;
+    this.changeActive(false);
+  }
+
+  activate(): void { this.changeActive(true); }
+
   private resetForm(company: AdminCompanyDetail): void {
     this.form.reset({ name: company.name, email: company.email ?? '', phone: company.phone ?? '', address: company.address, postalCode: company.postalCode, locality: company.locality, country: company.country });
+  }
+
+  private changeActive(active: boolean): void {
+    const company = this.company();
+    if (!company || this.changingActive() || company.active === active) return;
+    this.changingActive.set(true);
+    this.confirmingDeactivation.set(false);
+    this.error.set('');
+    this.message.set('');
+    const request = active
+      ? this.api.activateCompany(company.id, company.updatedAt)
+      : this.api.deactivateCompany(company.id, company.updatedAt);
+    request.subscribe({
+      next: () => {
+        this.changingActive.set(false);
+        this.load(active ? 'Société réactivée.' : 'Société désactivée.');
+      },
+      error: (failure: unknown) => {
+        this.changingActive.set(false);
+        const code = publicErrorCode(failure);
+        if (code === 'stale_company') {
+          this.load('La société a été modifiée entre-temps. Les données ont été rechargées.');
+          return;
+        }
+        this.error.set({
+          already_active: 'La société est déjà active.',
+          already_inactive: 'La société est déjà inactive.',
+          not_found: 'Société introuvable.',
+        }[code ?? ''] ?? "Impossible de modifier l'état de la société.");
+      },
+    });
   }
 
   private focusFirstInvalid(): void {

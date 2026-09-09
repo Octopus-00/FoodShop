@@ -22,4 +22,10 @@ export class AdminCompaniesApiService {
   updateCompany(id: string, request: AdminUpdateCompanyRequest): Observable<AdminCompanyDetail> {
     return this.http.put<AdminCompanyDetailDto>(`/admin/companies/${id}`, request).pipe(map(mapAdminCompanyDetail));
   }
+  deactivateCompany(id: string, expectedUpdatedAt: string): Observable<void> {
+    return this.http.post<void>(`/admin/companies/${id}/deactivate`, { expected_updated_at: expectedUpdatedAt });
+  }
+  activateCompany(id: string, expectedUpdatedAt: string): Observable<void> {
+    return this.http.post<void>(`/admin/companies/${id}/activate`, { expected_updated_at: expectedUpdatedAt });
+  }
 }

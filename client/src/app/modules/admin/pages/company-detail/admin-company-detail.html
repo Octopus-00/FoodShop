@@ -9,6 +9,24 @@
     <section aria-labelledby="company-state-title">
       <h2 id="company-state-title">Entreprise</h2>
       <p>État : <strong>{{ company()!.active ? 'Active' : 'Inactive' }}</strong></p>
+      @if (company()!.active) {
+        <button #deactivateTrigger mat-stroked-button type="button" (click)="requestDeactivation()" [disabled]="changingActive()">Désactiver</button>
+      } @else {
+        <button mat-flat-button type="button" (click)="activate()" [disabled]="changingActive()">Réactiver</button>
+      }
+      @if (changingActive()) { <p role="status">Modification de l'état en cours…</p> }
+      @if (confirmingDeactivation()) {
+        <div class="dialog-backdrop">
+          <div class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-company-title" aria-describedby="deactivate-company-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelDeactivation()">
+            <h3 id="deactivate-company-title">Confirmer la désactivation</h3>
+            <p id="deactivate-company-description">La société ne pourra plus créer de nouvelles commandes. Son compte principal, ses sessions et l'accès à son historique resteront inchangés.</p>
+            <div class="confirmation-actions">
+              <button mat-stroked-button type="button" (click)="cancelDeactivation()">Annuler</button>
+              <button cdkFocusInitial mat-flat-button type="button" (click)="deactivate()">Confirmer la désactivation</button>
+            </div>
+          </div>
+        </div>
+      }
     </section>
 
     <section class="account" aria-labelledby="main-account-title">

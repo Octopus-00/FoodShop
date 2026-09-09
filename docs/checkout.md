@@ -693,7 +693,7 @@ Le calcul utilise :
 - le timezone de `store_settings` ;
 - `company_order_cutoff` ;
 - les jours actifs de `delivery_days` ;
-- les dates fermées de `store_exceptions`.
+- les décisions datées de `delivery_date_exceptions`.
 
 Le jour choisi est toujours strictement futur.
 
@@ -707,7 +707,7 @@ commande lundi 10:00:01 → jeudi
 
 À 10:00 exactement, le cut-off est atteint : le premier jour actif est sauté.
 
-Si mardi porte une exception `closed=true` :
+Si mardi porte une exception `available=false` :
 
 ```text
 mardi normalement actif

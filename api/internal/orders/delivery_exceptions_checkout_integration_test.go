@@ -32,9 +32,7 @@ func TestDeliveryExceptionAdminLifecycleAffectsOnlyNewCheckoutsPostgreSQL(t *tes
 	monday := nextDeliveryWeekday(time.Date(2197, 1, 1, 9, 0, 0, 0, location), time.Monday)
 	for {
 		var collisions int64
-		if err = customers.pool.QueryRow(ctx, `SELECT
-			(SELECT COUNT(*) FROM delivery_date_exceptions WHERE exception_date BETWEEN $1 AND $2) +
-			(SELECT COUNT(*) FROM store_exceptions WHERE exception_date BETWEEN $1 AND $2)`,
+		if err = customers.pool.QueryRow(ctx, `SELECT COUNT(*) FROM delivery_date_exceptions WHERE exception_date BETWEEN $1 AND $2`,
 			monday, monday.AddDate(0, 0, 3)).Scan(&collisions); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +51,6 @@ func TestDeliveryExceptionAdminLifecycleAffectsOnlyNewCheckoutsPostgreSQL(t *tes
 		defer cancel()
 		_, _ = customers.pool.Exec(cleanupCtx, `DELETE FROM orders WHERE customer_user_id=ANY($1)`, []int64{customers.individualID, customers.mainID})
 		_, _ = customers.pool.Exec(cleanupCtx, `DELETE FROM delivery_date_exceptions WHERE reason=$1`, reason)
-		_, _ = customers.pool.Exec(cleanupCtx, `DELETE FROM store_exceptions WHERE reason=$1`, reason)
 	})
 
 	manager := deliveryexceptions.NewService(deliveryexceptions.NewRepository(customers.pool))
@@ -112,14 +109,6 @@ func TestDeliveryExceptionAdminLifecycleAffectsOnlyNewCheckoutsPostgreSQL(t *tes
 	afterDelete, err := checkout(companyIdentityForIntegration(customers.mainID), nil, "1.000", fmt.Sprintf("49b5-b4-b2-%d-delete", stamp))
 	if err != nil || !sameDeliveryDate(afterDelete.Order.PlannedDeliveryDate, tuesday) {
 		t.Fatalf("delete Admin non appliqué: date=%s err=%v", afterDelete.Order.PlannedDeliveryDate, err)
-	}
-
-	if _, err = customers.pool.Exec(ctx, `INSERT INTO store_exceptions(exception_date,closed,reason) VALUES($1,TRUE,$2)`, tuesday, reason); err != nil {
-		t.Fatal(err)
-	}
-	legacyIgnored, err := checkout(companyIdentityForIntegration(customers.mainID), nil, "1.000", fmt.Sprintf("49b5-b4-b2-%d-legacy", stamp))
-	if err != nil || !sameDeliveryDate(legacyIgnored.Order.PlannedDeliveryDate, tuesday) {
-		t.Fatalf("legacy appliqué: date=%s err=%v", legacyIgnored.Order.PlannedDeliveryDate, err)
 	}
 
 	individual, err := checkout(

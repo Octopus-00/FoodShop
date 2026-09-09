@@ -197,14 +197,14 @@ func TestRepositoryPostgreSQLLifecycleConcurrencyAndInvariance(t *testing.T) {
 	}
 	var after time.Time
 	var afterTimezone, afterCutoff string
-	var legacy, fixtures int64
+	var fixtures int64
 	if err = pool.QueryRow(ctx, `SELECT updated_at,timezone,company_order_cutoff::text FROM store_settings`).Scan(&after, &afterTimezone, &afterCutoff); err != nil {
 		t.Fatal(err)
 	}
 	if !after.Equal(settingsVersion) || timezone != afterTimezone || cutoff != afterCutoff {
 		t.Fatalf("settings altered")
 	}
-	if err = pool.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM store_exceptions),(SELECT COUNT(*) FROM delivery_date_exceptions WHERE reason LIKE '49B5-B4-B1%')`).Scan(&legacy, &fixtures); err != nil || legacy != 0 || fixtures != 0 {
-		t.Fatalf("legacy=%d fixtures=%d err=%v", legacy, fixtures, err)
+	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM delivery_date_exceptions WHERE reason LIKE '49B5-B4-B1%'`).Scan(&fixtures); err != nil || fixtures != 0 {
+		t.Fatalf("fixtures=%d err=%v", fixtures, err)
 	}
 }

@@ -29,6 +29,7 @@ import (
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
+	"foodshop/api/internal/schedule"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/settings"
 	"foodshop/api/internal/stock"
@@ -140,6 +141,9 @@ func run() error {
 	sellerRepository := settings.NewRepository(pool)
 	sellerService := settings.NewService(sellerRepository, imageStore)
 	sellerHandler := settings.NewHandler(sellerService)
+	scheduleRepository := schedule.NewRepository(pool)
+	scheduleService := schedule.NewService(scheduleRepository)
+	scheduleHandler := schedule.NewHandler(scheduleService)
 	// Catalogue réutilise le pool et le stockage existants. Son Repository ne
 	// partage aucun DTO ni aucune route avec l'administration Products.
 	catalogRepository := catalog.NewRepository(pool)
@@ -203,7 +207,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Schedule: scheduleHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

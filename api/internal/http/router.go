@@ -16,6 +16,7 @@ import (
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
+	"foodshop/api/internal/schedule"
 	"foodshop/api/internal/settings"
 	"foodshop/api/internal/stock"
 	"foodshop/api/internal/subcategories"
@@ -30,6 +31,7 @@ type ApplicationHandlers struct {
 	Users     *users.AdminHandler
 	Companies *companies.Handler
 	Settings  *settings.Handler
+	Schedule  *schedule.Handler
 	Invoices  *invoices.Handler
 	// ClientInvoices reste une frontière dédiée malgré son transport dans ce
 	// groupe optionnel de handlers assemblé par main.
@@ -171,6 +173,11 @@ func NewRouter(
 		mux.Handle("GET /admin/settings/seller/logo", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.GetLogo))))
 		mux.Handle("PUT /admin/settings/seller/logo", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.ReplaceLogo))))
 		mux.Handle("DELETE /admin/settings/seller/logo", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.RemoveLogo))))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Schedule != nil {
+		handler := applicationHandlers[0].Schedule
+		mux.Handle("GET /admin/settings/company-shop-schedule", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Get))))
+		mux.Handle("PUT /admin/settings/company-shop-schedule", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
 	}
 
 	// Le Catalogue V1 est une lecture authentifiée réservée aux comptes clients

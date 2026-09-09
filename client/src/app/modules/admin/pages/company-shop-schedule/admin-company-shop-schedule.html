@@ -1,0 +1,20 @@
+<section class="schedule" aria-labelledby="schedule-title">
+  <header><p class="eyebrow">ADMINISTRATION</p><h1 id="schedule-title">Horaires du Shop Company</h1>@if(schedule()){<p>Fuseau horaire : <strong>{{schedule()?.timezone}}</strong> <span>(lecture seule)</span></p>}</header>
+  @if(loading()){<p role="status">Chargement des horaires…</p>}@else if(schedule()){
+    <div class="week">@for(day of days();track day.dayOfWeek;let dayIndex=$index){<fieldset><legend>{{dayNames[dayIndex]}}</legend>
+      @if(day.ranges.length===0){<p class="closed">Fermé</p>}
+      @for(range of day.ranges;track $index;let rangeIndex=$index){<div class="range">
+        <label>Début <input type="text" inputmode="numeric" maxlength="5" [value]="range.start" [attr.aria-invalid]="validation()?true:null" (input)="setStart(dayIndex,rangeIndex,$event)"></label>
+        <label>Fin <input type="text" inputmode="numeric" maxlength="5" [value]="range.end" [attr.aria-invalid]="validation()?true:null" (input)="setEnd(dayIndex,rangeIndex,$event)"></label>
+        <button mat-stroked-button type="button" (click)="setMidnight(dayIndex,rangeIndex)">24:00 / Minuit</button>
+        <button mat-stroked-button type="button" [attr.aria-label]="'Supprimer la plage de '+dayNames[dayIndex]" (click)="removeRange(dayIndex,rangeIndex)">Supprimer</button>
+      </div>}
+      <button mat-stroked-button type="button" (click)="addRange(dayIndex)">Ajouter une plage</button>
+    </fieldset>}</div>
+    @if(validation()){<p id="schedule-validation" role="alert" class="error">{{validation()}}</p>}
+    @if(error()){<p role="alert" class="error">{{error()}}</p>}
+    @if(message()){<p role="status" class="success">{{message()}}</p>}
+    <button #saveButton mat-flat-button type="button" [disabled]="saving()" (click)="submit($event)">{{saving()?'ENREGISTREMENT…':'Enregistrer les horaires'}}</button>
+  }
+  @if(confirmClosed()){<div class="backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="closed-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true"><h2 id="closed-title">Fermer toute la semaine ?</h2><p>Ce planning ferme toutes les plages du Shop Company. L'application de ces horaires aux nouvelles commandes sera activée dans l'étape Checkout prévue séparément.</p><div class="actions"><button mat-stroked-button type="button" cdkFocusInitial (click)="closeDialog()">Annuler</button><button mat-flat-button type="button" (click)="confirmClosedWeek()">Confirmer</button></div></section></div>}
+</section>

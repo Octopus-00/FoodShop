@@ -12,6 +12,7 @@
       <a routerLink="/admin/users" routerLinkActive="active">Utilisateurs</a>
       <a routerLink="/admin/companies" routerLinkActive="active">Sociétés</a>
       <a routerLink="/admin/settings/seller" routerLinkActive="active">Paramètres entreprise</a>
+      <a routerLink="/admin/settings/company-shop-schedule" routerLinkActive="active">Horaires du Shop Company</a>
     </nav>
     <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
       {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}

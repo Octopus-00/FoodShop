@@ -56,8 +56,20 @@ func TestRepositoryPostgreSQLAtomicSharedVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	originalHours, originalHoursSequence := readStoreHoursState(t, pool)
+	originalSettings := readStoreSettingsState(t, pool)
 	originalDayVersions := readDayVersions(t, pool)
-	t.Cleanup(func() { restoreConfiguration(t, pool, original, originalSchedule, originalDayVersions) })
+	t.Cleanup(func() {
+		restoreConfiguration(t, pool, original, originalHours, originalHoursSequence, originalDayVersions)
+		restoredHours, restoredSequence := readStoreHoursState(t, pool)
+		restoredSettings := readStoreSettingsState(t, pool)
+		if !reflect.DeepEqual(restoredHours, originalHours) || restoredSequence != originalHoursSequence {
+			t.Fatalf("store_hours non restauré exactement: avant=%#v/%#v après=%#v/%#v", originalHours, originalHoursSequence, restoredHours, restoredSequence)
+		}
+		if restoredSettings != originalSettings {
+			t.Fatalf("store_settings non restauré exactement: avant=%#v après=%#v", originalSettings, restoredSettings)
+		}
+	})
 	target := targetDays()
 	updated, err := repository.Replace(ctx, original.Version, target)
 	if err != nil || !updated.Version.After(original.Version) || !reflect.DeepEqual(updated.Days, target) {
@@ -124,9 +136,10 @@ func TestRepositoryPostgreSQLAtomicSharedVersion(t *testing.T) {
 	if err != nil || successes != 1 || stales != 1 || !final.Version.Equal(winner.Version) || !reflect.DeepEqual(final.Days, winner.Days) {
 		t.Fatalf("concurrence succès=%d stale=%d final=%#v winner=%#v err=%v", successes, stales, final, winner, err)
 	}
-	var timezone, cutoff string
-	if err = pool.QueryRow(ctx, `SELECT timezone,company_order_cutoff::text FROM store_settings`).Scan(&timezone, &cutoff); err != nil || timezone != "Europe/Zurich" || cutoff != "10:00:00" {
-		t.Fatalf("paramètres altérés: %q %q %v", timezone, cutoff, err)
+	currentSettings := readStoreSettingsState(t, pool)
+	if currentSettings.ID != originalSettings.ID || currentSettings.Timezone != originalSettings.Timezone ||
+		currentSettings.Cutoff != originalSettings.Cutoff || !currentSettings.CreatedAt.Equal(originalSettings.CreatedAt) {
+		t.Fatalf("paramètres hors version altérés: avant=%#v après=%#v", originalSettings, currentSettings)
 	}
 }
 
@@ -176,7 +189,75 @@ func readDayVersions(t *testing.T, pool *pgxpool.Pool) map[int16]time.Time {
 	return result
 }
 
-func restoreConfiguration(t *testing.T, pool *pgxpool.Pool, original deliverydays.Configuration, originalSchedule schedule.Schedule, dayVersions map[int16]time.Time) {
+type storeHourState struct {
+	ID        int64
+	Day       int16
+	Open      string
+	Close     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type storeHourSequenceState struct {
+	LastValue int64
+	IsCalled  bool
+}
+
+type storeSettingsState struct {
+	ID        int64
+	Timezone  string
+	Cutoff    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func readStoreHoursState(t *testing.T, pool *pgxpool.Pool) ([]storeHourState, storeHourSequenceState) {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := pool.Query(ctx, `SELECT id,day_of_week,open_time::text,close_time::text,created_at,updated_at FROM store_hours ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	result := make([]storeHourState, 0)
+	for rows.Next() {
+		var value storeHourState
+		if err = rows.Scan(&value.ID, &value.Day, &value.Open, &value.Close, &value.CreatedAt, &value.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, value)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	var sequence storeHourSequenceState
+	if err = pool.QueryRow(ctx, `SELECT last_value,is_called FROM store_hours_id_seq`).Scan(&sequence.LastValue, &sequence.IsCalled); err != nil {
+		t.Fatal(err)
+	}
+	return result, sequence
+}
+
+func readStoreSettingsState(t *testing.T, pool *pgxpool.Pool) storeSettingsState {
+	t.Helper()
+	var result storeSettingsState
+	err := pool.QueryRow(
+		context.Background(),
+		`SELECT id,timezone,company_order_cutoff::text,created_at,updated_at FROM store_settings`,
+	).Scan(&result.ID, &result.Timezone, &result.Cutoff, &result.CreatedAt, &result.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func restoreConfiguration(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	original deliverydays.Configuration,
+	originalHours []storeHourState,
+	originalHoursSequence storeHourSequenceState,
+	dayVersions map[int16]time.Time,
+) {
 	t.Helper()
 	ctx := context.Background()
 	tx, err := pool.Begin(ctx)
@@ -192,17 +273,22 @@ func restoreConfiguration(t *testing.T, pool *pgxpool.Pool, original deliveryday
 	if _, err = tx.Exec(ctx, `DELETE FROM store_hours`); err != nil {
 		t.Fatal(err)
 	}
-	for _, day := range originalSchedule.Days {
-		for _, value := range day.Ranges {
-			if _, err = tx.Exec(ctx, `INSERT INTO store_hours(day_of_week,open_time,close_time) VALUES($1,$2::time,$3::time)`, day.DayOfWeek, value.Start, value.End); err != nil {
-				t.Fatal(err)
-			}
+	for _, value := range originalHours {
+		if _, err = tx.Exec(
+			ctx,
+			`INSERT INTO store_hours(id,day_of_week,open_time,close_time,created_at,updated_at) VALUES($1,$2,$3::time,$4::time,$5,$6)`,
+			value.ID, value.Day, value.Open, value.Close, value.CreatedAt, value.UpdatedAt,
+		); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE store_settings SET updated_at=$1`, original.Version); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `SELECT setval('store_hours_id_seq',$1,$2)`, originalHoursSequence.LastValue, originalHoursSequence.IsCalled); err != nil {
 		t.Fatal(err)
 	}
 }

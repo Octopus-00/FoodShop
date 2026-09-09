@@ -104,6 +104,48 @@ func TestCheckoutServicePostgreSQLCompanyShopSchedule(t *testing.T) {
 	}
 }
 
+// B1 administre les exceptions datées sans les rendre encore autoritaires
+// dans Checkout. Ce test empêche une bascule partielle avant l'étape B2.
+func TestCheckoutIgnoresCompanyShopDateExceptionsUntilB2(t *testing.T) {
+	fixture := newCheckoutPostgreSQLFixture(t)
+	ctx := context.Background()
+	tx, err := fixture.customers.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	store := &TransactionStore{db: tx}
+	location := mustDeliveryLocation(t, "Europe/Zurich")
+	monday := time.Date(2092, 12, 22, 9, 0, 0, 0, location)
+
+	// Une exception fermée ne ferme pas encore une plage hebdomadaire ouverte.
+	replaceShopRangesInTransaction(t, tx, []storedShopRange{{day: 1, start: "08:00", end: "17:00"}})
+	if _, err = tx.Exec(ctx, `INSERT INTO company_shop_date_exceptions(exception_date,reason) VALUES($1,'49B5-B5-B1 no effect')`, monday.Format("2006-01-02")); err != nil {
+		t.Fatal(err)
+	}
+	service := newCheckoutService(fixedCheckoutTransactionRunner{store: store}, &integrationCheckoutNumbers{}, func() time.Time { return monday })
+	if _, err = service.Checkout(ctx, fixture.companyIdentity(), CheckoutRequest{IdempotencyKey: fixture.key("shop-exception-closed-no-effect"), Items: []CheckoutItemRequest{{ProductID: fixture.catalog.productID, Quantity: "1.000"}}}); err != nil {
+		t.Fatalf("exception fermée appliquée prématurément: %v", err)
+	}
+
+	// Une plage exceptionnelle ne rouvre pas encore un planning hebdomadaire fermé.
+	if _, err = tx.Exec(ctx, `DELETE FROM company_shop_date_exceptions WHERE exception_date=$1`, monday.Format("2006-01-02")); err != nil {
+		t.Fatal(err)
+	}
+	var exceptionID int64
+	if err = tx.QueryRow(ctx, `INSERT INTO company_shop_date_exceptions(exception_date,reason) VALUES($1,'49B5-B5-B1 no effect') RETURNING id`, monday.Format("2006-01-02")).Scan(&exceptionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO company_shop_date_exception_ranges(exception_id,open_time,close_time) VALUES($1,'08:00','17:00')`, exceptionID); err != nil {
+		t.Fatal(err)
+	}
+	replaceShopRangesInTransaction(t, tx, nil)
+	_, err = service.Checkout(ctx, fixture.companyIdentity(), CheckoutRequest{IdempotencyKey: fixture.key("shop-exception-open-no-effect"), Items: []CheckoutItemRequest{{ProductID: fixture.catalog.productID, Quantity: "1.000"}}})
+	if !errors.Is(err, ErrCompanyShopClosed) {
+		t.Fatalf("exception ouverte appliquée prématurément: %v", err)
+	}
+}
+
 type fixedCheckoutTransactionRunner struct{ store *TransactionStore }
 
 func (runner fixedCheckoutTransactionRunner) WithinTransaction(

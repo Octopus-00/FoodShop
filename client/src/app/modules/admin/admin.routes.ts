@@ -21,6 +21,7 @@ import { AdminCompanyDetailPage } from './pages/company-detail/admin-company-det
 import { AdminCompanyShopSchedulePage } from './pages/company-shop-schedule/admin-company-shop-schedule';
 import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days';
 import { AdminDeliveryExceptionsPage } from './pages/delivery-exceptions/admin-delivery-exceptions';
+import { AdminCompanyShopDateExceptionsPage } from './pages/company-shop-date-exceptions/admin-company-shop-date-exceptions';
 
 export const ADMIN_ROUTES: Routes = [
   {
@@ -47,6 +48,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'settings/company-shop-schedule', component: AdminCompanyShopSchedulePage },
       { path: 'settings/delivery-days', component: AdminDeliveryDaysPage },
       { path: 'settings/delivery-exceptions', component: AdminDeliveryExceptionsPage },
+      { path: 'settings/company-shop-date-exceptions', component: AdminCompanyShopDateExceptionsPage },
     ],
   },
 ];

@@ -34,6 +34,7 @@ import (
 	"foodshop/api/internal/schedule"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/settings"
+	"foodshop/api/internal/shopexceptions"
 	"foodshop/api/internal/stock"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
@@ -152,6 +153,9 @@ func run() error {
 	deliveryExceptionRepository := deliveryexceptions.NewRepository(pool)
 	deliveryExceptionService := deliveryexceptions.NewService(deliveryExceptionRepository)
 	deliveryExceptionHandler := deliveryexceptions.NewHandler(deliveryExceptionService)
+	shopExceptionRepository := shopexceptions.NewRepository(pool)
+	shopExceptionService := shopexceptions.NewService(shopExceptionRepository)
+	shopExceptionHandler := shopexceptions.NewHandler(shopExceptionService)
 	// Catalogue réutilise le pool et le stockage existants. Son Repository ne
 	// partage aucun DTO ni aucune route avec l'administration Products.
 	catalogRepository := catalog.NewRepository(pool)
@@ -215,7 +219,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

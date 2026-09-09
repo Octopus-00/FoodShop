@@ -20,6 +20,7 @@ import (
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/schedule"
 	"foodshop/api/internal/settings"
+	"foodshop/api/internal/shopexceptions"
 	"foodshop/api/internal/stock"
 	"foodshop/api/internal/subcategories"
 	"foodshop/api/internal/users"
@@ -36,6 +37,7 @@ type ApplicationHandlers struct {
 	Schedule           *schedule.Handler
 	DeliveryDays       *deliverydays.Handler
 	DeliveryExceptions *deliveryexceptions.Handler
+	ShopExceptions     *shopexceptions.Handler
 	Invoices           *invoices.Handler
 	// ClientInvoices reste une frontière dédiée malgré son transport dans ce
 	// groupe optionnel de handlers assemblé par main.
@@ -194,6 +196,13 @@ func NewRouter(
 		mux.Handle("POST /admin/settings/delivery-exceptions", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Create))))
 		mux.Handle("PUT /admin/settings/delivery-exceptions/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
 		mux.Handle("DELETE /admin/settings/delivery-exceptions/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Delete))))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].ShopExceptions != nil {
+		handler := applicationHandlers[0].ShopExceptions
+		mux.Handle("GET /admin/settings/company-shop-date-exceptions", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.List))))
+		mux.Handle("POST /admin/settings/company-shop-date-exceptions", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Create))))
+		mux.Handle("PUT /admin/settings/company-shop-date-exceptions/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
+		mux.Handle("DELETE /admin/settings/company-shop-date-exceptions/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Delete))))
 	}
 
 	// Le Catalogue V1 est une lecture authentifiée réservée aux comptes clients

@@ -146,6 +146,9 @@ function checkoutErrorMessage(error: unknown): string {
     case 404:
       return 'Un produit du panier n’est plus disponible.';
     case 409:
+      if (code === 'company_shop_closed') {
+        return "Le Shop Company est actuellement fermé. Veuillez réessayer pendant les horaires d'ouverture.";
+      }
       return 'Le panier n’est plus compatible avec le catalogue ou le stock. Vérifiez-le puis réessayez.';
     case 422:
       return 'La commande ne peut pas être traitée. Vérifiez votre profil et le montant minimum.';

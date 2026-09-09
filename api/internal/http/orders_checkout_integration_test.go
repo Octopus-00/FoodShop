@@ -40,6 +40,7 @@ type checkoutE2EFixture struct {
 	stamp                      int64
 	validation                 *orders.AdminOrderValidationService
 	pdfs                       *invoices.PDFService
+	logicalNow                 time.Time
 }
 
 type checkoutE2EResponse struct {
@@ -97,12 +98,23 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 	})
 
 	t.Run("company", func(t *testing.T) {
-		result := fixture.post(t, fixture.main, fixture.key("company"), fixture.body(nil, fixture.product, "1.000"))
+		key := fixture.key("company")
+		result := fixture.post(t, fixture.main, key, fixture.body(nil, fixture.product, "1.000"))
 		assertCheckoutE2ESuccess(t, result)
 		if result.Order.CompanyID == nil || *result.Order.CompanyID != idText(fixture.company) || result.Order.CustomerUserID != idText(fixture.main) || result.Order.CreatedByUserID != idText(fixture.main) || result.Order.PaymentMode != "INVOICE" {
 			t.Fatalf("Company incorrect: %+v", result.Order)
 		}
 		fixture.assertDatePersisted(t, result.Order.ID, result.Order.PlannedDeliveryDate)
+
+		openInstant := fixture.logicalNow
+		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
+		defer func() { fixture.logicalNow = openInstant }()
+		assertCheckoutE2EError(t, fixture.rawPost(fixture.main, fixture.key("company-closed"), fixture.body(nil, fixture.product, "1.000"), true, true), 409, "company_shop_closed")
+		replay := fixture.post(t, fixture.main, key, fixture.body(nil, fixture.product, "1.000"))
+		if replay.Order.ID != result.Order.ID {
+			t.Fatal("replay idempotent refusé après fermeture du Shop")
+		}
+		assertCheckoutE2EError(t, fixture.rawPost(fixture.main, key, fixture.body(nil, fixture.product, "2.000"), true, true), 409, "conflict")
 	})
 
 	t.Run("employee_and_permission_lifecycle", func(t *testing.T) {
@@ -115,7 +127,13 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 		if result.Order.Customer.Name == nil || strings.Contains(*result.Order.Customer.Name, "Employee") {
 			t.Fatal("snapshot commercial contaminé par Employee")
 		}
+		openInstant := fixture.logicalNow
+		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
+		assertCheckoutE2EError(t, fixture.rawPost(fixture.employee, fixture.key("employee-closed"), fixture.body(&fixture.company, fixture.product, "1.000"), true, true), 409, "company_shop_closed")
+		fixture.logicalNow = openInstant
 		fixture.exec(t, `UPDATE company_employee_permissions SET active=FALSE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
+		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
+		defer func() { fixture.logicalNow = openInstant }()
 		replay := fixture.post(t, fixture.employee, key, fixture.body(&fixture.company, fixture.product, "1.000"))
 		if replay.Order.ID != result.Order.ID {
 			t.Fatal("replay historique refusé après désactivation permission")
@@ -240,7 +258,14 @@ func newCheckoutE2EFixture(t *testing.T) *checkoutE2EFixture {
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")
 	}
-	fixture := &checkoutE2EFixture{pool: pool, stamp: time.Now().UnixNano(), sessions: make(map[int64]sessions.CreatedSession)}
+	location, err := time.LoadLocation("Europe/Zurich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := &checkoutE2EFixture{
+		pool: pool, stamp: time.Now().UnixNano(), sessions: make(map[int64]sessions.CreatedSession),
+		logicalNow: time.Date(2026, 9, 7, 9, 0, 0, 0, location),
+	}
 	insertUser := func(label, customerType, role, first, last string, address bool) int64 {
 		var id int64
 		var street, postal, locality, country *string
@@ -301,7 +326,7 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 	fixture.pdfs = invoices.NewPDFService(invoiceReader, invoices.NewPDFRepository(pool), invoices.NewPDFRenderer(imageStore), documentStore)
 	fixture.validation = orders.NewAdminOrderValidationService(orderTransactor, invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore))
 	orderHandler := orders.NewAdminHandler(
-		orders.NewCheckoutService(orderTransactor, generator),
+		orders.NewCheckoutServiceWithClock(orderTransactor, generator, func() time.Time { return fixture.logicalNow }),
 		orders.NewAdminOrderRepository(pool),
 		fixture.validation,
 	).WithAdminOrderEditor(orders.NewAdminOrderEditService(orderTransactor)).

@@ -39,6 +39,8 @@ func mapCheckoutError(err error) (int, string, string) {
 	case errors.Is(err, ErrIdempotencyConflict), errors.Is(err, ErrProductInactive),
 		errors.Is(err, ErrStockNotFound), errors.Is(err, ErrInsufficientStock):
 		return http.StatusConflict, "conflict", "Conflit avec l'état actuel de la commande."
+	case errors.Is(err, ErrCompanyShopClosed):
+		return http.StatusConflict, "company_shop_closed", "Le Shop Company est actuellement fermé."
 	case errors.Is(err, ErrIncompleteCustomerProfile), errors.Is(err, ErrIncompleteDeliveryAddress),
 		errors.Is(err, ErrMinimumOrderAmount):
 		return http.StatusUnprocessableEntity, "unprocessable_order", "La commande ne peut pas être traitée."

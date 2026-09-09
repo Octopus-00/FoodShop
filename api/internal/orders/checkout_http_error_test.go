@@ -41,6 +41,7 @@ func TestWriteCheckoutServiceErrorMapping(t *testing.T) {
 		{name: "product_inactive", err: ErrProductInactive, status: 409, code: "conflict"},
 		{name: "stock_missing", err: ErrStockNotFound, status: 409, code: "conflict"},
 		{name: "stock_insufficient", err: ErrInsufficientStock, status: 409, code: "conflict"},
+		{name: "company_shop_closed", err: ErrCompanyShopClosed, status: 409, code: "company_shop_closed"},
 		{name: "profile", err: ErrIncompleteCustomerProfile, status: 422, code: "unprocessable_order"},
 		{name: "address", err: ErrIncompleteDeliveryAddress, status: 422, code: "unprocessable_order"},
 		{name: "minimum", err: ErrMinimumOrderAmount, status: 422, code: "unprocessable_order"},

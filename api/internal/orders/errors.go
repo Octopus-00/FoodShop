@@ -31,6 +31,7 @@ var (
 	ErrCustomerInactive                = errors.New("order customer inactive")
 	ErrCompanyInactive                 = errors.New("order company inactive")
 	ErrEmployeePermissionInactive      = errors.New("order employee permission inactive")
+	ErrCompanyShopClosed               = errors.New("company shop closed")
 	ErrInvalidCustomerRole             = errors.New("invalid order customer role")
 	ErrProductInactive                 = errors.New("order product inactive")
 	ErrInsufficientStock               = errors.New("insufficient order stock")

@@ -3,6 +3,8 @@ package orders
 import (
 	"context"
 	"time"
+
+	"foodshop/api/internal/schedule"
 )
 
 // CheckoutOrderNumberGenerator permet au Service d'utiliser le générateur
@@ -19,6 +21,17 @@ type CheckoutService struct {
 
 func NewCheckoutService(transactions Transactor, numbers CheckoutOrderNumberGenerator) *CheckoutService {
 	return newCheckoutService(checkoutTransactorAdapter{transactor: transactions}, numbers, time.Now)
+}
+
+// NewCheckoutServiceWithClock conserve la même frontière de production tout en
+// permettant aux tests d'intégration de fixer l'unique instant logique d'une
+// requête sans modifier l'horloge système.
+func NewCheckoutServiceWithClock(
+	transactions Transactor,
+	numbers CheckoutOrderNumberGenerator,
+	now func() time.Time,
+) *CheckoutService {
+	return newCheckoutService(checkoutTransactorAdapter{transactor: transactions}, numbers, now)
 }
 
 func newCheckoutService(
@@ -69,6 +82,9 @@ func createCheckoutOrder(
 	logicalNow time.Time,
 	generateOrderNumber func() (string, error),
 ) (OrderDetail, error) {
+	if err := ensureCompanyShopOpen(ctx, store, customer, logicalNow); err != nil {
+		return OrderDetail{}, err
+	}
 	priced, err := PriceCheckout(ctx, store, request, customer, logicalNow)
 	if err != nil {
 		return OrderDetail{}, err
@@ -101,6 +117,32 @@ func createCheckoutOrder(
 		return OrderDetail{}, err
 	}
 	return store.GetOrderDetail(ctx, order.ID)
+}
+
+// ensureCompanyShopOpen intervient seulement pour une création Company, après
+// le lookup idempotent et la résolution complète des états User, Company et
+// Permission, mais avant le pricing et toute écriture de commande.
+func ensureCompanyShopOpen(
+	ctx context.Context,
+	store checkoutCreationStore,
+	customer ResolvedCustomer,
+	logicalNow time.Time,
+) error {
+	if customer.CompanyID == nil {
+		return nil
+	}
+	day, err := store.LoadCompanyShopDay(ctx, logicalNow)
+	if err != nil {
+		return err
+	}
+	open, err := schedule.IsOpenAt(logicalNow, day.Timezone, day.Ranges)
+	if err != nil {
+		return ErrInvalidDeliveryConfiguration
+	}
+	if !open {
+		return ErrCompanyShopClosed
+	}
+	return nil
 }
 
 func checkoutDeliveryDate(

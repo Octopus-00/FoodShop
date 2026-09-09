@@ -91,7 +91,7 @@ func TestCheckoutServiceHistoricalResultIsAbsoluteForEveryCustomerRoute(t *testi
 				if !errors.Is(err, resultCase.want) || (resultCase.want == nil && detail.Order.ID != 44) {
 					t.Fatalf("detail=%+v err=%v attendue=%v", detail, err, resultCase.want)
 				}
-				if runner.calls != 1 || numbers.calls != 0 || containsAnyString(store.calls, "products", "stocks", "delivery", "order", "items", "event") {
+				if runner.calls != 1 || numbers.calls != 0 || containsAnyString(store.calls, "schedule", "products", "stocks", "delivery", "order", "items", "event") {
 					t.Fatalf("pipeline de création lancé: tx=%d calls=%v numbers=%d", runner.calls, store.calls, numbers.calls)
 				}
 			})
@@ -118,7 +118,7 @@ func TestCheckoutServiceCustomerFailuresStopBeforePricing(t *testing.T) {
 			runner := &checkoutServiceRunnerDouble{stores: []*checkoutServiceStoreDouble{store}}
 			numbers := &checkoutServiceNumberDouble{}
 			_, err := newCheckoutService(runner, numbers, time.Now).Checkout(context.Background(), test.identity, serviceRequest(test.company))
-			if !errors.Is(err, test.want) || containsAnyString(store.calls, "products", "stocks", "delivery", "order") || numbers.calls != 0 {
+			if !errors.Is(err, test.want) || containsAnyString(store.calls, "schedule", "products", "stocks", "delivery", "order") || numbers.calls != 0 {
 				t.Fatalf("err=%v attendue=%v calls=%v numbers=%d", err, test.want, store.calls, numbers.calls)
 			}
 		})
@@ -175,7 +175,7 @@ func TestCheckoutServicePersistsEveryCalculatedFieldInOrder(t *testing.T) {
 		second.LineHTExact.PostgreSQLString() != "3000.000" || second.LineTotal.PostgreSQLString() != "3000" {
 		t.Fatalf("CreateOrderItemRecord incomplets: %+v", store.itemRecords)
 	}
-	wantCalls := []string{"resolve-company", "find", "resolve-company", "products", "stocks", "delivery", "number", "order", "items", "event", "detail"}
+	wantCalls := []string{"resolve-company", "find", "resolve-company", "schedule", "products", "stocks", "delivery", "number", "order", "items", "event", "detail"}
 	if !reflect.DeepEqual(store.calls, wantCalls) {
 		t.Fatalf("ordre de persistance=%v attendu=%v", store.calls, wantCalls)
 	}
@@ -209,7 +209,7 @@ func TestCheckoutServiceNumberRetryCanBecomeHistoricalMatch(t *testing.T) {
 	runner := &checkoutServiceRunnerDouble{stores: []*checkoutServiceStoreDouble{first, second}}
 	numbers := &checkoutServiceNumberDouble{numbers: []string{"FS-1"}}
 	detail, err := newCheckoutService(runner, numbers, time.Now).Checkout(context.Background(), companyIdentity(), serviceRequest(nil))
-	if err != nil || detail.Order.ID != 92 || runner.calls != 2 || numbers.calls != 1 || containsAnyString(second.calls, "products", "stocks", "delivery", "order", "items", "event") {
+	if err != nil || detail.Order.ID != 92 || runner.calls != 2 || numbers.calls != 1 || containsAnyString(second.calls, "schedule", "products", "stocks", "delivery", "order", "items", "event") {
 		t.Fatalf("detail=%+v err=%v tx=%d numbers=%d calls2=%v", detail, err, runner.calls, numbers.calls, second.calls)
 	}
 }

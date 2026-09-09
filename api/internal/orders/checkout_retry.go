@@ -27,6 +27,7 @@ type checkoutRetryStore interface {
 type checkoutCreationStore interface {
 	checkoutRetryStore
 	CheckoutPricingStore
+	LoadCompanyShopDay(context.Context, time.Time) (companyShopDay, error)
 	LoadDeliveryConfiguration(context.Context, time.Time) (DeliveryConfiguration, error)
 	InsertOrder(context.Context, CreateOrderRecord) (Order, error)
 	InsertOrderItems(context.Context, int64, []CreateOrderItemRecord) ([]OrderItem, error)

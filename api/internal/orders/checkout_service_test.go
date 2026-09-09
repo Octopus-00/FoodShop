@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"foodshop/api/internal/schedule"
 )
 
 type checkoutServiceStoreDouble struct {
@@ -16,6 +18,9 @@ type checkoutServiceStoreDouble struct {
 	stockErr        error
 	delivery        DeliveryConfiguration
 	deliveryErr     error
+	shopDay         companyShopDay
+	shopDayErr      error
+	shopDayTimes    []time.Time
 	insertOrderErr  error
 	insertItemsErr  error
 	insertEventErr  error
@@ -61,6 +66,11 @@ func (store *checkoutServiceStoreDouble) LoadDeliveryConfiguration(_ context.Con
 	store.calls = append(store.calls, "delivery")
 	store.deliveryTimes = append(store.deliveryTimes, instant)
 	return store.delivery, store.deliveryErr
+}
+func (store *checkoutServiceStoreDouble) LoadCompanyShopDay(_ context.Context, instant time.Time) (companyShopDay, error) {
+	store.calls = append(store.calls, "schedule")
+	store.shopDayTimes = append(store.shopDayTimes, instant)
+	return store.shopDay, store.shopDayErr
 }
 func (store *checkoutServiceStoreDouble) InsertOrder(_ context.Context, record CreateOrderRecord) (Order, error) {
 	store.calls = append(store.calls, "order")
@@ -170,7 +180,8 @@ func TestCheckoutServiceCreatesIndividualCompanyAndEmployee(t *testing.T) {
 				record.TotalHT.PostgreSQLString() != "5000" || len(store.itemRecords) != 1 || store.eventActor != test.wantActor {
 				t.Fatalf("record final incorrect: %+v items=%+v actor=%d", record, store.itemRecords, store.eventActor)
 			}
-			if countString(store.calls, "delivery") != test.wantDeliveryCalls || indexString(store.calls, "number") < indexString(store.calls, "stocks") ||
+			wantScheduleCalls := test.wantDeliveryCalls
+			if countString(store.calls, "schedule") != wantScheduleCalls || countString(store.calls, "delivery") != test.wantDeliveryCalls || indexString(store.calls, "number") < indexString(store.calls, "stocks") ||
 				(test.wantDeliveryCalls == 1 && indexString(store.calls, "number") < indexString(store.calls, "delivery")) {
 				t.Fatalf("ordre Delivery/Number incorrect: %v", store.calls)
 			}
@@ -188,7 +199,7 @@ func TestCheckoutServiceMatchSkipsCreationPipeline(t *testing.T) {
 	numbers := &checkoutServiceNumberDouble{}
 	detail, err := newCheckoutService(runner, numbers, time.Now).Checkout(context.Background(), companyIdentity(), serviceRequest(nil))
 	if err != nil || detail.Order.ID != 44 || numbers.calls != 0 ||
-		containsAnyString(store.calls, "products", "stocks", "delivery", "order", "items", "event") {
+		containsAnyString(store.calls, "schedule", "products", "stocks", "delivery", "order", "items", "event") {
 		t.Fatalf("Match a lancé la création: detail=%+v err=%v calls=%v numbers=%d", detail, err, store.calls, numbers.calls)
 	}
 }
@@ -202,8 +213,76 @@ func TestCheckoutServiceHistoricalMismatchSkipsCreationPipeline(t *testing.T) {
 	numbers := &checkoutServiceNumberDouble{}
 	_, err := newCheckoutService(runner, numbers, time.Now).Checkout(context.Background(), companyIdentity(), serviceRequest(nil))
 	if !errors.Is(err, ErrIdempotencyConflict) || numbers.calls != 0 ||
-		containsAnyString(store.calls, "products", "stocks", "delivery", "order", "items", "event", "detail") {
+		containsAnyString(store.calls, "schedule", "products", "stocks", "delivery", "order", "items", "event", "detail") {
 		t.Fatalf("Mismatch a lancé la création: err=%v calls=%v numbers=%d", err, store.calls, numbers.calls)
+	}
+}
+
+func TestCheckoutServiceAppliesShopScheduleOnlyToNewCompanyOrders(t *testing.T) {
+	companyID := int64(21)
+	logicalNow := time.Date(2026, 9, 7, 16, 0, 0, 0, mustDeliveryLocation(t, "Europe/Zurich"))
+	for _, test := range []struct {
+		name     string
+		identity CheckoutIdentity
+		company  *int64
+		want     error
+		calls    int
+	}{
+		{"company_closed", companyIdentity(), nil, ErrCompanyShopClosed, 1},
+		{"employee_closed", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, ErrCompanyShopClosed, 1},
+		{"individual_ignores_closed_shop", CheckoutIdentity{UserID: 11, Role: "USER", CustomerType: "INDIVIDUAL"}, nil, nil, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := validCheckoutServiceStore(t)
+			store.shopDay.Ranges = []schedule.Range{{Start: "08:00", End: "16:00"}}
+			runner := &checkoutServiceRunnerDouble{stores: []*checkoutServiceStoreDouble{store}}
+			_, err := newCheckoutService(runner, &checkoutServiceNumberDouble{numbers: []string{"FS-1"}}, func() time.Time {
+				return logicalNow
+			}).Checkout(context.Background(), test.identity, serviceRequest(test.company))
+			if !errors.Is(err, test.want) || countString(store.calls, "schedule") != test.calls {
+				t.Fatalf("err=%v attendue=%v calls=%v", err, test.want, store.calls)
+			}
+			if test.want != nil && containsAnyString(store.calls, "products", "stocks", "delivery", "number", "order", "items", "event") {
+				t.Fatalf("pipeline poursuivi après fermeture: %v", store.calls)
+			}
+		})
+	}
+}
+
+func TestCheckoutServiceAuthorizationErrorsPrecedeClosedShop(t *testing.T) {
+	companyID := int64(21)
+	for _, test := range []struct {
+		name     string
+		identity CheckoutIdentity
+		company  *int64
+		change   func(*checkoutServiceStoreDouble)
+		want     error
+	}{
+		{"company_inactive", companyIdentity(), nil, func(store *checkoutServiceStoreDouble) {
+			store.retry.company.Company.Active = false
+		}, ErrCompanyInactive},
+		{"main_account_inactive", companyIdentity(), nil, func(store *checkoutServiceStoreDouble) {
+			store.retry.company.MainAccount.Active = false
+		}, ErrCustomerInactive},
+		{"employee_inactive", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, func(store *checkoutServiceStoreDouble) {
+			store.retry.employee.Employee.Active = false
+		}, ErrCustomerInactive},
+		{"permission_inactive", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, func(store *checkoutServiceStoreDouble) {
+			store.retry.employee.Permission.Active = false
+		}, ErrEmployeePermissionInactive},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := validCheckoutServiceStore(t)
+			store.shopDay.Ranges = nil
+			test.change(store)
+			_, err := newCheckoutService(
+				&checkoutServiceRunnerDouble{stores: []*checkoutServiceStoreDouble{store}},
+				&checkoutServiceNumberDouble{}, time.Now,
+			).Checkout(context.Background(), test.identity, serviceRequest(test.company))
+			if !errors.Is(err, test.want) || containsAnyString(store.calls, "schedule", "products", "order") {
+				t.Fatalf("priorité err=%v attendue=%v calls=%v", err, test.want, store.calls)
+			}
+		})
 	}
 }
 
@@ -218,6 +297,12 @@ func TestCheckoutServiceStopsAtPipelineErrors(t *testing.T) {
 		{"product", func(store *checkoutServiceStoreDouble, _ *checkoutServiceNumberDouble) {
 			store.products[0].Active = false
 		}, ErrProductInactive, []string{"stocks", "delivery", "number", "order"}},
+		{"schedule_closed", func(store *checkoutServiceStoreDouble, _ *checkoutServiceNumberDouble) {
+			store.shopDay.Ranges = nil
+		}, ErrCompanyShopClosed, []string{"products", "stocks", "delivery", "number", "order"}},
+		{"schedule_invalid", func(store *checkoutServiceStoreDouble, _ *checkoutServiceNumberDouble) {
+			store.shopDay.Timezone = "Invalid/Timezone"
+		}, ErrInvalidDeliveryConfiguration, []string{"products", "stocks", "delivery", "number", "order"}},
 		{"stock_missing", func(store *checkoutServiceStoreDouble, _ *checkoutServiceNumberDouble) {
 			store.stockErr = StockNotFoundError{ProductID: 7}
 		}, ErrStockNotFound, []string{"delivery", "number", "order"}},
@@ -278,6 +363,8 @@ func TestCheckoutServiceRetriesCompletePipelineWithSameLogicalNow(t *testing.T) 
 		countString(first.calls, "delivery") != 1 || countString(second.calls, "delivery") != 1 ||
 		!reflect.DeepEqual(first.deliveryTimes, []time.Time{instant}) ||
 		!reflect.DeepEqual(second.deliveryTimes, []time.Time{instant}) ||
+		!reflect.DeepEqual(first.shopDayTimes, []time.Time{instant}) ||
+		!reflect.DeepEqual(second.shopDayTimes, []time.Time{instant}) ||
 		first.orderRecord.TotalHT.PostgreSQLString() != "4000" || second.itemRecords[0].UnitPrice != 4000 ||
 		!reflect.DeepEqual(numbers.instants, []time.Time{instant, instant}) {
 		t.Fatalf("retry Service incorrect: detail=%+v err=%v tx=%d calls1=%v calls2=%v instants=%v", detail, err, runner.calls, first.calls, second.calls, numbers.instants)
@@ -293,6 +380,7 @@ func validCheckoutServiceStore(t *testing.T) *checkoutServiceStoreDouble {
 	retry.detail = OrderDetail{Order: Order{ID: 77}}
 	return &checkoutServiceStoreDouble{
 		retry: retry, products: []LockedProduct{product}, stocks: []LockedStock{{ProductID: 7, Available: 1000}},
+		shopDay:  companyShopDay{Timezone: "Europe/Zurich", Ranges: []schedule.Range{{Start: "00:00", End: "24:00"}}},
 		delivery: configuration, order: Order{ID: 77},
 	}
 }

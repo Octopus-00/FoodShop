@@ -215,6 +215,7 @@ describe('CartPage', () => {
     { status: 403, code: 'forbidden', message: 'pas autorisé' },
     { status: 404, code: 'not_found', message: 'plus disponible' },
     { status: 409, code: 'conflict', message: 'catalogue ou le stock' },
+    { status: 409, code: 'company_shop_closed', message: 'actuellement fermé' },
     { status: 422, code: 'unprocessable_order', message: 'montant minimum' },
     { status: 500, code: 'internal_error', message: 'Impossible d’enregistrer' },
     { status: 0, code: '', message: 'Impossible d’enregistrer' },
@@ -242,6 +243,38 @@ describe('CartPage', () => {
       if (test.code !== '') {
         expect(fixture.nativeElement.textContent).not.toContain(test.code);
       }
+    });
+  }
+
+  for (const identity of [
+    { label: 'Company', role: 'USER' as const, customerType: 'COMPANY' as const },
+    { label: 'Employee', role: 'EMPLOYEE' as const, customerType: 'INDIVIDUAL' as const },
+  ]) {
+    it(`shows the controlled closed-Shop message to ${identity.label}`, () => {
+      TestBed.inject(SessionState).setAuthenticated({
+        userId: '42',
+        email: 'person@example.invalid',
+        role: identity.role,
+        customerType: identity.customerType,
+      });
+      cart.setQuantity(product('1'), '2');
+      checkoutApi.checkout.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: { error: { code: 'company_shop_closed' } },
+            }),
+        ),
+      );
+      const fixture = TestBed.createComponent(CartPage);
+      fixture.detectChanges();
+
+      buttonWithText(fixture.nativeElement, 'Commander').click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain('Shop Company est actuellement fermé');
+      expect(cart.lineFor('1')?.quantity).toBe('2');
     });
   }
 

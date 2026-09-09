@@ -12,6 +12,7 @@ import (
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/dashboard"
 	"foodshop/api/internal/deliverydays"
+	"foodshop/api/internal/deliveryexceptions"
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -27,14 +28,15 @@ import (
 // ApplicationHandlers regroupe les frontières optionnelles ajoutées après le
 // noyau historique de NewRouter.
 type ApplicationHandlers struct {
-	Dashboard    *dashboard.Handler
-	Stock        *stock.Handler
-	Users        *users.AdminHandler
-	Companies    *companies.Handler
-	Settings     *settings.Handler
-	Schedule     *schedule.Handler
-	DeliveryDays *deliverydays.Handler
-	Invoices     *invoices.Handler
+	Dashboard          *dashboard.Handler
+	Stock              *stock.Handler
+	Users              *users.AdminHandler
+	Companies          *companies.Handler
+	Settings           *settings.Handler
+	Schedule           *schedule.Handler
+	DeliveryDays       *deliverydays.Handler
+	DeliveryExceptions *deliveryexceptions.Handler
+	Invoices           *invoices.Handler
 	// ClientInvoices reste une frontière dédiée malgré son transport dans ce
 	// groupe optionnel de handlers assemblé par main.
 	ClientInvoices *invoices.ClientHandler
@@ -185,6 +187,13 @@ func NewRouter(
 		handler := applicationHandlers[0].DeliveryDays
 		mux.Handle("GET /admin/settings/delivery-days", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Get))))
 		mux.Handle("PUT /admin/settings/delivery-days", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].DeliveryExceptions != nil {
+		handler := applicationHandlers[0].DeliveryExceptions
+		mux.Handle("GET /admin/settings/delivery-exceptions", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.List))))
+		mux.Handle("POST /admin/settings/delivery-exceptions", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Create))))
+		mux.Handle("PUT /admin/settings/delivery-exceptions/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Update))))
+		mux.Handle("DELETE /admin/settings/delivery-exceptions/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Delete))))
 	}
 
 	// Le Catalogue V1 est une lecture authentifiée réservée aux comptes clients

@@ -25,12 +25,14 @@ describe('AdminLayout', () => {
     expect(fixture.nativeElement.textContent).toContain('Sociétés');
     expect(fixture.nativeElement.textContent).toContain('Horaires du Shop Company');
     expect(fixture.nativeElement.textContent).toContain('Jours de livraison');
+    expect(fixture.nativeElement.textContent).toContain('Exceptions de livraison');
     expect(fixture.nativeElement.querySelector('a[href="/admin/stock"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/products"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/users"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/companies"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/company-shop-schedule"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-days"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-exceptions"]')).not.toBeNull();
   });
   it('logs out once and navigates after success', async () => {
     auth.logout.and.returnValue(of(undefined));

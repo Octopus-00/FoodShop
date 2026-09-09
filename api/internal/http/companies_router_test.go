@@ -36,6 +36,18 @@ type companiesDetailStub struct{ gets, updates int }
 
 type companiesActivationStub struct{ calls int }
 
+type companiesEmployeesStub struct{ lists, creates int }
+
+func (s *companiesEmployeesStub) List(context.Context, companies.AdminActor, int64) ([]companies.EmployeeAssociation, error) {
+	s.lists++
+	return []companies.EmployeeAssociation{}, nil
+}
+
+func (s *companiesEmployeesStub) Associate(context.Context, companies.AdminActor, int64, int64) (companies.EmployeeAssociation, error) {
+	s.creates++
+	return companies.EmployeeAssociation{Employee: companies.AssociatedEmployee{ID: 2, FirstName: "A", LastName: "B", Email: "a@example.invalid", Active: true}, Active: true}, nil
+}
+
 func (s *companiesActivationStub) Deactivate(context.Context, companies.AdminActor, int64, time.Time) error {
 	s.calls++
 	return nil
@@ -137,6 +149,57 @@ func TestAdminCompaniesMethodMatrix(t *testing.T) {
 		if response.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("unexpected route %s status=%d", path, response.Code)
 		}
+	}
+}
+
+func TestAdminCompanyEmployeesAuthorizationAndCSRF(t *testing.T) {
+	for _, test := range []struct {
+		name, method, role, csrf string
+		cookie                   bool
+		status, lists, creates   int
+	}{
+		{"admin_get", "GET", "ADMIN", "", true, 200, 1, 0},
+		{"individual_get", "GET", "USER", "", true, 403, 0, 0},
+		{"company_get", "GET", "USER", "", true, 403, 0, 0},
+		{"employee_get", "GET", "EMPLOYEE", "", true, 403, 0, 0},
+		{"anonymous_get", "GET", "", "", false, 401, 0, 0},
+		{"admin_post", "POST", "ADMIN", "VALID_CSRF", true, 201, 0, 1},
+		{"missing_csrf", "POST", "ADMIN", "", true, 403, 0, 0},
+		{"individual_post", "POST", "USER", "VALID_CSRF", true, 403, 0, 0},
+		{"employee_post", "POST", "EMPLOYEE", "VALID_CSRF", true, 403, 0, 0},
+		{"anonymous_post", "POST", "", "VALID_CSRF", false, 401, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			employees := &companiesEmployeesStub{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role}}
+			cfg := auth.CookieConfig{LocalHTTP: true}
+			handler := companies.NewHandler(&companiesReaderStub{}).WithDetailUpdate(&companiesDetailStub{}, func(ctx context.Context) (companies.AdminActor, bool) {
+				identity, ok := auth.IdentityFromContext(ctx)
+				return companies.AdminActor{UserID: identity.UserID, Role: identity.Role}, ok
+			}).WithEmployees(employees)
+			router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), AdminHandlers{Companies: handler})
+			var body *strings.Reader
+			if test.method == "POST" {
+				body = strings.NewReader(`{"employee_user_id":"2"}`)
+			} else {
+				body = strings.NewReader("")
+			}
+			request := httptest.NewRequest(test.method, "/admin/companies/1/employees", body)
+			if test.method == "POST" {
+				request.Header.Set("Content-Type", "application/json")
+			}
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			if test.csrf != "" {
+				request.Header.Set("X-CSRF-Token", test.csrf)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || employees.lists != test.lists || employees.creates != test.creates {
+				t.Fatalf("status=%d lists=%d creates=%d", response.Code, employees.lists, employees.creates)
+			}
+		})
 	}
 }
 

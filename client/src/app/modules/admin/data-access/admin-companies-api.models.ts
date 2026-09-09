@@ -41,3 +41,16 @@ export interface AdminUpdateCompanyRequest {
   name: string; email: string | null; phone: string | null; address: string; postal_code: string;
   locality: string; country: string; expected_updated_at: string;
 }
+
+export interface AdminCompanyEmployeeAssociationDto {
+  employee: { id: string; first_name: string; last_name: string; email: string; active: boolean };
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+export interface AdminCompanyEmployeeAssociation {
+  employee: { id: string; firstName: string; lastName: string; email: string; active: boolean };
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}

@@ -41,6 +41,53 @@
       <a [routerLink]="['/admin/users', company()!.mainAccount.id]">Voir le compte principal</a>
     </section>
 
+    <section class="employees" aria-labelledby="company-employees-title">
+      <div class="section-heading">
+        <h2 #employeeSectionTitle id="company-employees-title" tabindex="-1">Employés associés</h2>
+        <button #associateTrigger mat-stroked-button type="button" (click)="openAssociationDialog()">Associer un employé</button>
+      </div>
+      @if (employeeMessage()) { <p class="success" role="status">{{ employeeMessage() }}</p> }
+      @if (employeesLoading()) { <p role="status">Chargement des employés associés…</p> }
+      @else if (employeesError()) {
+        <div role="alert"><p>{{ employeesError() }}</p><button mat-stroked-button type="button" (click)="loadEmployees()">Réessayer</button></div>
+      } @else if (employees().length === 0) { <p>Aucun employé associé.</p> }
+      @else {
+        <ul class="employee-list">
+          @for (association of employees(); track association.employee.id) {
+            <li>
+              <strong>{{ association.employee.firstName }} {{ association.employee.lastName }}</strong>
+              <span>{{ association.employee.email }}</span>
+              <span>Compte : {{ association.employee.active ? 'Actif' : 'Inactif' }}</span>
+              <span>Association : {{ association.active ? 'Active' : 'Inactive' }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @if (associationDialog()) {
+        <div class="dialog-backdrop">
+          <div class="confirmation employee-dialog" role="dialog" aria-modal="true" aria-labelledby="associate-employee-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeAssociationDialog()">
+            <h3 id="associate-employee-title">Associer un employé</h3>
+            <mat-form-field><mat-label>Rechercher un employé</mat-label><input cdkFocusInitial matInput [formControl]="employeeSearch"></mat-form-field>
+            <button mat-stroked-button type="button" (click)="searchEmployees()" [disabled]="employeeSearchLoading()">Rechercher</button>
+            @if (employeeSearchLoading()) { <p role="status">Recherche en cours…</p> }
+            @if (employeeSearchError()) { <p role="alert">{{ employeeSearchError() }}</p> }
+            @if (!employeeSearchLoading() && employeeCandidates().length === 0) { <p>Aucun employé disponible. Créez d'abord le compte dans Admin Users si nécessaire.</p> }
+            <ul class="employee-picker">
+              @for (employee of employeeCandidates(); track employee.id) {
+                <li><label><input type="radio" name="employee" [checked]="selectedEmployeeID() === employee.id" (change)="selectEmployee(employee.id)"> <span>{{ employee.firstName }} {{ employee.lastName }} — {{ employee.email }} — {{ employee.active ? 'Actif' : 'Inactif' }}</span></label></li>
+              }
+            </ul>
+            @if (associationError()) { <p role="alert">{{ associationError() }}</p> }
+            @if (associatingEmployee()) { <p role="status">Association en cours…</p> }
+            <div class="confirmation-actions">
+              <button mat-stroked-button type="button" (click)="closeAssociationDialog()" [disabled]="associatingEmployee()">Annuler</button>
+              <button mat-flat-button type="button" (click)="associateEmployee()" [disabled]="!selectedEmployeeID() || associatingEmployee()">Associer</button>
+            </div>
+          </div>
+        </div>
+      }
+    </section>
+
     @if (message()) { <p class="success" role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
 

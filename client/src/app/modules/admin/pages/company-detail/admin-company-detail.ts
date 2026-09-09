@@ -5,7 +5,9 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AdminCompaniesApiService } from '../../data-access/admin-companies-api.service';
-import { AdminCompanyDetail, AdminUpdateCompanyRequest } from '../../data-access/admin-companies-api.models';
+import { AdminCompanyDetail, AdminCompanyEmployeeAssociation, AdminUpdateCompanyRequest } from '../../data-access/admin-companies-api.models';
+import { AdminUsersApiService } from '../../data-access/admin-users-api.service';
+import { AdminUser } from '../../data-access/admin-users-api.models';
 
 @Component({
   selector: 'app-admin-company-detail',
@@ -15,9 +17,12 @@ import { AdminCompanyDetail, AdminUpdateCompanyRequest } from '../../data-access
 })
 export class AdminCompanyDetailPage implements OnInit {
   private readonly api = inject(AdminCompaniesApiService);
+  private readonly usersApi = inject(AdminUsersApiService);
   private readonly route = inject(ActivatedRoute);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
   @ViewChild('deactivateTrigger', { read: ElementRef }) private deactivateTrigger?: ElementRef<HTMLButtonElement>;
+  @ViewChild('associateTrigger', { read: ElementRef }) private associateTrigger?: ElementRef<HTMLButtonElement>;
+  @ViewChild('employeeSectionTitle', { read: ElementRef }) private employeeSectionTitle?: ElementRef<HTMLElement>;
 
   readonly loading = signal(true);
   readonly loadError = signal('');
@@ -27,6 +32,18 @@ export class AdminCompanyDetailPage implements OnInit {
   readonly error = signal('');
   readonly message = signal('');
   readonly company = signal<AdminCompanyDetail | null>(null);
+  readonly employees = signal<AdminCompanyEmployeeAssociation[]>([]);
+  readonly employeesLoading = signal(true);
+  readonly employeesError = signal('');
+  readonly employeeMessage = signal('');
+  readonly associationDialog = signal(false);
+  readonly employeeSearch = new FormControl('', { nonNullable: true });
+  readonly employeeCandidates = signal<AdminUser[]>([]);
+  readonly employeeSearchLoading = signal(false);
+  readonly employeeSearchError = signal('');
+  readonly selectedEmployeeID = signal('');
+  readonly associatingEmployee = signal(false);
+  readonly associationError = signal('');
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(255) }),
     email: new FormControl('', { nonNullable: true, validators: optionalEmail }),
@@ -37,7 +54,57 @@ export class AdminCompanyDetailPage implements OnInit {
     country: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(100) }),
   });
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void { this.load(); this.loadEmployees(); }
+
+  loadEmployees(statusMessage = ''): void {
+    const companyID = this.route.snapshot.paramMap.get('id') ?? '';
+    this.employeesLoading.set(true); this.employeesError.set('');
+    this.api.listCompanyEmployees(companyID).subscribe({
+      next: (items) => { this.employees.set(items); this.employeesLoading.set(false); if (statusMessage) this.employeeMessage.set(statusMessage); },
+      error: () => { this.employeesLoading.set(false); this.employeesError.set('Impossible de charger les employés associés.'); },
+    });
+  }
+
+  openAssociationDialog(): void {
+    if (this.associatingEmployee()) return;
+    this.employeeMessage.set(''); this.associationError.set(''); this.selectedEmployeeID.set('');
+    this.associationDialog.set(true); this.searchEmployees();
+  }
+
+  closeAssociationDialog(): void {
+    const trigger = this.associateTrigger?.nativeElement;
+    this.associationDialog.set(false);
+    setTimeout(() => (trigger?.isConnected ? trigger : this.employeeSectionTitle?.nativeElement)?.focus());
+  }
+
+  searchEmployees(): void {
+    if (this.employeeSearchLoading()) return;
+    this.employeeSearchLoading.set(true); this.employeeSearchError.set('');
+    this.usersApi.list({ page: 1, limit: 100, search: this.employeeSearch.value, role: 'EMPLOYEE', customerType: 'INDIVIDUAL', active: '' }).subscribe({
+      next: (page) => {
+        const associated = new Set(this.employees().map((item) => item.employee.id));
+        this.employeeCandidates.set(page.items.filter((user) => !associated.has(user.id)));
+        this.employeeSearchLoading.set(false);
+      },
+      error: () => { this.employeeSearchLoading.set(false); this.employeeSearchError.set('Impossible de rechercher les employés.'); },
+    });
+  }
+
+  selectEmployee(id: string): void { this.selectedEmployeeID.set(id); }
+
+  associateEmployee(): void {
+    const companyID = this.route.snapshot.paramMap.get('id') ?? '';
+    const employeeID = this.selectedEmployeeID();
+    if (!employeeID || this.associatingEmployee()) return;
+    this.associatingEmployee.set(true); this.associationError.set('');
+    this.api.associateCompanyEmployee(companyID, employeeID).subscribe({
+      next: () => { this.associatingEmployee.set(false); this.associationDialog.set(false); this.loadEmployees('Employé associé.'); },
+      error: (failure: unknown) => {
+        this.associatingEmployee.set(false);
+        this.associationError.set(publicErrorCode(failure) === 'association_already_exists' ? 'Cet employé est déjà associé à cette société.' : "Impossible d'associer cet employé.");
+      },
+    });
+  }
 
   load(statusMessage = ''): void {
     this.loading.set(true);

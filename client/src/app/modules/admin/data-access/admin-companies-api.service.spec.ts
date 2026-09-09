@@ -12,6 +12,31 @@ describe('AdminCompaniesApiService', () => {
     api = TestBed.inject(AdminCompaniesApiService);
     http = TestBed.inject(HttpTestingController);
   });
+
+  it('lists and creates Company Employee associations with exact string identifiers', () => {
+    const service = TestBed.inject(AdminCompaniesApiService);
+    let listedID = '';
+    service.listCompanyEmployees('9007199254740993').subscribe((items) => listedID = items[0].employee.id);
+    const listRequest = http.expectOne('/admin/companies/9007199254740993/employees');
+    listRequest.flush({ items: [associationDto('9223372036854775807')] });
+    expect(listedID).toBe('9223372036854775807');
+
+    let createdID = '';
+    service.associateCompanyEmployee('9007199254740993', '9223372036854775807').subscribe((item) => createdID = item.employee.id);
+    const createRequest = http.expectOne('/admin/companies/9007199254740993/employees');
+    expect(createRequest.request.method).toBe('POST');
+    expect(createRequest.request.body).toEqual({ employee_user_id: '9223372036854775807' });
+    createRequest.flush(associationDto('9223372036854775807'));
+    expect(createdID).toBe('9223372036854775807');
+  });
+
+  it('rejects malformed Company Employee association responses', () => {
+    const service = TestBed.inject(AdminCompaniesApiService);
+    let failed = false;
+    service.listCompanyEmployees('1').subscribe({ error: () => failed = true });
+    http.expectOne('/admin/companies/1/employees').flush({ items: [{ employee: { id: 1 } }] });
+    expect(failed).toBeTrue();
+  });
   afterEach(() => http.verify());
 
   it('maps account, nullable fields and exact counts', () => {
@@ -80,6 +105,10 @@ describe('AdminCompaniesApiService', () => {
     activate.flush(null);
   });
 });
+
+function associationDto(id: string) {
+  return { employee: { id, first_name: 'Alice', last_name: 'Employee', email: 'alice@example.invalid', active: false }, active: true, created_at: '2026-09-09T10:00:00Z', updated_at: '2026-09-09T10:00:00Z' };
+}
 
 function createRequest(): AdminCreateCompanyRequest {
   return { main_account: { customer_number: 'CLIENT-1', email: 'Login@Example.INVALID', password: 'fictitious password', first_name: 'Alice', last_name: 'Example', phone: null }, company: { name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse' } };

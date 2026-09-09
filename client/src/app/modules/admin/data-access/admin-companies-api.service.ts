@@ -1,8 +1,8 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
-import { mapAdminCompanyDetail, mapAdminCompanyPage, mapAdminCreatedCompany } from './admin-companies-api.mapper';
-import { AdminCompanyDetail, AdminCompanyDetailDto, AdminCompanyPage, AdminCompanyPageDto, AdminCompanyQuery, AdminCreateCompanyRequest, AdminCreatedCompany, AdminCreatedCompanyDto, AdminUpdateCompanyRequest } from './admin-companies-api.models';
+import { mapAdminCompanyDetail, mapAdminCompanyPage, mapAdminCreatedCompany, mapCompanyEmployeeAssociation, mapCompanyEmployeeAssociations } from './admin-companies-api.mapper';
+import { AdminCompanyDetail, AdminCompanyDetailDto, AdminCompanyEmployeeAssociation, AdminCompanyPage, AdminCompanyPageDto, AdminCompanyQuery, AdminCreateCompanyRequest, AdminCreatedCompany, AdminCreatedCompanyDto, AdminUpdateCompanyRequest } from './admin-companies-api.models';
 
 @Injectable({ providedIn: 'root' })
 export class AdminCompaniesApiService {
@@ -27,5 +27,11 @@ export class AdminCompaniesApiService {
   }
   activateCompany(id: string, expectedUpdatedAt: string): Observable<void> {
     return this.http.post<void>(`/admin/companies/${id}/activate`, { expected_updated_at: expectedUpdatedAt });
+  }
+  listCompanyEmployees(companyId: string): Observable<AdminCompanyEmployeeAssociation[]> {
+    return this.http.get<unknown>(`/admin/companies/${companyId}/employees`).pipe(map(mapCompanyEmployeeAssociations));
+  }
+  associateCompanyEmployee(companyId: string, employeeUserId: string): Observable<AdminCompanyEmployeeAssociation> {
+    return this.http.post<unknown>(`/admin/companies/${companyId}/employees`, { employee_user_id: employeeUserId }).pipe(map(mapCompanyEmployeeAssociation));
   }
 }

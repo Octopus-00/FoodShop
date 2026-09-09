@@ -3,13 +3,17 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { of, Subject, throwError } from 'rxjs';
 import { AdminCompaniesApiService } from '../../data-access/admin-companies-api.service';
 import { AdminCompanyDetail } from '../../data-access/admin-companies-api.models';
+import { AdminUsersApiService } from '../../data-access/admin-users-api.service';
 import { AdminCompanyDetailPage } from './admin-company-detail';
 
 describe('AdminCompanyDetailPage', () => {
   let api: jasmine.SpyObj<AdminCompaniesApiService>;
+  let usersApi: jasmine.SpyObj<AdminUsersApiService>;
   beforeEach(async () => {
-    api = jasmine.createSpyObj('AdminCompaniesApiService', ['getCompany', 'updateCompany', 'activateCompany', 'deactivateCompany']);
-    await TestBed.configureTestingModule({ imports: [AdminCompanyDetailPage], providers: [provideRouter([]), { provide: AdminCompaniesApiService, useValue: api }, { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }] }).compileComponents();
+    api = jasmine.createSpyObj('AdminCompaniesApiService', ['getCompany', 'updateCompany', 'activateCompany', 'deactivateCompany', 'listCompanyEmployees', 'associateCompanyEmployee']);
+    usersApi = jasmine.createSpyObj('AdminUsersApiService', ['list']);
+    api.listCompanyEmployees.and.returnValue(of([]));
+    await TestBed.configureTestingModule({ imports: [AdminCompanyDetailPage], providers: [provideRouter([]), { provide: AdminCompaniesApiService, useValue: api }, { provide: AdminUsersApiService, useValue: usersApi }, { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }] }).compileComponents();
   });
 
   it('shows distinct Company and read-only main-account states with a User link', () => {
@@ -121,8 +125,82 @@ describe('AdminCompanyDetailPage', () => {
       expect(fixture.componentInstance.error()).toContain(test.message);
     }
   });
+
+  it('shows active and inactive associations as distinct account and association states', () => {
+    api.getCompany.and.returnValue(of(companyFixture()));
+    api.listCompanyEmployees.and.returnValue(of([
+      association('2', true, false), association('3', false, true),
+    ]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    for (const expected of ['Employés associés', 'Employee 2', 'Compte : Inactif', 'Association : Active', 'Compte : Actif', 'Association : Inactive']) expect(text).toContain(expected);
+    for (const forbidden of ['Réactiver association', 'Désactiver association', 'Supprimer association']) expect(text).not.toContain(forbidden);
+  });
+
+  it('isolates employee loading failure and retries without disabling the Company form', () => {
+    api.getCompany.and.returnValue(of(companyFixture()));
+    api.listCompanyEmployees.and.returnValues(throwError(() => new Error('private')), of([]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Impossible de charger les employés associés.');
+    expect(fixture.nativeElement.querySelector('form')).not.toBeNull();
+    fixture.componentInstance.loadEmployees(); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Aucun employé associé.');
+  });
+
+  it('searches only Employees, excludes every existing association and keeps inactive Users selectable', () => {
+    api.getCompany.and.returnValue(of(companyFixture()));
+    api.listCompanyEmployees.and.returnValue(of([association('2', false, true)]));
+    usersApi.list.and.returnValue(of({ items: [adminEmployee('2', true), adminEmployee('3', false)], page: 1, limit: 100, total: 2n }));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    fixture.componentInstance.openAssociationDialog(); fixture.detectChanges();
+    expect(usersApi.list).toHaveBeenCalledWith({ page: 1, limit: 100, search: '', role: 'EMPLOYEE', customerType: 'INDIVIDUAL', active: '' });
+    expect(fixture.componentInstance.employeeCandidates().map((x) => x.id)).toEqual(['3']);
+    expect(fixture.nativeElement.textContent).toContain('Inactif');
+    expect(fixture.nativeElement.textContent).not.toContain('Créer un utilisateur');
+  });
+
+  it('blocks duplicate submit, closes and reloads authoritative associations after success', () => {
+    api.getCompany.and.returnValue(of(companyFixture()));
+    api.listCompanyEmployees.and.returnValues(of([]), of([association('3', true, true)]));
+    usersApi.list.and.returnValue(of({ items: [adminEmployee('3', true)], page: 1, limit: 100, total: 1n }));
+    const pending = new Subject<ReturnType<typeof association>>(); api.associateCompanyEmployee.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    const page = fixture.componentInstance; page.openAssociationDialog(); page.selectEmployee('3'); page.associateEmployee(); page.associateEmployee();
+    expect(api.associateCompanyEmployee).toHaveBeenCalledOnceWith('9007199254740993', '3');
+    pending.next(association('3', true, true)); pending.complete(); fixture.detectChanges();
+    expect(api.listCompanyEmployees).toHaveBeenCalledTimes(2); expect(page.associationDialog()).toBeFalse(); expect(page.employeeMessage()).toBe('Employé associé.');
+  });
+
+  it('maps duplicate and generic association errors without automatic retry', () => {
+    api.getCompany.and.returnValue(of(companyFixture())); api.listCompanyEmployees.and.returnValue(of([])); usersApi.list.and.returnValue(of({ items: [adminEmployee('3', true)], page: 1, limit: 100, total: 1n }));
+    for (const test of [{ failure: { error: { error: { code: 'association_already_exists' } } }, message: 'déjà associé' }, { failure: new Error('private'), message: "Impossible d'associer" }]) {
+      api.associateCompanyEmployee.and.returnValue(throwError(() => test.failure));
+      const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges(); const page = fixture.componentInstance;
+      page.openAssociationDialog(); page.selectEmployee('3'); page.associateEmployee();
+      expect(page.associationError()).toContain(test.message);
+    }
+    expect(api.associateCompanyEmployee).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes the association dialog with Escape and restores focus', fakeAsync(() => {
+    api.getCompany.and.returnValue(of(companyFixture())); usersApi.list.and.returnValue(of({ items: [], page: 1, limit: 100, total: 0n }));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); document.body.appendChild(fixture.nativeElement); fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('[aria-labelledby="company-employees-title"] button') as HTMLButtonElement;
+    trigger.focus(); trigger.click(); fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('[aria-labelledby="associate-employee-title"]') as HTMLElement;
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); fixture.detectChanges(); tick();
+    expect(fixture.componentInstance.associationDialog()).toBeFalse(); expect(document.activeElement).toBe(trigger);
+  }));
 });
 
 function companyFixture(): AdminCompanyDetail {
   return { id: '9007199254740993', name: 'Company', email: null, phone: null, address: 'Rue', postalCode: '1000', locality: 'Lausanne', country: 'Suisse', active: false, createdAt: new Date('2026-09-09T10:00:00Z'), updatedAt: '2026-09-09T12:00:00.123456Z', mainAccount: { id: '9223372036854775807', customerNumber: 'CLIENT-1', email: 'login@example.invalid', firstName: 'Alice', lastName: 'Example', phone: null, active: true } };
+}
+
+function association(id: string, active: boolean, employeeActive: boolean) {
+  return { employee: { id, firstName: 'Employee', lastName: id, email: `employee-${id}@example.invalid`, active: employeeActive }, active, createdAt: new Date('2026-09-09T10:00:00Z'), updatedAt: new Date('2026-09-09T10:00:00Z') };
+}
+
+function adminEmployee(id: string, active: boolean) {
+  return { id, email: `employee-${id}@example.invalid`, firstName: 'Employee', lastName: id, role: 'EMPLOYEE' as const, customerType: 'INDIVIDUAL' as const, active, company: null, createdAt: new Date(), updatedAt: new Date() };
 }

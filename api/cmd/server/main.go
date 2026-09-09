@@ -99,6 +99,7 @@ func run() error {
 	companyCreateService := companies.NewCreateService(companyRepository, auth.HashPassword)
 	companyDetailService := companies.NewDetailService(companyRepository)
 	companyActivationService := companies.NewActivationService(companyRepository)
+	companyEmployeeService := companies.NewEmployeeAssociationService(companyRepository)
 	companyHandler := companies.NewHandler(companyRepository).WithCreate(companyCreateService,
 		func(ctx context.Context) (companies.AdminActor, bool) {
 			identity, ok := auth.IdentityFromContext(ctx)
@@ -107,7 +108,7 @@ func run() error {
 		func(ctx context.Context) (companies.AdminActor, bool) {
 			identity, ok := auth.IdentityFromContext(ctx)
 			return companies.AdminActor{UserID: identity.UserID, Role: identity.Role}, ok
-		}).WithActivation(companyActivationService)
+		}).WithActivation(companyActivationService).WithEmployees(companyEmployeeService)
 	authService, err := auth.NewService(userRepository, auth.VerifyPassword)
 	if err != nil {
 		return fmt.Errorf("initialisation auth : %w", err)

@@ -25,6 +25,8 @@ type ActivationManager interface {
 type EmployeeAssociationManager interface {
 	List(context.Context, AdminActor, int64) ([]EmployeeAssociation, error)
 	Associate(context.Context, AdminActor, int64, int64) (EmployeeAssociation, error)
+	Deactivate(context.Context, AdminActor, int64, int64, time.Time) error
+	Activate(context.Context, AdminActor, int64, int64, time.Time) error
 }
 type IdentityReader func(context.Context) (AdminActor, bool)
 type Handler struct {

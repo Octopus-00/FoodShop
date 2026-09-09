@@ -20,5 +20,7 @@ form { display: grid; gap: .6rem; margin-top: 1rem; }
 .employee-picker { max-height: 16rem; overflow-y: auto; }
 .employee-picker label { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem; cursor: pointer; }
 .employee-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.employee-list button { justify-self: start; }
+.warning { color: #765600; }
 @media (min-width: 48rem) { form { grid-template-columns: 1fr 1fr; } form button { justify-self: start; } }
 @media (max-width: 24rem) { dl div { grid-template-columns: 1fr; gap: .15rem; } }

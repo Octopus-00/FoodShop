@@ -60,9 +60,9 @@ export function mapCompanyEmployeeAssociation(value: unknown): AdminCompanyEmplo
   const created = association['created_at'], updated = association['updated_at'];
   requireCanonicalID(id); requireString(firstName); requireString(lastName); requireString(email);
   requireBoolean(employeeActive); requireBoolean(associationActive); requireString(created); requireString(updated);
-  const createdAt = new Date(created); const updatedAt = new Date(updated);
-  if (Number.isNaN(createdAt.getTime()) || Number.isNaN(updatedAt.getTime())) throw new Error('Invalid employee association timestamp');
-  return { employee: { id, firstName, lastName, email, active: employeeActive }, active: associationActive, createdAt, updatedAt };
+  const createdAt = new Date(created);
+  if (Number.isNaN(createdAt.getTime()) || Number.isNaN(new Date(updated).getTime())) throw new Error('Invalid employee association timestamp');
+  return { employee: { id, firstName, lastName, email, active: employeeActive }, active: associationActive, createdAt, updatedAt: updated };
 }
 
 function exactObjectKeys(value: Record<string, unknown>, expected: string[]): boolean {

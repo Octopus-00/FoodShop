@@ -47,6 +47,8 @@
         <button #associateTrigger mat-stroked-button type="button" (click)="openAssociationDialog()">Associer un employé</button>
       </div>
       @if (employeeMessage()) { <p class="success" role="status">{{ employeeMessage() }}</p> }
+      @if (permissionMutationError()) { <p role="alert">{{ permissionMutationError() }}</p> }
+      @if (!company()!.active) { <p class="warning">La société est inactive. Une association réactivée ne permettra pas de commander tant que la société restera inactive.</p> }
       @if (employeesLoading()) { <p role="status">Chargement des employés associés…</p> }
       @else if (employeesError()) {
         <div role="alert"><p>{{ employeesError() }}</p><button mat-stroked-button type="button" (click)="loadEmployees()">Réessayer</button></div>
@@ -59,9 +61,31 @@
               <span>{{ association.employee.email }}</span>
               <span>Compte : {{ association.employee.active ? 'Actif' : 'Inactif' }}</span>
               <span>Association : {{ association.active ? 'Active' : 'Inactive' }}</span>
+              @if (!association.employee.active) { <span class="warning">Le compte Employee reste inactif et ne pourra pas commander.</span> }
+              @if (association.active) {
+                <button mat-stroked-button type="button" (click)="requestPermissionDeactivation(association, $event.currentTarget)" [disabled]="changingPermissionID() !== ''">Désactiver l'association</button>
+              } @else {
+                <button mat-flat-button type="button" (click)="activatePermission(association)" [disabled]="changingPermissionID() !== ''">Réactiver l'association</button>
+              }
+              @if (changingPermissionID() === association.employee.id) { <span role="status">Modification de l'association en cours…</span> }
             </li>
           }
         </ul>
+      }
+      @if (permissionDeactivation()) {
+        <div class="dialog-backdrop">
+          <div class="confirmation employee-dialog" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-permission-title" aria-describedby="deactivate-permission-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelPermissionDeactivation()">
+            <h3 id="deactivate-permission-title">Confirmer la désactivation de cette association ?</h3>
+            <div id="deactivate-permission-description">
+              <p>L'Employee ne pourra plus créer de nouvelles commandes pour cette société.</p>
+              <p>Son compte utilisateur ne sera pas désactivé, ses autres associations Company ne seront pas modifiées et son historique restera accessible.</p>
+            </div>
+            <div class="confirmation-actions">
+              <button mat-stroked-button type="button" (click)="cancelPermissionDeactivation()">Annuler</button>
+              <button cdkFocusInitial mat-flat-button type="button" (click)="deactivatePermission()">Confirmer la désactivation</button>
+            </div>
+          </div>
+        </div>
       }
       @if (associationDialog()) {
         <div class="dialog-backdrop">

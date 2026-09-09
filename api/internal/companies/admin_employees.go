@@ -12,6 +12,10 @@ var (
 	ErrEmployeeAssociationForbidden = errors.New("employee association forbidden")
 	ErrEmployeeNotFound             = errors.New("employee not found")
 	ErrAssociationAlreadyExists     = errors.New("employee association already exists")
+	ErrEmployeeAssociationNotFound  = errors.New("employee association not found")
+	ErrEmployeePermissionStale      = errors.New("employee permission stale")
+	ErrEmployeePermissionActive     = errors.New("employee permission already active")
+	ErrEmployeePermissionInactive   = errors.New("employee permission already inactive")
 )
 
 type AssociatedEmployee struct {
@@ -31,6 +35,30 @@ type EmployeeAssociation struct {
 type EmployeeAssociationRepository interface {
 	ListCompanyEmployees(context.Context, int64) ([]EmployeeAssociation, error)
 	CreateCompanyEmployee(context.Context, int64, int64) (EmployeeAssociation, error)
+	SetCompanyEmployeeActive(context.Context, int64, int64, time.Time, bool) error
+}
+
+func (s *EmployeeAssociationService) Deactivate(ctx context.Context, actor AdminActor, companyID, employeeID int64, expected time.Time) error {
+	return s.changeActive(ctx, actor, companyID, employeeID, expected, false)
+}
+
+func (s *EmployeeAssociationService) Activate(ctx context.Context, actor AdminActor, companyID, employeeID int64, expected time.Time) error {
+	return s.changeActive(ctx, actor, companyID, employeeID, expected, true)
+}
+
+func (s *EmployeeAssociationService) changeActive(ctx context.Context, actor AdminActor, companyID, employeeID int64, expected time.Time, active bool) error {
+	if actor.UserID <= 0 || actor.Role != "ADMIN" {
+		return ErrEmployeeAssociationForbidden
+	}
+	if companyID <= 0 || employeeID <= 0 || expected.IsZero() {
+		return ErrEmployeeAssociationInvalid
+	}
+	err := s.repository.SetCompanyEmployeeActive(ctx, companyID, employeeID, expected, active)
+	if err == nil || errors.Is(err, ErrEmployeeAssociationNotFound) || errors.Is(err, ErrEmployeePermissionStale) ||
+		errors.Is(err, ErrEmployeePermissionActive) || errors.Is(err, ErrEmployeePermissionInactive) {
+		return err
+	}
+	return fmt.Errorf("companies: change employee permission state: %w", err)
 }
 
 type EmployeeAssociationService struct{ repository EmployeeAssociationRepository }

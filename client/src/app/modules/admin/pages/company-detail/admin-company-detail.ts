@@ -23,6 +23,7 @@ export class AdminCompanyDetailPage implements OnInit {
   @ViewChild('deactivateTrigger', { read: ElementRef }) private deactivateTrigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('associateTrigger', { read: ElementRef }) private associateTrigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('employeeSectionTitle', { read: ElementRef }) private employeeSectionTitle?: ElementRef<HTMLElement>;
+  private permissionTrigger?: HTMLElement;
 
   readonly loading = signal(true);
   readonly loadError = signal('');
@@ -44,6 +45,9 @@ export class AdminCompanyDetailPage implements OnInit {
   readonly selectedEmployeeID = signal('');
   readonly associatingEmployee = signal(false);
   readonly associationError = signal('');
+  readonly permissionDeactivation = signal<AdminCompanyEmployeeAssociation | null>(null);
+  readonly changingPermissionID = signal('');
+  readonly permissionMutationError = signal('');
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(255) }),
     email: new FormControl('', { nonNullable: true, validators: optionalEmail }),
@@ -104,6 +108,29 @@ export class AdminCompanyDetailPage implements OnInit {
         this.associationError.set(publicErrorCode(failure) === 'association_already_exists' ? 'Cet employé est déjà associé à cette société.' : "Impossible d'associer cet employé.");
       },
     });
+  }
+
+  requestPermissionDeactivation(association: AdminCompanyEmployeeAssociation, trigger: EventTarget | null): void {
+    if (!association.active || this.changingPermissionID()) return;
+    this.permissionTrigger = trigger instanceof HTMLElement ? trigger : undefined;
+    this.employeeMessage.set(''); this.permissionMutationError.set('');
+    this.permissionDeactivation.set(association);
+  }
+
+  cancelPermissionDeactivation(): void {
+    const trigger = this.permissionTrigger;
+    this.permissionDeactivation.set(null);
+    setTimeout(() => (trigger?.isConnected ? trigger : this.employeeSectionTitle?.nativeElement)?.focus());
+  }
+
+  deactivatePermission(): void {
+    const association = this.permissionDeactivation();
+    if (!association) return;
+    this.changePermission(association, false);
+  }
+
+  activatePermission(association: AdminCompanyEmployeeAssociation): void {
+    this.changePermission(association, true);
   }
 
   load(statusMessage = ''): void {
@@ -209,6 +236,35 @@ export class AdminCompanyDetailPage implements OnInit {
           already_inactive: 'La société est déjà inactive.',
           not_found: 'Société introuvable.',
         }[code ?? ''] ?? "Impossible de modifier l'état de la société.");
+      },
+    });
+  }
+
+  private changePermission(association: AdminCompanyEmployeeAssociation, active: boolean): void {
+    if (this.changingPermissionID() || association.active === active) return;
+    const companyID = this.route.snapshot.paramMap.get('id') ?? '';
+    this.changingPermissionID.set(association.employee.id);
+    this.permissionDeactivation.set(null);
+    this.permissionMutationError.set(''); this.employeeMessage.set('');
+    const request = active
+      ? this.api.activateCompanyEmployee(companyID, association.employee.id, association.updatedAt)
+      : this.api.deactivateCompanyEmployee(companyID, association.employee.id, association.updatedAt);
+    request.subscribe({
+      next: () => {
+        this.changingPermissionID.set('');
+        this.loadEmployees(active ? 'Association réactivée.' : 'Association désactivée.');
+      },
+      error: (failure: unknown) => {
+        this.changingPermissionID.set('');
+        const code = publicErrorCode(failure);
+        if (code === 'stale_employee_permission' || code === 'already_active' || code === 'already_inactive') {
+          const message = code === 'stale_employee_permission'
+            ? "L'association a été modifiée entre-temps. Les données ont été rechargées."
+            : code === 'already_active' ? "L'association est déjà active. Les données ont été rechargées." : "L'association est déjà inactive. Les données ont été rechargées.";
+          this.loadEmployees(message);
+          return;
+        }
+        this.permissionMutationError.set('Impossible de modifier cette association.');
       },
     });
   }

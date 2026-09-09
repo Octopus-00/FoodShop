@@ -30,6 +30,21 @@ describe('AdminCompaniesApiService', () => {
     expect(createdID).toBe('9223372036854775807');
   });
 
+  it('posts exact Employee permission lifecycle requests without altering timestamp precision', () => {
+    const expected = '2026-09-09T12:00:00.123456Z';
+    api.deactivateCompanyEmployee('9007199254740993', '9223372036854775807', expected).subscribe();
+    const deactivate = http.expectOne('/admin/companies/9007199254740993/employees/9223372036854775807/deactivate');
+    expect(deactivate.request.method).toBe('POST');
+    expect(deactivate.request.body).toEqual({ expected_updated_at: expected });
+    deactivate.flush(null);
+
+    api.activateCompanyEmployee('9007199254740993', '9223372036854775807', expected).subscribe();
+    const activate = http.expectOne('/admin/companies/9007199254740993/employees/9223372036854775807/activate');
+    expect(activate.request.method).toBe('POST');
+    expect(activate.request.body).toEqual({ expected_updated_at: expected });
+    activate.flush(null);
+  });
+
   it('rejects malformed Company Employee association responses', () => {
     const service = TestBed.inject(AdminCompaniesApiService);
     let failed = false;

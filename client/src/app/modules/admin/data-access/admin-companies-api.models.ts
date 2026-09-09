@@ -52,5 +52,5 @@ export interface AdminCompanyEmployeeAssociation {
   employee: { id: string; firstName: string; lastName: string; email: string; active: boolean };
   active: boolean;
   createdAt: Date;
-  updatedAt: Date;
+  updatedAt: string;
 }

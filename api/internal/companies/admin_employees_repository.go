@@ -110,3 +110,57 @@ func (r *Repository) CreateCompanyEmployee(ctx context.Context, companyID, emplo
 	}
 	return result, nil
 }
+
+func (r *Repository) SetCompanyEmployeeActive(ctx context.Context, companyID, employeeID int64, expected time.Time, active bool) (result error) {
+	beginner, ok := r.db.(transactionBeginner)
+	if !ok {
+		return errors.New("companies: transactions unsupported")
+	}
+	tx, err := beginner.Begin(ctx)
+	if err != nil {
+		return errors.New("companies: begin employee permission transition failed")
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(context.Background()); result == nil && rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			result = errors.New("companies: rollback employee permission transition failed")
+		}
+	}()
+
+	var currentActive bool
+	var currentUpdatedAt time.Time
+	err = tx.QueryRow(ctx, `SELECT active,updated_at
+FROM company_employee_permissions
+WHERE company_id=$1 AND employee_user_id=$2
+FOR UPDATE;`, companyID, employeeID).Scan(&currentActive, &currentUpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrEmployeeAssociationNotFound
+	}
+	if err != nil {
+		return errors.New("companies: lock employee permission failed")
+	}
+	// La version est volontairement contrôlée avant l'état afin qu'une requête
+	// périmée retourne toujours stale_employee_permission.
+	if !currentUpdatedAt.Equal(expected) {
+		return ErrEmployeePermissionStale
+	}
+	if currentActive == active {
+		if active {
+			return ErrEmployeePermissionActive
+		}
+		return ErrEmployeePermissionInactive
+	}
+
+	command, err := tx.Exec(ctx, `UPDATE company_employee_permissions
+SET active=$3,updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond')
+WHERE company_id=$1 AND employee_user_id=$2 AND updated_at=$4 AND active<>$3;`, companyID, employeeID, active, expected)
+	if err != nil {
+		return errors.New("companies: update employee permission failed")
+	}
+	if command.RowsAffected() != 1 {
+		return ErrEmployeePermissionStale
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return errors.New("companies: commit employee permission transition failed")
+	}
+	return nil
+}

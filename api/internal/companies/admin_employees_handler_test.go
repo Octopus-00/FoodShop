@@ -14,6 +14,9 @@ type employeeAssociationManagerStub struct {
 	result         EmployeeAssociation
 	err            error
 	lists, creates int
+	changes        int
+	active         bool
+	expected       time.Time
 	companyID      int64
 	employeeID     int64
 }
@@ -27,6 +30,16 @@ func (s *employeeAssociationManagerStub) Associate(_ context.Context, _ AdminAct
 	s.creates++
 	s.companyID, s.employeeID = companyID, employeeID
 	return s.result, s.err
+}
+func (s *employeeAssociationManagerStub) Deactivate(_ context.Context, _ AdminActor, companyID, employeeID int64, expected time.Time) error {
+	s.changes++
+	s.companyID, s.employeeID, s.expected, s.active = companyID, employeeID, expected, false
+	return s.err
+}
+func (s *employeeAssociationManagerStub) Activate(_ context.Context, _ AdminActor, companyID, employeeID int64, expected time.Time) error {
+	s.changes++
+	s.companyID, s.employeeID, s.expected, s.active = companyID, employeeID, expected, true
+	return s.err
 }
 
 func employeeHandler(manager EmployeeAssociationManager) *Handler {
@@ -123,6 +136,89 @@ func TestAssociateEmployeeControlledErrors(t *testing.T) {
 		employeeHandler(manager).AssociateEmployee(response, request)
 		if response.Code != status {
 			t.Fatalf("err=%v status=%d", expected, response.Code)
+		}
+	}
+}
+
+func TestEmployeePermissionTransitionHTTP(t *testing.T) {
+	version := "2026-09-09T12:00:00.123456Z"
+	for _, test := range []struct {
+		name, companyID, employeeID, body, contentType string
+		active                                         bool
+		status, calls                                  int
+	}{
+		{"deactivate", "2", "3", `{"expected_updated_at":"` + version + `"}`, "application/json", false, 204, 1},
+		{"activate", "2", "3", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 204, 1},
+		{"company_leading_zero", "02", "3", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"company_zero", "0", "3", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"company_negative", "-1", "3", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"company_alpha", "abc", "3", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"employee_leading_zero", "2", "03", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"employee_zero", "2", "0", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"employee_negative", "2", "-1", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"employee_alpha", "2", "abc", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"employee_overflow", "2", "9223372036854775808", `{"expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"missing", "2", "3", `{}`, "application/json", true, 400, 0},
+		{"null", "2", "3", `{"expected_updated_at":null}`, "application/json", true, 400, 0},
+		{"wrong_type", "2", "3", `{"expected_updated_at":3}`, "application/json", true, 400, 0},
+		{"unknown", "2", "3", `{"expected_updated_at":"` + version + `","active":true}`, "application/json", true, 400, 0},
+		{"duplicate", "2", "3", `{"expected_updated_at":"` + version + `","expected_updated_at":"` + version + `"}`, "application/json", true, 400, 0},
+		{"multiple", "2", "3", `{"expected_updated_at":"` + version + `"}{}`, "application/json", true, 400, 0},
+		{"invalid_time", "2", "3", `{"expected_updated_at":"invalid"}`, "application/json", true, 400, 0},
+		{"content_type", "2", "3", `{"expected_updated_at":"` + version + `"}`, "text/plain", true, 415, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			manager := &employeeAssociationManagerStub{}
+			request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(test.body))
+			request.SetPathValue("companyId", test.companyID)
+			request.SetPathValue("employeeUserId", test.employeeID)
+			request.Header.Set("Content-Type", test.contentType)
+			response := httptest.NewRecorder()
+			if test.active {
+				employeeHandler(manager).ActivateEmployee(response, request)
+			} else {
+				employeeHandler(manager).DeactivateEmployee(response, request)
+			}
+			if response.Code != test.status || manager.changes != test.calls || response.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status=%d calls=%d body=%s", response.Code, manager.changes, response.Body.String())
+			}
+			if test.status == 204 && (response.Body.Len() != 0 || manager.active != test.active || manager.companyID != 2 || manager.employeeID != 3 || manager.expected.Format(time.RFC3339Nano) != version) {
+				t.Fatal("transition contract mismatch")
+			}
+		})
+	}
+}
+
+func TestEmployeePermissionTransitionRejectsOversizedBody(t *testing.T) {
+	manager := &employeeAssociationManagerStub{}
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"expected_updated_at":"2026-09-09T12:00:00Z","padding":"`+strings.Repeat("x", maxCompanyCreateBody)+`"}`))
+	request.SetPathValue("companyId", "2")
+	request.SetPathValue("employeeUserId", "3")
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	employeeHandler(manager).ActivateEmployee(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge || manager.changes != 0 {
+		t.Fatalf("status=%d calls=%d", response.Code, manager.changes)
+	}
+}
+
+func TestEmployeePermissionTransitionErrors(t *testing.T) {
+	for expected, fragment := range map[error]string{
+		ErrEmployeeAssociationNotFound: `"not_found"`,
+		ErrEmployeePermissionStale:     `"stale_employee_permission"`,
+		ErrEmployeePermissionActive:    `"already_active"`,
+		ErrEmployeePermissionInactive:  `"already_inactive"`,
+		context.DeadlineExceeded:       `"internal_error"`,
+	} {
+		manager := &employeeAssociationManagerStub{err: expected}
+		request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"expected_updated_at":"2026-09-09T12:00:00Z"}`))
+		request.SetPathValue("companyId", "2")
+		request.SetPathValue("employeeUserId", "3")
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		employeeHandler(manager).ActivateEmployee(response, request)
+		if !strings.Contains(response.Body.String(), fragment) {
+			t.Fatalf("err=%v body=%s", expected, response.Body.String())
 		}
 	}
 }

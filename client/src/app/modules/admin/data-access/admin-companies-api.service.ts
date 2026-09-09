@@ -34,4 +34,10 @@ export class AdminCompaniesApiService {
   associateCompanyEmployee(companyId: string, employeeUserId: string): Observable<AdminCompanyEmployeeAssociation> {
     return this.http.post<unknown>(`/admin/companies/${companyId}/employees`, { employee_user_id: employeeUserId }).pipe(map(mapCompanyEmployeeAssociation));
   }
+  deactivateCompanyEmployee(companyId: string, employeeUserId: string, expectedUpdatedAt: string): Observable<void> {
+    return this.http.post<void>(`/admin/companies/${companyId}/employees/${employeeUserId}/deactivate`, { expected_updated_at: expectedUpdatedAt });
+  }
+  activateCompanyEmployee(companyId: string, employeeUserId: string, expectedUpdatedAt: string): Observable<void> {
+    return this.http.post<void>(`/admin/companies/${companyId}/employees/${employeeUserId}/activate`, { expected_updated_at: expectedUpdatedAt });
+  }
 }

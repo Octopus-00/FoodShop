@@ -10,7 +10,7 @@ describe('AdminCompanyDetailPage', () => {
   let api: jasmine.SpyObj<AdminCompaniesApiService>;
   let usersApi: jasmine.SpyObj<AdminUsersApiService>;
   beforeEach(async () => {
-    api = jasmine.createSpyObj('AdminCompaniesApiService', ['getCompany', 'updateCompany', 'activateCompany', 'deactivateCompany', 'listCompanyEmployees', 'associateCompanyEmployee']);
+    api = jasmine.createSpyObj('AdminCompaniesApiService', ['getCompany', 'updateCompany', 'activateCompany', 'deactivateCompany', 'listCompanyEmployees', 'associateCompanyEmployee', 'activateCompanyEmployee', 'deactivateCompanyEmployee']);
     usersApi = jasmine.createSpyObj('AdminUsersApiService', ['list']);
     api.listCompanyEmployees.and.returnValue(of([]));
     await TestBed.configureTestingModule({ imports: [AdminCompanyDetailPage], providers: [provideRouter([]), { provide: AdminCompaniesApiService, useValue: api }, { provide: AdminUsersApiService, useValue: usersApi }, { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }] }).compileComponents();
@@ -134,7 +134,9 @@ describe('AdminCompanyDetailPage', () => {
     const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
     for (const expected of ['Employés associés', 'Employee 2', 'Compte : Inactif', 'Association : Active', 'Compte : Actif', 'Association : Inactive']) expect(text).toContain(expected);
-    for (const forbidden of ['Réactiver association', 'Désactiver association', 'Supprimer association']) expect(text).not.toContain(forbidden);
+    expect(text).toContain("Désactiver l'association");
+    expect(text).toContain("Réactiver l'association");
+    expect(text).not.toContain('Supprimer association');
   });
 
   it('isolates employee loading failure and retries without disabling the Company form', () => {
@@ -191,6 +193,77 @@ describe('AdminCompanyDetailPage', () => {
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); fixture.detectChanges(); tick();
     expect(fixture.componentInstance.associationDialog()).toBeFalse(); expect(document.activeElement).toBe(trigger);
   }));
+
+  it('confirms permission deactivation, blocks duplicate submit and reloads authoritative state', () => {
+    const current = association('3', true, true);
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    api.listCompanyEmployees.and.returnValues(of([current]), of([{ ...current, active: false, updatedAt: '2026-09-09T10:00:01.000001Z' }]));
+    const pending = new Subject<void>(); api.deactivateCompanyEmployee.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.requestPermissionDeactivation(current, null); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('ne pourra plus créer de nouvelles commandes');
+    expect(fixture.nativeElement.textContent).toContain('historique restera accessible');
+    page.deactivatePermission(); page.deactivatePermission();
+    expect(api.deactivateCompanyEmployee).toHaveBeenCalledOnceWith('9007199254740993', '3', '2026-09-09T10:00:00.123456Z');
+    pending.next(); pending.complete(); fixture.detectChanges();
+    expect(api.listCompanyEmployees).toHaveBeenCalledTimes(2);
+    expect(page.employeeMessage()).toBe('Association désactivée.');
+  });
+
+  it('reactivates an association despite inactive User and Company while preserving exact version', () => {
+    const current = association('3', false, false);
+    api.getCompany.and.returnValue(of(companyFixture()));
+    api.listCompanyEmployees.and.returnValues(of([current]), of([{ ...current, active: true }]));
+    const pending = new Subject<void>(); api.activateCompanyEmployee.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('société est inactive');
+    expect(fixture.nativeElement.textContent).toContain('compte Employee reste inactif');
+    const page = fixture.componentInstance; page.activatePermission(current); page.activatePermission(current);
+    expect(api.activateCompanyEmployee).toHaveBeenCalledOnceWith('9007199254740993', '3', '2026-09-09T10:00:00.123456Z');
+    pending.next(); pending.complete(); fixture.detectChanges();
+    expect(page.employeeMessage()).toBe('Association réactivée.');
+  });
+
+  it('reloads stale and already-state permission failures without replaying the mutation', () => {
+    for (const test of [
+      { code: 'stale_employee_permission', message: 'modifiée entre-temps' },
+      { code: 'already_active', message: 'déjà active' },
+      { code: 'already_inactive', message: 'déjà inactive' },
+    ]) {
+      api.activateCompanyEmployee.calls.reset(); api.listCompanyEmployees.calls.reset();
+      const current = association('3', false, true);
+      api.getCompany.and.returnValue(of(companyFixture()));
+      api.listCompanyEmployees.and.returnValues(of([current]), of([current]));
+      api.activateCompanyEmployee.and.returnValue(throwError(() => ({ error: { error: { code: test.code } } })));
+      const page = TestBed.createComponent(AdminCompanyDetailPage).componentInstance; page.ngOnInit(); page.activatePermission(current);
+      expect(api.listCompanyEmployees).toHaveBeenCalledTimes(2);
+      expect(api.activateCompanyEmployee).toHaveBeenCalledTimes(1);
+      expect(page.employeeMessage()).toContain(test.message);
+    }
+  });
+
+  it('keeps manual retry available after a generic permission failure', () => {
+    const current = association('3', false, true);
+    api.getCompany.and.returnValue(of(companyFixture())); api.listCompanyEmployees.and.returnValue(of([current]));
+    api.activateCompanyEmployee.and.returnValues(throwError(() => new Error('private')), of(undefined));
+    const page = TestBed.createComponent(AdminCompanyDetailPage).componentInstance; page.ngOnInit(); page.activatePermission(current);
+    expect(page.permissionMutationError()).toBe('Impossible de modifier cette association.');
+    page.activatePermission(current);
+    expect(api.activateCompanyEmployee).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes permission deactivation with Escape and restores its trigger focus', fakeAsync(() => {
+    const current = association('3', true, true);
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true })); api.listCompanyEmployees.and.returnValue(of([current]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); document.body.appendChild(fixture.nativeElement); fixture.detectChanges();
+    const trigger = Array.from(fixture.nativeElement.querySelectorAll('.employee-list button')).find((button) => (button as HTMLElement).textContent?.includes('Désactiver')) as HTMLButtonElement;
+    trigger.focus(); trigger.click(); fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('#deactivate-permission-title')?.closest('[role="alertdialog"]') as HTMLElement;
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); fixture.detectChanges(); tick();
+    expect(fixture.componentInstance.permissionDeactivation()).toBeNull(); expect(document.activeElement).toBe(trigger);
+    expect(api.deactivateCompanyEmployee).not.toHaveBeenCalled();
+  }));
 });
 
 function companyFixture(): AdminCompanyDetail {
@@ -198,7 +271,7 @@ function companyFixture(): AdminCompanyDetail {
 }
 
 function association(id: string, active: boolean, employeeActive: boolean) {
-  return { employee: { id, firstName: 'Employee', lastName: id, email: `employee-${id}@example.invalid`, active: employeeActive }, active, createdAt: new Date('2026-09-09T10:00:00Z'), updatedAt: new Date('2026-09-09T10:00:00Z') };
+  return { employee: { id, firstName: 'Employee', lastName: id, email: `employee-${id}@example.invalid`, active: employeeActive }, active, createdAt: new Date('2026-09-09T10:00:00Z'), updatedAt: '2026-09-09T10:00:00.123456Z' };
 }
 
 function adminEmployee(id: string, active: boolean) {

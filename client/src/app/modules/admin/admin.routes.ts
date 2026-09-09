@@ -16,6 +16,7 @@ import { AdminSellerSettingsPage } from './pages/seller-settings/admin-seller-se
 import { AdminInvoicePage } from './pages/invoice/admin-invoice';
 import { AdminUserCreatePage } from './pages/user-create/admin-user-create';
 import { AdminUserDetailPage } from './pages/user-detail/admin-user-detail';
+import { AdminCompanyCreatePage } from './pages/company-create/admin-company-create';
 
 export const ADMIN_ROUTES: Routes = [
   {
@@ -35,6 +36,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'users/new', component: AdminUserCreatePage },
       { path: 'users/:id', component: AdminUserDetailPage },
       { path: 'users', component: AdminUsersPage },
+      { path: 'companies/new', component: AdminCompanyCreatePage },
       { path: 'companies', component: AdminCompaniesPage },
       { path: 'settings/seller', component: AdminSellerSettingsPage },
     ],

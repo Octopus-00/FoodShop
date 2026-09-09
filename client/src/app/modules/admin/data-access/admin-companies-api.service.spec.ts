@@ -1,1 +1,57 @@
-import{provideHttpClient}from'@angular/common/http';import{HttpTestingController,provideHttpClientTesting}from'@angular/common/http/testing';import{TestBed}from'@angular/core/testing';import{AdminCompaniesApiService}from'./admin-companies-api.service';describe('AdminCompaniesApiService',()=>{it('maps account, nullable fields and exact counts',()=>{TestBed.configureTestingModule({providers:[provideHttpClient(),provideHttpClientTesting()]});const api=TestBed.inject(AdminCompaniesApiService),http=TestBed.inject(HttpTestingController);api.list({page:2,limit:40,search:'Co',active:'false'}).subscribe(x=>{expect(x.total).toBe(9007199254740993n);expect(x.items[0].id).toBe('9223372036854775807');expect(x.items[0].employeeCount).toBe(9007199254740993n);expect(x.items[0].phone).toBeNull()});const r=http.expectOne(x=>x.url==='/admin/companies');expect(r.request.params.get('active')).toBe('false');expect(r.request.params.get('q')).toBe('Co');r.flush({items:[{id:'9223372036854775807',name:'Co',main_account:{id:'9',email:'a@example.invalid',first_name:'A',last_name:'B',active:true},employee_count:'9007199254740993',address:'Rue',postal_code:'1',locality:'Ville',country:'CH',phone:null,email:null,active:false,created_at:'2026-09-07T00:00:00Z',updated_at:'2026-09-07T00:00:00Z'}],page:2,limit:40,total:'9007199254740993'});http.verify()})});
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { AdminCompaniesApiService } from './admin-companies-api.service';
+import { AdminCreateCompanyRequest } from './admin-companies-api.models';
+
+describe('AdminCompaniesApiService', () => {
+  let api: AdminCompaniesApiService;
+  let http: HttpTestingController;
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    api = TestBed.inject(AdminCompaniesApiService);
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => http.verify());
+
+  it('maps account, nullable fields and exact counts', () => {
+    api.list({ page: 2, limit: 40, search: 'Co', active: 'false' }).subscribe((x) => {
+      expect(x.total).toBe(9007199254740993n);
+      expect(x.items[0].id).toBe('9223372036854775807');
+      expect(x.items[0].employeeCount).toBe(9007199254740993n);
+      expect(x.items[0].phone).toBeNull();
+    });
+    const request = http.expectOne((x) => x.url === '/admin/companies');
+    expect(request.request.params.get('active')).toBe('false');
+    expect(request.request.params.get('q')).toBe('Co');
+    request.flush({ items: [{ id: '9223372036854775807', name: 'Co', main_account: { id: '9', email: 'a@example.invalid', first_name: 'A', last_name: 'B', active: true }, employee_count: '9007199254740993', address: 'Rue', postal_code: '1', locality: 'Ville', country: 'CH', phone: null, email: null, active: false, created_at: '2026-09-07T00:00:00Z', updated_at: '2026-09-07T00:00:00Z' }], page: 2, limit: 40, total: '9007199254740993' });
+  });
+
+  it('posts the nested contract and preserves BIGINT identifiers as strings', () => {
+    const input = createRequest();
+    api.createCompany(input).subscribe((company) => {
+      expect(company.id).toBe('9223372036854775807');
+      expect(company.mainAccount.id).toBe('9007199254740993');
+    });
+    const request = http.expectOne('/admin/companies');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(input);
+    request.flush(createdEnvelope());
+  });
+
+  it('rejects a non-canonical identifier from the untrusted response', () => {
+    let failed = false;
+    api.createCompany(createRequest()).subscribe({ error: () => { failed = true; } });
+    const envelope = createdEnvelope();
+    envelope.company.id = '01';
+    http.expectOne('/admin/companies').flush(envelope);
+    expect(failed).toBeTrue();
+  });
+});
+
+function createRequest(): AdminCreateCompanyRequest {
+  return { main_account: { customer_number: 'CLIENT-1', email: 'Login@Example.INVALID', password: 'fictitious password', first_name: 'Alice', last_name: 'Example', phone: null }, company: { name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse' } };
+}
+function createdEnvelope() {
+  return { company: { id: '9223372036854775807', name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true, created_at: '2026-09-09T12:00:00Z', updated_at: '2026-09-09T12:00:00Z', main_account: { id: '9007199254740993', customer_number: 'CLIENT-1', email: 'login@example.invalid', first_name: 'Alice', last_name: 'Example', phone: null, active: true } } };
+}

@@ -10,9 +10,23 @@ import (
 type Reader interface {
 	List(context.Context, ListInput) (ListResult, error)
 }
-type Handler struct{ reader Reader }
+type Creator interface {
+	Create(context.Context, AdminActor, CreateInput) (CreatedCompany, error)
+}
+type IdentityReader func(context.Context) (AdminActor, bool)
+type Handler struct {
+	reader         Reader
+	creator        Creator
+	identityReader IdentityReader
+}
 
 func NewHandler(reader Reader) *Handler { return &Handler{reader: reader} }
+
+func (h *Handler) WithCreate(creator Creator, identityReader IdentityReader) *Handler {
+	h.creator = creator
+	h.identityReader = identityReader
+	return h
+}
 
 type mainAccountDTO struct {
 	ID        string `json:"id"`

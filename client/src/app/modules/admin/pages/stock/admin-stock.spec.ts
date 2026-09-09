@@ -127,6 +127,7 @@ describe('AdminStockPageComponent', () => {
     }>();
     api.adjustStock.and.returnValue(pending);
     const fixture = TestBed.createComponent(AdminStockPageComponent);
+    document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
     fixture.componentInstance.openAdjustment(page().items[0]);
     fixture.detectChanges();

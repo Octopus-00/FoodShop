@@ -30,3 +30,14 @@ export interface AdminCreatedCompany {
   locality: string; country: string; active: boolean; createdAt: Date; updatedAt: Date;
   mainAccount: { id: string; customerNumber: string | null; email: string; firstName: string; lastName: string; phone: string | null; active: boolean };
 }
+
+export type AdminCompanyDetailDto = AdminCreatedCompanyDto;
+export interface AdminCompanyDetail {
+  id: string; name: string; email: string | null; phone: string | null; address: string; postalCode: string;
+  locality: string; country: string; active: boolean; createdAt: Date; updatedAt: string;
+  mainAccount: { id: string; customerNumber: string | null; email: string; firstName: string; lastName: string; phone: string | null; active: boolean };
+}
+export interface AdminUpdateCompanyRequest {
+  name: string; email: string | null; phone: string | null; address: string; postal_code: string;
+  locality: string; country: string; expected_updated_at: string;
+}

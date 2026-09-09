@@ -30,6 +30,22 @@ func (s *companiesCreatorStub) Create(context.Context, companies.AdminActor, com
 	s.calls++
 	return companies.CreatedCompany{ID: 1, Name: "Company", Address: "Rue", PostalCode: "1000", Locality: "Lausanne", Country: "Suisse", Active: true, MainAccount: companies.CreatedMainAccount{ID: 2, Email: "a@example.invalid", FirstName: "A", LastName: "B", Active: true}}, nil
 }
+
+type companiesDetailStub struct{ gets, updates int }
+
+func (s *companiesDetailStub) Get(context.Context, companies.AdminActor, int64) (companies.CreatedCompany, error) {
+	s.gets++
+	return companyDetailResult(), nil
+}
+
+func (s *companiesDetailStub) Update(context.Context, companies.AdminActor, int64, companies.UpdateInput) (companies.CreatedCompany, error) {
+	s.updates++
+	return companyDetailResult(), nil
+}
+
+func companyDetailResult() companies.CreatedCompany {
+	return companies.CreatedCompany{ID: 1, Name: "Company", Address: "Rue", PostalCode: "1000", Locality: "Lausanne", Country: "Suisse", Active: true, MainAccount: companies.CreatedMainAccount{ID: 2, Email: "a@example.invalid", FirstName: "A", LastName: "B", Active: true}}
+}
 func TestAdminCompaniesAuthorization(t *testing.T) {
 	for _, tc := range []struct {
 		name, role    string
@@ -97,7 +113,7 @@ func TestAdminCompaniesMethodMatrix(t *testing.T) {
 	cfg := auth.CookieConfig{LocalHTTP: true}
 	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: "ADMIN"}}
 	router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), AdminHandlers{Companies: companies.NewHandler(reader)})
-	for _, path := range []string{"/admin/companies/1", "/admin/companies/1/activate", "/admin/companies/1/deactivate"} {
+	for _, path := range []string{"/admin/companies/1/activate", "/admin/companies/1/deactivate"} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
 		response := httptest.NewRecorder()
@@ -105,5 +121,52 @@ func TestAdminCompaniesMethodMatrix(t *testing.T) {
 		if response.Code != http.StatusNotFound {
 			t.Fatalf("unexpected route %s status=%d", path, response.Code)
 		}
+	}
+}
+
+func TestAdminCompanyDetailAuthorizationAndCSRF(t *testing.T) {
+	for _, test := range []struct {
+		name, method, role, csrf string
+		cookie                   bool
+		status, gets, updates    int
+	}{
+		{"admin_get", "GET", "ADMIN", "", true, 200, 1, 0},
+		{"user_get", "GET", "USER", "", true, 403, 0, 0},
+		{"anonymous_get", "GET", "", "", false, 401, 0, 0},
+		{"admin_put", "PUT", "ADMIN", "VALID_CSRF", true, 200, 0, 1},
+		{"missing_csrf", "PUT", "ADMIN", "", true, 403, 0, 0},
+		{"employee_put", "PUT", "EMPLOYEE", "VALID_CSRF", true, 403, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			detail := &companiesDetailStub{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role}}
+			cfg := auth.CookieConfig{LocalHTTP: true}
+			handler := companies.NewHandler(&companiesReaderStub{}).WithDetailUpdate(detail, func(ctx context.Context) (companies.AdminActor, bool) {
+				identity, ok := auth.IdentityFromContext(ctx)
+				return companies.AdminActor{UserID: identity.UserID, Role: identity.Role}, ok
+			})
+			router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), AdminHandlers{Companies: handler})
+			var body *strings.Reader
+			if test.method == "PUT" {
+				body = strings.NewReader(`{"name":"Company","email":null,"phone":null,"address":"Rue","postal_code":"1000","locality":"Lausanne","country":"Suisse","expected_updated_at":"2026-09-09T12:00:00Z"}`)
+			} else {
+				body = strings.NewReader("")
+			}
+			request := httptest.NewRequest(test.method, "/admin/companies/1", body)
+			if test.method == "PUT" {
+				request.Header.Set("Content-Type", "application/json")
+			}
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			if test.csrf != "" {
+				request.Header.Set("X-CSRF-Token", test.csrf)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || detail.gets != test.gets || detail.updates != test.updates {
+				t.Fatalf("status=%d gets=%d updates=%d", response.Code, detail.gets, detail.updates)
+			}
+		})
 	}
 }

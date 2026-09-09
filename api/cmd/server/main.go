@@ -97,7 +97,12 @@ func run() error {
 	profileHandler := profile.NewHandler(profileService)
 	companyRepository := companies.NewRepository(pool)
 	companyCreateService := companies.NewCreateService(companyRepository, auth.HashPassword)
+	companyDetailService := companies.NewDetailService(companyRepository)
 	companyHandler := companies.NewHandler(companyRepository).WithCreate(companyCreateService,
+		func(ctx context.Context) (companies.AdminActor, bool) {
+			identity, ok := auth.IdentityFromContext(ctx)
+			return companies.AdminActor{UserID: identity.UserID, Role: identity.Role}, ok
+		}).WithDetailUpdate(companyDetailService,
 		func(ctx context.Context) (companies.AdminActor, bool) {
 			identity, ok := auth.IdentityFromContext(ctx)
 			return companies.AdminActor{UserID: identity.UserID, Role: identity.Role}, ok

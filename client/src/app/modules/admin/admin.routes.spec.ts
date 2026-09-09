@@ -2,6 +2,7 @@ import { ADMIN_ROUTES } from './admin.routes';
 import { AdminUserCreatePage } from './pages/user-create/admin-user-create';
 import { AdminUserDetailPage } from './pages/user-detail/admin-user-detail';
 import { AdminCompanyCreatePage } from './pages/company-create/admin-company-create';
+import { AdminCompanyDetailPage } from './pages/company-detail/admin-company-detail';
 
 describe('ADMIN_ROUTES users', () => {
   it('resolves the static create route before the dynamic detail route', () => {
@@ -11,9 +12,10 @@ describe('ADMIN_ROUTES users', () => {
     expect(children.findIndex((route) => route.path === 'users/new')).toBeLessThan(children.findIndex((route) => route.path === 'users/:id'));
   });
 
-  it('exposes the Company create route without a detail route', () => {
+  it('resolves the static Company create route before the detail route', () => {
     const children = ADMIN_ROUTES[0].children ?? [];
     expect(children.find((route) => route.path === 'companies/new')?.component).toBe(AdminCompanyCreatePage);
-    expect(children.some((route) => route.path === 'companies/:id')).toBeFalse();
+    expect(children.find((route) => route.path === 'companies/:id')?.component).toBe(AdminCompanyDetailPage);
+    expect(children.findIndex((route) => route.path === 'companies/new')).toBeLessThan(children.findIndex((route) => route.path === 'companies/:id'));
   });
 });

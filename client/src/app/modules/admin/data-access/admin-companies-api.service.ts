@@ -1,8 +1,8 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
-import { mapAdminCompanyPage, mapAdminCreatedCompany } from './admin-companies-api.mapper';
-import { AdminCompanyPage, AdminCompanyPageDto, AdminCompanyQuery, AdminCreateCompanyRequest, AdminCreatedCompany, AdminCreatedCompanyDto } from './admin-companies-api.models';
+import { mapAdminCompanyDetail, mapAdminCompanyPage, mapAdminCreatedCompany } from './admin-companies-api.mapper';
+import { AdminCompanyDetail, AdminCompanyDetailDto, AdminCompanyPage, AdminCompanyPageDto, AdminCompanyQuery, AdminCreateCompanyRequest, AdminCreatedCompany, AdminCreatedCompanyDto, AdminUpdateCompanyRequest } from './admin-companies-api.models';
 
 @Injectable({ providedIn: 'root' })
 export class AdminCompaniesApiService {
@@ -15,5 +15,11 @@ export class AdminCompaniesApiService {
   }
   createCompany(request: AdminCreateCompanyRequest): Observable<AdminCreatedCompany> {
     return this.http.post<AdminCreatedCompanyDto>('/admin/companies', request).pipe(map(mapAdminCreatedCompany));
+  }
+  getCompany(id: string): Observable<AdminCompanyDetail> {
+    return this.http.get<AdminCompanyDetailDto>(`/admin/companies/${id}`).pipe(map(mapAdminCompanyDetail));
+  }
+  updateCompany(id: string, request: AdminUpdateCompanyRequest): Observable<AdminCompanyDetail> {
+    return this.http.put<AdminCompanyDetailDto>(`/admin/companies/${id}`, request).pipe(map(mapAdminCompanyDetail));
   }
 }

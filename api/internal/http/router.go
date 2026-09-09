@@ -155,6 +155,8 @@ func NewRouter(
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Companies != nil {
 		mux.Handle("GET /admin/companies", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Companies.List))))
 		mux.Handle("POST /admin/companies", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Companies.Create))))
+		mux.Handle("GET /admin/companies/{id}", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Companies.Get))))
+		mux.Handle("PUT /admin/companies/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Companies.Update))))
 	}
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Settings != nil {
 		handler := applicationHandlers[0].Settings

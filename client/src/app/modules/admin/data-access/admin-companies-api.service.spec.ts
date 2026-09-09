@@ -47,6 +47,23 @@ describe('AdminCompaniesApiService', () => {
     http.expectOne('/admin/companies').flush(envelope);
     expect(failed).toBeTrue();
   });
+
+  it('gets a Company detail and preserves IDs and updated_at as exact strings', () => {
+    api.getCompany('9007199254740993').subscribe((company) => {
+      expect(company.id).toBe('9223372036854775807');
+      expect(company.mainAccount.id).toBe('9007199254740993');
+      expect(company.updatedAt).toBe('2026-09-09T12:00:00.123456Z');
+    });
+    http.expectOne('/admin/companies/9007199254740993').flush(detailEnvelope());
+  });
+
+  it('puts the exact update contract and maps the authoritative response', () => {
+    const input = { name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse', expected_updated_at: '2026-09-09T12:00:00.123456Z' };
+    api.updateCompany('9007199254740993', input).subscribe((company) => expect(company.updatedAt).toBe('2026-09-09T12:00:00.123456Z'));
+    const request = http.expectOne('/admin/companies/9007199254740993');
+    expect(request.request.method).toBe('PUT'); expect(request.request.body).toEqual(input);
+    request.flush(detailEnvelope());
+  });
 });
 
 function createRequest(): AdminCreateCompanyRequest {
@@ -54,4 +71,10 @@ function createRequest(): AdminCreateCompanyRequest {
 }
 function createdEnvelope() {
   return { company: { id: '9223372036854775807', name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true, created_at: '2026-09-09T12:00:00Z', updated_at: '2026-09-09T12:00:00Z', main_account: { id: '9007199254740993', customer_number: 'CLIENT-1', email: 'login@example.invalid', first_name: 'Alice', last_name: 'Example', phone: null, active: true } } };
+}
+function detailEnvelope() {
+  const envelope = createdEnvelope();
+  envelope.company.created_at = '2026-09-09T10:00:00Z';
+  envelope.company.updated_at = '2026-09-09T12:00:00.123456Z';
+  return envelope;
 }

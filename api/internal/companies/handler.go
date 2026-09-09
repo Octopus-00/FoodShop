@@ -13,11 +13,22 @@ type Reader interface {
 type Creator interface {
 	Create(context.Context, AdminActor, CreateInput) (CreatedCompany, error)
 }
+type DetailUpdater interface {
+	Get(context.Context, AdminActor, int64) (CreatedCompany, error)
+	Update(context.Context, AdminActor, int64, UpdateInput) (CreatedCompany, error)
+}
 type IdentityReader func(context.Context) (AdminActor, bool)
 type Handler struct {
 	reader         Reader
 	creator        Creator
+	detailUpdater  DetailUpdater
 	identityReader IdentityReader
+}
+
+func (h *Handler) WithDetailUpdate(detailUpdater DetailUpdater, identityReader IdentityReader) *Handler {
+	h.detailUpdater = detailUpdater
+	h.identityReader = identityReader
+	return h
 }
 
 func NewHandler(reader Reader) *Handler { return &Handler{reader: reader} }

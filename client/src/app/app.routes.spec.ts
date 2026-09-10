@@ -8,6 +8,7 @@ import { routes } from './app.routes';
 import { AuthApiService } from './core/auth/auth-api.service';
 import { AuthIdentity } from './core/auth/auth.models';
 import { SessionState } from './core/session/session-state';
+import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
 
 describe('application routes', () => {
   it('should keep home public for an unknown session', async () => {
@@ -110,6 +111,7 @@ describe('application routes', () => {
           provideHttpClient(),
           provideRouter(routes),
           { provide: AuthApiService, useValue: authApi },
+          { provide: ShopStatusApiService, useValue: openShopStatusApi() },
         ],
       }).compileComponents();
       const fixture = TestBed.createComponent(App);
@@ -143,7 +145,11 @@ async function navigate(
   TestBed.resetTestingModule();
   await TestBed.configureTestingModule({
     imports: [App],
-    providers: [provideHttpClient(), provideRouter(routes)],
+    providers: [
+      provideHttpClient(),
+      provideRouter(routes),
+      { provide: ShopStatusApiService, useValue: openShopStatusApi() },
+    ],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(App);
@@ -156,6 +162,10 @@ async function navigate(
   fixture.detectChanges();
 
   return { fixture, router };
+}
+
+function openShopStatusApi(): Pick<ShopStatusApiService, 'getStatus'> {
+  return { getStatus: () => of({ open: true, timezone: 'Europe/Zurich' }) };
 }
 
 function authenticated(

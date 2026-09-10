@@ -53,6 +53,7 @@ export interface CatalogProductPage {
 }
 
 export interface CatalogProductQuery {
+	readonly companyId?: string;
   readonly categoryId?: string;
   readonly subcategoryId?: string;
   readonly query?: string;

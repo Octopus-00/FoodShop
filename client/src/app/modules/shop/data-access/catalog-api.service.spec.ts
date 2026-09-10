@@ -30,6 +30,18 @@ describe('CatalogApiService', () => {
     expect(result).toEqual([{ id: '9007199254740993', name: 'Fruits', subcategories: [] }]);
   });
 
+  it('sends one exact Company context on Employee catalogue reads', () => {
+    service.getCategories('9007199254740993').subscribe();
+    const categories = http.expectOne('/catalog/categories?company_id=9007199254740993');
+    expect(categories.request.params.getAll('company_id')).toEqual(['9007199254740993']);
+    categories.flush({ categories: [] });
+
+    service.getProducts({ companyId: '9007199254740993' }).subscribe();
+    const products = http.expectOne('/catalog/products?company_id=9007199254740993');
+    expect(products.request.params.getAll('company_id')).toEqual(['9007199254740993']);
+    products.flush({ items: [], page: 1, limit: 40, total: '0' });
+  });
+
   it('gets products without artificial default parameters and preserves total', () => {
     let result: unknown;
     service.getProducts().subscribe((page) => (result = page));

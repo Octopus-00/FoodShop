@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, distinctUntilChanged, Subject } from 'rxjs';
 
 import { CatalogApiService } from '../data-access/catalog-api.service';
+import { ShopStatusService } from './shop-status';
 import {
   CatalogCategory,
   CatalogProduct,
@@ -18,6 +19,7 @@ const INVALID_TOTAL_ERROR = 'La réponse du catalogue est invalide.';
 export class CatalogState {
   private readonly api = inject(CatalogApiService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly shopStatus = inject(ShopStatusService);
 
   private readonly categoriesValue = signal<readonly CatalogCategory[]>([]);
   private readonly categoriesLoadingValue = signal(false);
@@ -36,6 +38,7 @@ export class CatalogState {
 
   private generation = 0;
   private initialized = false;
+  private companyId: string | undefined;
 
   readonly categories = this.categoriesValue.asReadonly();
   readonly categoriesLoading = this.categoriesLoadingValue.asReadonly();
@@ -76,6 +79,22 @@ export class CatalogState {
     this.reloadProducts();
   }
 
+  setCompanyContext(companyId: string | null): void {
+    const next = companyId ?? undefined;
+    if (this.companyId === next) {
+      return;
+    }
+    this.companyId = next;
+    this.generation++;
+    this.initialized = false;
+    this.categoriesValue.set([]);
+    this.categoriesLoadedValue.set(false);
+    this.categoriesLoadingValue.set(false);
+    this.productsValue.set([]);
+    this.currentPageValue.set(0);
+    this.totalValue.set('0');
+  }
+
   loadCategories(): void {
     if (this.categoriesLoadingValue() || this.categoriesLoadedValue()) {
       return;
@@ -83,7 +102,7 @@ export class CatalogState {
     this.categoriesLoadingValue.set(true);
     this.categoriesErrorValue.set(null);
     this.api
-      .getCategories()
+      .getCategories(this.companyId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (categories) => {
@@ -92,6 +111,7 @@ export class CatalogState {
           this.categoriesLoadingValue.set(false);
         },
         error: (error: unknown) => {
+          this.handleShopClosed(error);
           this.categoriesErrorValue.set(error);
           this.categoriesLoadingValue.set(false);
         },
@@ -140,6 +160,7 @@ export class CatalogState {
           if (generation !== this.generation) {
             return;
           }
+          this.handleShopClosed(error);
           this.productsErrorValue.set(error);
           this.nextPageLoadingValue.set(false);
         },
@@ -210,6 +231,7 @@ export class CatalogState {
           if (generation !== this.generation) {
             return;
           }
+          this.handleShopClosed(error);
           this.productsErrorValue.set(error);
           this.initialLoadingValue.set(false);
         },
@@ -218,6 +240,7 @@ export class CatalogState {
 
   private productQuery(page: number): CatalogProductQuery {
     return {
+      ...(this.companyId === undefined ? {} : { companyId: this.companyId }),
       categoryId: this.selectedCategoryIdValue() ?? undefined,
       subcategoryId: this.selectedSubcategoryIdValue() ?? undefined,
       query: this.searchQueryValue() || undefined,
@@ -232,6 +255,25 @@ export class CatalogState {
     }
     this.productsErrorValue.set(new Error(INVALID_TOTAL_ERROR));
     return false;
+  }
+
+  private handleShopClosed(error: unknown): void {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'status' in error &&
+      error.status === 409 &&
+      'error' in error &&
+      typeof error.error === 'object' &&
+      error.error !== null &&
+      'error' in error.error &&
+      typeof error.error.error === 'object' &&
+      error.error.error !== null &&
+      'code' in error.error.error &&
+      error.error.error.code === 'company_shop_closed'
+    ) {
+      this.shopStatus.markClosed();
+    }
   }
 }
 

@@ -1,0 +1,20 @@
+@if (session.identity()?.role === 'EMPLOYEE') {
+  <app-employee-company-context />
+}
+
+@if (isIndividual() || isEmployeeReady() || shopStatus.state() === 'open') {
+  <app-catalog />
+} @else if (shopStatus.state() === 'loading') {
+  <main class="shop-gate"><mat-spinner diameter="36" /><p role="status">Vérification des horaires du Shop…</p></main>
+} @else if (shopStatus.state() === 'closed') {
+  <main class="shop-gate" aria-labelledby="closed-title">
+    <h1 id="closed-title">Le Shop Company est actuellement fermé.</h1>
+    <p>Vous pourrez consulter le catalogue pendant les horaires d'ouverture.</p>
+    <a mat-stroked-button routerLink="/shop/cart">Voir mon panier</a>
+    <button mat-button type="button" (click)="refresh()">Actualiser</button>
+  </main>
+} @else if (shopStatus.state() === 'context-required') {
+  <main class="shop-gate"><h1>Choisissez une entreprise</h1><p role="status">Sélectionnez une entreprise pour consulter son Shop.</p></main>
+} @else if (shopStatus.state() === 'error') {
+  <main class="shop-gate"><h1>Shop indisponible</h1><p role="alert">Impossible de vérifier les horaires du Shop.</p><button mat-stroked-button type="button" (click)="refresh()">Réessayer</button></main>
+}

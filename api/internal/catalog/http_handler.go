@@ -93,7 +93,7 @@ type catalogErrorEnvelope struct {
 func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 	setCatalogJSONHeaders(w)
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) != 0 {
+	if err != nil || !onlyOptionalCompanyContext(query) {
 		writeCatalogInvalidRequest(w)
 		return
 	}
@@ -127,7 +127,7 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]catalogProductDTO, len(page.Items))
 	for i, product := range page.Items {
-		item, err := toCatalogProductDTO(product)
+		item, err := toCatalogProductDTO(product, queryCompanyID(r.URL.Query()))
 		if err != nil {
 			writeCatalogInternalError(w)
 			return
@@ -139,6 +139,11 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetProductImage(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || !onlyOptionalCompanyContext(query) {
+		writeCatalogInvalidRequest(w)
+		return
+	}
 	id, ok := parseCatalogID(r.PathValue("id"))
 	if !ok {
 		writeCatalogInvalidRequest(w)
@@ -170,11 +175,16 @@ func parseCatalogProductQuery(rawQuery string) (ProductFilter, bool) {
 		return ProductFilter{}, false
 	}
 	for key, values := range query {
-		if (key != "category_id" && key != "subcategory_id" && key != "q" && key != "page" && key != "limit") || len(values) != 1 {
+		if (key != "category_id" && key != "subcategory_id" && key != "q" && key != "page" && key != "limit" && key != "company_id") || len(values) != 1 {
 			return ProductFilter{}, false
 		}
 	}
 	filter := ProductFilter{Page: 1, Limit: 40}
+	if values, present := query["company_id"]; present {
+		if _, ok := parseCatalogID(values[0]); !ok {
+			return ProductFilter{}, false
+		}
+	}
 	if values, present := query["category_id"]; present {
 		id, ok := parseCatalogID(values[0])
 		if !ok {
@@ -212,6 +222,18 @@ func parseCatalogProductQuery(rawQuery string) (ProductFilter, bool) {
 	return filter, true
 }
 
+func onlyOptionalCompanyContext(query url.Values) bool {
+	for key, values := range query {
+		if key != "company_id" || len(values) != 1 {
+			return false
+		}
+		if _, ok := parseCatalogID(values[0]); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func parseCatalogID(value string) (int64, bool) {
 	return parseCatalogPositiveInt(value, int64(^uint64(0)>>1))
 }
@@ -229,7 +251,7 @@ func parseCatalogPositiveInt(value string, maximum int64) (int64, bool) {
 	return number, err == nil && number > 0 && number <= maximum
 }
 
-func toCatalogProductDTO(product CatalogProduct) (catalogProductDTO, error) {
+func toCatalogProductDTO(product CatalogProduct, companyID string) (catalogProductDTO, error) {
 	normalGross, err := strconv.ParseInt(product.Price.NormalGross.PostgreSQLString(), 10, 64)
 	if err != nil {
 		return catalogProductDTO{}, err
@@ -247,8 +269,24 @@ func toCatalogProductDTO(product CatalogProduct) (catalogProductDTO, error) {
 			VATRate: product.Price.VATRate.PostgreSQLString(), IsPromotional: product.Price.IsPromotional},
 		Unit: product.Unit, UnitQuantity: product.UnitQuantity, UnitContentValue: product.UnitContentValue,
 		UnitContentUnit: product.UnitContentUnit, WeightKg: product.WeightKg, Origin: product.Origin,
-		Available: product.Available, ImageURL: "/catalog/products/" + id + "/image",
+		Available: product.Available, ImageURL: catalogImageURL(id, companyID),
 	}, nil
+}
+
+func queryCompanyID(query url.Values) string {
+	values := query["company_id"]
+	if len(values) == 1 {
+		return values[0]
+	}
+	return ""
+}
+
+func catalogImageURL(productID, companyID string) string {
+	path := "/catalog/products/" + productID + "/image"
+	if companyID != "" {
+		return path + "?company_id=" + url.QueryEscape(companyID)
+	}
+	return path
 }
 
 func setCatalogJSONHeaders(w http.ResponseWriter) {

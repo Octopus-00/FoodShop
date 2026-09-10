@@ -2,7 +2,7 @@ import { Routes } from '@angular/router';
 
 import { individualProfileGuard } from '../../core/guards/individual-profile.guard';
 import { CartPage } from './pages/cart/cart';
-import { CatalogPage } from './pages/catalog/catalog';
+import { CatalogGatePage } from './pages/catalog-gate/catalog-gate';
 import { OrderSuccessPage } from './pages/order-success/order-success';
 import { ProfilePage } from './profile/page/profile';
 import { CatalogState } from './state/catalog-state';
@@ -11,5 +11,5 @@ export const SHOP_ROUTES: Routes = [
   { path: 'profile', canActivate: [individualProfileGuard], component: ProfilePage },
   { path: 'cart', component: CartPage },
   { path: 'order-success/:orderNumber', component: OrderSuccessPage },
-  { path: '', component: CatalogPage, providers: [CatalogState] },
+  { path: '', component: CatalogGatePage, providers: [CatalogState] },
 ];

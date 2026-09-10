@@ -9,6 +9,7 @@ import {
   CatalogProductQuery,
 } from '../models/catalog.models';
 import { CatalogState } from './catalog-state';
+import { ShopStatusService } from './shop-status';
 
 class CatalogApiDouble {
   readonly categoryRequests: Subject<readonly CatalogCategory[]>[] = [];
@@ -30,13 +31,28 @@ class CatalogApiDouble {
 describe('CatalogState', () => {
   let api: CatalogApiDouble;
   let state: CatalogState;
+  let shopStatus: jasmine.SpyObj<ShopStatusService>;
 
   beforeEach(() => {
     api = new CatalogApiDouble();
+    shopStatus = jasmine.createSpyObj<ShopStatusService>('ShopStatusService', ['markClosed']);
     TestBed.configureTestingModule({
-      providers: [CatalogState, { provide: CatalogApiService, useValue: api }],
+      providers: [
+        CatalogState,
+        { provide: CatalogApiService, useValue: api },
+        { provide: ShopStatusService, useValue: shopStatus },
+      ],
     });
     state = TestBed.inject(CatalogState);
+  });
+
+  it('marks the authoritative Shop closed when a catalogue request returns its exact 409', () => {
+    state.initialize();
+    api.productRequests[0].response.error({
+      status: 409,
+      error: { error: { code: 'company_shop_closed' } },
+    });
+    expect(shopStatus.markClosed).toHaveBeenCalledTimes(1);
   });
 
   it('initializes categories and page one independently and only once', () => {

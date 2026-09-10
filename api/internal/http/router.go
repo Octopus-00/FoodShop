@@ -44,6 +44,7 @@ type ApplicationHandlers struct {
 	// groupe optionnel de handlers assemblé par main.
 	ClientInvoices *invoices.ClientHandler
 	Profile        *profile.Handler
+	Shop           *orders.ShopStatusHandler
 }
 
 // AdminHandlers conserve la compatibilité des appels existants.
@@ -93,6 +94,10 @@ func NewRouter(
 	if len(applicationHandlers) > 0 && applicationHandlers[0].EmployeeCompanies != nil {
 		mux.Handle("GET /shop/employee-companies",
 			requireAuthentication(http.HandlerFunc(applicationHandlers[0].EmployeeCompanies.List)))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Shop != nil {
+		mux.Handle("GET /shop/company-status",
+			requireAuthentication(http.HandlerFunc(applicationHandlers[0].Shop.Get)))
 	}
 
 	// Checkout modifie l'état : le middleware valide donc la session et la
@@ -212,12 +217,16 @@ func NewRouter(
 
 	// Le Catalogue V1 est une lecture authentifiée réservée aux comptes clients
 	// USER. Aucun GET n'exige de preuve CSRF.
+	catalogAccess := auth.RequireShopCustomer
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Shop != nil {
+		catalogAccess = applicationHandlers[0].Shop.RequireCatalogAccess
+	}
 	mux.Handle("GET /catalog/categories",
-		requireAuthentication(auth.RequireShopCustomer(http.HandlerFunc(catalogHandler.ListCategories))))
+		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.ListCategories))))
 	mux.Handle("GET /catalog/products",
-		requireAuthentication(auth.RequireShopCustomer(http.HandlerFunc(catalogHandler.ListProducts))))
+		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.ListProducts))))
 	mux.Handle("GET /catalog/products/{id}/image",
-		requireAuthentication(auth.RequireShopCustomer(http.HandlerFunc(catalogHandler.GetProductImage))))
+		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.GetProductImage))))
 
 	// Le Router reçoit le handler métier déjà assemblé : il ne connaît ni pool,
 	// ni repository, ni service. GET valide la session sans exiger de preuve CSRF.

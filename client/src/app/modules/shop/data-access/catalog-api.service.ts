@@ -14,9 +14,11 @@ import {
 export class CatalogApiService {
   private readonly http = inject(HttpClient);
 
-  getCategories(): Observable<readonly CatalogCategory[]> {
+  getCategories(companyId?: string): Observable<readonly CatalogCategory[]> {
     return this.http
-      .get<CatalogCategoriesResponseDto>('/catalog/categories')
+      .get<CatalogCategoriesResponseDto>('/catalog/categories', {
+        params: companyId === undefined ? undefined : new HttpParams().set('company_id', companyId),
+      })
       .pipe(map(catalogCategoriesFromDto));
   }
 
@@ -31,6 +33,9 @@ export class CatalogApiService {
 
 function catalogHttpParams(query: CatalogProductQuery): HttpParams {
   let params = new HttpParams();
+  if (query.companyId !== undefined) {
+    params = params.set('company_id', query.companyId);
+  }
   if (query.categoryId !== undefined) {
     params = params.set('category_id', query.categoryId);
   }

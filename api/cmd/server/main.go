@@ -206,7 +206,7 @@ func run() error {
 	adminOrderDeliveryService := orders.NewAdminOrderDeliveryService(orderTransactor)
 	adminOrderDeliveredService := orders.NewAdminOrderDeliveredService(orderTransactor)
 	packagingRepository := packaging.NewRepository(pool)
-	packagingHandler := packaging.NewHandler(packagingRepository)
+	packagingHandler := packaging.NewHandler(packagingRepository).WithLedger(packaging.NewService(packagingRepository))
 	adminOrderCancellationService := orders.NewAdminOrderCancellationService(orderTransactor)
 	orderHandler := orders.NewAdminHandler(checkoutService, adminOrderRepository, adminOrderValidationService).
 		WithClientOrders(clientOrderService).

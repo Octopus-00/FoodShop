@@ -12,10 +12,16 @@ type ActiveTypeLister interface {
 }
 
 type Handler struct {
-	types ActiveTypeLister
+	types  ActiveTypeLister
+	ledger LedgerManager
 }
 
 func NewHandler(types ActiveTypeLister) *Handler { return &Handler{types: types} }
+
+func (handler *Handler) WithLedger(ledger LedgerManager) *Handler {
+	handler.ledger = ledger
+	return handler
+}
 
 type typeDTO struct {
 	ID             string `json:"id"`

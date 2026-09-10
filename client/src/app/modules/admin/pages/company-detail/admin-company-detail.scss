@@ -2,7 +2,7 @@
 .page { box-sizing: border-box; max-width: 62rem; margin: auto; }
 h1, h2 { color: #17231c; font-family: Georgia, serif; }
 h1 { font-size: clamp(1.8rem, 5vw, 2.7rem); }
-.account { margin: 1rem 0; padding: 1rem; border: 1px solid #ccd7cf; border-radius: .6rem; background: #fff; }
+.account, .packaging { margin: 1rem 0; padding: 1rem; border: 1px solid #ccd7cf; border-radius: .6rem; background: #fff; }
 dl { display: grid; gap: .5rem; }
 dl div { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: 1rem; border-bottom: 1px solid #e2e8e4; padding: .35rem 0; }
 dt { font-weight: 700; }
@@ -22,5 +22,18 @@ form { display: grid; gap: .6rem; margin-top: 1rem; }
 .employee-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
 .employee-list button { justify-self: start; }
 .warning { color: #765600; }
+.packaging-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.balance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 1rem 0; }
+.balance-card { padding: .8rem; border: 1px solid #d8ddd8; border-radius: .65rem; }
+.balance-card h3, .balance-card p { margin: 0 0 .35rem; }
+.balance-card .balance { font-size: 1.5rem; font-weight: 700; }
+.balance-card.negative { border-color: #a33; background: #fff7f6; color: #7c1d18; }
+.movement-list { display: grid; gap: .6rem; }
+.movement-list article { padding: .75rem; border-left: .25rem solid #52705e; background: #f5f8f6; overflow-wrap: anywhere; }
+.movement-list p { margin: .3rem 0; }
+.delta { font-weight: 700; }
+.packaging-dialog { width: min(36rem, calc(100vw - 2rem)); }
+.movement-form label { display: grid; gap: .35rem; font-weight: 600; }
+.movement-form select { min-height: 2.75rem; padding: .5rem; border: 1px solid #707070; border-radius: .25rem; background: white; font: inherit; }
 @media (min-width: 48rem) { form { grid-template-columns: 1fr 1fr; } form button { justify-self: start; } }
-@media (max-width: 24rem) { dl div { grid-template-columns: 1fr; gap: .15rem; } }
+@media (max-width: 24rem) { dl div { grid-template-columns: 1fr; gap: .15rem; } .packaging-actions button { width: 100%; } }

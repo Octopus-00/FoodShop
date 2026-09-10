@@ -6,6 +6,8 @@ import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AdminCompaniesApiService } from '../../data-access/admin-companies-api.service';
 import { AdminCompanyDetail, AdminCompanyEmployeeAssociation, AdminUpdateCompanyRequest } from '../../data-access/admin-companies-api.models';
+import { AdminCompanyPackagingApiService } from '../../data-access/admin-company-packaging-api.service';
+import { CreatePackagingMovementRequest, PackagingBalanceItem, PackagingMovement, PackagingMovementType } from '../../data-access/admin-company-packaging-api.models';
 import { AdminUsersApiService } from '../../data-access/admin-users-api.service';
 import { AdminUser } from '../../data-access/admin-users-api.models';
 
@@ -18,12 +20,15 @@ import { AdminUser } from '../../data-access/admin-users-api.models';
 export class AdminCompanyDetailPage implements OnInit {
   private readonly api = inject(AdminCompaniesApiService);
   private readonly usersApi = inject(AdminUsersApiService);
+  private readonly packagingApi = inject(AdminCompanyPackagingApiService);
   private readonly route = inject(ActivatedRoute);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
   @ViewChild('deactivateTrigger', { read: ElementRef }) private deactivateTrigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('associateTrigger', { read: ElementRef }) private associateTrigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('employeeSectionTitle', { read: ElementRef }) private employeeSectionTitle?: ElementRef<HTMLElement>;
+  @ViewChild('packagingSectionTitle', { read: ElementRef }) private packagingSectionTitle?: ElementRef<HTMLElement>;
   private permissionTrigger?: HTMLElement;
+  private packagingTrigger?: HTMLElement;
 
   readonly loading = signal(true);
   readonly loadError = signal('');
@@ -48,6 +53,20 @@ export class AdminCompanyDetailPage implements OnInit {
   readonly permissionDeactivation = signal<AdminCompanyEmployeeAssociation | null>(null);
   readonly changingPermissionID = signal('');
   readonly permissionMutationError = signal('');
+  readonly packagingBalance = signal<readonly PackagingBalanceItem[]>([]);
+  readonly packagingMovements = signal<readonly PackagingMovement[]>([]);
+  readonly packagingLoading = signal(true);
+  readonly packagingError = signal('');
+  readonly packagingMessage = signal('');
+  readonly movementDialog = signal<Exclude<PackagingMovementType, 'DELIVERY'> | null>(null);
+  readonly movementSaving = signal(false);
+  readonly movementError = signal('');
+  readonly movementForm = new FormGroup({
+    packagingTypeId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    quantity: new FormControl('', { nonNullable: true, validators: signedNonZeroInteger }),
+    occurredAt: new FormControl('', { nonNullable: true, validators: rfc3339Timestamp }),
+    reason: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(500) }),
+  });
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(255) }),
     email: new FormControl('', { nonNullable: true, validators: optionalEmail }),
@@ -58,7 +77,69 @@ export class AdminCompanyDetailPage implements OnInit {
     country: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(100) }),
   });
 
-  ngOnInit(): void { this.load(); this.loadEmployees(); }
+  ngOnInit(): void { this.load(); this.loadEmployees(); this.loadPackaging(); }
+
+  loadPackaging(statusMessage = ''): void {
+    const companyID = this.route.snapshot.paramMap.get('id') ?? '';
+    this.packagingLoading.set(true); this.packagingError.set('');
+    this.packagingApi.getBalance(companyID).subscribe({
+      next: (balance) => {
+        this.packagingApi.getMovements(companyID).subscribe({
+          next: (movements) => { this.packagingBalance.set(balance); this.packagingMovements.set(movements); this.packagingLoading.set(false); if (statusMessage) this.packagingMessage.set(statusMessage); },
+          error: () => { this.packagingLoading.set(false); this.packagingError.set("Impossible de charger l'historique des emballages."); },
+        });
+      },
+      error: () => { this.packagingLoading.set(false); this.packagingError.set('Impossible de charger le solde des emballages.'); },
+    });
+  }
+
+  openMovementDialog(type: Exclude<PackagingMovementType, 'DELIVERY'>, trigger: EventTarget | null): void {
+    if (this.movementSaving() || this.packagingBalance().length === 0) return;
+    this.packagingTrigger = trigger instanceof HTMLElement ? trigger : undefined;
+    this.movementError.set(''); this.packagingMessage.set('');
+    this.movementForm.controls.quantity.setValidators(type === 'RETURN' ? positiveInteger : signedNonZeroInteger);
+    this.movementForm.reset({ packagingTypeId: this.packagingBalance()[0].packagingTypeId, quantity: '', occurredAt: new Date().toISOString(), reason: '' });
+    this.movementDialog.set(type);
+  }
+
+  closeMovementDialog(): void {
+    const trigger = this.packagingTrigger;
+    this.movementDialog.set(null);
+    setTimeout(() => (trigger?.isConnected ? trigger : this.packagingSectionTitle?.nativeElement)?.focus());
+  }
+
+  createMovement(): void {
+    const type = this.movementDialog();
+    if (!type || this.movementSaving()) return;
+    if (this.movementForm.invalid) { this.movementForm.markAllAsTouched(); return; }
+    const value = this.movementForm.getRawValue();
+    const quantity = Number(value.quantity);
+    const request: CreatePackagingMovementRequest = {
+      packaging_type_id: value.packagingTypeId, movement_type: type, occurred_at: value.occurredAt, reason: value.reason.trim(),
+      ...(type === 'RETURN' ? { quantity } : { quantity_delta: quantity }),
+    };
+    this.movementSaving.set(true); this.movementError.set('');
+    this.packagingApi.createMovement(this.route.snapshot.paramMap.get('id') ?? '', request).subscribe({
+      next: () => { this.movementSaving.set(false); this.movementDialog.set(null); this.loadPackaging('Mouvement enregistré.'); },
+      error: (failure: unknown) => {
+        this.movementSaving.set(false);
+        const code = publicErrorCode(failure);
+        this.movementError.set({
+          company_inactive: 'La société est inactive. Aucun nouveau mouvement manuel ne peut être ajouté.',
+          opening_balance_exists: 'Un solde initial existe déjà pour ce type. Utilisez un ajustement.',
+          not_found: 'La société ou le type d’emballage est introuvable.',
+        }[code ?? ''] ?? "Impossible d'enregistrer le mouvement.");
+      },
+    });
+  }
+
+  movementLabel(type: PackagingMovementType): string {
+    return { DELIVERY: 'Livré', RETURN: 'Retour', ADJUSTMENT: 'Ajustement', OPENING_BALANCE: 'Solde initial' }[type];
+  }
+
+  isNegative(value: bigint): boolean { return value < BigInt(0); }
+  signedQuantity(value: bigint): string { return `${value > BigInt(0) ? '+' : ''}${value}`; }
+  formatMoney(cents: number): string { return `CHF ${(cents / 100).toFixed(2)}`; }
 
   loadEmployees(statusMessage = ''): void {
     const companyID = this.route.snapshot.paramMap.get('id') ?? '';
@@ -287,6 +368,18 @@ function optionalEmail(control: AbstractControl<string>): ValidationErrors | nul
   if (trimmed === '') return null;
   if (value !== trimmed || runeLength(trimmed) > 255) return { email: true };
   return Validators.email(control);
+}
+function signedNonZeroInteger(control: AbstractControl<string>): ValidationErrors | null {
+  if (!/^-?[1-9][0-9]*$/.test(control.value)) return { integer: true };
+  const value = Number(control.value);
+  return Number.isSafeInteger(value) && value !== 0 ? null : { integer: true };
+}
+function positiveInteger(control: AbstractControl<string>): ValidationErrors | null {
+  if (!/^[1-9][0-9]*$/.test(control.value)) return { integer: true };
+  return Number.isSafeInteger(Number(control.value)) ? null : { integer: true };
+}
+function rfc3339Timestamp(control: AbstractControl<string>): ValidationErrors | null {
+  return /^\d{4}-\d{2}-\d{2}T/.test(control.value) && !Number.isNaN(Date.parse(control.value)) ? null : { timestamp: true };
 }
 function httpStatus(value: unknown): number | null {
   return typeof value === 'object' && value !== null && typeof (value as Record<string, unknown>)['status'] === 'number' ? (value as Record<string, number>)['status'] : null;

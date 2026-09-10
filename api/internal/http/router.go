@@ -140,6 +140,12 @@ func NewRouter(
 		handler := applicationHandlers[0].Packaging
 		mux.Handle("GET /admin/packaging-types",
 			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.ListActive))))
+		mux.Handle("GET /admin/companies/{companyId}/packaging-balance",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Balance))))
+		mux.Handle("GET /admin/companies/{companyId}/packaging-movements",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Movements))))
+		mux.Handle("POST /admin/companies/{companyId}/packaging-movements",
+			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.CreateMovement))))
 	}
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Invoices != nil {
 		mux.Handle("GET /admin/orders/{id}/invoice",

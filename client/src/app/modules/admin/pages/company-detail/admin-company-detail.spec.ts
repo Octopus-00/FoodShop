@@ -3,17 +3,21 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { of, Subject, throwError } from 'rxjs';
 import { AdminCompaniesApiService } from '../../data-access/admin-companies-api.service';
 import { AdminCompanyDetail } from '../../data-access/admin-companies-api.models';
+import { AdminCompanyPackagingApiService } from '../../data-access/admin-company-packaging-api.service';
 import { AdminUsersApiService } from '../../data-access/admin-users-api.service';
 import { AdminCompanyDetailPage } from './admin-company-detail';
 
 describe('AdminCompanyDetailPage', () => {
   let api: jasmine.SpyObj<AdminCompaniesApiService>;
   let usersApi: jasmine.SpyObj<AdminUsersApiService>;
+  let packagingApi: jasmine.SpyObj<AdminCompanyPackagingApiService>;
   beforeEach(async () => {
     api = jasmine.createSpyObj('AdminCompaniesApiService', ['getCompany', 'updateCompany', 'activateCompany', 'deactivateCompany', 'listCompanyEmployees', 'associateCompanyEmployee', 'activateCompanyEmployee', 'deactivateCompanyEmployee']);
     usersApi = jasmine.createSpyObj('AdminUsersApiService', ['list']);
+    packagingApi = jasmine.createSpyObj('AdminCompanyPackagingApiService', ['getBalance', 'getMovements', 'createMovement']);
     api.listCompanyEmployees.and.returnValue(of([]));
-    await TestBed.configureTestingModule({ imports: [AdminCompanyDetailPage], providers: [provideRouter([]), { provide: AdminCompaniesApiService, useValue: api }, { provide: AdminUsersApiService, useValue: usersApi }, { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }] }).compileComponents();
+    packagingApi.getBalance.and.returnValue(of([])); packagingApi.getMovements.and.returnValue(of([]));
+    await TestBed.configureTestingModule({ imports: [AdminCompanyDetailPage], providers: [provideRouter([]), { provide: AdminCompaniesApiService, useValue: api }, { provide: AdminUsersApiService, useValue: usersApi }, { provide: AdminCompanyPackagingApiService, useValue: packagingApi }, { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }] }).compileComponents();
   });
 
   it('shows distinct Company and read-only main-account states with a User link', () => {
@@ -263,6 +267,61 @@ describe('AdminCompanyDetailPage', () => {
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); fixture.detectChanges(); tick();
     expect(fixture.componentInstance.permissionDeactivation()).toBeNull(); expect(document.activeElement).toBe(trigger);
     expect(api.deactivateCompanyEmployee).not.toHaveBeenCalled();
+  }));
+
+  it('shows exact balances, inactive history and a negative warning', () => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    packagingApi.getBalance.and.returnValue(of([
+      { packagingTypeId: '9007199254740993', name: 'IFCO LL', unitValueCents: 320, active: true, sortOrder: 1, balance: 17n },
+      { packagingTypeId: '2', name: 'Palox historique', unitValueCents: 8000, active: false, sortOrder: 2, balance: -1n },
+    ]));
+    packagingApi.getMovements.and.returnValue(of([{ id: '3', packagingTypeId: '2', packagingTypeName: 'Palox historique', movementType: 'ADJUSTMENT', quantityDelta: -1n, occurredAt: '2026-09-10T08:00:00Z', orderId: null, reason: 'Inventaire', createdByUserId: '7', createdAt: '2026-09-10T08:00:01Z' }]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    for (const expected of ['Emballages consignés', 'CHF 3.20', '+17', 'Type inactif', '-1', 'Solde négatif', 'Ajustement', 'Inventaire', 'Auteur 7']) expect(text).toContain(expected);
+  });
+
+  it('keeps packaging read-only on an inactive Company', () => {
+    api.getCompany.and.returnValue(of(companyFixture()));
+    packagingApi.getBalance.and.returnValue(of([{ packagingTypeId: '1', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 1, balance: 0n }]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("solde et l'historique restent consultables");
+    for (const button of Array.from(fixture.nativeElement.querySelectorAll('.packaging-actions button')) as HTMLButtonElement[]) expect(button.disabled).toBeTrue();
+  });
+
+  it('creates one manual return then reloads authoritative balance and history', () => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    const balance = [{ packagingTypeId: '1', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 1, balance: 0n }];
+    packagingApi.getBalance.and.returnValues(of(balance), of([{ ...balance[0], balance: -5n }]));
+    packagingApi.getMovements.and.returnValues(of([]), of([]));
+    const pending = new Subject<{ movement: never; balance: bigint }>();
+    packagingApi.createMovement.and.returnValue(pending);
+    const page = TestBed.createComponent(AdminCompanyDetailPage).componentInstance; page.ngOnInit();
+    page.openMovementDialog('RETURN', null);
+    page.movementForm.patchValue({ quantity: '5', occurredAt: '2026-09-10T08:00:00Z', reason: ' Retour physique ' });
+    page.createMovement(); page.createMovement();
+    expect(packagingApi.createMovement).toHaveBeenCalledOnceWith('9007199254740993', { packaging_type_id: '1', movement_type: 'RETURN', quantity: 5, occurred_at: '2026-09-10T08:00:00Z', reason: 'Retour physique' });
+    pending.next({ movement: undefined as never, balance: -5n }); pending.complete();
+    expect(packagingApi.getBalance).toHaveBeenCalledTimes(2); expect(page.packagingMessage()).toBe('Mouvement enregistré.'); expect(page.movementDialog()).toBeNull();
+  });
+
+  it('maps controlled movement errors and retains the form for manual retry', () => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    packagingApi.getBalance.and.returnValue(of([{ packagingTypeId: '1', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 1, balance: 0n }]));
+    packagingApi.createMovement.and.returnValue(throwError(() => ({ error: { error: { code: 'opening_balance_exists' } } })));
+    const page = TestBed.createComponent(AdminCompanyDetailPage).componentInstance; page.ngOnInit(); page.openMovementDialog('OPENING_BALANCE', null);
+    page.movementForm.patchValue({ quantity: '20', occurredAt: '2026-09-10T08:00:00Z', reason: 'Initial' }); page.createMovement();
+    expect(page.movementError()).toContain('Utilisez un ajustement'); expect(page.movementDialog()).toBe('OPENING_BALANCE');
+  });
+
+  it('closes a movement dialog with Escape and restores focus', fakeAsync(() => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    packagingApi.getBalance.and.returnValue(of([{ packagingTypeId: '1', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 1, balance: 0n }]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); document.body.appendChild(fixture.nativeElement); fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('.packaging-actions button') as HTMLButtonElement;
+    trigger.focus(); trigger.click(); fixture.detectChanges();
+    (fixture.nativeElement.querySelector('#packaging-movement-title')?.closest('[role="dialog"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges(); tick(); expect(fixture.componentInstance.movementDialog()).toBeNull(); expect(document.activeElement).toBe(trigger);
   }));
 });
 

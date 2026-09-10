@@ -9,98 +9,113 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 	"unicode/utf8"
 )
 
-// CategoryService isole le protocole HTTP de l'implémentation métier concrète.
+// CategoryService décrit les opérations métier dont la frontière HTTP a besoin.
 type CategoryService interface {
-	Create(context.Context, string) (Category, error)
+	Create(context.Context, string, bool) (Category, error)
 	List(context.Context) ([]Category, error)
-	Update(context.Context, int64, string, bool) (Category, error)
-	Delete(context.Context, int64) error
+	Update(context.Context, int64, string, bool, time.Time) (Category, error)
+	Delete(context.Context, int64, time.Time) error
 }
-
 type Handler struct{ service CategoryService }
 
 func NewHandler(service CategoryService) *Handler { return &Handler{service: service} }
 
-// Les DTO privés fixent le contrat JSON sans ajouter de tags au modèle interne.
-// L'ID BIGINT devient une string afin de rester exact dans les clients JavaScript.
+// categoryDTO est la représentation JSON Admin. L'identifiant BIGINT est une
+// chaîne pour rester exact dans les clients JavaScript ; les timestamps servent
+// de versions opaques aux mutations suivantes.
 type categoryDTO struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Active bool   `json:"active"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Active    bool   `json:"active"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
-
 type categoryResponse struct {
 	Category categoryDTO `json:"category"`
 }
-
 type categoriesResponse struct {
 	Categories []categoryDTO `json:"categories"`
 }
-
 type createCategoryRequest struct {
-	Name string `json:"name"`
-}
-
-// Les pointeurs distinguent un champ absent de false ou d'une chaîne vide.
-type updateCategoryRequest struct {
 	Name   *string `json:"name"`
 	Active *bool   `json:"active"`
 }
-
+type updateCategoryRequest struct {
+	Name              *string `json:"name"`
+	Active            *bool   `json:"active"`
+	ExpectedUpdatedAt *string `json:"expected_updated_at"`
+}
+type deleteCategoryRequest struct {
+	ExpectedUpdatedAt *string `json:"expected_updated_at"`
+}
 type categoryErrorDTO struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
-
 type categoryErrorResponse struct {
 	Error categoryErrorDTO `json:"error"`
 }
 
 const maxCategoryBody = 16 * 1024
 
-// List ne lit aucun body et conserve l'ordre fourni par le service.
+// List renvoie aussi les catégories inactives : l'Admin consulte la
+// configuration complète, contrairement au catalogue client.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
-	categories, err := h.service.List(r.Context())
-	if err != nil {
-		writeCategoryError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+	if r.URL.RawQuery != "" {
+		writeInvalidCategoryRequest(w)
 		return
 	}
-	dtos := make([]categoryDTO, len(categories))
-	for i, category := range categories {
-		dtos[i] = toCategoryDTO(category)
+	values, err := h.service.List(r.Context())
+	if err != nil {
+		writeCategoryError(w, 500, "internal_error", "Une erreur interne est survenue.")
+		return
 	}
-	writeCategoryJSON(w, http.StatusOK, categoriesResponse{Categories: dtos})
+	dtos := make([]categoryDTO, len(values))
+	for i, value := range values {
+		dtos[i] = toCategoryDTO(value)
+	}
+	writeCategoryJSON(w, 200, categoriesResponse{Categories: dtos})
 }
 
-// Create transmet le nom reçu au service, seul responsable de sa normalisation.
+// Create exige tous les champs du contrat puis retourne la ligne autoritaire
+// créée par PostgreSQL, avec ses timestamps.
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeInvalidCategoryRequest(w)
+		return
+	}
 	var input createCategoryRequest
 	if !decodeCategoryJSON(w, r, &input) {
 		return
 	}
-	if input.Name == "" {
+	if input.Name == nil || input.Active == nil {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	category, err := h.service.Create(r.Context(), input.Name)
+	value, err := h.service.Create(r.Context(), *input.Name, *input.Active)
 	if err != nil {
 		writeCategoryServiceError(w, err)
 		return
 	}
-	id := strconv.FormatInt(category.ID, 10)
-	w.Header().Set("Location", "/admin/categories/"+id)
-	writeCategoryJSON(w, http.StatusCreated, categoryResponse{Category: toCategoryDTO(category)})
+	w.Header().Set("Location", "/admin/categories/"+strconv.FormatInt(value.ID, 10))
+	writeCategoryJSON(w, 201, categoryResponse{Category: toCategoryDTO(value)})
 }
 
-// Update valide d'abord l'identifiant canonique, puis le JSON. Les deux champs
-// sont obligatoires ; le service reçoit toujours le nom brut et le booléen exact.
+// Update transmet expected_updated_at au Service : le Repository décidera sous
+// verrou si la version observée par l'Admin est encore courante.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeInvalidCategoryRequest(w)
+		return
+	}
 	id, ok := parsePositiveID(r.PathValue("id"))
 	if !ok {
 		writeInvalidCategoryRequest(w)
@@ -110,112 +125,182 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if !decodeCategoryJSON(w, r, &input) {
 		return
 	}
-	if input.Name == nil || input.Active == nil {
+	if input.Name == nil || input.Active == nil || input.ExpectedUpdatedAt == nil {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	category, err := h.service.Update(r.Context(), id, *input.Name, *input.Active)
+	expected, ok := parseCategoryVersion(*input.ExpectedUpdatedAt)
+	if !ok {
+		writeInvalidCategoryRequest(w)
+		return
+	}
+	value, err := h.service.Update(r.Context(), id, *input.Name, *input.Active, expected)
 	if err != nil {
 		writeCategoryServiceError(w, err)
 		return
 	}
-	writeCategoryJSON(w, http.StatusOK, categoryResponse{Category: toCategoryDTO(category)})
+	writeCategoryJSON(w, 200, categoryResponse{Category: toCategoryDTO(value)})
 }
 
-// Delete ignore volontairement le body et son Content-Type. Seul l'identifiant
-// du chemin est analysé ; un succès 204 n'encode aucun JSON.
+// Delete protège aussi la suppression par version optimiste. Un succès 204 ne
+// contient volontairement aucun document JSON.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+	setCategoryJSONHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeInvalidCategoryRequest(w)
+		return
+	}
 	id, ok := parsePositiveID(r.PathValue("id"))
 	if !ok {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	if err := h.service.Delete(r.Context(), id); err != nil {
+	var input deleteCategoryRequest
+	if !decodeCategoryJSON(w, r, &input) {
+		return
+	}
+	if input.ExpectedUpdatedAt == nil {
+		writeInvalidCategoryRequest(w)
+		return
+	}
+	expected, ok := parseCategoryVersion(*input.ExpectedUpdatedAt)
+	if !ok {
+		writeInvalidCategoryRequest(w)
+		return
+	}
+	if err := h.service.Delete(r.Context(), id, expected); err != nil {
 		writeCategoryServiceError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// decodeCategoryJSON applique la même politique stricte que Login : media type,
-// limite avec octet sentinelle, UTF-8 avant encoding/json, champs inconnus et EOF.
+// decodeCategoryJSON applique une frontière stricte : media type unique, 16 KiB,
+// UTF-8, objet unique, clés non dupliquées et champs connus seulement.
 func decodeCategoryJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		writeCategoryError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis.")
+	if len(r.Header.Values("Content-Type")) != 1 {
+		writeCategoryError(w, 415, "unsupported_media_type", "Content-Type application/json requis.")
+		return false
+	}
+	mediaType, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" || !validJSONCharset(parameters) {
+		writeCategoryError(w, 415, "unsupported_media_type", "Content-Type application/json requis.")
 		return false
 	}
 	payload, err := io.ReadAll(io.LimitReader(r.Body, maxCategoryBody+1))
 	if len(payload) > maxCategoryBody {
-		writeCategoryError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Corps de requête trop volumineux.")
+		writeCategoryError(w, 413, "payload_too_large", "Corps de requête trop volumineux.")
 		return false
 	}
 	trimmed := bytes.TrimSpace(payload)
-	if err != nil || !utf8.Valid(payload) || len(trimmed) == 0 || trimmed[0] != '{' {
+	if err != nil || !utf8.Valid(payload) || len(trimmed) == 0 || trimmed[0] != '{' || duplicateCategoryJSONKey(payload) {
 		writeInvalidCategoryRequest(w)
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
+	if decoder.Decode(destination) != nil {
 		writeInvalidCategoryRequest(w)
 		return false
 	}
 	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
+	if decoder.Decode(&extra) != io.EOF {
 		writeInvalidCategoryRequest(w)
 		return false
 	}
 	return true
 }
+func validJSONCharset(parameters map[string]string) bool {
+	return len(parameters) == 0 || (len(parameters) == 1 && strings.EqualFold(parameters["charset"], "utf-8"))
+}
 
-// parsePositiveID n'accepte que la représentation décimale ASCII canonique.
-func parsePositiveID(value string) (int64, bool) {
-	if value == "" || value == "0" || (len(value) > 1 && value[0] == '0') {
-		return 0, false
-	}
-	for i := range value {
-		if value[i] < '0' || value[i] > '9' {
-			return 0, false
+// duplicateCategoryJSONKey parcourt récursivement objets et tableaux. Cette
+// vérification complète DisallowUnknownFields, qui ne détecte pas les doublons.
+func duplicateCategoryJSONKey(payload []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	var value func() bool
+	value = func() bool {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
 		}
+		delimiter, ok := token.(json.Delim)
+		if !ok {
+			return false
+		}
+		switch delimiter {
+		case '{':
+			seen := map[string]struct{}{}
+			for decoder.More() {
+				token, err := decoder.Token()
+				if err != nil {
+					return false
+				}
+				key, ok := token.(string)
+				if !ok {
+					return false
+				}
+				if _, found := seen[key]; found {
+					return true
+				}
+				seen[key] = struct{}{}
+				if value() {
+					return true
+				}
+			}
+			_, err = decoder.Token()
+			return err != nil
+		case '[':
+			for decoder.More() {
+				if value() {
+					return true
+				}
+			}
+			_, err = decoder.Token()
+			return err != nil
+		}
+		return false
 	}
+	return value()
+}
+func parsePositiveID(value string) (int64, bool) {
 	id, err := strconv.ParseInt(value, 10, 64)
-	return id, err == nil && id > 0
+	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == value
 }
-
-func toCategoryDTO(category Category) categoryDTO {
-	return categoryDTO{ID: strconv.FormatInt(category.ID, 10), Name: category.Name, Active: category.Active}
+func parseCategoryVersion(value string) (time.Time, bool) {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	return parsed, err == nil && value != ""
 }
-
+func toCategoryDTO(value Category) categoryDTO {
+	return categoryDTO{strconv.FormatInt(value.ID, 10), value.Name, value.Active, value.CreatedAt.UTC().Format(time.RFC3339Nano), value.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+}
 func setCategoryJSONHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 }
-
 func writeInvalidCategoryRequest(w http.ResponseWriter) {
-	writeCategoryError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+	writeCategoryError(w, 400, "invalid_request", "Requête invalide.")
 }
-
-// Le mapping reconnaît les erreurs métier sans publier leur texte ni leur cause.
 func writeCategoryServiceError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrInvalidCategoryName):
+	case errors.Is(err, ErrInvalidCategoryName), errors.Is(err, ErrInvalidCategoryVersion):
 		writeInvalidCategoryRequest(w)
 	case errors.Is(err, ErrCategoryNotFound):
-		writeCategoryError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")
-	case errors.Is(err, ErrCategoryNameConflict), errors.Is(err, ErrCategoryInUse):
-		writeCategoryError(w, http.StatusConflict, "conflict", "Conflit avec l'état actuel de la ressource.")
+		writeCategoryError(w, 404, "not_found", "Ressource introuvable.")
+	case errors.Is(err, ErrCategoryNameConflict):
+		writeCategoryError(w, 409, "category_name_exists", "Une catégorie porte déjà ce nom.")
+	case errors.Is(err, ErrCategoryInUse):
+		writeCategoryError(w, 409, "category_in_use", "Cette catégorie est utilisée.")
+	case errors.Is(err, ErrStaleCategory):
+		writeCategoryError(w, 409, "stale_category", "La catégorie a été modifiée entre-temps.")
 	default:
-		writeCategoryError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+		writeCategoryError(w, 500, "internal_error", "Une erreur interne est survenue.")
 	}
 }
-
 func writeCategoryError(w http.ResponseWriter, status int, code, message string) {
 	setCategoryJSONHeaders(w)
-	writeCategoryJSON(w, status, categoryErrorResponse{Error: categoryErrorDTO{Code: code, Message: message}})
+	writeCategoryJSON(w, status, categoryErrorResponse{categoryErrorDTO{code, message}})
 }
-
 func writeCategoryJSON(w http.ResponseWriter, status int, value any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)

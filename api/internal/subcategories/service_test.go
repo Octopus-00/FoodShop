@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"foodshop/api/internal/subcategories"
@@ -30,8 +31,8 @@ type serviceRepositoryDouble struct {
 	deleteCalls  int
 }
 
-func (r *serviceRepositoryDouble) Create(ctx context.Context, categoryID int64, name string) (subcategories.Subcategory, error) {
-	r.ctx, r.categoryID, r.name = ctx, categoryID, name
+func (r *serviceRepositoryDouble) Create(ctx context.Context, categoryID int64, name string, active bool) (subcategories.Subcategory, error) {
+	r.ctx, r.categoryID, r.name, r.active = ctx, categoryID, name, active
 	r.createCalls++
 	return r.createResult, r.createErr
 }
@@ -40,12 +41,12 @@ func (r *serviceRepositoryDouble) List(ctx context.Context) ([]subcategories.Sub
 	r.listCalls++
 	return r.listResult, r.listErr
 }
-func (r *serviceRepositoryDouble) Update(ctx context.Context, id int64, name string, active bool) (subcategories.Subcategory, error) {
-	r.ctx, r.id, r.name, r.active = ctx, id, name, active
+func (r *serviceRepositoryDouble) Update(ctx context.Context, id, categoryID int64, name string, active bool, _ time.Time) (subcategories.Subcategory, error) {
+	r.ctx, r.id, r.categoryID, r.name, r.active = ctx, id, categoryID, name, active
 	r.updateCalls++
 	return r.updateResult, r.updateErr
 }
-func (r *serviceRepositoryDouble) Delete(ctx context.Context, id int64) error {
+func (r *serviceRepositoryDouble) Delete(ctx context.Context, id int64, _ time.Time) error {
 	r.ctx, r.id = ctx, id
 	r.deleteCalls++
 	return r.deleteErr
@@ -79,7 +80,7 @@ func TestCreateNormalizesAndValidatesName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			repository := &serviceRepositoryDouble{createResult: subcategories.Subcategory{Name: tc.want, Active: true}}
 			ctx := context.Background()
-			got, err := subcategories.NewService(repository).Create(ctx, 17, tc.input)
+			got, err := subcategories.NewService(repository).Create(ctx, 17, tc.input, true)
 			if tc.valid {
 				if err != nil || got.Name != tc.want || repository.name != tc.want || repository.categoryID != 17 || repository.ctx != ctx || repository.createCalls != 1 {
 					t.Fatal("nom valide, categoryID ou contexte mal transmis")
@@ -100,14 +101,14 @@ func TestCreateResultErrorsAndZeroCategoryID(t *testing.T) {
 	ctx := context.Background()
 	want := subcategories.Subcategory{ID: 8, CategoryID: 0, Name: "Frais", Active: true}
 	repository := &serviceRepositoryDouble{createResult: want}
-	got, err := subcategories.NewService(repository).Create(ctx, 0, " Frais ")
+	got, err := subcategories.NewService(repository).Create(ctx, 0, " Frais ", false)
 	if err != nil || got != want || repository.categoryID != 0 || repository.ctx != ctx || repository.createCalls != 1 {
 		t.Fatal("categoryID=0, résultat ou contexte non transmis")
 	}
 
 	for _, cause := range []error{subcategories.ErrParentCategoryNotFound, subcategories.ErrSubcategoryNameConflict, errors.New("technical create")} {
 		repository := &serviceRepositoryDouble{createErr: cause}
-		got, err := subcategories.NewService(repository).Create(ctx, 4, "Valide")
+		got, err := subcategories.NewService(repository).Create(ctx, 4, "Valide", true)
 		if got != (subcategories.Subcategory{}) || err != cause || !errors.Is(err, cause) || repository.createCalls != 1 {
 			t.Fatal("erreur Create modifiée ou non propagée")
 		}
@@ -142,7 +143,7 @@ func TestServiceUpdate(t *testing.T) {
 	ctx := context.Background()
 	for _, active := range []bool{false, true} {
 		repository := &serviceRepositoryDouble{updateResult: subcategories.Subcategory{ID: 12, CategoryID: 7, Name: "Sodas", Active: active}}
-		got, err := subcategories.NewService(repository).Update(ctx, 12, "  Sodas  ", active)
+		got, err := subcategories.NewService(repository).Update(ctx, 12, 7, "  Sodas  ", active, time.Now())
 		if err != nil || got != repository.updateResult || repository.ctx != ctx || repository.id != 12 || repository.name != "Sodas" || repository.active != active || repository.updateCalls != 1 {
 			t.Fatal("Update n'a pas transmis exactement id, nom, active ou contexte")
 		}
@@ -152,7 +153,7 @@ func TestServiceUpdate(t *testing.T) {
 func TestUpdateInvalidNameAndErrors(t *testing.T) {
 	for _, name := range []string{"", "   ", strings.Repeat("é", 256), string([]byte{0xff})} {
 		repository := &serviceRepositoryDouble{}
-		got, err := subcategories.NewService(repository).Update(context.Background(), 12, name, false)
+		got, err := subcategories.NewService(repository).Update(context.Background(), 12, 7, name, false, time.Now())
 		if got != (subcategories.Subcategory{}) || !errors.Is(err, subcategories.ErrInvalidSubcategoryName) || repository.updateCalls != 0 {
 			t.Fatal("Update invalide a appelé le repository")
 		}
@@ -160,7 +161,7 @@ func TestUpdateInvalidNameAndErrors(t *testing.T) {
 
 	for _, cause := range []error{subcategories.ErrSubcategoryNotFound, subcategories.ErrSubcategoryNameConflict, errors.New("technical update")} {
 		repository := &serviceRepositoryDouble{updateErr: cause}
-		got, err := subcategories.NewService(repository).Update(context.Background(), 0, "Valide", false)
+		got, err := subcategories.NewService(repository).Update(context.Background(), 0, 7, "Valide", false, time.Now())
 		if got != (subcategories.Subcategory{}) || err != cause || !errors.Is(err, cause) || repository.updateCalls != 1 || repository.id != 0 {
 			t.Fatal("erreur Update ou id=0 modifié")
 		}
@@ -171,7 +172,7 @@ func TestDeleteAndZeroID(t *testing.T) {
 	ctx := context.Background()
 	for _, cause := range []error{nil, subcategories.ErrSubcategoryNotFound, subcategories.ErrSubcategoryInUse, errors.New("technical delete")} {
 		repository := &serviceRepositoryDouble{deleteErr: cause}
-		err := subcategories.NewService(repository).Delete(ctx, 0)
+		err := subcategories.NewService(repository).Delete(ctx, 0, time.Now())
 		if err != cause || !errors.Is(err, cause) || repository.ctx != ctx || repository.id != 0 || repository.deleteCalls != 1 || repository.createCalls+repository.listCalls+repository.updateCalls != 0 {
 			t.Fatal("Delete a modifié id, erreur, contexte ou appelé une autre opération")
 		}

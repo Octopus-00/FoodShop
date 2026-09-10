@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Les doubles vérifient le routage sans connexion PostgreSQL.
@@ -344,16 +345,16 @@ func (s *categoryServiceDouble) List(context.Context) ([]categories.Category, er
 	s.listCalls++
 	return []categories.Category{{ID: 12, Name: "Boissons", Active: true}}, nil
 }
-func (s *categoryServiceDouble) Create(context.Context, string) (categories.Category, error) {
+func (s *categoryServiceDouble) Create(context.Context, string, bool) (categories.Category, error) {
 	s.createCalls++
 	return categories.Category{ID: 12, Name: "Boissons", Active: true}, nil
 }
-func (s *categoryServiceDouble) Update(_ context.Context, id int64, _ string, active bool) (categories.Category, error) {
+func (s *categoryServiceDouble) Update(_ context.Context, id int64, _ string, active bool, _ time.Time) (categories.Category, error) {
 	s.updateCalls++
 	s.lastID = id
 	return categories.Category{ID: id, Name: "Boissons", Active: active}, nil
 }
-func (s *categoryServiceDouble) Delete(_ context.Context, id int64) error {
+func (s *categoryServiceDouble) Delete(_ context.Context, id int64, _ time.Time) error {
 	s.deleteCalls++
 	s.lastID = id
 	return nil
@@ -399,9 +400,11 @@ func categoryRequest(method, path, csrf string) *http.Request {
 	var body *strings.Reader
 	switch method {
 	case http.MethodPost:
-		body = strings.NewReader(`{"name":"Boissons"}`)
+		body = strings.NewReader(`{"name":"Boissons","active":true}`)
 	case http.MethodPut:
-		body = strings.NewReader(`{"name":"Boissons","active":false}`)
+		body = strings.NewReader(`{"name":"Boissons","active":false,"expected_updated_at":"2026-09-10T12:00:00Z"}`)
+	case http.MethodDelete:
+		body = strings.NewReader(`{"expected_updated_at":"2026-09-10T12:00:00Z"}`)
 	default:
 		body = strings.NewReader("")
 	}
@@ -410,7 +413,7 @@ func categoryRequest(method, path, csrf string) *http.Request {
 	if csrf != "" {
 		req.Header.Set("X-CSRF-Token", csrf)
 	}
-	if method == http.MethodPost || method == http.MethodPut {
+	if method == http.MethodPost || method == http.MethodPut || method == http.MethodDelete {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return req
@@ -539,16 +542,16 @@ func (s *subcategoryServiceDouble) List(context.Context) ([]subcategories.Subcat
 	s.listCalls++
 	return []subcategories.Subcategory{{ID: 12, CategoryID: 4, Name: "Sodas", Active: true}}, nil
 }
-func (s *subcategoryServiceDouble) Create(context.Context, int64, string) (subcategories.Subcategory, error) {
+func (s *subcategoryServiceDouble) Create(context.Context, int64, string, bool) (subcategories.Subcategory, error) {
 	s.createCalls++
 	return subcategories.Subcategory{ID: 12, CategoryID: 4, Name: "Sodas", Active: true}, nil
 }
-func (s *subcategoryServiceDouble) Update(_ context.Context, id int64, _ string, active bool) (subcategories.Subcategory, error) {
+func (s *subcategoryServiceDouble) Update(_ context.Context, id, _ int64, _ string, active bool, _ time.Time) (subcategories.Subcategory, error) {
 	s.updateCalls++
 	s.lastID = id
 	return subcategories.Subcategory{ID: id, CategoryID: 4, Name: "Sodas", Active: active}, nil
 }
-func (s *subcategoryServiceDouble) Delete(_ context.Context, id int64) error {
+func (s *subcategoryServiceDouble) Delete(_ context.Context, id int64, _ time.Time) error {
 	s.deleteCalls++
 	s.lastID = id
 	return nil
@@ -573,16 +576,18 @@ func subcategoryRequest(method, path, csrf string) *http.Request {
 	body := strings.NewReader("")
 	switch method {
 	case http.MethodPost:
-		body = strings.NewReader(`{"category_id":"4","name":"Sodas"}`)
+		body = strings.NewReader(`{"category_id":"4","name":"Sodas","active":true}`)
 	case http.MethodPut:
-		body = strings.NewReader(`{"name":"Sodas","active":false}`)
+		body = strings.NewReader(`{"category_id":"4","name":"Sodas","active":false,"expected_updated_at":"2026-09-10T12:00:00Z"}`)
+	case http.MethodDelete:
+		body = strings.NewReader(`{"expected_updated_at":"2026-09-10T12:00:00Z"}`)
 	}
 	req := httptest.NewRequest(method, path, body)
 	req.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
 	if csrf != "" {
 		req.Header.Set("X-CSRF-Token", csrf)
 	}
-	if method == http.MethodPost || method == http.MethodPut {
+	if method == http.MethodPost || method == http.MethodPut || method == http.MethodDelete {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return req

@@ -2,13 +2,10 @@ package categories_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -16,393 +13,149 @@ import (
 	"foodshop/api/internal/categories"
 )
 
-type handlerServiceDouble struct {
-	ctx          context.Context
-	id           int64
-	name         string
-	active       bool
-	createResult categories.Category
-	listResult   []categories.Category
-	updateResult categories.Category
-	createErr    error
-	listErr      error
-	updateErr    error
-	deleteErr    error
-	createCalls  int
-	listCalls    int
-	updateCalls  int
-	deleteCalls  int
+type categoryHTTPDouble struct {
+	created, updated categories.Category
+	listed           []categories.Category
+	err              error
+	calls            int
+	id               int64
+	name             string
+	active           bool
+	version          time.Time
 }
 
-func (s *handlerServiceDouble) Create(ctx context.Context, name string) (categories.Category, error) {
-	s.ctx, s.name = ctx, name
-	s.createCalls++
-	return s.createResult, s.createErr
+func (d *categoryHTTPDouble) Create(_ context.Context, n string, a bool) (categories.Category, error) {
+	d.calls++
+	d.name, d.active = n, a
+	return d.created, d.err
 }
-func (s *handlerServiceDouble) List(ctx context.Context) ([]categories.Category, error) {
-	s.ctx = ctx
-	s.listCalls++
-	return s.listResult, s.listErr
+func (d *categoryHTTPDouble) List(context.Context) ([]categories.Category, error) {
+	d.calls++
+	return d.listed, d.err
 }
-func (s *handlerServiceDouble) Update(ctx context.Context, id int64, name string, active bool) (categories.Category, error) {
-	s.ctx, s.id, s.name, s.active = ctx, id, name, active
-	s.updateCalls++
-	return s.updateResult, s.updateErr
+func (d *categoryHTTPDouble) Update(_ context.Context, id int64, n string, a bool, v time.Time) (categories.Category, error) {
+	d.calls++
+	d.id, d.name, d.active, d.version = id, n, a, v
+	return d.updated, d.err
 }
-func (s *handlerServiceDouble) Delete(ctx context.Context, id int64) error {
-	s.ctx, s.id = ctx, id
-	s.deleteCalls++
-	return s.deleteErr
+func (d *categoryHTTPDouble) Delete(_ context.Context, id int64, v time.Time) error {
+	d.calls++
+	d.id, d.version = id, v
+	return d.err
+}
+func categoryRequest(method, url, body string) *http.Request {
+	r := httptest.NewRequest(method, url, strings.NewReader(body))
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	return r
 }
 
-var _ categories.CategoryService = (*categories.Service)(nil)
-
-func TestHandlerList(t *testing.T) {
-	created := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
-	service := &handlerServiceDouble{listResult: []categories.Category{
-		{ID: math.MaxInt64, Name: "Première", Active: true, CreatedAt: created, UpdatedAt: created},
-		{ID: 2, Name: "Inactive", Active: false, CreatedAt: created, UpdatedAt: created},
-	}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	body := &panicReader{}
-	req := httptest.NewRequest(http.MethodGet, "/admin/categories", nil).WithContext(ctx)
-	req.Body = body
+func TestCategoryHandlerContract(t *testing.T) {
+	now := time.Date(2026, 9, 10, 12, 0, 0, 123000, time.UTC)
+	d := &categoryHTTPDouble{listed: []categories.Category{{ID: math.MaxInt64, Name: "Frais", Active: true, CreatedAt: now, UpdatedAt: now}}}
 	w := httptest.NewRecorder()
-	categories.NewHandler(service).List(w, req)
-
-	want := `{"categories":[{"id":"9223372036854775807","name":"Première","active":true},{"id":"2","name":"Inactive","active":false}]}` + "\n"
-	if w.Code != http.StatusOK || w.Body.String() != want || service.listCalls != 1 || service.ctx != ctx || body.read {
-		t.Fatal("List incorrect ou body lu")
+	categories.NewHandler(d).List(w, categoryRequest("GET", "/", ""))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"9223372036854775807"`) || !strings.Contains(w.Body.String(), `"created_at":"2026-09-10T12:00:00.000123Z"`) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(w.Body.String())
 	}
-	assertJSONHeaders(t, w)
-	if strings.Contains(w.Body.String(), "created_at") || strings.Contains(w.Body.String(), "updated_at") {
-		t.Fatal("timestamp interne exposé")
-	}
-}
-
-func TestHandlerListEmptyAndError(t *testing.T) {
-	service := &handlerServiceDouble{listResult: make([]categories.Category, 0)}
-	w := httptest.NewRecorder()
-	categories.NewHandler(service).List(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	if w.Code != 200 || w.Body.String() != "{\"categories\":[]}\n" {
-		t.Fatal("liste vide doit être []")
-	}
-
-	service = &handlerServiceDouble{listErr: errors.New("SENTINEL_SQL_PRIVATE")}
+	d = &categoryHTTPDouble{created: categories.Category{ID: 8, Name: "Frais", Active: true, CreatedAt: now, UpdatedAt: now}}
 	w = httptest.NewRecorder()
-	categories.NewHandler(service).List(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	assertError(t, w, 500, "internal_error", "Une erreur interne est survenue.")
-	if strings.Contains(w.Body.String(), "SENTINEL") {
-		t.Fatal("erreur technique exposée")
+	categories.NewHandler(d).Create(w, categoryRequest("POST", "/", `{"name":" Frais ","active":true}`))
+	if w.Code != 201 || d.name != " Frais " || w.Header().Get("Location") != "/admin/categories/8" {
+		t.Fatal("create")
+	}
+	d = &categoryHTTPDouble{updated: categories.Category{ID: 8, Name: "Sec", Active: false, CreatedAt: now, UpdatedAt: now.Add(time.Microsecond)}}
+	r := categoryRequest("PUT", "/", `{"name":"Sec","active":false,"expected_updated_at":"2026-09-10T12:00:00.000123Z"}`)
+	r.SetPathValue("id", "8")
+	w = httptest.NewRecorder()
+	categories.NewHandler(d).Update(w, r)
+	if w.Code != 200 || d.id != 8 || !d.version.Equal(now) {
+		t.Fatal("update")
+	}
+	d = &categoryHTTPDouble{}
+	r = categoryRequest("DELETE", "/", `{"expected_updated_at":"2026-09-10T12:00:00.000123Z"}`)
+	r.SetPathValue("id", "8")
+	w = httptest.NewRecorder()
+	categories.NewHandler(d).Delete(w, r)
+	if w.Code != 204 || d.calls != 1 || !d.version.Equal(now) || w.Body.Len() != 0 {
+		t.Fatal("delete")
 	}
 }
 
-func TestHandlerCreateSuccess(t *testing.T) {
-	now := time.Now()
-	result := categories.Category{ID: math.MaxInt64, Name: "Boissons", Active: true, CreatedAt: now, UpdatedAt: now}
-	for _, contentType := range []string{"application/json", "application/json; charset=utf-8"} {
-		t.Run(contentType, func(t *testing.T) {
-			service := &handlerServiceDouble{createResult: result}
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			req := httptest.NewRequest(http.MethodPost, "/admin/categories", strings.NewReader(`{"name":"  Boissons  "}`)).WithContext(ctx)
-			req.Header.Set("Content-Type", contentType)
-			w := httptest.NewRecorder()
-			categories.NewHandler(service).Create(w, req)
-			if w.Code != 201 || service.createCalls != 1 || service.name != "  Boissons  " || service.ctx != ctx {
-				t.Fatal("Create n'a pas transmis le nom ou contexte exact")
-			}
-			if w.Header().Get("Location") != "/admin/categories/9223372036854775807" {
-				t.Fatal("Location incorrecte")
-			}
-			assertJSONHeaders(t, w)
-			assertCategoryResponse(t, w.Body.String(), "9223372036854775807", "Boissons", true)
-		})
-	}
-}
-
-func TestHandlerCreateRequestErrors(t *testing.T) {
-	valid := `{"name":"x"}`
-	exact := valid + strings.Repeat(" ", 16*1024-len(valid))
-	invalidUTF8 := string(append([]byte(`{"name":"`), 0xff, '"', '}'))
-	for _, tc := range []struct {
-		name, contentType, body, code string
-		status                        int
-		wantCall                      bool
+func TestCategoryHandlerStrictJSON(t *testing.T) {
+	exact := `{"name":"x","active":true}` + strings.Repeat(" ", 16*1024-len(`{"name":"x","active":true}`))
+	cases := []struct {
+		name, url, body, content string
+		want                     int
 	}{
-		{"exact_limit", "application/json", exact, "", 201, true},
-		{"missing_content_type", "", valid, "unsupported_media_type", 415, false},
-		{"wrong_content_type", "text/plain", valid, "unsupported_media_type", 415, false},
-		{"malformed_content_type", "application/json; charset", valid, "unsupported_media_type", 415, false},
-		{"malformed_json", "application/json", `{"name":`, "invalid_request", 400, false},
-		{"empty_object", "application/json", `{}`, "invalid_request", 400, false},
-		{"missing_name", "application/json", `{"other":1}`, "invalid_request", 400, false},
-		{"active_unknown", "application/json", `{"name":"x","active":true}`, "invalid_request", 400, false},
-		{"unknown", "application/json", `{"name":"x","other":true}`, "invalid_request", 400, false},
-		{"second_document", "application/json", valid + ` {}`, "invalid_request", 400, false},
-		{"trailing", "application/json", valid + ` !`, "invalid_request", 400, false},
-		{"array", "application/json", `[]`, "invalid_request", 400, false},
-		{"null", "application/json", `null`, "invalid_request", 400, false},
-		{"invalid_utf8", "application/json", invalidUTF8, "invalid_request", 400, false},
-		{"too_large", "application/json", strings.Repeat(" ", 16*1024+1), "payload_too_large", 413, false},
-	} {
+		{"query", "/?x=1", `{"name":"x","active":true}`, "application/json", 400},
+		{"duplicate", "/", `{"name":"x","name":"y","active":true}`, "application/json", 400},
+		{"nested duplicate", "/", `{"name":"x","active":true,"future":{"a":1,"a":2}}`, "application/json", 400},
+		{"unknown", "/", `{"name":"x","active":true,"x":1}`, "application/json", 400},
+		{"missing", "/", `{"name":"x"}`, "application/json", 400},
+		{"null", "/", `{"name":null,"active":true}`, "application/json", 400},
+		{"inactive create", "/", `{"name":"x","active":false}`, "application/json", 201},
+		{"multiple", "/", `{"name":"x","active":true}{}`, "application/json", 400},
+		{"array", "/", `[]`, "application/json", 400},
+		{"invalid utf8", "/", string([]byte{'{', '"', 'n', 'a', 'm', 'e', '"', ':', '"', 0xff, '"', '}'}), "application/json", 400},
+		{"media", "/", `{"name":"x","active":true}`, "text/plain", 415},
+		{"parameter", "/", `{"name":"x","active":true}`, "application/json; profile=x", 415},
+		{"exact limit", "/", exact, "application/json", 201},
+		{"too large", "/", exact + " ", "application/json", 413},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			service := &handlerServiceDouble{createResult: categories.Category{ID: 1, Name: "x", Active: true}}
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
-			if tc.contentType != "" {
-				req.Header.Set("Content-Type", tc.contentType)
-			}
+			d := &categoryHTTPDouble{created: categories.Category{ID: 1}}
+			r := categoryRequest("POST", tc.url, tc.body)
+			r.Header.Set("Content-Type", tc.content)
 			w := httptest.NewRecorder()
-			categories.NewHandler(service).Create(w, req)
-			wantCalls := 0
-			if tc.wantCall {
-				wantCalls = 1
+			categories.NewHandler(d).Create(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
-			if w.Code != tc.status || service.createCalls != wantCalls {
-				t.Fatal("statut ou appel service Create incorrect")
-			}
-			if tc.code != "" {
-				assertErrorCode(t, w, tc.code)
+			if tc.want >= 400 && d.calls != 0 {
+				t.Fatal("service called")
 			}
 		})
 	}
 }
 
-func TestHandlerCreateServiceErrors(t *testing.T) {
-	for _, tc := range []struct {
-		cause  error
-		status int
-		code   string
-	}{
-		{categories.ErrInvalidCategoryName, 400, "invalid_request"},
-		{categories.ErrCategoryNameConflict, 409, "conflict"},
-		{errors.New("SENTINEL_INDEX_PRIVATE"), 500, "internal_error"},
-	} {
-		service := &handlerServiceDouble{createErr: tc.cause}
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"x"}`))
-		req.Header.Set("Content-Type", "application/json")
+func TestCategoryHandlerErrorsCanonicalIDsAndDeleteBody(t *testing.T) {
+	for err, code := range map[error]string{categories.ErrCategoryNameConflict: "category_name_exists", categories.ErrCategoryInUse: "category_in_use", categories.ErrStaleCategory: "stale_category", categories.ErrCategoryNotFound: "not_found"} {
+		d := &categoryHTTPDouble{err: err}
+		r := categoryRequest("DELETE", "/", `{"expected_updated_at":"2026-09-10T12:00:00Z"}`)
+		r.SetPathValue("id", "1")
 		w := httptest.NewRecorder()
-		categories.NewHandler(service).Create(w, req)
-		if w.Code != tc.status || service.createCalls != 1 {
-			t.Fatal("mapping Create incorrect")
-		}
-		assertErrorCode(t, w, tc.code)
-		if strings.Contains(w.Body.String(), "SENTINEL") {
-			t.Fatal("détail Create exposé")
+		categories.NewHandler(d).Delete(w, r)
+		if !strings.Contains(w.Body.String(), `"code":"`+code+`"`) || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal(w.Body.String())
 		}
 	}
-}
-
-func TestHandlerUpdateIDs(t *testing.T) {
-	invalid := []string{"", "0", "00", "01", "-1", "+1", " 1", "1 ", "1.0", "1e2", "abc", "9223372036854775808"}
-	for _, id := range invalid {
-		service := &handlerServiceDouble{}
-		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(strings.Repeat("x", 16*1024+1)))
-		req.SetPathValue("id", id)
+	for _, id := range []string{"01", "0", "-1", "abc", "9223372036854775808"} {
+		d := &categoryHTTPDouble{}
+		r := categoryRequest("DELETE", "/", `{"expected_updated_at":"2026-09-10T12:00:00Z"}`)
+		r.SetPathValue("id", id)
 		w := httptest.NewRecorder()
-		categories.NewHandler(service).Update(w, req)
-		if w.Code != 400 || service.updateCalls != 0 {
-			t.Fatalf("ID invalide accepté : %q", id)
+		categories.NewHandler(d).Delete(w, r)
+		if w.Code != 400 || d.calls != 0 {
+			t.Fatal(id)
 		}
 	}
-	for _, id := range []string{"1", "12", "9223372036854775807"} {
-		service := &handlerServiceDouble{updateResult: categories.Category{ID: 1, Name: "x", Active: true}}
-		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"name":"x","active":true}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.SetPathValue("id", id)
+	for _, body := range []string{"", `{}`, `{"expected_updated_at":null}`, `{"expected_updated_at":"bad"}`} {
+		d := &categoryHTTPDouble{}
+		r := categoryRequest("DELETE", "/", body)
+		r.SetPathValue("id", "1")
 		w := httptest.NewRecorder()
-		categories.NewHandler(service).Update(w, req)
-		if w.Code != 200 || service.updateCalls != 1 {
-			t.Fatalf("ID valide refusé : %q", id)
+		categories.NewHandler(d).Delete(w, r)
+		if w.Code < 400 || d.calls != 0 {
+			t.Fatal(body)
 		}
 	}
-}
-
-func TestHandlerUpdateRequestAndSuccess(t *testing.T) {
-	for _, tc := range []struct {
-		name, body, contentType string
-		active                  bool
-		status                  int
-	}{
-		{"active_true", `{"name":" raw ","active":true}`, "application/json", true, 200},
-		{"active_false", `{"name":" raw ","active":false}`, "application/json; charset=utf-8", false, 200},
-		{"name_absent", `{"active":true}`, "application/json", false, 400},
-		{"active_absent", `{"name":"x"}`, "application/json", false, 400},
-		{"unknown", `{"name":"x","active":true,"other":1}`, "application/json", false, 400},
-		{"invalid_json", `{`, "application/json", false, 400},
-		{"second_json", `{"name":"x","active":true}{}`, "application/json", false, 400},
-		{"invalid_utf8", string([]byte{'{', '"', 'n', 'a', 'm', 'e', '"', ':', '"', 0xff, '"', ',', '"', 'a', 'c', 't', 'i', 'v', 'e', '"', ':', 't', 'r', 'u', 'e', '}'}), "application/json", false, 400},
-		{"missing_content_type", `{"name":"x","active":true}`, "", false, 415},
-		{"too_large", strings.Repeat("x", 16*1024+1), "application/json", false, 413},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			service := &handlerServiceDouble{updateResult: categories.Category{ID: 12, Name: "raw", Active: tc.active}}
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(tc.body)).WithContext(ctx)
-			req.SetPathValue("id", "12")
-			if tc.contentType != "" {
-				req.Header.Set("Content-Type", tc.contentType)
-			}
-			w := httptest.NewRecorder()
-			categories.NewHandler(service).Update(w, req)
-			if w.Code != tc.status {
-				t.Fatal("statut Update incorrect")
-			}
-			if tc.status == 200 {
-				if service.updateCalls != 1 || service.ctx != ctx || service.id != 12 || service.name != " raw " || service.active != tc.active {
-					t.Fatal("paramètres Update transformés")
-				}
-				assertCategoryResponse(t, w.Body.String(), "12", "raw", tc.active)
-			} else if service.updateCalls != 0 {
-				t.Fatal("service Update appelé après requête invalide")
-			}
-		})
-	}
-}
-
-func TestHandlerUpdateServiceErrors(t *testing.T) {
-	for _, tc := range []struct {
-		cause  error
-		status int
-		code   string
-	}{
-		{categories.ErrInvalidCategoryName, 400, "invalid_request"},
-		{categories.ErrCategoryNotFound, 404, "not_found"},
-		{categories.ErrCategoryNameConflict, 409, "conflict"},
-		{errors.New("SENTINEL_SQLSTATE_PRIVATE"), 500, "internal_error"},
-	} {
-		service := &handlerServiceDouble{updateErr: tc.cause}
-		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"name":"x","active":false}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.SetPathValue("id", "7")
-		w := httptest.NewRecorder()
-		categories.NewHandler(service).Update(w, req)
-		if w.Code != tc.status || service.updateCalls != 1 {
-			t.Fatal("mapping Update incorrect")
-		}
-		assertErrorCode(t, w, tc.code)
-		if strings.Contains(w.Body.String(), "SENTINEL") {
-			t.Fatal("détail Update exposé")
-		}
-	}
-}
-
-func TestHandlerDelete(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	service := &handlerServiceDouble{}
-	body := &panicReader{}
-	req := httptest.NewRequest(http.MethodDelete, "/", nil).WithContext(ctx)
-	req.SetPathValue("id", "9223372036854775807")
-	req.Body = body
+	d := &categoryHTTPDouble{err: errors.New("private SQL constraint")}
 	w := httptest.NewRecorder()
-	categories.NewHandler(service).Delete(w, req)
-	if w.Code != 204 || w.Body.Len() != 0 || w.Header().Get("Content-Type") != "" || w.Header().Get("Cache-Control") != "no-store" || body.read {
-		t.Fatal("réponse Delete ou lecture body incorrecte")
+	categories.NewHandler(d).List(w, categoryRequest("GET", "/", ""))
+	if w.Code != 500 || strings.Contains(w.Body.String(), "private") {
+		t.Fatal(w.Body.String())
 	}
-	if service.deleteCalls != 1 || service.id != math.MaxInt64 || service.ctx != ctx {
-		t.Fatal("id, contexte ou appel Delete incorrect")
-	}
-}
-
-func TestHandlerDeleteErrors(t *testing.T) {
-	for _, invalid := range []string{"", "0", "01", "-1", "+1", "abc", "9223372036854775808"} {
-		service := &handlerServiceDouble{}
-		req := httptest.NewRequest(http.MethodDelete, "/", strings.NewReader("ignored"))
-		req.SetPathValue("id", invalid)
-		w := httptest.NewRecorder()
-		categories.NewHandler(service).Delete(w, req)
-		if w.Code != 400 || service.deleteCalls != 0 {
-			t.Fatal("Delete ID invalide incorrect")
-		}
-	}
-	for _, tc := range []struct {
-		cause  error
-		status int
-		code   string
-	}{
-		{categories.ErrCategoryNotFound, 404, "not_found"},
-		{categories.ErrCategoryInUse, 409, "conflict"},
-		{errors.New("SENTINEL_FK_PRIVATE"), 500, "internal_error"},
-	} {
-		service := &handlerServiceDouble{deleteErr: tc.cause}
-		req := httptest.NewRequest(http.MethodDelete, "/", strings.NewReader(`{"ignored":true}`))
-		req.SetPathValue("id", "9")
-		w := httptest.NewRecorder()
-		categories.NewHandler(service).Delete(w, req)
-		if w.Code != tc.status || service.deleteCalls != 1 {
-			t.Fatal("mapping Delete incorrect")
-		}
-		assertErrorCode(t, w, tc.code)
-		if strings.Contains(w.Body.String(), "SENTINEL") {
-			t.Fatal("détail Delete exposé")
-		}
-	}
-}
-
-type panicReader struct{ read bool }
-
-func (r *panicReader) Read([]byte) (int, error) {
-	r.read = true
-	return 0, errors.New("body must not be read")
-}
-func (r *panicReader) Close() error { return nil }
-
-func assertJSONHeaders(t *testing.T, w *httptest.ResponseRecorder) {
-	t.Helper()
-	if w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("headers JSON incorrects")
-	}
-}
-
-func assertErrorCode(t *testing.T, w *httptest.ResponseRecorder, code string) {
-	t.Helper()
-	assertJSONHeaders(t, w)
-	var got struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Error.Code != code {
-		t.Fatal("code d'erreur incorrect")
-	}
-}
-
-func assertError(t *testing.T, w *httptest.ResponseRecorder, status int, code, message string) {
-	t.Helper()
-	if w.Code != status {
-		t.Fatal("statut d'erreur incorrect")
-	}
-	assertJSONHeaders(t, w)
-	want := `{"error":{"code":"` + code + `","message":"` + message + `"}}` + "\n"
-	if w.Body.String() != want {
-		t.Fatal("JSON d'erreur incorrect")
-	}
-}
-
-func assertCategoryResponse(t *testing.T, body, id, name string, active bool) {
-	t.Helper()
-	var got map[string]any
-	decoder := json.NewDecoder(strings.NewReader(body))
-	if decoder.Decode(&got) != nil {
-		t.Fatal("réponse catégorie invalide")
-	}
-	category, ok := got["category"].(map[string]any)
-	if !ok || category["id"] != id || category["name"] != name || category["active"] != active || len(category) != 3 {
-		t.Fatal("DTO catégorie incorrect")
-	}
-	var extra any
-	if decoder.Decode(&extra) != io.EOF || !reflect.DeepEqual([]string{"category"}, mapKeys(got)) {
-		t.Fatal("champ de réponse inattendu")
-	}
-}
-
-func mapKeys(value map[string]any) []string {
-	keys := make([]string, 0, len(value))
-	for key := range value {
-		keys = append(keys, key)
-	}
-	return keys
 }

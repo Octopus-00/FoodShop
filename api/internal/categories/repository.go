@@ -4,161 +4,139 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Ces erreurs décrivent des résultats de persistance attendus sans exposer SQL,
-// les noms reçus ni les messages internes de PostgreSQL.
 var (
 	ErrCategoryNotFound     = errors.New("category not found")
 	ErrCategoryNameConflict = errors.New("category name conflict")
 	ErrCategoryInUse        = errors.New("category in use")
+	ErrStaleCategory        = errors.New("stale category")
 )
 
-// DBTX décrit uniquement les opérations SQL utilisées par ce repository.
-// *pgx.Conn, *pgxpool.Pool et les doubles unitaires satisfont cette interface.
+// DBTX permet d'utiliser le même Repository avec un pool, une connexion ou un
+// double de test, sans exposer PostgreSQL aux couches supérieures.
 type DBTX interface {
+	Begin(context.Context) (pgx.Tx, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
 type Repository struct{ db DBTX }
 
-// NewRepository injecte le pool de production ou un double de test. L'appelant
-// conserve la responsabilité de sa durée de vie, comme dans les autres packages.
 func NewRepository(db DBTX) *Repository { return &Repository{db: db} }
 
-const createSQL = `INSERT INTO categories (name)
-VALUES ($1)
-RETURNING
-    id,
-    name,
-    active,
-    created_at,
-    updated_at;`
+const categoryColumns = `id,name,active,created_at,updated_at`
 
-// Create transmet le nom exactement reçu : sa normalisation appartiendra au
-// service. RETURNING récupère les defaults SQL sans effectuer un second SELECT.
-func (r *Repository) Create(ctx context.Context, name string) (Category, error) {
-	category, err := scanCategory(r.db.QueryRow(ctx, createSQL, name))
+func (r *Repository) Create(ctx context.Context, name string, active bool) (Category, error) {
+	category, err := scanCategory(r.db.QueryRow(ctx, `INSERT INTO categories(name,active) VALUES($1,$2) RETURNING `+categoryColumns, name, active))
 	if err != nil {
-		if isConstraint(err, "23505", "categories_name_ci_uidx") {
-			return Category{}, categoryError("create", ErrCategoryNameConflict, err)
-		}
-		return Category{}, repositoryError("create", err)
+		return Category{}, mapCategoryWriteError("create", err)
 	}
 	return category, nil
 }
 
-const listSQL = `SELECT
-    id,
-    name,
-    active,
-    created_at,
-    updated_at
-FROM categories
-ORDER BY id ASC;`
-
-// List renvoie une slice vide non nil lorsqu'aucune ligne n'existe. Close rend
-// toujours la ressource au pool ; rows.Err détecte les échecs survenus en cours
-// d'itération afin qu'une liste partielle ne soit jamais présentée comme un succès.
 func (r *Repository) List(ctx context.Context) ([]Category, error) {
-	rows, err := r.db.Query(ctx, listSQL)
+	rows, err := r.db.Query(ctx, `SELECT `+categoryColumns+` FROM categories ORDER BY id ASC`)
 	if err != nil {
 		return nil, repositoryError("list", err)
 	}
 	defer rows.Close()
-
-	categories := make([]Category, 0)
+	result := make([]Category, 0)
 	for rows.Next() {
-		category, err := scanCategory(rows)
-		if err != nil {
-			return nil, repositoryError("list scan", err)
+		item, scanErr := scanCategory(rows)
+		if scanErr != nil {
+			return nil, repositoryError("list scan", scanErr)
 		}
-		categories = append(categories, category)
+		result = append(result, item)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, repositoryError("list rows", err)
 	}
-	return categories, nil
+	return result, nil
 }
 
-const updateSQL = `UPDATE categories
-SET
-    name = $2,
-    active = $3,
-    updated_at = NOW()
-WHERE id = $1
-RETURNING
-    id,
-    name,
-    active,
-    created_at,
-    updated_at;`
-
-// Update exécute directement l'écriture, même si les valeurs sont identiques.
-// PostgreSQL actualise updated_at et RETURNING distingue l'absence sans SELECT.
-func (r *Repository) Update(ctx context.Context, id int64, name string, active bool) (Category, error) {
-	category, err := scanCategory(r.db.QueryRow(ctx, updateSQL, id, name, active))
+// Update verrouille d'abord la ligne. La comparaison de version et l'écriture
+// forment ainsi une seule décision atomique, même avec deux requêtes concurrentes.
+func (r *Repository) Update(ctx context.Context, id int64, name string, active bool, expected time.Time) (Category, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Category{}, repositoryError("update begin", err)
+	}
+	defer tx.Rollback(ctx)
+	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 FOR UPDATE`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Category{}, ErrCategoryNotFound
 	}
 	if err != nil {
-		if isConstraint(err, "23505", "categories_name_ci_uidx") {
-			return Category{}, categoryError("update", ErrCategoryNameConflict, err)
-		}
-		return Category{}, repositoryError("update", err)
+		return Category{}, repositoryError("update lock", err)
 	}
-	return category, nil
+	if !current.UpdatedAt.Equal(expected) {
+		return Category{}, ErrStaleCategory
+	}
+	updated, err := scanCategory(tx.QueryRow(ctx, `UPDATE categories SET name=$2,active=$3,updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond') WHERE id=$1 RETURNING `+categoryColumns, id, name, active))
+	if err != nil {
+		return Category{}, mapCategoryWriteError("update", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Category{}, repositoryError("update commit", err)
+	}
+	return updated, nil
 }
 
-const deleteSQL = `DELETE FROM categories
-WHERE id = $1;`
-
-// Delete laisse les FOREIGN KEY PostgreSQL arbitrer les références concurrentes.
-// Aucun SELECT préalable ne créerait une garantie plus forte que ce DELETE atomique.
-func (r *Repository) Delete(ctx context.Context, id int64) error {
-	tag, err := r.db.Exec(ctx, deleteSQL, id)
+// Delete réutilise le même verrou/versioning. Les clés étrangères restent
+// l'autorité finale pour empêcher la suppression d'une catégorie utilisée.
+func (r *Repository) Delete(ctx context.Context, id int64, expected time.Time) error {
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		if isConstraint(err, "23503", "fk_subcategory_category") ||
-			isConstraint(err, "23503", "fk_product_category") {
+		return repositoryError("delete begin", err)
+	}
+	defer tx.Rollback(ctx)
+	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 FOR UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrCategoryNotFound
+	}
+	if err != nil {
+		return repositoryError("delete lock", err)
+	}
+	if !current.UpdatedAt.Equal(expected) {
+		return ErrStaleCategory
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM categories WHERE id=$1`, id); err != nil {
+		if isConstraint(err, "23503", "fk_subcategory_category") || isConstraint(err, "23503", "fk_product_category_subcategory") {
 			return categoryError("delete", ErrCategoryInUse, err)
 		}
 		return repositoryError("delete", err)
 	}
-	switch tag.RowsAffected() {
-	case 0:
-		return ErrCategoryNotFound
-	case 1:
-		return nil
-	default:
-		return repositoryError("delete", errors.New("unexpected affected row count"))
+	if err = tx.Commit(ctx); err != nil {
+		return repositoryError("delete commit", err)
 	}
+	return nil
 }
 
 type scanner interface{ Scan(...any) error }
 
 func scanCategory(row scanner) (Category, error) {
-	var category Category
-	err := row.Scan(&category.ID, &category.Name, &category.Active,
-		&category.CreatedAt, &category.UpdatedAt)
-	if err != nil {
-		return Category{}, err
-	}
-	return category, nil
+	var value Category
+	err := row.Scan(&value.ID, &value.Name, &value.Active, &value.CreatedAt, &value.UpdatedAt)
+	return value, err
 }
 
-// SQLSTATE seul ne suffit pas : le nom précis évite de reclasser une future
-// contrainte sans rapport avec le nom ou les dépendances d'une catégorie.
+func mapCategoryWriteError(operation string, err error) error {
+	if isConstraint(err, "23505", "categories_name_ci_uidx") {
+		return categoryError(operation, ErrCategoryNameConflict, err)
+	}
+	return repositoryError(operation, err)
+}
+
 func isConstraint(err error, code, name string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code && pgErr.ConstraintName == name
 }
 
-// databaseCause masque Error() tout en conservant la cause pour errors.Is/As.
 type databaseCause struct{ cause error }
 
 func (e databaseCause) Error() string { return "database operation failed" }
@@ -168,12 +146,7 @@ func repositoryError(operation string, cause error) error {
 	return fmt.Errorf("categories: %s: %w", operation, databaseCause{cause: cause})
 }
 
-// categoryCause rend l'erreur sémantique et la cause PostgreSQL inspectables,
-// sans incorporer le message potentiellement sensible du pilote dans Error().
-type categoryCause struct {
-	kind  error
-	cause error
-}
+type categoryCause struct{ kind, cause error }
 
 func (e categoryCause) Error() string   { return e.kind.Error() }
 func (e categoryCause) Unwrap() []error { return []error{e.kind, e.cause} }

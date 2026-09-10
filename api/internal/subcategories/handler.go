@@ -9,56 +9,56 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 	"unicode/utf8"
 )
 
-// SubcategoryService sépare le protocole HTTP des règles métier concrètes.
+// SubcategoryService sépare le protocole HTTP de la logique métier et SQL.
 type SubcategoryService interface {
-	Create(context.Context, int64, string) (Subcategory, error)
+	Create(context.Context, int64, string, bool) (Subcategory, error)
 	List(context.Context) ([]Subcategory, error)
-	Update(context.Context, int64, string, bool) (Subcategory, error)
-	Delete(context.Context, int64) error
+	Update(context.Context, int64, int64, string, bool, time.Time) (Subcategory, error)
+	Delete(context.Context, int64, time.Time) error
 }
-
 type Handler struct{ service SubcategoryService }
 
-func NewHandler(service SubcategoryService) *Handler { return &Handler{service: service} }
+func NewHandler(service SubcategoryService) *Handler { return &Handler{service} }
 
-// Les BIGINT deviennent des strings afin de rester exacts dans les clients
-// JavaScript. Les timestamps internes ne font pas partie du contrat HTTP.
+// Les deux BIGINT deviennent des chaînes JSON exactes. updated_at est la version
+// opaque que l'Admin doit renvoyer lors d'un PUT ou DELETE.
 type subcategoryResponse struct {
 	ID         string `json:"id"`
 	CategoryID string `json:"category_id"`
 	Name       string `json:"name"`
 	Active     bool   `json:"active"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
 }
-
 type subcategoryEnvelope struct {
 	Subcategory subcategoryResponse `json:"subcategory"`
 }
-
 type subcategoriesEnvelope struct {
 	Subcategories []subcategoryResponse `json:"subcategories"`
 }
-
-// category_id arrive comme string pour préserver tout BIGINT avant parsing.
-// active est absent : PostgreSQL fournit true à la création.
 type createSubcategoryRequest struct {
-	CategoryID string `json:"category_id"`
-	Name       string `json:"name"`
+	CategoryID *string `json:"category_id"`
+	Name       *string `json:"name"`
+	Active     *bool   `json:"active"`
 }
-
-// category_id est volontairement absent : PUT ne peut pas déplacer le parent.
 type updateSubcategoryRequest struct {
-	Name   *string `json:"name"`
-	Active *bool   `json:"active"`
+	CategoryID        *string `json:"category_id"`
+	Name              *string `json:"name"`
+	Active            *bool   `json:"active"`
+	ExpectedUpdatedAt *string `json:"expected_updated_at"`
 }
-
+type deleteSubcategoryRequest struct {
+	ExpectedUpdatedAt *string `json:"expected_updated_at"`
+}
 type subcategoryErrorDTO struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
-
 type subcategoryErrorEnvelope struct {
 	Error subcategoryErrorDTO `json:"error"`
 }
@@ -67,44 +67,57 @@ const maxSubcategoryBody = 16 * 1024
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
-	items, err := h.service.List(r.Context())
-	if err != nil {
-		writeSubcategoryError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+	if r.URL.RawQuery != "" {
+		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	responses := make([]subcategoryResponse, len(items))
-	for i, item := range items {
-		responses[i] = toSubcategoryResponse(item)
+	items, err := h.service.List(r.Context())
+	if err != nil {
+		writeSubcategoryError(w, 500, "internal_error", "Une erreur interne est survenue.")
+		return
 	}
-	writeSubcategoryJSON(w, http.StatusOK, subcategoriesEnvelope{Subcategories: responses})
+	out := make([]subcategoryResponse, len(items))
+	for i, item := range items {
+		out[i] = toSubcategoryResponse(item)
+	}
+	writeSubcategoryJSON(w, 200, subcategoriesEnvelope{out})
 }
-
-// Create valide category_id mais transmet le nom brut : sa normalisation reste
-// la responsabilité du Service.
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
 	var input createSubcategoryRequest
 	if !decodeSubcategoryJSON(w, r, &input) {
 		return
 	}
-	categoryID, ok := parsePositiveID(input.CategoryID)
-	if !ok || input.Name == "" {
+	if input.CategoryID == nil || input.Name == nil || input.Active == nil {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	item, err := h.service.Create(r.Context(), categoryID, input.Name)
+	categoryID, ok := parsePositiveID(*input.CategoryID)
+	if !ok {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	item, err := h.service.Create(r.Context(), categoryID, *input.Name, *input.Active)
 	if err != nil {
 		writeSubcategoryServiceError(w, err)
 		return
 	}
 	w.Header().Set("Location", "/admin/subcategories/"+strconv.FormatInt(item.ID, 10))
-	writeSubcategoryJSON(w, http.StatusCreated, subcategoryEnvelope{Subcategory: toSubcategoryResponse(item)})
+	writeSubcategoryJSON(w, 201, subcategoryEnvelope{toSubcategoryResponse(item)})
 }
 
-// Update valide l'id du chemin avant toute lecture du body. Une erreur d'id a
-// ainsi priorité, et le parent ne peut pas être changé par le JSON.
+// Update accepte category_id : le déplacement est ensuite arbitré sous
+// transaction et par la clé étrangère composite des Products.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
 	id, ok := parsePositiveID(r.PathValue("id"))
 	if !ok {
 		writeInvalidSubcategoryRequest(w)
@@ -114,115 +127,185 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if !decodeSubcategoryJSON(w, r, &input) {
 		return
 	}
-	if input.Name == nil || input.Active == nil {
+	if input.CategoryID == nil || input.Name == nil || input.Active == nil || input.ExpectedUpdatedAt == nil {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	item, err := h.service.Update(r.Context(), id, *input.Name, *input.Active)
+	categoryID, ok := parsePositiveID(*input.CategoryID)
+	if !ok {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	expected, ok := parseSubcategoryVersion(*input.ExpectedUpdatedAt)
+	if !ok {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	item, err := h.service.Update(r.Context(), id, categoryID, *input.Name, *input.Active, expected)
 	if err != nil {
 		writeSubcategoryServiceError(w, err)
 		return
 	}
-	writeSubcategoryJSON(w, http.StatusOK, subcategoryEnvelope{Subcategory: toSubcategoryResponse(item)})
+	writeSubcategoryJSON(w, 200, subcategoryEnvelope{toSubcategoryResponse(item)})
 }
-
-// Delete ignore le body et son Content-Type. Il ne valide que l'id du chemin,
-// puis délègue une seule suppression au Service.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+	setSubcategoryJSONHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
 	id, ok := parsePositiveID(r.PathValue("id"))
 	if !ok {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	if err := h.service.Delete(r.Context(), id); err != nil {
+	var input deleteSubcategoryRequest
+	if !decodeSubcategoryJSON(w, r, &input) {
+		return
+	}
+	if input.ExpectedUpdatedAt == nil {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	expected, ok := parseSubcategoryVersion(*input.ExpectedUpdatedAt)
+	if !ok {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	if err := h.service.Delete(r.Context(), id, expected); err != nil {
 		writeSubcategoryServiceError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	w.WriteHeader(204)
 }
 
+// decodeSubcategoryJSON applique la même frontière stricte que Categories.
 func decodeSubcategoryJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		writeSubcategoryError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis.")
+	if len(r.Header.Values("Content-Type")) != 1 {
+		writeSubcategoryError(w, 415, "unsupported_media_type", "Content-Type application/json requis.")
+		return false
+	}
+	mediaType, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" || !validJSONCharset(parameters) {
+		writeSubcategoryError(w, 415, "unsupported_media_type", "Content-Type application/json requis.")
 		return false
 	}
 	payload, err := io.ReadAll(io.LimitReader(r.Body, maxSubcategoryBody+1))
 	if len(payload) > maxSubcategoryBody {
-		writeSubcategoryError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Corps de requête trop volumineux.")
+		writeSubcategoryError(w, 413, "payload_too_large", "Corps de requête trop volumineux.")
 		return false
 	}
 	trimmed := bytes.TrimSpace(payload)
-	if err != nil || !utf8.Valid(payload) || len(trimmed) == 0 || trimmed[0] != '{' {
+	if err != nil || !utf8.Valid(payload) || len(trimmed) == 0 || trimmed[0] != '{' || duplicateSubcategoryJSONKey(payload) {
 		writeInvalidSubcategoryRequest(w)
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
+	if decoder.Decode(destination) != nil {
 		writeInvalidSubcategoryRequest(w)
 		return false
 	}
 	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
+	if decoder.Decode(&extra) != io.EOF {
 		writeInvalidSubcategoryRequest(w)
 		return false
 	}
 	return true
 }
+func validJSONCharset(parameters map[string]string) bool {
+	return len(parameters) == 0 || (len(parameters) == 1 && strings.EqualFold(parameters["charset"], "utf-8"))
+}
 
-// parsePositiveID accepte uniquement un entier ASCII positif, décimal et
-// canonique, puis vérifie qu'il tient dans int64.
-func parsePositiveID(value string) (int64, bool) {
-	if value == "" || value == "0" || (len(value) > 1 && value[0] == '0') {
-		return 0, false
-	}
-	for i := range value {
-		if value[i] < '0' || value[i] > '9' {
-			return 0, false
+// Le parcours récursif refuse aussi un doublon qui apparaîtrait demain dans un
+// objet ou un tableau imbriqué.
+func duplicateSubcategoryJSONKey(payload []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	var value func() bool
+	value = func() bool {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
 		}
+		delimiter, ok := token.(json.Delim)
+		if !ok {
+			return false
+		}
+		switch delimiter {
+		case '{':
+			seen := map[string]struct{}{}
+			for decoder.More() {
+				token, err := decoder.Token()
+				if err != nil {
+					return false
+				}
+				key, ok := token.(string)
+				if !ok {
+					return false
+				}
+				if _, found := seen[key]; found {
+					return true
+				}
+				seen[key] = struct{}{}
+				if value() {
+					return true
+				}
+			}
+			_, err = decoder.Token()
+			return err != nil
+		case '[':
+			for decoder.More() {
+				if value() {
+					return true
+				}
+			}
+			_, err = decoder.Token()
+			return err != nil
+		}
+		return false
 	}
+	return value()
+}
+func parsePositiveID(value string) (int64, bool) {
 	id, err := strconv.ParseInt(value, 10, 64)
-	return id, err == nil && id > 0
+	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == value
 }
-
-func toSubcategoryResponse(item Subcategory) subcategoryResponse {
-	return subcategoryResponse{
-		ID:         strconv.FormatInt(item.ID, 10),
-		CategoryID: strconv.FormatInt(item.CategoryID, 10),
-		Name:       item.Name,
-		Active:     item.Active,
-	}
+func parseSubcategoryVersion(value string) (time.Time, bool) {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	return parsed, err == nil && value != ""
 }
-
-func writeInvalidSubcategoryRequest(w http.ResponseWriter) {
-	writeSubcategoryError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+func toSubcategoryResponse(value Subcategory) subcategoryResponse {
+	return subcategoryResponse{strconv.FormatInt(value.ID, 10), strconv.FormatInt(value.CategoryID, 10), value.Name, value.Active, value.CreatedAt.UTC().Format(time.RFC3339Nano), value.UpdatedAt.UTC().Format(time.RFC3339Nano)}
 }
-
-func writeSubcategoryServiceError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, ErrInvalidSubcategoryName):
-		writeInvalidSubcategoryRequest(w)
-	case errors.Is(err, ErrSubcategoryNotFound), errors.Is(err, ErrParentCategoryNotFound):
-		writeSubcategoryError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")
-	case errors.Is(err, ErrSubcategoryNameConflict), errors.Is(err, ErrSubcategoryInUse):
-		writeSubcategoryError(w, http.StatusConflict, "conflict", "Conflit avec l'état actuel de la ressource.")
-	default:
-		writeSubcategoryError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
-	}
-}
-
 func setSubcategoryJSONHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 }
-
+func writeInvalidSubcategoryRequest(w http.ResponseWriter) {
+	writeSubcategoryError(w, 400, "invalid_request", "Requête invalide.")
+}
+func writeSubcategoryServiceError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidSubcategoryName), errors.Is(err, ErrInvalidSubcategoryVersion):
+		writeInvalidSubcategoryRequest(w)
+	case errors.Is(err, ErrSubcategoryNotFound), errors.Is(err, ErrParentCategoryNotFound):
+		writeSubcategoryError(w, 404, "not_found", "Ressource introuvable.")
+	case errors.Is(err, ErrSubcategoryNameConflict):
+		writeSubcategoryError(w, 409, "subcategory_name_exists", "Une sous-catégorie porte déjà ce nom dans cette catégorie.")
+	case errors.Is(err, ErrSubcategoryInUse):
+		writeSubcategoryError(w, 409, "subcategory_in_use", "Cette sous-catégorie est utilisée.")
+	case errors.Is(err, ErrParentCategoryInactive):
+		writeSubcategoryError(w, 409, "parent_category_inactive", "La catégorie parente est inactive.")
+	case errors.Is(err, ErrStaleSubcategory):
+		writeSubcategoryError(w, 409, "stale_subcategory", "La sous-catégorie a été modifiée entre-temps.")
+	default:
+		writeSubcategoryError(w, 500, "internal_error", "Une erreur interne est survenue.")
+	}
+}
 func writeSubcategoryError(w http.ResponseWriter, status int, code, message string) {
 	setSubcategoryJSONHeaders(w)
-	writeSubcategoryJSON(w, status, subcategoryErrorEnvelope{Error: subcategoryErrorDTO{Code: code, Message: message}})
+	writeSubcategoryJSON(w, status, subcategoryErrorEnvelope{subcategoryErrorDTO{code, message}})
 }
-
 func writeSubcategoryJSON(w http.ResponseWriter, status int, value any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)

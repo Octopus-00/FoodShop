@@ -4,184 +4,190 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Ces erreurs décrivent les résultats de persistance attendus sans publier les
-// requêtes, les valeurs reçues ou les messages internes de PostgreSQL.
 var (
 	ErrSubcategoryNotFound     = errors.New("subcategory not found")
 	ErrSubcategoryNameConflict = errors.New("subcategory name conflict")
 	ErrSubcategoryInUse        = errors.New("subcategory in use")
 	ErrParentCategoryNotFound  = errors.New("parent category not found")
+	ErrParentCategoryInactive  = errors.New("parent category inactive")
+	ErrStaleSubcategory        = errors.New("stale subcategory")
 )
 
-// DBTX limite la dépendance du repository aux trois opérations SQL employées.
-// *pgx.Conn, *pgxpool.Pool et les doubles de tests satisfont cette interface.
 type DBTX interface {
+	Begin(context.Context) (pgx.Tx, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
-
 type Repository struct{ db DBTX }
 
 func NewRepository(db DBTX) *Repository { return &Repository{db: db} }
 
-const createSQL = `INSERT INTO subcategories (
-    category_id,
-    name
-)
-VALUES ($1, $2)
-RETURNING
-    id,
-    category_id,
-    name,
-    active,
-    created_at,
-    updated_at;`
+const subcategoryColumns = `id,category_id,name,active,created_at,updated_at`
 
-// Create transmet le parent et le nom sans validation métier. Les contraintes
-// sont reconnues par SQLSTATE et nom exact afin de ne pas reclasser une future FK.
-func (r *Repository) Create(ctx context.Context, categoryID int64, name string) (Subcategory, error) {
-	subcategory, err := scanSubcategory(r.db.QueryRow(ctx, createSQL, categoryID, name))
+// Create verrouille le parent contre sa suppression et refuse un nouveau
+// classement sous une catégorie inactive.
+func (r *Repository) Create(ctx context.Context, categoryID int64, name string, active bool) (Subcategory, error) {
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		switch {
-		case isConstraint(err, "23503", "fk_subcategory_category"):
-			return Subcategory{}, subcategoryError("create", ErrParentCategoryNotFound, err)
-		case isConstraint(err, "23505", "subcategories_category_name_ci_uidx"):
-			return Subcategory{}, subcategoryError("create", ErrSubcategoryNameConflict, err)
-		default:
-			return Subcategory{}, repositoryError("create", err)
-		}
+		return Subcategory{}, repositoryError("create begin", err)
 	}
-	return subcategory, nil
+	defer tx.Rollback(ctx)
+	var parentActive bool
+	err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 FOR KEY SHARE`, categoryID).Scan(&parentActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Subcategory{}, ErrParentCategoryNotFound
+	}
+	if err != nil {
+		return Subcategory{}, repositoryError("create parent", err)
+	}
+	if !parentActive {
+		return Subcategory{}, ErrParentCategoryInactive
+	}
+	value, err := scanSubcategory(tx.QueryRow(ctx, `INSERT INTO subcategories(category_id,name,active) VALUES($1,$2,$3) RETURNING `+subcategoryColumns, categoryID, name, active))
+	if err != nil {
+		return Subcategory{}, mapSubcategoryWriteError("create", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Subcategory{}, repositoryError("create commit", err)
+	}
+	return value, nil
 }
 
-const listSQL = `SELECT
-    id,
-    category_id,
-    name,
-    active,
-    created_at,
-    updated_at
-FROM subcategories
-ORDER BY category_id ASC, id ASC;`
-
-// List regroupe naturellement les lignes par parent, puis stabilise leur ordre
-// par id. La slice vide reste non nil ; Close et rows.Err couvrent tout le flux.
 func (r *Repository) List(ctx context.Context) ([]Subcategory, error) {
-	rows, err := r.db.Query(ctx, listSQL)
+	rows, err := r.db.Query(ctx, `SELECT `+subcategoryColumns+` FROM subcategories ORDER BY category_id ASC,id ASC`)
 	if err != nil {
 		return nil, repositoryError("list", err)
 	}
 	defer rows.Close()
-
-	subcategories := make([]Subcategory, 0)
+	values := make([]Subcategory, 0)
 	for rows.Next() {
-		subcategory, err := scanSubcategory(rows)
-		if err != nil {
-			return nil, repositoryError("list scan", err)
+		value, scanErr := scanSubcategory(rows)
+		if scanErr != nil {
+			return nil, repositoryError("list scan", scanErr)
 		}
-		subcategories = append(subcategories, subcategory)
+		values = append(values, value)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, repositoryError("list rows", err)
 	}
-	return subcategories, nil
+	return values, nil
 }
 
-const updateSQL = `UPDATE subcategories
-SET
-    name = $2,
-    active = $3,
-    updated_at = NOW()
-WHERE id = $1
-RETURNING
-    id,
-    category_id,
-    name,
-    active,
-    created_at,
-    updated_at;`
-
-// Update ne reçoit ni ne modifie category_id : le parent est immuable dans la
-// V1. RETURNING fournit néanmoins sa valeur stockée avec le résultat complet.
-func (r *Repository) Update(ctx context.Context, id int64, name string, active bool) (Subcategory, error) {
-	subcategory, err := scanSubcategory(r.db.QueryRow(ctx, updateSQL, id, name, active))
+// Update vérifie la version avant toute règle dépendant de l'état courant. Un
+// changement de parent reste possible pour une sous-catégorie vide ; la FK
+// composite le refuse si des Products l'utilisent encore.
+func (r *Repository) Update(ctx context.Context, id, categoryID int64, name string, active bool, expected time.Time) (Subcategory, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Subcategory{}, repositoryError("update begin", err)
+	}
+	defer tx.Rollback(ctx)
+	current, err := scanSubcategory(tx.QueryRow(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE id=$1 FOR UPDATE`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Subcategory{}, ErrSubcategoryNotFound
 	}
 	if err != nil {
-		if isConstraint(err, "23505", "subcategories_category_name_ci_uidx") {
-			return Subcategory{}, subcategoryError("update", ErrSubcategoryNameConflict, err)
-		}
-		return Subcategory{}, repositoryError("update", err)
+		return Subcategory{}, repositoryError("update lock", err)
 	}
-	return subcategory, nil
+	if !current.UpdatedAt.Equal(expected) {
+		return Subcategory{}, ErrStaleSubcategory
+	}
+	if current.CategoryID != categoryID {
+		var parentActive bool
+		err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 FOR KEY SHARE`, categoryID).Scan(&parentActive)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Subcategory{}, ErrParentCategoryNotFound
+		}
+		if err != nil {
+			return Subcategory{}, repositoryError("update parent", err)
+		}
+		if !parentActive {
+			return Subcategory{}, ErrParentCategoryInactive
+		}
+	}
+	value, err := scanSubcategory(tx.QueryRow(ctx, `UPDATE subcategories SET category_id=$2,name=$3,active=$4,updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond') WHERE id=$1 RETURNING `+subcategoryColumns, id, categoryID, name, active))
+	if err != nil {
+		if isConstraint(err, "23503", "fk_product_category_subcategory") {
+			return Subcategory{}, subcategoryError("update", ErrSubcategoryInUse, err)
+		}
+		return Subcategory{}, mapSubcategoryWriteError("update", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Subcategory{}, repositoryError("update commit", err)
+	}
+	return value, nil
 }
 
-const deleteSQL = `DELETE FROM subcategories
-WHERE id = $1;`
-
-// Delete s'appuie directement sur la FK produit, sans SELECT préalable sujet à
-// une race. RowsAffected distingue atomiquement une suppression d'une absence.
-func (r *Repository) Delete(ctx context.Context, id int64) error {
-	tag, err := r.db.Exec(ctx, deleteSQL, id)
+// Delete sérialise DELETE et PUT sur la même ligne. Le nom exact de la FK réelle
+// transforme une sous-catégorie utilisée en conflit métier contrôlé.
+func (r *Repository) Delete(ctx context.Context, id int64, expected time.Time) error {
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		if isConstraint(err, "23503", "fk_product_subcategory") {
+		return repositoryError("delete begin", err)
+	}
+	defer tx.Rollback(ctx)
+	current, err := scanSubcategory(tx.QueryRow(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE id=$1 FOR UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrSubcategoryNotFound
+	}
+	if err != nil {
+		return repositoryError("delete lock", err)
+	}
+	if !current.UpdatedAt.Equal(expected) {
+		return ErrStaleSubcategory
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM subcategories WHERE id=$1`, id); err != nil {
+		if isConstraint(err, "23503", "fk_product_category_subcategory") {
 			return subcategoryError("delete", ErrSubcategoryInUse, err)
 		}
 		return repositoryError("delete", err)
 	}
-	switch tag.RowsAffected() {
-	case 0:
-		return ErrSubcategoryNotFound
-	case 1:
-		return nil
-	default:
-		return repositoryError("delete", errors.New("unexpected affected row count"))
+	if err = tx.Commit(ctx); err != nil {
+		return repositoryError("delete commit", err)
 	}
+	return nil
 }
 
 type scanner interface{ Scan(...any) error }
 
 func scanSubcategory(row scanner) (Subcategory, error) {
-	var subcategory Subcategory
-	err := row.Scan(&subcategory.ID, &subcategory.CategoryID, &subcategory.Name,
-		&subcategory.Active, &subcategory.CreatedAt, &subcategory.UpdatedAt)
-	if err != nil {
-		return Subcategory{}, err
-	}
-	return subcategory, nil
+	var value Subcategory
+	err := row.Scan(&value.ID, &value.CategoryID, &value.Name, &value.Active, &value.CreatedAt, &value.UpdatedAt)
+	return value, err
 }
-
+func mapSubcategoryWriteError(operation string, err error) error {
+	switch {
+	case isConstraint(err, "23503", "fk_subcategory_category"):
+		return subcategoryError(operation, ErrParentCategoryNotFound, err)
+	case isConstraint(err, "23505", "subcategories_category_name_ci_uidx"):
+		return subcategoryError(operation, ErrSubcategoryNameConflict, err)
+	default:
+		return repositoryError(operation, err)
+	}
+}
 func isConstraint(err error, code, name string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code && pgErr.ConstraintName == name
 }
 
-// databaseCause masque le texte technique tout en conservant la cause pour
-// errors.Is et errors.As.
 type databaseCause struct{ cause error }
 
 func (e databaseCause) Error() string { return "database operation failed" }
 func (e databaseCause) Unwrap() error { return e.cause }
-
 func repositoryError(operation string, cause error) error {
-	return fmt.Errorf("subcategories: %s: %w", operation, databaseCause{cause: cause})
+	return fmt.Errorf("subcategories: %s: %w", operation, databaseCause{cause})
 }
 
-type subcategoryCause struct {
-	kind  error
-	cause error
-}
+type subcategoryCause struct{ kind, cause error }
 
 func (e subcategoryCause) Error() string   { return e.kind.Error() }
 func (e subcategoryCause) Unwrap() []error { return []error{e.kind, e.cause} }
-
 func subcategoryError(operation string, kind, cause error) error {
-	return fmt.Errorf("subcategories: %s: %w", operation, subcategoryCause{kind: kind, cause: cause})
+	return fmt.Errorf("subcategories: %s: %w", operation, subcategoryCause{kind, cause})
 }

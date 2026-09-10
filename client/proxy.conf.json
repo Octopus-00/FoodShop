@@ -19,6 +19,11 @@
     "secure": false,
     "changeOrigin": false
   },
+  "/shop": {
+    "target": "http://localhost:8080",
+    "secure": false,
+    "changeOrigin": false
+  },
   "/health": {
     "target": "http://localhost:8080",
     "secure": false,

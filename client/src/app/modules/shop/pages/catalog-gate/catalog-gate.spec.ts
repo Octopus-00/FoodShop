@@ -1,9 +1,12 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
 
+import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../components/employee-company-context/employee-company-context';
+import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
 import { ShopContextService } from '../../state/shop-context';
 import { ShopStatusService, ShopStatusState } from '../../state/shop-status';
@@ -22,6 +25,8 @@ describe('CatalogGatePage', () => {
   const context = { selectedCompanyId, initialize: jasmine.createSpy('initialize') };
   const shopStatus = { state: status, refresh: jasmine.createSpy('refresh') };
   const catalog = { setCompanyContext: jasmine.createSpy('setCompanyContext') };
+  const authSession = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']);
+  const cartSession = jasmine.createSpyObj<CartSessionCoordinator>('CartSessionCoordinator', ['detachUser']);
 
   beforeEach(async () => {
     status.set('closed');
@@ -29,6 +34,9 @@ describe('CatalogGatePage', () => {
     context.initialize.calls.reset();
     shopStatus.refresh.calls.reset();
     catalog.setCompanyContext.calls.reset();
+    authSession.logout.calls.reset();
+    authSession.logout.and.returnValue(of(undefined));
+    cartSession.detachUser.calls.reset();
     await TestBed.configureTestingModule({
       imports: [CatalogGatePage],
       providers: [
@@ -36,6 +44,8 @@ describe('CatalogGatePage', () => {
         { provide: ShopContextService, useValue: context },
         { provide: ShopStatusService, useValue: shopStatus },
         { provide: CatalogState, useValue: catalog },
+        { provide: AuthSessionCoordinator, useValue: authSession },
+        { provide: CartSessionCoordinator, useValue: cartSession },
       ],
     })
       .overrideComponent(CatalogGatePage, {
@@ -53,6 +63,18 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.textContent).toContain('Le Shop Company est actuellement fermé.');
     expect(fixture.nativeElement.textContent).toContain("Vous pourrez consulter le catalogue pendant les horaires d'ouverture.");
     expect(fixture.nativeElement.querySelector('a[href="/shop/cart"]')).toBeTruthy();
+    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
+  });
+
+  it('offers retry and logout while Company Shop status is unavailable', () => {
+    TestBed.inject(SessionState).setAuthenticated({ userId: '1', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
+    status.set('error');
+    const fixture = TestBed.createComponent(CatalogGatePage);
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Réessayer').click();
+    expect(shopStatus.refresh).toHaveBeenCalledTimes(1);
+    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
   });
 
   it('renders the catalogue only after authoritative open status', () => {
@@ -63,6 +85,41 @@ describe('CatalogGatePage', () => {
     status.set('open');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Se déconnecter');
+  });
+
+  it('logs out once, detaches the cart and navigates to login', async () => {
+    TestBed.inject(SessionState).setAuthenticated({ userId: '1', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
+    const pending = new Subject<void>();
+    authSession.logout.and.returnValue(pending);
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const fixture = TestBed.createComponent(CatalogGatePage);
+    fixture.detectChanges();
+    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
+    logout.click();
+    logout.click();
+    expect(authSession.logout).toHaveBeenCalledTimes(1);
+    fixture.detectChanges();
+    expect(buttonWithText(fixture.nativeElement, 'Déconnexion…').disabled).toBeTrue();
+    pending.next();
+    await fixture.whenStable();
+    expect(cartSession.detachUser).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledOnceWith('/login');
+  });
+
+  it('keeps the session visible and permits retry after logout failure', () => {
+    TestBed.inject(SessionState).setAuthenticated({ userId: '1', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
+    authSession.logout.and.returnValue(throwError(() => new Error('offline')));
+    const fixture = TestBed.createComponent(CatalogGatePage);
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
+      'Impossible de vous déconnecter. Réessayez.',
+    );
+    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    expect(authSession.logout).toHaveBeenCalledTimes(2);
   });
 
   it('initializes Employee context and forwards Company switches to catalogue state', () => {
@@ -72,6 +129,7 @@ describe('CatalogGatePage', () => {
     fixture.detectChanges();
     expect(context.initialize).toHaveBeenCalledTimes(1);
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
+    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
     selectedCompanyId.set('9007199254740993');
     fixture.detectChanges();
     expect(catalog.setCompanyContext).toHaveBeenCalledWith('9007199254740993');
@@ -90,3 +148,13 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
   });
 });
+
+function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
+  const button = [...root.querySelectorAll('button')].find((candidate) =>
+    candidate.textContent?.includes(text),
+  );
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error(`Button not found: ${text}`);
+  }
+  return button;
+}

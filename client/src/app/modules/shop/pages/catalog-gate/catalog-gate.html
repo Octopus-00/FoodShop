@@ -11,10 +11,38 @@
     <h1 id="closed-title">Le Shop Company est actuellement fermé.</h1>
     <p>Vous pourrez consulter le catalogue pendant les horaires d'ouverture.</p>
     <a mat-stroked-button routerLink="/shop/cart">Voir mon panier</a>
-    <button mat-button type="button" (click)="refresh()">Actualiser</button>
+    <div class="gate-actions">
+      <button mat-button type="button" (click)="refresh()">Actualiser</button>
+      <ng-container [ngTemplateOutlet]="logoutAction" />
+    </div>
   </main>
 } @else if (shopStatus.state() === 'context-required') {
-  <main class="shop-gate"><h1>Choisissez une entreprise</h1><p role="status">Sélectionnez une entreprise pour consulter son Shop.</p></main>
+  <main class="shop-gate">
+    <h1>Choisissez une entreprise</h1>
+    <p role="status">Sélectionnez une entreprise pour consulter son Shop.</p>
+    <ng-container [ngTemplateOutlet]="logoutAction" />
+  </main>
 } @else if (shopStatus.state() === 'error') {
-  <main class="shop-gate"><h1>Shop indisponible</h1><p role="alert">Impossible de vérifier les horaires du Shop.</p><button mat-stroked-button type="button" (click)="refresh()">Réessayer</button></main>
+  <main class="shop-gate">
+    <h1>Shop indisponible</h1>
+    <p role="alert">Impossible de vérifier les horaires du Shop.</p>
+    <div class="gate-actions">
+      <button mat-stroked-button type="button" (click)="refresh()">Réessayer</button>
+      <ng-container [ngTemplateOutlet]="logoutAction" />
+    </div>
+  </main>
 }
+
+<ng-template #logoutAction>
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="logoutPending()"
+    (click)="logout()"
+  >
+    {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
+  </button>
+  @if (logoutError(); as message) {
+    <p class="logout-error" role="alert">{{ message }}</p>
+  }
+</ng-template>

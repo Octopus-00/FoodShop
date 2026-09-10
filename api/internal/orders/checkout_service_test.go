@@ -157,11 +157,12 @@ func TestCheckoutServiceCreatesIndividualCompanyAndEmployee(t *testing.T) {
 		wantActor         int64
 		wantPayment       PaymentMode
 		wantDate          string
+		wantScheduleCalls int
 		wantDeliveryCalls int
 	}{
-		{"individual", CheckoutIdentity{UserID: 11, Role: "USER", CustomerType: "INDIVIDUAL"}, nil, 11, 11, PaymentModeDelivery, "2026-09-08", 0},
-		{"company", companyIdentity(), nil, 12, 12, PaymentModeInvoice, "2026-09-08", 1},
-		{"employee", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, 12, 30, PaymentModeInvoice, "2026-09-08", 1},
+		{"individual", CheckoutIdentity{UserID: 11, Role: "USER", CustomerType: "INDIVIDUAL"}, nil, 11, 11, PaymentModeDelivery, "2026-09-08", 0, 0},
+		{"company", companyIdentity(), nil, 12, 12, PaymentModeInvoice, "2026-09-08", 1, 1},
+		{"employee", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, 12, 30, PaymentModeInvoice, "2026-09-08", 0, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := validCheckoutServiceStore(t)
@@ -180,8 +181,7 @@ func TestCheckoutServiceCreatesIndividualCompanyAndEmployee(t *testing.T) {
 				record.TotalHT.PostgreSQLString() != "5000" || len(store.itemRecords) != 1 || store.eventActor != test.wantActor {
 				t.Fatalf("record final incorrect: %+v items=%+v actor=%d", record, store.itemRecords, store.eventActor)
 			}
-			wantScheduleCalls := test.wantDeliveryCalls
-			if countString(store.calls, "schedule") != wantScheduleCalls || countString(store.calls, "delivery") != test.wantDeliveryCalls || indexString(store.calls, "number") < indexString(store.calls, "stocks") ||
+			if countString(store.calls, "schedule") != test.wantScheduleCalls || countString(store.calls, "delivery") != test.wantDeliveryCalls || indexString(store.calls, "number") < indexString(store.calls, "stocks") ||
 				(test.wantDeliveryCalls == 1 && indexString(store.calls, "number") < indexString(store.calls, "delivery")) {
 				t.Fatalf("ordre Delivery/Number incorrect: %v", store.calls)
 			}
@@ -218,7 +218,7 @@ func TestCheckoutServiceHistoricalMismatchSkipsCreationPipeline(t *testing.T) {
 	}
 }
 
-func TestCheckoutServiceAppliesShopScheduleOnlyToNewCompanyOrders(t *testing.T) {
+func TestCheckoutServiceAppliesShopScheduleOnlyToNewMainAccountCompanyOrders(t *testing.T) {
 	companyID := int64(21)
 	logicalNow := time.Date(2026, 9, 7, 16, 0, 0, 0, mustDeliveryLocation(t, "Europe/Zurich"))
 	for _, test := range []struct {
@@ -229,7 +229,7 @@ func TestCheckoutServiceAppliesShopScheduleOnlyToNewCompanyOrders(t *testing.T) 
 		calls    int
 	}{
 		{"company_closed", companyIdentity(), nil, ErrCompanyShopClosed, 1},
-		{"employee_closed", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, ErrCompanyShopClosed, 1},
+		{"employee_ignores_closed_shop", CheckoutIdentity{UserID: 30, Role: "EMPLOYEE"}, &companyID, nil, 0},
 		{"individual_ignores_closed_shop", CheckoutIdentity{UserID: 11, Role: "USER", CustomerType: "INDIVIDUAL"}, nil, nil, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {

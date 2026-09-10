@@ -69,20 +69,21 @@ func (service *CheckoutService) Checkout(
 			logicalNow time.Time,
 			generateOrderNumber func() (string, error),
 		) (OrderDetail, error) {
-			return createCheckoutOrder(ctx, store, parsed, customer, requestHash, logicalNow, generateOrderNumber)
+			return createCheckoutOrder(ctx, store, identity, parsed, customer, requestHash, logicalNow, generateOrderNumber)
 		})
 }
 
 func createCheckoutOrder(
 	ctx context.Context,
 	store checkoutCreationStore,
+	identity CheckoutIdentity,
 	request ParsedCheckoutRequest,
 	customer ResolvedCustomer,
 	requestHash [32]byte,
 	logicalNow time.Time,
 	generateOrderNumber func() (string, error),
 ) (OrderDetail, error) {
-	if err := ensureCompanyShopOpen(ctx, store, customer, logicalNow); err != nil {
+	if err := ensureCompanyShopOpen(ctx, store, identity, customer, logicalNow); err != nil {
 		return OrderDetail{}, err
 	}
 	priced, err := PriceCheckout(ctx, store, request, customer, logicalNow)
@@ -119,23 +120,25 @@ func createCheckoutOrder(
 	return store.GetOrderDetail(ctx, order.ID)
 }
 
-// ensureCompanyShopOpen intervient seulement pour une création Company, après
-// le lookup idempotent et la résolution complète des états User, Company et
-// Permission, mais avant le pricing et toute écriture de commande.
+// ensureCompanyShopOpen intervient seulement pour le compte principal Company,
+// après le lookup idempotent et la résolution complète des états User et
+// Company, mais avant le pricing et toute écriture de commande. L'Employee
+// autorisé conserve son contexte Company sans être soumis aux horaires.
 func ensureCompanyShopOpen(
 	ctx context.Context,
 	store checkoutCreationStore,
+	identity CheckoutIdentity,
 	customer ResolvedCustomer,
 	logicalNow time.Time,
 ) error {
-	if customer.CompanyID == nil {
+	if customer.CompanyID == nil || identity.Role == "EMPLOYEE" {
 		return nil
 	}
 	day, err := store.LoadCompanyShopDay(ctx, logicalNow)
 	if err != nil {
 		return err
 	}
-	open, err := schedule.IsOpenAt(logicalNow, day.Timezone, day.Ranges)
+	open, err := IsCompanyShopOpenAt(logicalNow, day)
 	if err != nil {
 		return ErrInvalidDeliveryConfiguration
 	}
@@ -143,6 +146,16 @@ func ensureCompanyShopOpen(
 		return ErrCompanyShopClosed
 	}
 	return nil
+}
+
+// IsCompanyShopOpenAt est l'unique primitive métier d'évaluation du planning
+// effectif. Checkout, le statut Shop et le filtre Catalogue l'utilisent tous.
+func IsCompanyShopOpenAt(logicalNow time.Time, day CompanyShopDay) (bool, error) {
+	open, err := schedule.IsOpenAt(logicalNow, day.Timezone, day.Ranges)
+	if err != nil {
+		return false, ErrInvalidDeliveryConfiguration
+	}
+	return open, nil
 }
 
 func checkoutDeliveryDate(

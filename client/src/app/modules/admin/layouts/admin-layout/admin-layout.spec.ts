@@ -19,6 +19,7 @@ describe('AdminLayout', () => {
     expect(fixture.nativeElement.textContent).toContain('Tableau de bord');
     expect(fixture.nativeElement.textContent).toContain('Commandes');
     expect(fixture.nativeElement.textContent).toContain('Produits');
+    expect(fixture.nativeElement.textContent).toContain('Catégories');
     expect(fixture.nativeElement.textContent).toContain('Stock');
     expect(fixture.nativeElement.textContent).toContain('Promotions');
     expect(fixture.nativeElement.textContent).toContain('Utilisateurs');
@@ -29,6 +30,9 @@ describe('AdminLayout', () => {
     expect(fixture.nativeElement.textContent).toContain("Exceptions d'ouverture");
     expect(fixture.nativeElement.querySelector('a[href="/admin/stock"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/products"]')).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('a[href="/admin/catalog/categories"]'),
+    ).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/users"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/companies"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/company-shop-schedule"]')).not.toBeNull();

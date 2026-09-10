@@ -7,6 +7,7 @@ import { AdminCompanyShopSchedulePage } from './pages/company-shop-schedule/admi
 import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days';
 import { AdminDeliveryExceptionsPage } from './pages/delivery-exceptions/admin-delivery-exceptions';
 import { AdminCompanyShopDateExceptionsPage } from './pages/company-shop-date-exceptions/admin-company-shop-date-exceptions';
+import { AdminTaxonomyPage } from './pages/taxonomy/admin-taxonomy';
 
 describe('ADMIN_ROUTES users', () => {
   it('resolves the static create route before the dynamic detail route', () => {
@@ -42,6 +43,13 @@ describe('ADMIN_ROUTES users', () => {
     );
     expect(children.find((route) => route.path === 'settings/company-shop-date-exceptions')?.component).toBe(
       AdminCompanyShopDateExceptionsPage,
+    );
+  });
+
+  it('exposes the dedicated Admin taxonomy route', () => {
+    const children = ADMIN_ROUTES[0].children ?? [];
+    expect(children.find((route) => route.path === 'catalog/categories')?.component).toBe(
+      AdminTaxonomyPage,
     );
   });
 });

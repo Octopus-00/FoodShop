@@ -1,0 +1,264 @@
+<section class="taxonomy" aria-labelledby="taxonomy-title">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">CATALOGUE</p>
+      <h1 id="taxonomy-title">Catégories & sous-catégories</h1>
+      <p>Organisez la hiérarchie visible dans le catalogue FoodShop.</p>
+    </div>
+    <button mat-flat-button type="button" (click)="openCreateCategory($event)">
+      Ajouter une catégorie
+    </button>
+  </header>
+
+  @if (loading()) {
+    <p class="state" role="status">Chargement des catégories et sous-catégories…</p>
+  } @else if (hierarchy().length === 0) {
+    <div class="state empty">
+      <p>Aucune catégorie.</p>
+      <button mat-flat-button type="button" (click)="openCreateCategory($event)">
+        Ajouter une catégorie
+      </button>
+    </div>
+  } @else {
+    <div class="category-list">
+      @for (group of hierarchy(); track group.category.id) {
+        <article class="category-card">
+          <div class="category-heading">
+            <div>
+              <h2>{{ group.category.name }}</h2>
+              <p>
+                <span class="badge">{{ group.category.active ? 'Active' : 'Inactive' }}</span>
+                · {{ group.subcategories.length }} sous-catégorie(s)
+              </p>
+            </div>
+            <div class="actions category-actions" aria-label="Actions de la catégorie">
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy()"
+                (click)="openEditCategory(group.category, $event)"
+              >
+                Modifier
+              </button>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy()"
+                (click)="toggleCategory(group.category)"
+              >
+                {{ group.category.active ? 'Désactiver' : 'Activer' }}
+              </button>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy()"
+                (click)="openDeleteCategory(group.category, $event)"
+              >
+                Supprimer
+              </button>
+              <button
+                mat-flat-button
+                type="button"
+                [disabled]="busy() || !group.category.active"
+                [attr.aria-describedby]="
+                  group.category.active ? null : 'inactive-category-' + group.category.id
+                "
+                (click)="openCreateSubcategory(group.category, $event)"
+              >
+                Ajouter une sous-catégorie
+              </button>
+            </div>
+            @if (!group.category.active) {
+              <p class="hint" [id]="'inactive-category-' + group.category.id">
+                Activez cette catégorie avant d’y ajouter une sous-catégorie.
+              </p>
+            }
+          </div>
+
+          @if (group.subcategories.length === 0) {
+            <p class="subcategory-empty">Aucune sous-catégorie.</p>
+          } @else {
+            <ul class="subcategory-list">
+              @for (subcategory of group.subcategories; track subcategory.id) {
+                <li>
+                  <div>
+                    <h3>{{ subcategory.name }}</h3>
+                    <span class="badge">{{ subcategory.active ? 'Active' : 'Inactive' }}</span>
+                  </div>
+                  <div class="actions" aria-label="Actions de la sous-catégorie">
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="openEditSubcategory(subcategory, $event)"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="toggleSubcategory(subcategory)"
+                    >
+                      {{ subcategory.active ? 'Désactiver' : 'Activer' }}
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="openDeleteSubcategory(subcategory, $event)"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+        </article>
+      }
+    </div>
+  }
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (message()) {
+    <p class="success" role="status">{{ message() }}</p>
+  }
+  @if (!loading() && error() && hierarchy().length === 0) {
+    <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+  }
+</section>
+
+@if (mode(); as dialogMode) {
+  <div class="backdrop">
+    <section
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-labelledby]="
+        dialogMode === 'delete-category'
+          ? 'delete-category-title'
+          : dialogMode === 'delete-subcategory'
+            ? 'delete-subcategory-title'
+            : 'taxonomy-form-title'
+      "
+      cdkTrapFocus
+      [cdkTrapFocusAutoCapture]="true"
+    >
+      @if (dialogMode === 'delete-category') {
+        <h2 id="delete-category-title">Supprimer cette catégorie ?</h2>
+        <p>Cette action est possible uniquement si la catégorie n’est plus utilisée.</p>
+        <div class="dialog-actions">
+          <button
+            cdkFocusInitial
+            mat-stroked-button
+            type="button"
+            [disabled]="busy()"
+            (click)="closeDialog()"
+          >
+            Annuler
+          </button>
+          <button mat-flat-button type="button" [disabled]="busy()" (click)="deleteCategory()">
+            {{ busy() ? 'SUPPRESSION…' : 'Supprimer' }}
+          </button>
+        </div>
+      } @else if (dialogMode === 'delete-subcategory') {
+        <h2 id="delete-subcategory-title">Supprimer cette sous-catégorie ?</h2>
+        <p>Cette action est possible uniquement si aucun produit ne l’utilise.</p>
+        <div class="dialog-actions">
+          <button
+            cdkFocusInitial
+            mat-stroked-button
+            type="button"
+            [disabled]="busy()"
+            (click)="closeDialog()"
+          >
+            Annuler
+          </button>
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="busy()"
+            (click)="deleteSubcategory()"
+          >
+            {{ busy() ? 'SUPPRESSION…' : 'Supprimer' }}
+          </button>
+        </div>
+      } @else {
+        <h2 id="taxonomy-form-title">
+          @if (dialogMode === 'create-category') {
+            Ajouter une catégorie
+          } @else if (dialogMode === 'edit-category') {
+            Modifier la catégorie
+          } @else if (dialogMode === 'create-subcategory') {
+            Ajouter une sous-catégorie
+          } @else {
+            Modifier la sous-catégorie
+          }
+        </h2>
+
+        <label for="taxonomy-name">Nom</label>
+        <input
+          #nameInput
+          cdkFocusInitial
+          id="taxonomy-name"
+          type="text"
+          [value]="name()"
+          [attr.aria-invalid]="validation() ? true : null"
+          [attr.aria-describedby]="validation() ? 'taxonomy-validation' : null"
+          (input)="setName($event)"
+        />
+
+        @if (dialogMode === 'edit-subcategory') {
+          <label for="taxonomy-parent">Catégorie parente</label>
+          <select
+            id="taxonomy-parent"
+            [value]="parentID()"
+            [attr.aria-invalid]="validation() ? true : null"
+            [attr.aria-describedby]="validation() ? 'taxonomy-validation' : null"
+            (change)="setParent($event)"
+          >
+            @for (category of availableParents(); track category.id) {
+              <option [value]="category.id">
+                {{ category.name }}{{ category.active ? '' : ' (inactive)' }}
+              </option>
+            }
+          </select>
+        }
+
+        <label class="choice">
+          <input type="checkbox" [checked]="active()" (change)="setActive($event)" />
+          Active
+        </label>
+
+        @if (validation()) {
+          <p id="taxonomy-validation" class="error" role="alert">{{ validation() }}</p>
+        }
+
+        <div class="dialog-actions">
+          <button mat-stroked-button type="button" [disabled]="busy()" (click)="closeDialog()">
+            Annuler
+          </button>
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="busy()"
+            (click)="
+              dialogMode === 'create-category' || dialogMode === 'edit-category'
+                ? saveCategory()
+                : saveSubcategory()
+            "
+          >
+            {{ busy() ? 'ENREGISTREMENT…' : 'Enregistrer' }}
+          </button>
+        </div>
+      }
+
+      @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+      }
+    </section>
+  </div>
+}

@@ -22,6 +22,7 @@ import { AdminCompanyShopSchedulePage } from './pages/company-shop-schedule/admi
 import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days';
 import { AdminDeliveryExceptionsPage } from './pages/delivery-exceptions/admin-delivery-exceptions';
 import { AdminCompanyShopDateExceptionsPage } from './pages/company-shop-date-exceptions/admin-company-shop-date-exceptions';
+import { AdminTaxonomyPage } from './pages/taxonomy/admin-taxonomy';
 
 export const ADMIN_ROUTES: Routes = [
   {
@@ -35,6 +36,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'products/new', component: AdminProductCreatePage },
       { path: 'products/:id/edit', component: AdminProductEditPage },
       { path: 'products', component: AdminProductsPage },
+      { path: 'catalog/categories', component: AdminTaxonomyPage },
       { path: 'stock', component: AdminStockPageComponent },
       { path: 'stock/movements', component: AdminStockMovementsPage },
       { path: 'promotions', component: AdminPromotionsPage },

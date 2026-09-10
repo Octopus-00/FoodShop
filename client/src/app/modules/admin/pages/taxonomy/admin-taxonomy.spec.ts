@@ -1,0 +1,345 @@
+import { TestBed } from '@angular/core/testing';
+import { of, Subject, throwError } from 'rxjs';
+
+import { AdminTaxonomyApiService } from '../../data-access/admin-taxonomy-api.service';
+import {
+  AdminCategory,
+  AdminSubcategory,
+} from '../../data-access/admin-taxonomy-api.models';
+import { AdminTaxonomyPage } from './admin-taxonomy';
+
+describe('AdminTaxonomyPage', () => {
+  let api: jasmine.SpyObj<AdminTaxonomyApiService>;
+
+  beforeEach(() => {
+    api = jasmine.createSpyObj<AdminTaxonomyApiService>('AdminTaxonomyApiService', [
+      'listCategories',
+      'createCategory',
+      'updateCategory',
+      'deleteCategory',
+      'listSubcategories',
+      'createSubcategory',
+      'updateSubcategory',
+      'deleteSubcategory',
+    ]);
+    api.listCategories.and.returnValue(of([]));
+    api.listSubcategories.and.returnValue(of([]));
+    TestBed.configureTestingModule({
+      imports: [AdminTaxonomyPage],
+      providers: [{ provide: AdminTaxonomyApiService, useValue: api }],
+    });
+  });
+
+  it('waits for both resources before replacing loading with the empty state', () => {
+    const categories = new Subject<AdminCategory[]>();
+    const subcategories = new Subject<AdminSubcategory[]>();
+    api.listCategories.and.returnValue(categories);
+    api.listSubcategories.and.returnValue(subcategories);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Chargement');
+    categories.next([]);
+    categories.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Chargement');
+    subcategories.next([]);
+    subcategories.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Aucune catégorie.');
+  });
+
+  it('renders a sorted hierarchy with explicit active and inactive states', () => {
+    api.listCategories.and.returnValue(of([category('2', 'zeste', false), category('1', 'Agrumes', true)]));
+    api.listSubcategories.and.returnValue(
+      of([
+        subcategory('4', '1', 'Orange', false),
+        subcategory('3', '1', 'Citron', true),
+      ]),
+    );
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    const headings = [...fixture.nativeElement.querySelectorAll('.category-card h2')] as HTMLElement[];
+    expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Agrumes', 'zeste']);
+    expect(fixture.nativeElement.textContent).toContain('Active');
+    expect(fixture.nativeElement.textContent).toContain('Inactive');
+    expect(fixture.nativeElement.textContent).toContain('2 sous-catégorie(s)');
+  });
+
+  it('creates a trimmed active Category once and reports success', () => {
+    const pending = new Subject<AdminCategory>();
+    api.createCategory.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openCreateCategory();
+    fixture.componentInstance.name.set('  Fruits  ');
+    fixture.componentInstance.saveCategory();
+    fixture.componentInstance.saveCategory();
+    expect(api.createCategory).toHaveBeenCalledOnceWith({ name: 'Fruits', active: true });
+    pending.next(category('9007199254740993', 'Fruits', true));
+    pending.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Catégorie ajoutée.');
+  });
+
+  it('validates a Category name and keeps input on duplicate or technical errors', () => {
+    api.createCategory.and.returnValues(
+      throwError(() => ({ error: { error: { code: 'category_name_exists' } } })),
+      throwError(() => new Error('PRIVATE')),
+    );
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openCreateCategory();
+    fixture.componentInstance.name.set(' ');
+    fixture.componentInstance.saveCategory();
+    expect(api.createCategory).not.toHaveBeenCalled();
+    fixture.componentInstance.name.set('Fruits');
+    fixture.componentInstance.saveCategory();
+    expect(fixture.componentInstance.validation()).toContain('existe déjà');
+    fixture.componentInstance.saveCategory();
+    expect(fixture.componentInstance.mode()).toBe('create-category');
+    expect(fixture.componentInstance.name()).toBe('Fruits');
+    expect(fixture.componentInstance.error()).not.toContain('PRIVATE');
+  });
+
+  it('counts the 255-character name limit in Unicode code points', () => {
+    api.createCategory.and.returnValue(of(category('1', 'Emoji', true)));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openCreateCategory();
+    fixture.componentInstance.name.set('😀'.repeat(255));
+    fixture.componentInstance.saveCategory();
+    expect(api.createCategory).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.openCreateCategory();
+    fixture.componentInstance.name.set('😀'.repeat(256));
+    fixture.componentInstance.saveCategory();
+    expect(api.createCategory).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.validation()).toContain('255 caractères');
+  });
+
+  it('updates and toggles a Category with the exact opaque version', () => {
+    const item = category('9007199254740993', 'Fruits', true);
+    api.updateCategory.and.returnValue(of({ ...item, updatedAt: 'next-version' }));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openEditCategory(item);
+    fixture.componentInstance.name.set('Fruits frais');
+    fixture.componentInstance.saveCategory();
+    expect(api.updateCategory).toHaveBeenCalledWith(item.id, {
+      name: 'Fruits frais',
+      active: true,
+      expected_updated_at: 'opaque-version',
+    });
+    fixture.componentInstance.toggleCategory(item);
+    expect(api.updateCategory).toHaveBeenCalledWith(item.id, {
+      name: 'Fruits',
+      active: false,
+      expected_updated_at: 'opaque-version',
+    });
+  });
+
+  it('deletes a Category once and explains an in-use conflict', () => {
+    const pending = new Subject<void>();
+    api.deleteCategory.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openDeleteCategory(category('1', 'Fruits', true));
+    fixture.componentInstance.deleteCategory();
+    fixture.componentInstance.deleteCategory();
+    expect(api.deleteCategory).toHaveBeenCalledOnceWith('1', 'opaque-version');
+    pending.error({ error: { error: { code: 'category_in_use' } } });
+    expect(fixture.componentInstance.error()).toContain('contient encore des sous-catégories');
+  });
+
+  it('disables creation under an inactive Category with an explanation', () => {
+    api.listCategories.and.returnValue(of([category('1', 'Fruits', false)]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    const button = [...fixture.nativeElement.querySelectorAll('button')].find((candidate: HTMLButtonElement) =>
+      candidate.textContent?.includes('Ajouter une sous-catégorie'),
+    ) as HTMLButtonElement;
+    expect(button.disabled).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('Activez cette catégorie');
+  });
+
+  it('creates a Subcategory from its Category context once', () => {
+    const parent = category('9007199254740993', 'Fruits', true);
+    const pending = new Subject<AdminSubcategory>();
+    api.listCategories.and.returnValue(of([parent]));
+    api.createSubcategory.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openCreateSubcategory(parent);
+    fixture.componentInstance.name.set(' Agrumes ');
+    fixture.componentInstance.saveSubcategory();
+    fixture.componentInstance.saveSubcategory();
+    expect(api.createSubcategory).toHaveBeenCalledOnceWith({
+      category_id: parent.id,
+      name: 'Agrumes',
+      active: true,
+    });
+    pending.next(subcategory('9223372036854775807', parent.id, 'Agrumes', true));
+    pending.complete();
+  });
+
+  it('moves and toggles a Subcategory without converting its bigint ID', () => {
+    const source = category('9007199254740993', 'Fruits', true);
+    const target = category('9007199254740994', 'Légumes', true);
+    const item = subcategory('9223372036854775807', source.id, 'Agrumes', true);
+    api.listCategories.and.returnValue(of([source, target]));
+    api.updateSubcategory.and.returnValue(of(item));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openEditSubcategory(item);
+    fixture.componentInstance.parentID.set(target.id);
+    fixture.componentInstance.saveSubcategory();
+    expect(api.updateSubcategory).toHaveBeenCalledWith(item.id, {
+      category_id: target.id,
+      name: 'Agrumes',
+      active: true,
+      expected_updated_at: 'opaque-version',
+    });
+    fixture.componentInstance.toggleSubcategory(item);
+    expect(api.updateSubcategory).toHaveBeenCalledWith(item.id, {
+      category_id: source.id,
+      name: 'Agrumes',
+      active: false,
+      expected_updated_at: 'opaque-version',
+    });
+  });
+
+  it('keeps an inactive historical parent available while editing', () => {
+    const parent = category('1', 'Historique', false);
+    const item = subcategory('2', parent.id, 'Ancienne', true);
+    api.listCategories.and.returnValue(of([parent, category('3', 'Active', true)]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openEditSubcategory(item);
+    expect(fixture.componentInstance.availableParents().map((value) => value.id)).toContain(parent.id);
+  });
+
+  it('reports duplicate, inactive-parent and in-use move errors precisely', () => {
+    const source = category('1', 'Fruits', true);
+    const target = category('2', 'Légumes', true);
+    const item = subcategory('3', source.id, 'Agrumes', true);
+    api.listCategories.and.returnValue(of([source, target]));
+    api.updateSubcategory.and.returnValues(
+      throwError(() => ({ error: { error: { code: 'subcategory_name_exists' } } })),
+      throwError(() => ({ error: { error: { code: 'parent_category_inactive' } } })),
+      throwError(() => ({ error: { error: { code: 'subcategory_in_use' } } })),
+    );
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openEditSubcategory(item);
+    fixture.componentInstance.saveSubcategory();
+    expect(fixture.componentInstance.validation()).toContain('existe déjà');
+    fixture.componentInstance.saveSubcategory();
+    expect(fixture.componentInstance.validation()).toContain('inactive');
+    fixture.componentInstance.parentID.set(target.id);
+    fixture.componentInstance.saveSubcategory();
+    expect(fixture.componentInstance.error()).toContain('ne peut pas être déplacée');
+  });
+
+  it('deletes a Subcategory once and explains an in-use conflict', () => {
+    const item = subcategory('2', '1', 'Agrumes', true);
+    const pending = new Subject<void>();
+    api.deleteSubcategory.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openDeleteSubcategory(item);
+    fixture.componentInstance.deleteSubcategory();
+    fixture.componentInstance.deleteSubcategory();
+    expect(api.deleteSubcategory).toHaveBeenCalledOnceWith('2', 'opaque-version');
+    pending.error({ error: { error: { code: 'subcategory_in_use' } } });
+    expect(fixture.componentInstance.error()).toContain('un ou plusieurs produits');
+  });
+
+  it('reloads authoritative data after stale without replaying the mutation', () => {
+    api.updateCategory.and.returnValue(
+      throwError(() => ({ error: { error: { code: 'stale_category' } } })),
+    );
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openEditCategory(category('1', 'Fruits', true));
+    fixture.componentInstance.saveCategory();
+    expect(api.updateCategory).toHaveBeenCalledTimes(1);
+    expect(api.listCategories).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.error()).toContain('données ont été rechargées');
+  });
+
+  it('ignores an older load that finishes after a newer load', () => {
+    const oldCategories = new Subject<AdminCategory[]>();
+    const oldSubcategories = new Subject<AdminSubcategory[]>();
+    const newCategories = new Subject<AdminCategory[]>();
+    const newSubcategories = new Subject<AdminSubcategory[]>();
+    api.listCategories.and.returnValues(oldCategories, newCategories);
+    api.listSubcategories.and.returnValues(oldSubcategories, newSubcategories);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.load();
+    newCategories.next([category('2', 'Nouveau', true)]);
+    newCategories.complete();
+    newSubcategories.next([]);
+    newSubcategories.complete();
+    oldCategories.next([category('1', 'Ancien', true)]);
+    oldCategories.complete();
+    oldSubcategories.next([]);
+    oldSubcategories.complete();
+    expect(fixture.componentInstance.categories()[0].name).toBe('Nouveau');
+  });
+
+  it('rejects an orphan response instead of rendering a partial hierarchy', () => {
+    api.listCategories.and.returnValue(of([category('1', 'Fruits', true)]));
+    api.listSubcategories.and.returnValue(of([subcategory('2', '9', 'Orpheline', true)]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.categories()).toEqual([]);
+    expect(fixture.componentInstance.error()).toContain('Impossible de charger');
+  });
+
+  it('closes an accessible dialog with Escape and restores focus', async () => {
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('.page-header button') as HTMLButtonElement;
+    trigger.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('label[for="taxonomy-name"]')).not.toBeNull();
+    expect(document.activeElement).toBe(
+      fixture.nativeElement.querySelector('#taxonomy-name') as HTMLInputElement,
+    );
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('uses responsive cards and lists without a wide table', () => {
+    api.listCategories.and.returnValue(of([category('1', 'Fruits', true)]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.category-card')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('table')).toBeNull();
+  });
+});
+
+function category(id: string, name: string, active: boolean): AdminCategory {
+  return { id, name, active, createdAt: 'opaque-created', updatedAt: 'opaque-version' };
+}
+
+function subcategory(
+  id: string,
+  categoryId: string,
+  name: string,
+  active: boolean,
+): AdminSubcategory {
+  return {
+    id,
+    categoryId,
+    name,
+    active,
+    createdAt: 'opaque-created',
+    updatedAt: 'opaque-version',
+  };
+}

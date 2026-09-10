@@ -14,14 +14,14 @@ type stagedInvoiceFailure struct{ stage, number string }
 func (failure stagedInvoiceFailure) Issue(ctx context.Context, db invoices.Executor, source invoices.Source, now time.Time) (invoices.Invoice, error) {
 	if failure.stage == "header" {
 		_, err := db.Exec(ctx, `INSERT INTO invoices(invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
-seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone)
-SELECT 'invalid',$1,'Fixture','A','1','L','C',legal_name,address,postal_code,locality,country,email,phone FROM seller_settings WHERE id=1`, source.OrderID)
+seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy)
+SELECT 'invalid',$1,'Fixture','A','1','L','C',legal_name,address,postal_code,locality,country,email,phone,'STANDARD_V1' FROM seller_settings WHERE id=1`, source.OrderID)
 		return invoices.Invoice{}, err
 	}
 	var invoiceID int64
 	err := db.QueryRow(ctx, `INSERT INTO invoices(invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
-total_ht_cents,total_vat_cents,total_ttc_cents,seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone)
-SELECT $1,$2,'Fixture','A','1','L','C',$3::NUMERIC,$4::NUMERIC,$5::NUMERIC,legal_name,address,postal_code,locality,country,email,phone
+total_ht_cents,total_vat_cents,total_ttc_cents,seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy)
+SELECT $1,$2,'Fixture','A','1','L','C',$3::NUMERIC,$4::NUMERIC,$5::NUMERIC,legal_name,address,postal_code,locality,country,email,phone,'STANDARD_V1'
 FROM seller_settings WHERE id=1 RETURNING id`, failure.number, source.OrderID, source.TotalHTCents, source.TotalVATCents, source.TotalTTCCents).Scan(&invoiceID)
 	if err != nil {
 		return invoices.Invoice{}, err

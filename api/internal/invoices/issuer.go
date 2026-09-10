@@ -56,6 +56,7 @@ func (issuer *Issuer) Issue(ctx context.Context, db Executor, source Source, iss
 		return Invoice{}, err
 	}
 	invoiceDate := issuedAt.In(location)
+	documentPolicy := "STANDARD_V1"
 	var invoiceID int64
 	var number string
 	for range maximumNumberAttempts {
@@ -67,14 +68,14 @@ func (issuer *Issuer) Issue(ctx context.Context, db Executor, source Source, iss
 		err = db.QueryRow(ctx, `INSERT INTO invoices (
 invoice_number,order_id,invoice_date,customer_number,customer_name,customer_email,customer_phone,
 billing_address,billing_postal_code,billing_locality,billing_country,total_ht_cents,total_vat_cents,total_ttc_cents,
-pdf_path,locked,created_at,seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,
+document_policy,pdf_path,locked,created_at,seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,
 seller_uid,seller_vat_number,seller_email,seller_phone,seller_logo_path,seller_logo_sha256)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::NUMERIC,$13::NUMERIC,$14::NUMERIC,
-NULL,TRUE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+$15,NULL,TRUE,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
 ON CONFLICT (invoice_number) DO NOTHING RETURNING id`, number, source.OrderID, invoiceDate, source.CustomerNumber,
 			source.CustomerName, source.CustomerEmail, source.CustomerPhone, source.BillingAddress, source.BillingPostalCode,
 			source.BillingLocality, source.BillingCountry, source.TotalHTCents, source.TotalVATCents, source.TotalTTCCents,
-			issuedAt, seller.LegalName, seller.Address, seller.PostalCode, seller.Locality, seller.Country, seller.UID,
+			documentPolicy, issuedAt, seller.LegalName, seller.Address, seller.PostalCode, seller.Locality, seller.Country, seller.UID,
 			seller.VATNumber, seller.Email, seller.Phone, seller.LogoPath, hashBytes(seller.LogoSHA256)).Scan(&invoiceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue

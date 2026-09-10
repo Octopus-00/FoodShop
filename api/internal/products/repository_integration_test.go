@@ -469,9 +469,9 @@ func createHistoryParents(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		        'e2e45i-history',decode(repeat('00',32),'hex'),0,0,0,0) RETURNING id`, userID), &orderID)
 	mustScan(t, pool.QueryRow(ctx, `INSERT INTO invoices
         (invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
-         seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone)
+         seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy)
 		VALUES ('INV-20990101-E2E45I',$1,'Test','Test','0000','Test','Test',
-                'Test Seller','Test','0000','Test','Test','seller@example.invalid','000') RETURNING id`, orderID), &invoiceID)
+                'Test Seller','Test','0000','Test','Test','seller@example.invalid','000','STANDARD_V1') RETURNING id`, orderID), &invoiceID)
 	return orderID, invoiceID
 }
 

@@ -6,10 +6,15 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type adminActiveService interface {
 	SetAdminProductActive(context.Context, int64, bool, time.Time) (AdminActiveResult, error)
+}
+type adminAudienceActiveService interface {
+	SetAdminProductActiveForAudience(context.Context, catalogaudience.Audience, int64, bool, time.Time) (AdminActiveResult, error)
 }
 
 type adminActiveRequest struct {
@@ -23,6 +28,11 @@ func (h *Handler) DeactivateAdmin(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) setAdminActive(w http.ResponseWriter, r *http.Request, active bool) {
 	setProductJSONHeaders(w)
+	audience, audienceOK := parseAdminAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidProductRequest(w)
+		return
+	}
 	id, ok := parseProductID(r.PathValue("id"))
 	if !ok {
 		writeInvalidProductRequest(w)
@@ -42,7 +52,12 @@ func (h *Handler) setAdminActive(w http.ResponseWriter, r *http.Request, active 
 		writeProductError(w, 500, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	result, err := service.SetAdminProductActive(r.Context(), id, active, expected)
+	var result AdminActiveResult
+	if audienceService, supported := h.service.(adminAudienceActiveService); supported {
+		result, err = audienceService.SetAdminProductActiveForAudience(r.Context(), audience, id, active, expected)
+	} else {
+		result, err = service.SetAdminProductActive(r.Context(), id, active, expected)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrProductVersionConflict), errors.Is(err, ErrProductStateConflict):

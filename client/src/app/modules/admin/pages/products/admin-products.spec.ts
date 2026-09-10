@@ -16,6 +16,8 @@ describe('AdminProductsPage', () => {
       'taxonomy',
       'activateProduct',
       'deactivateProduct',
+      'unpublished',
+      'publishExisting',
     ]);
     api.taxonomy.and.returnValue(of({ categories: [{ id: '1', name: 'Inactive Cat', active: false }], subcategories: [{ id: '2', categoryId: '1', name: 'Inactive Sub', active: false }] }));
     api.list.and.returnValue(of({ items: [product(null), product('0.000')], page: 1, limit: 40, total: 41n }));
@@ -98,14 +100,14 @@ describe('AdminProductsPage', () => {
 
     fixture.componentInstance.confirmState();
     fixture.componentInstance.confirmState();
-    expect(api.deactivateProduct).toHaveBeenCalledOnceWith('1', '2026-01-01T00:00:00Z');
+    expect(api.deactivateProduct).toHaveBeenCalledOnceWith('1', '2026-01-01T00:00:00Z', 'INDIVIDUAL');
     expect(fixture.componentInstance.mutating()).toBeTrue();
 
     response.next({ id: '1', active: false, updated_at: '2026-01-02T00:00:00Z' });
     response.complete();
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('Produit désactivé.');
+    expect(fixture.nativeElement.textContent).toContain('Publication désactivée.');
     expect(api.list).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(fixture.nativeElement.querySelector('h1'));
   });
@@ -119,8 +121,8 @@ describe('AdminProductsPage', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]').textContent).toContain('Réactiver ce produit ?');
     fixture.componentInstance.confirmState();
     fixture.detectChanges();
-    expect(api.activateProduct).toHaveBeenCalledOnceWith('2', '2026-01-01T00:00:00Z');
-    expect(fixture.nativeElement.textContent).toContain('Produit réactivé.');
+    expect(api.activateProduct).toHaveBeenCalledOnceWith('2', '2026-01-01T00:00:00Z', 'INDIVIDUAL');
+    expect(fixture.nativeElement.textContent).toContain('Publication réactivée.');
   });
 
   it('reports a stale product and reloads without a false success', () => {
@@ -132,7 +134,7 @@ describe('AdminProductsPage', () => {
     fixture.componentInstance.confirmState();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Ce produit a été modifié entre-temps.');
-    expect(fixture.nativeElement.textContent).not.toContain('Produit désactivé.');
+    expect(fixture.nativeElement.textContent).not.toContain('Publication désactivée.');
     expect(api.list).toHaveBeenCalledTimes(2);
   });
 
@@ -145,8 +147,8 @@ describe('AdminProductsPage', () => {
     fixture.componentInstance.confirmState();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Impossible de modifier l’état du produit. Réessayez.');
-    expect(fixture.nativeElement.textContent).not.toContain('Produit désactivé.');
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Impossible de modifier l’état de la publication. Réessayez.');
+    expect(fixture.nativeElement.textContent).not.toContain('Publication désactivée.');
   });
 });
 

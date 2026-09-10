@@ -3,7 +3,8 @@ export interface AdminProductSummaryDto{id:string;reference:string;name:string;d
 export interface AdminProductSummary{id:string;reference:string;name:string;detail:string|null;categoryId:string;categoryName:string;categoryActive:boolean;subcategoryId:string;subcategoryName:string;subcategoryActive:boolean;priceCents:number;taxCategoryId:string;taxRate:string;unit:string;origin:string|null;stockQuantity:string|null;minimumStock:string;critical:boolean;active:boolean;imageAvailable:boolean;promotionExists:boolean;promotionStatus:AdminProductPromotionStatus;updatedAt:string}
 export interface AdminProductPageDto{items:AdminProductSummaryDto[];page:number;limit:number;total:string}
 export interface AdminProductPage{items:AdminProductSummary[];page:number;limit:number;total:bigint}
-export interface AdminProductQuery{page:number;limit:number;search:string;active:''|'true'|'false';categoryId:string;subcategoryId:string}
+import { CatalogAudience } from '../catalog-audience';
+export interface AdminProductQuery{page:number;limit:number;search:string;active:''|'true'|'false';categoryId:string;subcategoryId:string;customerType?:CatalogAudience}
 export interface AdminTaxonomyDto{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;category_id:string;name:string;active:boolean}[]}
 export interface AdminTaxonomy{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;categoryId:string;name:string;active:boolean}[]}
 export interface AdminProductOption{id:string;reference:string;name:string;priceCents:number;active:boolean}
@@ -59,3 +60,5 @@ export interface AdminProductDetail {
 }
 export interface AdminUpdateProductRequest extends Omit<AdminCreateProductRequest, 'active' | 'reference'> { expected_updated_at: string; }
 export interface AdminProductActiveResult { id: string; active: boolean; updated_at: string; }
+export interface AdminUnpublishedProduct { id:string;taxCategoryId:string;reference:string;name:string;minimumStock:string;imageAvailable:boolean;stockQuantity:string|null }
+export interface AdminPublishProductRequest { category_id:string;subcategory_id:string;price_cents:number;active:boolean }

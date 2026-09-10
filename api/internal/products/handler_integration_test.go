@@ -84,7 +84,8 @@ func TestProductHTTPIntegration(t *testing.T) {
 	if created.Reference != "E2E45I-HTTP" || created.Name != "HTTP Before" {
 		t.Fatal("réponse POST incorrecte")
 	}
-	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
+	assertNumeric(t, ctx, pool, "SELECT quantity FROM stocks WHERE product_id=$1", created.ID, "0")
 	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
 	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM product_promotions WHERE product_id=$1", created.ID, 0)
 
@@ -117,8 +118,8 @@ func TestProductHTTPIntegration(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &inactive); err != nil {
 		t.Fatal("désactivation illisible")
 	}
-	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE id=$1 AND active=FALSE", created.ID, 1)
-	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1 AND customer_type='INDIVIDUAL' AND active=FALSE", created.ID, 1)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
 	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
 	response = e2eRequest(t, router, http.MethodPost, "/admin/products/"+fmt.Sprint(created.ID)+"/deactivate", fmt.Sprintf(`{"expected_updated_at":%q}`, inactive.UpdatedAt), true)
 	if response.Code != http.StatusConflict {
@@ -128,7 +129,7 @@ func TestProductHTTPIntegration(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"active":true`) {
 		t.Fatal("réactivation incorrecte")
 	}
-	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
+	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
 	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
 	response = e2eRequest(t, router, http.MethodPatch, "/admin/products/"+fmt.Sprint(created.ID), patch, true)
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"stale_product"`) {

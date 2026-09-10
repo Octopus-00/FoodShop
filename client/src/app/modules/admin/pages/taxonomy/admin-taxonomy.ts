@@ -1,9 +1,11 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { Component, computed, ElementRef, HostListener, inject, OnInit, signal, ViewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 
 import { AdminTaxonomyApiService } from '../../data-access/admin-taxonomy-api.service';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
 import {
   AdminCategory,
   AdminSubcategory,
@@ -31,6 +33,8 @@ interface CategoryGroup {
 })
 export class AdminTaxonomyPage implements OnInit {
   private readonly api = inject(AdminTaxonomyApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private loadGeneration = 0;
   private trigger: HTMLElement | null = null;
 
@@ -49,6 +53,8 @@ export class AdminTaxonomyPage implements OnInit {
   readonly name = signal('');
   readonly active = signal(true);
   readonly parentID = signal('');
+  readonly audience = signal<CatalogAudience>('INDIVIDUAL');
+  readonly audienceLabel = computed(() => catalogAudienceLabel(this.audience()));
 
   readonly hierarchy = computed<CategoryGroup[]>(() =>
     this.sortedCategories(this.categories()).map((category) => ({
@@ -67,7 +73,22 @@ export class AdminTaxonomyPage implements OnInit {
   });
 
   ngOnInit(): void {
-    this.load();
+    this.route.queryParamMap.subscribe((params) => {
+      const raw = params.get('customer_type');
+      const next = catalogAudience(raw);
+      if (raw !== null && raw !== next) {
+        void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: next }, queryParamsHandling: 'merge', replaceUrl: true });
+        return;
+      }
+      this.audience.set(next);
+      this.finishDialog(false);
+      this.load();
+    });
+  }
+
+  selectAudience(audience: CatalogAudience): void {
+    if (audience === this.audience()) return;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: audience }, queryParamsHandling: 'merge' });
   }
 
   load(staleMessage = ''): void {
@@ -75,8 +96,8 @@ export class AdminTaxonomyPage implements OnInit {
     this.loading.set(true);
     this.error.set('');
     forkJoin({
-      categories: this.api.listCategories(),
-      subcategories: this.api.listSubcategories(),
+      categories: this.api.listCategories(this.audience()),
+      subcategories: this.api.listSubcategories(this.audience()),
     }).subscribe({
       next: ({ categories, subcategories }) => {
         if (generation !== this.loadGeneration) return;
@@ -165,8 +186,8 @@ export class AdminTaxonomyPage implements OnInit {
           name,
           active: this.active(),
           expected_updated_at: current.updatedAt,
-        })
-      : this.api.createCategory({ name, active: this.active() });
+        }, this.audience())
+      : this.api.createCategory({ name, active: this.active() }, this.audience());
     request.subscribe({
       next: () => {
         this.busy.set(false);
@@ -198,7 +219,7 @@ export class AdminTaxonomyPage implements OnInit {
       name: category.name,
       active: !category.active,
       expected_updated_at: category.updatedAt,
-    }).subscribe({
+    }, this.audience()).subscribe({
       next: () => {
         this.busy.set(false);
         this.message.set('Catégorie enregistrée.');
@@ -220,7 +241,7 @@ export class AdminTaxonomyPage implements OnInit {
     if (!current || this.busy()) return;
     this.busy.set(true);
     this.error.set('');
-    this.api.deleteCategory(current.id, current.updatedAt).subscribe({
+    this.api.deleteCategory(current.id, current.updatedAt, this.audience()).subscribe({
       next: () => {
         this.busy.set(false);
         this.message.set('Catégorie supprimée.');
@@ -263,8 +284,8 @@ export class AdminTaxonomyPage implements OnInit {
           name,
           active: this.active(),
           expected_updated_at: current.updatedAt,
-        })
-      : this.api.createSubcategory({ category_id: categoryID, name, active: this.active() });
+        }, this.audience())
+      : this.api.createSubcategory({ category_id: categoryID, name, active: this.active() }, this.audience());
     request.subscribe({
       next: () => {
         this.busy.set(false);
@@ -307,7 +328,7 @@ export class AdminTaxonomyPage implements OnInit {
       name: subcategory.name,
       active: !subcategory.active,
       expected_updated_at: subcategory.updatedAt,
-    }).subscribe({
+    }, this.audience()).subscribe({
       next: () => {
         this.busy.set(false);
         this.message.set('Sous-catégorie enregistrée.');
@@ -334,7 +355,7 @@ export class AdminTaxonomyPage implements OnInit {
     if (!current || this.busy()) return;
     this.busy.set(true);
     this.error.set('');
-    this.api.deleteSubcategory(current.id, current.updatedAt).subscribe({
+    this.api.deleteSubcategory(current.id, current.updatedAt, this.audience()).subscribe({
       next: () => {
         this.busy.set(false);
         this.message.set('Sous-catégorie supprimée.');
@@ -398,14 +419,14 @@ export class AdminTaxonomyPage implements OnInit {
     return value;
   }
 
-  private finishDialog(): void {
+  private finishDialog(restoreFocus = true): void {
     const trigger = this.trigger;
     this.mode.set(null);
     this.selectedCategory.set(null);
     this.selectedSubcategory.set(null);
     this.validation.set('');
     this.trigger = null;
-    if (trigger?.isConnected) queueMicrotask(() => trigger.focus());
+    if (restoreFocus && trigger?.isConnected) queueMicrotask(() => trigger.focus());
   }
 
   private sortedCategories(items: AdminCategory[]): AdminCategory[] {

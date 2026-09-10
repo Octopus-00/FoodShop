@@ -3,14 +3,22 @@ package products
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type adminListService interface {
 	ListAdmin(context.Context, AdminListInput, time.Time) (AdminProductPage, error)
+}
+type adminTaxonomyService interface {
+	ListAdminTaxonomy(context.Context, catalogaudience.Audience) (AdminTaxonomy, error)
+}
+type legacyAdminTaxonomyService interface {
 	ListAdminTaxonomy(context.Context) (AdminTaxonomy, error)
 }
 
@@ -80,16 +88,22 @@ func (h *Handler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) ListAdminTaxonomy(w http.ResponseWriter, r *http.Request) {
 	setProductJSONHeaders(w)
-	if len(r.URL.Query()) != 0 {
+	audience, ok := parseAdminAudienceOnly(r)
+	if !ok {
 		writeInvalidProductRequest(w)
 		return
 	}
-	service, ok := h.service.(adminListService)
-	if !ok {
+	service, ok := h.service.(adminTaxonomyService)
+	var result AdminTaxonomy
+	var err error
+	if ok {
+		result, err = service.ListAdminTaxonomy(r.Context(), audience)
+	} else if legacy, legacyOK := h.service.(legacyAdminTaxonomyService); legacyOK && audience == catalogaudience.Individual {
+		result, err = legacy.ListAdminTaxonomy(r.Context())
+	} else {
 		writeProductServiceError(w, serviceError("admin taxonomy dependencies", errAdminListUnavailable))
 		return
 	}
-	result, err := service.ListAdminTaxonomy(r.Context())
 	if err != nil {
 		writeProductServiceError(w, err)
 		return
@@ -127,11 +141,20 @@ func (*adminListUnavailableError) Error() string { return "admin product list un
 
 func parseAdminProductQuery(r *http.Request) (AdminListInput, bool) {
 	var input AdminListInput
-	allowed := map[string]bool{"page": true, "limit": true, "q": true, "active": true, "category_id": true, "subcategory_id": true}
-	for key, values := range r.URL.Query() {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return input, false
+	}
+	allowed := map[string]bool{"page": true, "limit": true, "q": true, "active": true, "category_id": true, "subcategory_id": true, "customer_type": true}
+	for key, values := range query {
 		if !allowed[key] || len(values) != 1 {
 			return input, false
 		}
+	}
+	var ok bool
+	input.Audience, ok = parseAdminAudience(r)
+	if !ok {
+		return input, false
 	}
 	parseInt := func(key string, min, max int) (int, bool) {
 		value := r.URL.Query().Get(key)
@@ -144,7 +167,6 @@ func parseAdminProductQuery(r *http.Request) (AdminListInput, bool) {
 		n, err := strconv.Atoi(value)
 		return n, err == nil && n >= min && n <= max
 	}
-	var ok bool
 	if input.Page, ok = parseInt("page", 1, 1<<30); !ok {
 		return input, false
 	}
@@ -177,6 +199,35 @@ func parseAdminProductQuery(r *http.Request) (AdminListInput, bool) {
 		return input, false
 	}
 	return input, true
+}
+
+func parseAdminAudience(r *http.Request) (catalogaudience.Audience, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", false
+	}
+	values, present := query["customer_type"]
+	if !present {
+		return catalogaudience.Individual, true
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	audience := catalogaudience.Audience(values[0])
+	return audience, catalogaudience.Valid(audience)
+}
+
+func parseAdminAudienceOnly(r *http.Request) (catalogaudience.Audience, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", false
+	}
+	for key := range query {
+		if key != "customer_type" {
+			return "", false
+		}
+	}
+	return parseAdminAudience(r)
 }
 
 func toAdminProductSummaryDTO(x AdminProductSummary) adminProductSummaryDTO {

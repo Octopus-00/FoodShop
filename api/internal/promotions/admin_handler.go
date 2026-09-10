@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type AdminPromotionService interface {
@@ -14,6 +17,13 @@ type AdminPromotionService interface {
 	Create(context.Context, AdminCreateInput) (AdminPromotion, error)
 	Update(context.Context, int64, AdminUpdateInput) (AdminPromotion, error)
 	Disable(context.Context, int64) error
+}
+
+type adminAudiencePromotionService interface {
+	ListForAudience(context.Context, catalogaudience.Audience, AdminListInput) (AdminListResult, error)
+	CreateForAudience(context.Context, catalogaudience.Audience, AdminCreateInput) (AdminPromotion, error)
+	UpdateForAudience(context.Context, catalogaudience.Audience, int64, AdminUpdateInput) (AdminPromotion, error)
+	DisableForAudience(context.Context, catalogaudience.Audience, int64) error
 }
 
 func (h *Handler) WithAdminService(service AdminPromotionService) *Handler {
@@ -57,7 +67,18 @@ func (h *Handler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 		writeInvalidPromotionRequest(w)
 		return
 	}
-	result, err := h.admin.List(r.Context(), input)
+	audience, audienceOK := parseAdminPromotionAudience(r)
+	if !audienceOK {
+		writeInvalidPromotionRequest(w)
+		return
+	}
+	var result AdminListResult
+	var err error
+	if service, ok := h.admin.(adminAudiencePromotionService); ok {
+		result, err = service.ListForAudience(r.Context(), audience, input)
+	} else {
+		result, err = h.admin.List(r.Context(), input)
+	}
 	if err != nil {
 		writePromotionServiceError(w, err)
 		return
@@ -77,6 +98,11 @@ func (h *Handler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
+	audience, audienceOK := parseAdminPromotionAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidPromotionRequest(w)
+		return
+	}
 	var q adminPromotionWriteRequest
 	if !decodePromotionJSON(w, r, &q) {
 		return
@@ -87,7 +113,14 @@ func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeInvalidPromotionRequest(w)
 		return
 	}
-	item, err := h.admin.Create(r.Context(), AdminCreateInput{ProductID: id, PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends})
+	input := AdminCreateInput{ProductID: id, PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends}
+	var item AdminPromotion
+	var err error
+	if service, supported := h.admin.(adminAudiencePromotionService); supported {
+		item, err = service.CreateForAudience(r.Context(), audience, input)
+	} else {
+		item, err = h.admin.Create(r.Context(), input)
+	}
 	if err != nil {
 		writeAdminPromotionError(w, err)
 		return
@@ -95,6 +128,11 @@ func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 	writePromotionJSON(w, http.StatusCreated, toAdminPromotionDTO(item))
 }
 func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
+	audience, audienceOK := parseAdminPromotionAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidPromotionRequest(w)
+		return
+	}
 	id, ok := parsePromotionID(r.PathValue("id"))
 	var q adminPromotionWriteRequest
 	if !ok || !decodePromotionJSON(w, r, &q) {
@@ -112,7 +150,14 @@ func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeInvalidPromotionRequest(w)
 		return
 	}
-	item, err := h.admin.Update(r.Context(), id, AdminUpdateInput{PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends})
+	input := AdminUpdateInput{PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends}
+	var item AdminPromotion
+	var err error
+	if service, supported := h.admin.(adminAudiencePromotionService); supported {
+		item, err = service.UpdateForAudience(r.Context(), audience, id, input)
+	} else {
+		item, err = h.admin.Update(r.Context(), id, input)
+	}
 	if err != nil {
 		writeAdminPromotionError(w, err)
 		return
@@ -121,12 +166,23 @@ func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) DisableAdmin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	audience, audienceOK := parseAdminPromotionAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidPromotionRequest(w)
+		return
+	}
 	id, ok := parsePromotionID(r.PathValue("id"))
 	if !ok {
 		writeInvalidPromotionRequest(w)
 		return
 	}
-	if err := h.admin.Disable(r.Context(), id); err != nil {
+	var err error
+	if service, supported := h.admin.(adminAudiencePromotionService); supported {
+		err = service.DisableForAudience(r.Context(), audience, id)
+	} else {
+		err = h.admin.Disable(r.Context(), id)
+	}
+	if err != nil {
 		writeAdminPromotionError(w, err)
 		return
 	}
@@ -146,8 +202,12 @@ func parseAdminWrite(q adminPromotionWriteRequest) (*time.Time, *time.Time, bool
 }
 func parseAdminPromotionQuery(r *http.Request) (AdminListInput, bool) {
 	var x AdminListInput
-	allowed := map[string]bool{"page": true, "limit": true, "q": true, "status": true}
-	for k, v := range r.URL.Query() {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return x, false
+	}
+	allowed := map[string]bool{"page": true, "limit": true, "q": true, "status": true, "customer_type": true}
+	for k, v := range query {
 		if !allowed[k] || len(v) != 1 {
 			return x, false
 		}
@@ -168,6 +228,35 @@ func parseAdminPromotionQuery(r *http.Request) (AdminListInput, bool) {
 	x.Search = r.URL.Query().Get("q")
 	x.Status = strings.ToUpper(r.URL.Query().Get("status"))
 	return x, true
+}
+
+func parseAdminPromotionAudience(r *http.Request) (catalogaudience.Audience, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", false
+	}
+	values, present := query["customer_type"]
+	if !present {
+		return catalogaudience.Individual, true
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	audience := catalogaudience.Audience(values[0])
+	return audience, catalogaudience.Valid(audience)
+}
+
+func parseAdminPromotionAudienceOnly(r *http.Request) (catalogaudience.Audience, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", false
+	}
+	for key := range query {
+		if key != "customer_type" {
+			return "", false
+		}
+	}
+	return parseAdminPromotionAudience(r)
 }
 func parseSmallInt(v string, min, max int) (int, bool) {
 	if len(v) > 1 && v[0] == '0' {

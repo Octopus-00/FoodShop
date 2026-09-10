@@ -10,7 +10,10 @@ describe('AdminLayout', () => {
     auth = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']);
     await TestBed.configureTestingModule({
       imports: [AdminLayout],
-      providers: [provideRouter([]), { provide: AuthSessionCoordinator, useValue: auth }],
+      providers: [
+        provideRouter([{ path: 'admin/products', component: AdminLayout }]),
+        { provide: AuthSessionCoordinator, useValue: auth },
+      ],
     }).compileComponents();
   });
   it('shows only real navigation entries', () => {
@@ -29,9 +32,9 @@ describe('AdminLayout', () => {
     expect(fixture.nativeElement.textContent).toContain('Exceptions de livraison');
     expect(fixture.nativeElement.textContent).toContain("Exceptions d'ouverture");
     expect(fixture.nativeElement.querySelector('a[href="/admin/stock"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('a[href="/admin/products"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/products?customer_type=INDIVIDUAL"]')).not.toBeNull();
     expect(
-      fixture.nativeElement.querySelector('a[href="/admin/catalog/categories"]'),
+      fixture.nativeElement.querySelector('a[href="/admin/catalog/categories?customer_type=INDIVIDUAL"]'),
     ).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/users"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/companies"]')).not.toBeNull();
@@ -39,6 +42,17 @@ describe('AdminLayout', () => {
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-days"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-exceptions"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/company-shop-date-exceptions"]')).not.toBeNull();
+  });
+  it('preserves the Company audience across catalogue navigation links', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/admin/products?customer_type=COMPANY');
+    const fixture = TestBed.createComponent(AdminLayout);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/products?customer_type=COMPANY"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/catalog/categories?customer_type=COMPANY"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/promotions?customer_type=COMPANY"]')).not.toBeNull();
   });
   it('logs out once and navigates after success', async () => {
     auth.logout.and.returnValue(of(undefined));

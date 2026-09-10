@@ -6,11 +6,16 @@ import (
 	"strconv"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalogaudience"
 )
 
 type adminCreateService interface {
 	CreateAdminProduct(context.Context, CreateInput) (AdminProduct, error)
 	ListAdminTaxCategories(context.Context) ([]TaxCategory, error)
+}
+
+type adminAudienceCreateService interface {
+	CreateAdminProductForAudience(context.Context, catalogaudience.Audience, CreateInput) (AdminProduct, error)
 }
 
 type adminCreateProductRequest struct {
@@ -33,6 +38,11 @@ type adminCreateProductRequest struct {
 
 func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 	setProductJSONHeaders(w)
+	audience, audienceOK := parseAdminAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidProductRequest(w)
+		return
+	}
 	var request adminCreateProductRequest
 	if !decodeProductJSON(w, r, &request) {
 		return
@@ -59,14 +69,21 @@ func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	createdBy := identity.UserID
-	product, err := service.CreateAdminProduct(r.Context(), CreateInput{
+	input := CreateInput{
 		Reference: request.Reference, Name: request.Name, Detail: request.Detail,
 		CategoryID: categoryID, SubcategoryID: subcategoryID, PriceCents: request.PriceCents,
 		Unit: request.Unit, UnitQuantity: request.UnitQuantity, UnitContentValue: request.UnitContentValue,
 		UnitContentUnit: request.UnitContentUnit, WeightKg: request.WeightKg, Origin: request.Origin,
 		TaxCategoryID: taxCategoryID, MinimumStock: request.MinimumStock, Active: *request.Active,
 		CreatedBy: &createdBy,
-	})
+	}
+	var product AdminProduct
+	var err error
+	if audienceService, supported := h.service.(adminAudienceCreateService); supported {
+		product, err = audienceService.CreateAdminProductForAudience(r.Context(), audience, input)
+	} else {
+		product, err = service.CreateAdminProduct(r.Context(), input)
+	}
 	if err != nil {
 		writeProductServiceError(w, err)
 		return

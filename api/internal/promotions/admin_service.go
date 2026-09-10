@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type AdminRepository interface {
@@ -22,11 +24,36 @@ type AdminService struct {
 	now        func() time.Time
 }
 
+type audienceAdminRepository interface {
+	ListAdminForAudience(context.Context, AdminListInput) (AdminListResult, error)
+	CreateAdminForAudience(context.Context, AdminCreateInput) (AdminPromotion, error)
+	UpdateAdminForAudience(context.Context, catalogaudience.Audience, int64, AdminUpdateInput) (AdminPromotion, error)
+	DisableAdminForAudience(context.Context, catalogaudience.Audience, int64) error
+}
+
 func NewAdminService(repository AdminRepository, products ProductReader) *AdminService {
 	return &AdminService{repository: repository, products: products, now: time.Now}
 }
 
+func (s *AdminService) ListForAudience(ctx context.Context, audience catalogaudience.Audience, input AdminListInput) (AdminListResult, error) {
+	input.Audience = audience
+	return s.List(ctx, input)
+}
+
+func (s *AdminService) CreateForAudience(ctx context.Context, audience catalogaudience.Audience, input AdminCreateInput) (AdminPromotion, error) {
+	input.Audience = audience
+	return s.Create(ctx, input)
+}
+
+func (s *AdminService) UpdateForAudience(ctx context.Context, audience catalogaudience.Audience, id int64, input AdminUpdateInput) (AdminPromotion, error) {
+	input.Audience = audience
+	return s.Update(ctx, id, input)
+}
+
 func (s *AdminService) List(ctx context.Context, input AdminListInput) (AdminListResult, error) {
+	if input.Audience != "" && !catalogaudience.Valid(input.Audience) {
+		return AdminListResult{}, ErrInvalidPromotion
+	}
 	if input.Page == 0 {
 		input.Page = 1
 	}
@@ -37,6 +64,11 @@ func (s *AdminService) List(ctx context.Context, input AdminListInput) (AdminLis
 		return AdminListResult{}, ErrInvalidPromotion
 	}
 	input.Now = s.now()
+	if input.Audience != "" {
+		if repository, ok := s.repository.(audienceAdminRepository); ok {
+			return repository.ListAdminForAudience(ctx, input)
+		}
+	}
 	return s.repository.ListAdmin(ctx, input)
 }
 
@@ -45,6 +77,20 @@ func (s *AdminService) Create(ctx context.Context, input AdminCreateInput) (Admi
 		PromotionalPriceCents: input.PromotionalPriceCents, StartsAt: input.StartsAt,
 		EndsAt: input.EndsAt, Active: input.Active}); err != nil {
 		return AdminPromotion{}, err
+	}
+	if input.Audience != "" {
+		if !catalogaudience.Valid(input.Audience) {
+			return AdminPromotion{}, ErrInvalidPromotion
+		}
+		repository, ok := s.repository.(audienceAdminRepository)
+		if !ok {
+			return AdminPromotion{}, serviceError("admin audience", errors.New("audience repository unavailable"))
+		}
+		item, err := repository.CreateAdminForAudience(ctx, input)
+		if err != nil {
+			return AdminPromotion{}, mapAdminError(err)
+		}
+		return projectAdminPromotion(item.Promotion, item.ProductReference, item.ProductName, item.NormalPriceCents, s.now()), nil
 	}
 	product, err := s.products.GetByID(ctx, input.ProductID)
 	if err != nil {
@@ -70,6 +116,20 @@ func (s *AdminService) Update(ctx context.Context, id int64, input AdminUpdateIn
 	if input.PromotionalPriceCents <= 0 || input.StartsAt != nil && input.EndsAt != nil && !input.EndsAt.After(*input.StartsAt) {
 		return AdminPromotion{}, ErrInvalidPromotion
 	}
+	if input.Audience != "" {
+		if !catalogaudience.Valid(input.Audience) {
+			return AdminPromotion{}, ErrInvalidPromotion
+		}
+		repository, ok := s.repository.(audienceAdminRepository)
+		if !ok {
+			return AdminPromotion{}, serviceError("admin audience", errors.New("audience repository unavailable"))
+		}
+		item, err := repository.UpdateAdminForAudience(ctx, input.Audience, id, input)
+		if err != nil {
+			return AdminPromotion{}, mapAdminError(err)
+		}
+		return projectAdminPromotion(item.Promotion, item.ProductReference, item.ProductName, item.NormalPriceCents, s.now()), nil
+	}
 	// La promotion existante détermine le produit : product_id reste immuable.
 	current, err := s.repository.GetAdmin(ctx, id)
 	if err != nil {
@@ -83,6 +143,17 @@ func (s *AdminService) Update(ctx context.Context, id int64, input AdminUpdateIn
 		return AdminPromotion{}, mapAdminError(err)
 	}
 	return projectAdminPromotion(p, current.ProductReference, current.ProductName, current.NormalPriceCents, s.now()), nil
+}
+
+func (s *AdminService) DisableForAudience(ctx context.Context, audience catalogaudience.Audience, id int64) error {
+	if !catalogaudience.Valid(audience) || id <= 0 {
+		return ErrInvalidPromotion
+	}
+	repository, ok := s.repository.(audienceAdminRepository)
+	if !ok {
+		return serviceError("admin audience", errors.New("audience repository unavailable"))
+	}
+	return mapAdminError(repository.DisableAdminForAudience(ctx, audience, id))
 }
 
 func (s *AdminService) Disable(ctx context.Context, id int64) error {

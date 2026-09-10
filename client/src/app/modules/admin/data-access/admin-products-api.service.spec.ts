@@ -41,7 +41,7 @@ describe('AdminProductsApiService', () => {
       expect(result.categories[0].active).toBeFalse();
       expect(result.subcategories[0].categoryId).toBe('1');
     });
-    http.expectOne('/admin/product-taxonomy').flush({
+    http.expectOne('/admin/product-taxonomy?customer_type=INDIVIDUAL').flush({
       categories: [{ id: '1', name: 'Inactive', active: false }],
       subcategories: [{ id: '2', category_id: '1', name: 'Sub', active: true }],
     });
@@ -50,7 +50,7 @@ describe('AdminProductsApiService', () => {
   it('posts the exact create body and preserves bigint ids', () => {
     const body = { reference: 'REF', name: 'Nom', detail: null, category_id: '9007199254740993', subcategory_id: '2', price_cents: 450, unit: 'PIECE', unit_quantity: null, unit_content_value: null, unit_content_unit: null, weight_kg: null, origin: null, tax_category_id: '3', minimum_stock: '0.000', active: true };
     api.createProduct(body).subscribe((product) => expect(product.id).toBe('9223372036854775807'));
-    const request = http.expectOne('/admin/products');
+    const request = http.expectOne('/admin/products?customer_type=INDIVIDUAL');
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual(body);
     request.flush({ product: { id: '9223372036854775807', reference: 'REF', name: 'Nom' } });
@@ -67,7 +67,7 @@ describe('AdminProductsApiService', () => {
       expect(product.categoryId).toBe('9007199254740993');
       expect(product.updatedAt).toBe('2026-01-02T00:00:00Z');
     });
-    const request = http.expectOne('/admin/products/9223372036854775807');
+    const request = http.expectOne('/admin/products/9223372036854775807?customer_type=INDIVIDUAL');
     expect(request.request.method).toBe('PATCH');
     expect(request.request.body).toEqual(body);
     request.flush({product:detailDto('2026-01-02T00:00:00Z')});
@@ -75,11 +75,32 @@ describe('AdminProductsApiService', () => {
 
   it('posts explicit activate and deactivate actions with the version only', () => {
     api.deactivateProduct('7','2026-01-01T00:00:00Z').subscribe();
-    let request=http.expectOne('/admin/products/7/deactivate');
+    let request=http.expectOne('/admin/products/7/deactivate?customer_type=INDIVIDUAL');
     expect(request.request.method).toBe('POST'); expect(request.request.body).toEqual({expected_updated_at:'2026-01-01T00:00:00Z'}); request.flush({id:'7',active:false,updated_at:'2026-01-02T00:00:00Z'});
     api.activateProduct('7','2026-01-02T00:00:00Z').subscribe();
-    request=http.expectOne('/admin/products/7/activate');
+    request=http.expectOne('/admin/products/7/activate?customer_type=INDIVIDUAL');
     expect(request.request.method).toBe('POST'); expect(request.request.body).toEqual({expected_updated_at:'2026-01-02T00:00:00Z'}); request.flush({id:'7',active:true,updated_at:'2026-01-03T00:00:00Z'});
+  });
+
+  it('searches and publishes an existing physical product in the selected audience', () => {
+    api.unpublished('lait', 'COMPANY').subscribe((items) => {
+      expect(items[0].id).toBe('9007199254740993');
+      expect(items[0].stockQuantity).toBe('12.000');
+    });
+    let request = http.expectOne((candidate) => candidate.url === '/admin/products/unpublished');
+    expect(request.request.params.get('q')).toBe('lait');
+    expect(request.request.params.get('customer_type')).toBe('COMPANY');
+    request.flush({ items: [{ id: '9007199254740993', tax_category_id: '3', reference: 'LAIT', name: 'Lait', minimum_stock: '2.000', image_available: true, stock_quantity: '12.000' }] });
+
+    const body = { category_id: '10', subcategory_id: '11', price_cents: 6551, active: true };
+    api.publishExisting('9007199254740993', body, 'COMPANY').subscribe((product) => {
+      expect(product.id).toBe('9223372036854775807');
+      expect(product.priceCents).toBe(450);
+    });
+    request = http.expectOne('/admin/products/9007199254740993/publications?customer_type=COMPANY');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    request.flush({ product: detailDto('2026-01-02T00:00:00Z') });
   });
 
   it('uploads multipart, deletes separately and creates a deterministic image URL', () => {

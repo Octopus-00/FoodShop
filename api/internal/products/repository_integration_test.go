@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/products"
@@ -102,6 +103,69 @@ func TestRepositoryIntegration(t *testing.T) {
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 0)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_id=$1", created.ID, 0)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM product_promotions WHERE product_id=$1", created.ID, 0)
+	})
+
+	t.Run("audience create and publish preserve one physical product and stock", func(t *testing.T) {
+		params := fixture.params("E2E45I-AUDIENCE", "Audience Product", "", true)
+		params.InitialStock = "0"
+		params.CategoryID, params.SubcategoryID = fixture.companyCategoryID, fixture.companySubcategoryID
+		created, err := repository.CreateAdminForAudience(ctx, catalogaudience.Company, params)
+		if err != nil {
+			t.Fatalf("CreateAdminForAudience Company: %v", err)
+		}
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE id=$1", created.ID, 1)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1 AND customer_type='COMPANY'", created.ID, 1)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1 AND customer_type='INDIVIDUAL'", created.ID, 0)
+
+		published, err := repository.PublishExisting(ctx, catalogaudience.Individual, created.ID, products.PublishExistingInput{
+			CategoryID: fixture.categoryID, SubcategoryID: fixture.subcategoryID, PriceCents: 799, Active: false,
+		})
+		if err != nil || published.ID != created.ID || published.PriceCents != 799 || published.Active {
+			t.Fatalf("PublishExisting Individual: product=%+v err=%v", published, err)
+		}
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE id=$1", created.ID, 1)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1", created.ID, 2)
+		if _, err := repository.PublishExisting(ctx, catalogaudience.Individual, created.ID, products.PublishExistingInput{
+			CategoryID: fixture.categoryID, SubcategoryID: fixture.subcategoryID, PriceCents: 799, Active: true,
+		}); !errors.Is(err, products.ErrPublicationExists) {
+			t.Fatalf("publication dupliquée non refusée: %v", err)
+		}
+	})
+
+	t.Run("concurrent publication creates exactly one audience row", func(t *testing.T) {
+		product := createProduct(t, ctx, repository, fixture.params("E2E45I-PUBLISH-RACE", "Publish Race", "0", true))
+		input := products.PublishExistingInput{CategoryID: fixture.companyCategoryID, SubcategoryID: fixture.companySubcategoryID, PriceCents: 500, Active: true}
+		outcomes := make(chan error, 2)
+		var ready sync.WaitGroup
+		ready.Add(2)
+		start := make(chan struct{})
+		for range 2 {
+			go func() {
+				ready.Done()
+				<-start
+				_, publishErr := repository.PublishExisting(ctx, catalogaudience.Company, product.ID, input)
+				outcomes <- publishErr
+			}()
+		}
+		ready.Wait()
+		close(start)
+		successes, conflicts := 0, 0
+		for range 2 {
+			switch err := <-outcomes; {
+			case err == nil:
+				successes++
+			case errors.Is(err, products.ErrPublicationExists):
+				conflicts++
+			default:
+				t.Fatalf("résultat concurrent inattendu: %v", err)
+			}
+		}
+		if successes != 1 || conflicts != 1 {
+			t.Fatalf("publication concurrente: succès=%d conflits=%d", successes, conflicts)
+		}
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1 AND customer_type='COMPANY'", product.ID, 1)
 	})
 
 	t.Run("create initial stock zero", func(t *testing.T) {
@@ -422,6 +486,7 @@ func TestRepositoryIntegration(t *testing.T) {
 
 type fixtureParents struct {
 	categoryID, subcategoryID, otherSubcategoryID int64
+	companyCategoryID, companySubcategoryID       int64
 	taxCategoryID, inactiveTaxID, userID          int64
 }
 
@@ -443,6 +508,8 @@ func createFixtureParents(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 	mustScan(t, pool.QueryRow(ctx, "INSERT INTO categories(name) VALUES ($1) RETURNING id", fixturePrefix+" Other Category"), &otherCategoryID)
 	mustScan(t, pool.QueryRow(ctx, "INSERT INTO subcategories(category_id,name) VALUES ($1,$2) RETURNING id", f.categoryID, fixturePrefix+" Subcategory"), &f.subcategoryID)
 	mustScan(t, pool.QueryRow(ctx, "INSERT INTO subcategories(category_id,name) VALUES ($1,$2) RETURNING id", otherCategoryID, fixturePrefix+" Other Subcategory"), &f.otherSubcategoryID)
+	mustScan(t, pool.QueryRow(ctx, "INSERT INTO categories(name,customer_type) VALUES ($1,'COMPANY') RETURNING id", fixturePrefix+" Company Category"), &f.companyCategoryID)
+	mustScan(t, pool.QueryRow(ctx, "INSERT INTO subcategories(category_id,name,customer_type) VALUES ($1,$2,'COMPANY') RETURNING id", f.companyCategoryID, fixturePrefix+" Company Subcategory"), &f.companySubcategoryID)
 	mustScan(t, pool.QueryRow(ctx, "INSERT INTO tax_categories(name,rate,active) VALUES ($1,95.11,TRUE) RETURNING id", fixturePrefix+" Tax"), &f.taxCategoryID)
 	mustScan(t, pool.QueryRow(ctx, "INSERT INTO tax_categories(name,rate,active) VALUES ($1,95.12,FALSE) RETURNING id", fixturePrefix+" Inactive Tax"), &f.inactiveTaxID)
 	return f

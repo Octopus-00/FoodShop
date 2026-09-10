@@ -2,6 +2,8 @@ package promotions
 
 import "time"
 
+import "foodshop/api/internal/catalogaudience"
+
 const (
 	PromotionStatusEffective = "EFFECTIVE"
 	PromotionStatusScheduled = "SCHEDULED"
@@ -18,6 +20,7 @@ type AdminPromotion struct {
 }
 
 type AdminListInput struct {
+	Audience    catalogaudience.Audience
 	Page, Limit int
 	Search      string
 	Status      string
@@ -30,6 +33,7 @@ type AdminListResult struct {
 }
 
 type AdminCreateInput struct {
+	Audience              catalogaudience.Audience
 	ProductID             int64
 	PromotionalPriceCents int32
 	Active                bool
@@ -37,6 +41,7 @@ type AdminCreateInput struct {
 }
 
 type AdminUpdateInput struct {
+	Audience              catalogaudience.Audience
 	PromotionalPriceCents int32
 	Active                bool
 	StartsAt, EndsAt      *time.Time

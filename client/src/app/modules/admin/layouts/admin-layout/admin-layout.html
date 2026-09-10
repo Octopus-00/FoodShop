@@ -6,10 +6,10 @@
         >Tableau de bord</a
       >
       <a routerLink="/admin/orders" routerLinkActive="active">Commandes</a>
-      <a routerLink="/admin/products" routerLinkActive="active">Produits</a>
-      <a routerLink="/admin/catalog/categories" routerLinkActive="active">Catégories</a>
+      <a routerLink="/admin/products" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Produits</a>
+      <a routerLink="/admin/catalog/categories" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Catégories</a>
       <a routerLink="/admin/stock" routerLinkActive="active">Stock</a>
-      <a routerLink="/admin/promotions" routerLinkActive="active">Promotions</a>
+      <a routerLink="/admin/promotions" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Promotions</a>
       <a routerLink="/admin/users" routerLinkActive="active">Utilisateurs</a>
       <a routerLink="/admin/companies" routerLinkActive="active">Sociétés</a>
       <a routerLink="/admin/settings/seller" routerLinkActive="active">Paramètres entreprise</a>

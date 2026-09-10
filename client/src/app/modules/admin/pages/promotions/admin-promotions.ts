@@ -17,6 +17,7 @@ import {
   AdminPromotionStatus,
   AdminPromotionWrite,
 } from '../../data-access/admin-promotions-api.models';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
 @Component({
   selector: 'app-admin-promotions',
   imports: [
@@ -47,6 +48,9 @@ export class AdminPromotionsPage implements OnInit {
   readonly saving = signal(false);
   readonly message = signal('');
   readonly products = signal<AdminProductOption[]>([]);
+  readonly audience = signal<CatalogAudience>('INDIVIDUAL');
+  readonly audienceLabel = () => catalogAudienceLabel(this.audience());
+  private loadGeneration = 0;
   readonly productSearch = new FormControl('', { nonNullable: true });
   readonly search = new FormControl('', { nonNullable: true });
   readonly status = new FormControl<'' | AdminPromotionStatus>('', { nonNullable: true });
@@ -62,6 +66,8 @@ export class AdminPromotionsPage implements OnInit {
   });
   ngOnInit() {
     const q = this.route.snapshot.queryParamMap;
+    const rawAudience = q.get('customer_type');
+    this.audience.set(catalogAudience(rawAudience));
     this.page.set(Number(q.get('page') ?? 1));
     this.search.setValue(q.get('q') ?? '');
     this.status.setValue((q.get('status') ?? '') as '' | AdminPromotionStatus);
@@ -72,20 +78,40 @@ export class AdminPromotionsPage implements OnInit {
     this.productSearch.valueChanges
       .pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroy))
       .subscribe((v) => this.lookup(v));
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
+      const raw = params.get('customer_type');
+      const next = catalogAudience(raw);
+      if (raw !== null && raw !== next) {
+        void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: next }, queryParamsHandling: 'merge', replaceUrl: true });
+        return;
+      }
+      if (next !== this.audience()) {
+        this.audience.set(next);
+        this.closeAndRestoreFocus();
+        this.page.set(1);
+        this.load();
+      }
+    });
     this.load();
   }
+  selectAudience(audience: CatalogAudience) {
+    if (audience !== this.audience()) void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: audience, page: null }, queryParamsHandling: 'merge' });
+  }
   load() {
+    const generation = ++this.loadGeneration;
     this.loading.set(true);
     this.error.set(false);
     this.api
-      .list({ page: this.page(), limit: 40, search: this.search.value, status: this.status.value })
+      .list({ page: this.page(), limit: 40, search: this.search.value, status: this.status.value, customerType: this.audience() })
       .subscribe({
         next: (r) => {
+          if (generation !== this.loadGeneration) return;
           this.items.set(r.items);
           this.total.set(r.total);
           this.loading.set(false);
         },
         error: () => {
+          if (generation !== this.loadGeneration) return;
           this.error.set(true);
           this.loading.set(false);
         },
@@ -95,7 +121,7 @@ export class AdminPromotionsPage implements OnInit {
     this.page.set(1);
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { q: this.search.value || null, status: this.status.value || null, page: null },
+      queryParams: { customer_type: this.audience(), q: this.search.value || null, status: this.status.value || null, page: null },
       queryParamsHandling: 'merge',
     });
     this.load();
@@ -148,9 +174,10 @@ export class AdminPromotionsPage implements OnInit {
       this.products.set([]);
       return;
     }
+    const audience = this.audience();
     this.productsApi
-      .search(q)
-      .subscribe({ next: (x) => this.products.set(x), error: () => this.products.set([]) });
+      .search(q, audience)
+      .subscribe({ next: (x) => { if (audience === this.audience()) this.products.set(x); }, error: () => { if (audience === this.audience()) this.products.set([]); } });
   }
   save() {
     if (this.saving() || this.form.invalid) return;
@@ -166,7 +193,7 @@ export class AdminPromotionsPage implements OnInit {
     };
     this.saving.set(true);
     const current = this.editing();
-    (current ? this.api.update(current.id, payload) : this.api.create(payload)).subscribe({
+    (current ? this.api.update(current.id, payload, this.audience()) : this.api.create(payload, this.audience())).subscribe({
       next: () => {
         this.saving.set(false);
         this.closeAndRestoreFocus();
@@ -188,7 +215,7 @@ export class AdminPromotionsPage implements OnInit {
   disable(x: AdminPromotion) {
     if (this.saving() || !confirm('Désactiver cette promotion ?')) return;
     this.saving.set(true);
-    this.api.disable(x.id).subscribe({
+    this.api.disable(x.id, this.audience()).subscribe({
       next: () => {
         this.saving.set(false);
         this.message.set('Promotion désactivée.');

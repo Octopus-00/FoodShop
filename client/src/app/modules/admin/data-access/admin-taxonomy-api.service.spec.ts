@@ -30,7 +30,7 @@ describe('AdminTaxonomyApiService', () => {
         },
       ]);
     });
-    http.expectOne('/admin/categories').flush({
+    http.expectOne('/admin/categories?customer_type=INDIVIDUAL').flush({
       categories: [categoryDto('9007199254740993')],
     });
   });
@@ -41,14 +41,14 @@ describe('AdminTaxonomyApiService', () => {
       expect(items[0].categoryId).toBe('9007199254740993');
       expect(items[0].updatedAt).toBe('opaque-updated');
     });
-    http.expectOne('/admin/subcategories').flush({
+    http.expectOne('/admin/subcategories?customer_type=INDIVIDUAL').flush({
       subcategories: [subcategoryDto('9223372036854775807', '9007199254740993')],
     });
   });
 
   it('uses the Category create, update and delete contracts exactly', () => {
     api.createCategory({ name: 'Fruits', active: true }).subscribe();
-    const create = http.expectOne('/admin/categories');
+    const create = http.expectOne('/admin/categories?customer_type=INDIVIDUAL');
     expect(create.request.method).toBe('POST');
     expect(create.request.body).toEqual({ name: 'Fruits', active: true });
     create.flush({ category: categoryDto('9007199254740993') });
@@ -58,13 +58,13 @@ describe('AdminTaxonomyApiService', () => {
       active: false,
       expected_updated_at: 'opaque-updated',
     }).subscribe();
-    const update = http.expectOne('/admin/categories/9007199254740993');
+    const update = http.expectOne('/admin/categories/9007199254740993?customer_type=INDIVIDUAL');
     expect(update.request.method).toBe('PUT');
     expect(update.request.body.expected_updated_at).toBe('opaque-updated');
     update.flush({ category: categoryDto('9007199254740993') });
 
     api.deleteCategory('9007199254740993', 'opaque-updated').subscribe();
-    const remove = http.expectOne('/admin/categories/9007199254740993');
+    const remove = http.expectOne('/admin/categories/9007199254740993?customer_type=INDIVIDUAL');
     expect(remove.request.method).toBe('DELETE');
     expect(remove.request.body).toEqual({ expected_updated_at: 'opaque-updated' });
     remove.flush(null);
@@ -74,7 +74,7 @@ describe('AdminTaxonomyApiService', () => {
     const id = '9223372036854775807';
     const categoryID = '9007199254740993';
     api.createSubcategory({ category_id: categoryID, name: 'Agrumes', active: true }).subscribe();
-    const create = http.expectOne('/admin/subcategories');
+    const create = http.expectOne('/admin/subcategories?customer_type=INDIVIDUAL');
     expect(create.request.method).toBe('POST');
     expect(create.request.body.category_id).toBe(categoryID);
     create.flush({ subcategory: subcategoryDto(id, categoryID) });
@@ -85,13 +85,13 @@ describe('AdminTaxonomyApiService', () => {
       active: false,
       expected_updated_at: 'opaque-updated',
     }).subscribe();
-    const update = http.expectOne(`/admin/subcategories/${id}`);
+    const update = http.expectOne(`/admin/subcategories/${id}?customer_type=INDIVIDUAL`);
     expect(update.request.method).toBe('PUT');
     expect(update.request.body.expected_updated_at).toBe('opaque-updated');
     update.flush({ subcategory: subcategoryDto(id, categoryID) });
 
     api.deleteSubcategory(id, 'opaque-updated').subscribe();
-    const remove = http.expectOne(`/admin/subcategories/${id}`);
+    const remove = http.expectOne(`/admin/subcategories/${id}?customer_type=INDIVIDUAL`);
     expect(remove.request.method).toBe('DELETE');
     expect(remove.request.body).toEqual({ expected_updated_at: 'opaque-updated' });
     remove.flush(null);
@@ -100,11 +100,11 @@ describe('AdminTaxonomyApiService', () => {
   it('rejects unexpected keys, invalid types and noncanonical IDs', () => {
     const errors: unknown[] = [];
     api.listCategories().subscribe({ error: (failure) => errors.push(failure) });
-    http.expectOne('/admin/categories').flush({
+    http.expectOne('/admin/categories?customer_type=INDIVIDUAL').flush({
       categories: [{ ...categoryDto('01'), extra: true }],
     });
     api.listSubcategories().subscribe({ error: (failure) => errors.push(failure) });
-    http.expectOne('/admin/subcategories').flush({
+    http.expectOne('/admin/subcategories?customer_type=INDIVIDUAL').flush({
       subcategories: [{ ...subcategoryDto('2', '1'), active: 'true' }],
     });
     expect(errors.length).toBe(2);
@@ -115,7 +115,7 @@ describe('AdminTaxonomyApiService', () => {
     api.createCategory({ name: 'Fruits', active: true }).subscribe({
       error: (failure: HttpErrorResponse) => (status = failure.status),
     });
-    http.expectOne('/admin/categories').flush(
+    http.expectOne('/admin/categories?customer_type=INDIVIDUAL').flush(
       { error: { code: 'category_name_exists', message: 'Conflit.' } },
       { status: 409, statusText: 'Conflict' },
     );

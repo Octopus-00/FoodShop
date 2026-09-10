@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
+import { provideRouter } from '@angular/router';
 
 import { AdminTaxonomyApiService } from '../../data-access/admin-taxonomy-api.service';
 import {
@@ -26,7 +27,7 @@ describe('AdminTaxonomyPage', () => {
     api.listSubcategories.and.returnValue(of([]));
     TestBed.configureTestingModule({
       imports: [AdminTaxonomyPage],
-      providers: [{ provide: AdminTaxonomyApiService, useValue: api }],
+      providers: [provideRouter([]), { provide: AdminTaxonomyApiService, useValue: api }],
     });
   });
 
@@ -74,7 +75,7 @@ describe('AdminTaxonomyPage', () => {
     fixture.componentInstance.name.set('  Fruits  ');
     fixture.componentInstance.saveCategory();
     fixture.componentInstance.saveCategory();
-    expect(api.createCategory).toHaveBeenCalledOnceWith({ name: 'Fruits', active: true });
+    expect(api.createCategory).toHaveBeenCalledOnceWith({ name: 'Fruits', active: true }, 'INDIVIDUAL');
     pending.next(category('9007199254740993', 'Fruits', true));
     pending.complete();
     fixture.detectChanges();
@@ -128,13 +129,13 @@ describe('AdminTaxonomyPage', () => {
       name: 'Fruits frais',
       active: true,
       expected_updated_at: 'opaque-version',
-    });
+    }, 'INDIVIDUAL');
     fixture.componentInstance.toggleCategory(item);
     expect(api.updateCategory).toHaveBeenCalledWith(item.id, {
       name: 'Fruits',
       active: false,
       expected_updated_at: 'opaque-version',
-    });
+    }, 'INDIVIDUAL');
   });
 
   it('deletes a Category once and explains an in-use conflict', () => {
@@ -145,7 +146,7 @@ describe('AdminTaxonomyPage', () => {
     fixture.componentInstance.openDeleteCategory(category('1', 'Fruits', true));
     fixture.componentInstance.deleteCategory();
     fixture.componentInstance.deleteCategory();
-    expect(api.deleteCategory).toHaveBeenCalledOnceWith('1', 'opaque-version');
+    expect(api.deleteCategory).toHaveBeenCalledOnceWith('1', 'opaque-version', 'INDIVIDUAL');
     pending.error({ error: { error: { code: 'category_in_use' } } });
     expect(fixture.componentInstance.error()).toContain('contient encore des sous-catégories');
   });
@@ -176,7 +177,7 @@ describe('AdminTaxonomyPage', () => {
       category_id: parent.id,
       name: 'Agrumes',
       active: true,
-    });
+    }, 'INDIVIDUAL');
     pending.next(subcategory('9223372036854775807', parent.id, 'Agrumes', true));
     pending.complete();
   });
@@ -197,14 +198,14 @@ describe('AdminTaxonomyPage', () => {
       name: 'Agrumes',
       active: true,
       expected_updated_at: 'opaque-version',
-    });
+    }, 'INDIVIDUAL');
     fixture.componentInstance.toggleSubcategory(item);
     expect(api.updateSubcategory).toHaveBeenCalledWith(item.id, {
       category_id: source.id,
       name: 'Agrumes',
       active: false,
       expected_updated_at: 'opaque-version',
-    });
+    }, 'INDIVIDUAL');
   });
 
   it('keeps an inactive historical parent available while editing', () => {
@@ -248,7 +249,7 @@ describe('AdminTaxonomyPage', () => {
     fixture.componentInstance.openDeleteSubcategory(item);
     fixture.componentInstance.deleteSubcategory();
     fixture.componentInstance.deleteSubcategory();
-    expect(api.deleteSubcategory).toHaveBeenCalledOnceWith('2', 'opaque-version');
+    expect(api.deleteSubcategory).toHaveBeenCalledOnceWith('2', 'opaque-version', 'INDIVIDUAL');
     pending.error({ error: { error: { code: 'subcategory_in_use' } } });
     expect(fixture.componentInstance.error()).toContain('un ou plusieurs produits');
   });

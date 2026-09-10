@@ -1,14 +1,16 @@
 import { Component, ElementRef, inject, OnInit, signal, ViewChildren } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminCreateProductRequest, AdminTaxonomy, AdminTaxCategory } from '../../data-access/admin-products-api.models';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
 
 @Component({ selector: 'app-admin-product-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-product-create.html', styleUrl: './admin-product-create.scss' })
 export class AdminProductCreatePage implements OnInit {
   private readonly api = inject(AdminProductsApiService);
+  private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
   readonly loading = signal(true);
@@ -17,6 +19,8 @@ export class AdminProductCreatePage implements OnInit {
   readonly taxonomy = signal<AdminTaxonomy>({ categories: [], subcategories: [] });
   readonly taxes = signal<AdminTaxCategory[]>([]);
   readonly units = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'];
+  readonly audience = signal<CatalogAudience>('INDIVIDUAL');
+  readonly audienceLabel = () => catalogAudienceLabel(this.audience());
   readonly form = new FormGroup({
     reference: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(50)] }),
     name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(255)] }),
@@ -36,7 +40,12 @@ export class AdminProductCreatePage implements OnInit {
   });
 
   ngOnInit(): void {
-    forkJoin({ taxonomy: this.api.taxonomy(), taxes: this.api.taxCategories() }).subscribe({
+    const rawAudience = this.route.snapshot.queryParamMap.get('customer_type');
+    this.audience.set(catalogAudience(rawAudience));
+    if (rawAudience !== null && rawAudience !== this.audience()) {
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: this.audience() }, queryParamsHandling: 'merge', replaceUrl: true });
+    }
+    forkJoin({ taxonomy: this.api.taxonomy(this.audience()), taxes: this.api.taxCategories() }).subscribe({
       next: ({ taxonomy, taxes }) => { this.taxonomy.set(taxonomy); this.taxes.set(taxes); this.loading.set(false); },
       error: () => { this.loading.set(false); this.error.set('Impossible de charger les données du formulaire.'); },
     });
@@ -60,8 +69,8 @@ export class AdminProductCreatePage implements OnInit {
       weight_kg: nullable(value.weightKg), minimum_stock: value.minimumStock, active: value.active,
     };
     this.saving.set(true);
-    this.api.createProduct(body).subscribe({
-      next: () => void this.router.navigateByUrl('/admin/products', { state: { productCreated: true } }),
+    this.api.createProduct(body, this.audience()).subscribe({
+      next: () => void this.router.navigate(['/admin/products'], { queryParams: { customer_type: this.audience() }, state: { productCreated: true } }),
       error: (failure: { status?: number }) => { this.saving.set(false); this.error.set(failure.status === 409 ? 'Cette référence produit existe déjà.' : 'Impossible de créer le produit. Réessayez.'); },
     });
   }

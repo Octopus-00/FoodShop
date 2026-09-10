@@ -10,6 +10,13 @@
     </button>
   </header>
 
+  <nav class="audience-switcher" aria-label="Catalogue administré">
+    <span>Catalogue :</span>
+    <button type="button" [attr.aria-current]="audience() === 'INDIVIDUAL' ? 'page' : null" (click)="selectAudience('INDIVIDUAL')">Particuliers</button>
+    <button type="button" [attr.aria-current]="audience() === 'COMPANY' ? 'page' : null" (click)="selectAudience('COMPANY')">Entreprises</button>
+  </nav>
+  <p class="audience-context" role="status">Catalogue : {{ audienceLabel() }}</p>
+
   @if (loading()) {
     <p class="state" role="status">Chargement des catégories et sous-catégories…</p>
   } @else if (hierarchy().length === 0) {

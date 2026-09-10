@@ -5,10 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type adminUpdateService interface {
 	UpdateAdminProduct(context.Context, int64, AdminUpdateInput) (AdminProduct, error)
+}
+type adminAudienceUpdateService interface {
+	UpdateAdminProductForAudience(context.Context, catalogaudience.Audience, int64, AdminUpdateInput) (AdminProduct, error)
 }
 
 type adminUpdateProductRequest struct {
@@ -30,6 +35,11 @@ type adminUpdateProductRequest struct {
 
 func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
 	setProductJSONHeaders(w)
+	audience, audienceOK := parseAdminAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidProductRequest(w)
+		return
+	}
 	id, ok := parseProductID(r.PathValue("id"))
 	if !ok {
 		writeInvalidProductRequest(w)
@@ -52,7 +62,14 @@ func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 500, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	product, err := service.UpdateAdminProduct(r.Context(), id, AdminUpdateInput{Name: request.Name, Detail: request.Detail, CategoryID: categoryID, SubcategoryID: subcategoryID, PriceCents: request.PriceCents, Unit: request.Unit, UnitQuantity: request.UnitQuantity, UnitContentValue: request.UnitContentValue, UnitContentUnit: request.UnitContentUnit, WeightKg: request.WeightKg, Origin: request.Origin, TaxCategoryID: taxID, MinimumStock: request.MinimumStock, ExpectedUpdatedAt: expected})
+	input := AdminUpdateInput{Name: request.Name, Detail: request.Detail, CategoryID: categoryID, SubcategoryID: subcategoryID, PriceCents: request.PriceCents, Unit: request.Unit, UnitQuantity: request.UnitQuantity, UnitContentValue: request.UnitContentValue, UnitContentUnit: request.UnitContentUnit, WeightKg: request.WeightKg, Origin: request.Origin, TaxCategoryID: taxID, MinimumStock: request.MinimumStock, ExpectedUpdatedAt: expected}
+	var product AdminProduct
+	var err error
+	if audienceService, supported := h.service.(adminAudienceUpdateService); supported {
+		product, err = audienceService.UpdateAdminProductForAudience(r.Context(), audience, id, input)
+	} else {
+		product, err = service.UpdateAdminProduct(r.Context(), id, input)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrProductVersionConflict):

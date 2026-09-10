@@ -1,8 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { CatalogAudience, catalogAudience as parseCatalogAudience } from '../../catalog-audience';
 
 @Component({
   selector: 'app-admin-layout',
@@ -13,8 +15,16 @@ import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coord
 export class AdminLayout {
   private readonly authSession = inject(AuthSessionCoordinator);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   readonly logoutPending = signal(false);
   readonly logoutError = signal<string | null>(null);
+  readonly catalogAudience = signal<CatalogAudience>('INDIVIDUAL');
+
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.catalogAudience.set(parseCatalogAudience(params.get('customer_type')));
+    });
+  }
 
   logout(): void {
     if (this.logoutPending()) return;

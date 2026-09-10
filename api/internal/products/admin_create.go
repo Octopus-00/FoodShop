@@ -57,10 +57,14 @@ func validateCreateProductOnly(input CreateInput) (CreateParams, error) {
 }
 
 func (s *Service) validateActiveCategoryPair(ctx context.Context, categoryID, subcategoryID int64) error {
+	return s.validateActiveCategoryPairForAudience(ctx, catalogaudience.Individual, categoryID, subcategoryID)
+}
+
+func (s *Service) validateActiveCategoryPairForAudience(ctx context.Context, audience catalogaudience.Audience, categoryID, subcategoryID int64) error {
 	if categoryID <= 0 || subcategoryID <= 0 {
 		return s.validateCategoryPair(ctx, categoryID, subcategoryID)
 	}
-	categoriesList, err := s.categories.List(ctx, catalogaudience.Individual)
+	categoriesList, err := s.categories.List(ctx, audience)
 	if err != nil {
 		return serviceError("list categories", err)
 	}
@@ -77,7 +81,7 @@ func (s *Service) validateActiveCategoryPair(ctx context.Context, categoryID, su
 	if !foundCategory {
 		return ErrCategoryNotFound
 	}
-	subcategoriesList, err := s.subcategories.List(ctx, catalogaudience.Individual)
+	subcategoriesList, err := s.subcategories.List(ctx, audience)
 	if err != nil {
 		return serviceError("list subcategories", err)
 	}

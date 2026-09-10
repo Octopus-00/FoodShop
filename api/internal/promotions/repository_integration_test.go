@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/promotions"
@@ -40,6 +41,40 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	inactiveProduct := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-INACTIVE", false)
 	cascadeProduct := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-CASCADE", true)
 	repository := promotions.NewRepository(pool)
+
+	t.Run("audience promotions remain isolated", func(t *testing.T) {
+		audienceProduct := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-AUDIENCE", true)
+		var companyCategoryID, companySubcategoryID int64
+		if err := pool.QueryRow(ctx, "INSERT INTO categories(name,customer_type) VALUES ('E2E46C Company Category','COMPANY') RETURNING id").Scan(&companyCategoryID); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, "INSERT INTO subcategories(category_id,name,customer_type) VALUES ($1,'E2E46C Company Subcategory','COMPANY') RETURNING id", companyCategoryID).Scan(&companySubcategoryID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO catalog_product_publications(product_id,customer_type,category_id,subcategory_id,price_cents,active)
+VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, companySubcategoryID); err != nil {
+			t.Fatal(err)
+		}
+		individual, err := repository.CreateAdminForAudience(ctx, promotions.AdminCreateInput{Audience: catalogaudience.Individual, ProductID: audienceProduct, PromotionalPriceCents: 800, Active: true})
+		if err != nil {
+			t.Fatalf("promotion Individual: %v", err)
+		}
+		company, err := repository.CreateAdminForAudience(ctx, promotions.AdminCreateInput{Audience: catalogaudience.Company, ProductID: audienceProduct, PromotionalPriceCents: 1200, Active: true})
+		if err != nil || company.PromotionalPriceCents != 1200 || individual.PromotionalPriceCents != 800 {
+			t.Fatalf("promotion Company: %+v err=%v", company, err)
+		}
+		individualPage, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Individual, Page: 1, Limit: 40, Search: "E2E46C-AUDIENCE", Now: time.Now()})
+		if err != nil || individualPage.Total != 1 || individualPage.Items[0].ID != individual.ID {
+			t.Fatalf("liste Individual incorrecte: %+v err=%v", individualPage, err)
+		}
+		companyPage, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Company, Page: 1, Limit: 40, Search: "E2E46C-AUDIENCE", Now: time.Now()})
+		if err != nil || companyPage.Total != 1 || companyPage.Items[0].ID != company.ID {
+			t.Fatalf("liste Company incorrecte: %+v err=%v", companyPage, err)
+		}
+		if err := repository.DisableAdminForAudience(ctx, catalogaudience.Company, individual.ID); !errors.Is(err, promotions.ErrPromotionNotFound) {
+			t.Fatalf("désactivation cross-audience non refusée: %v", err)
+		}
+	})
 
 	if _, err := repository.GetByProductID(ctx, activeProduct); !errors.Is(err, promotions.ErrPromotionNotFound) {
 		t.Fatal("promotion absente incorrectement classée")
@@ -141,8 +176,8 @@ func cleanup(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
 	for _, statement := range []string{
 		"DELETE FROM products WHERE reference LIKE 'E2E46C-%'",
-		"DELETE FROM subcategories WHERE name='E2E46C Subcategory'",
-		"DELETE FROM categories WHERE name='E2E46C Category'",
+		"DELETE FROM subcategories WHERE name LIKE 'E2E46C%'",
+		"DELETE FROM categories WHERE name LIKE 'E2E46C%'",
 		"DELETE FROM tax_categories WHERE name='E2E46C Tax'",
 	} {
 		if _, err := pool.Exec(ctx, statement); err != nil {

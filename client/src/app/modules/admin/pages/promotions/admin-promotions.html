@@ -3,9 +3,15 @@
     <div>
       <p class="eyebrow">Administration</p>
       <h1 id="promotions-page-title" tabindex="-1">Promotions</h1>
+      <p>Catalogue : {{ audienceLabel() }}</p>
     </div>
     <button mat-flat-button type="button" (click)="openCreate($event)">Nouvelle promotion</button>
   </header>
+  <nav class="audience-switcher" aria-label="Catalogue administré">
+    <span>Catalogue :</span>
+    <button type="button" [attr.aria-current]="audience() === 'INDIVIDUAL' ? 'page' : null" (click)="selectAudience('INDIVIDUAL')">Particuliers</button>
+    <button type="button" [attr.aria-current]="audience() === 'COMPANY' ? 'page' : null" (click)="selectAudience('COMPANY')">Entreprises</button>
+  </nav>
   <div class="filters">
     <mat-form-field
       ><mat-label>Rechercher un produit</mat-label
@@ -113,7 +119,7 @@
         (keydown.escape)="closeOnEscape($event)"
       >
         <h2 id="promotion-dialog-title">
-          {{ editing() ? 'Modifier la promotion' : 'Nouvelle promotion' }}
+          {{ editing() ? 'Modifier la promotion' : 'Nouvelle promotion' }} — {{ audienceLabel() }}
         </h2>
         <form [formGroup]="form" (ngSubmit)="save()">
           @if (!editing()) {

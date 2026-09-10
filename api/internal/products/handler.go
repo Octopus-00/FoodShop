@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalogaudience"
 )
 
 // ProductService décrit uniquement les opérations métier nécessaires au
@@ -163,12 +164,25 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	setProductJSONHeaders(w)
+	audience, audienceOK := parseAdminAudienceOnly(r)
+	if !audienceOK {
+		writeInvalidProductRequest(w)
+		return
+	}
 	id, ok := parseProductID(r.PathValue("id"))
 	if !ok {
 		writeInvalidProductRequest(w)
 		return
 	}
-	product, err := h.service.GetByID(r.Context(), id)
+	var product AdminProduct
+	var err error
+	if audienceService, supported := h.service.(interface {
+		GetAdminProductForAudience(context.Context, catalogaudience.Audience, int64) (AdminProduct, error)
+	}); supported {
+		product, err = audienceService.GetAdminProductForAudience(r.Context(), audience, id)
+	} else {
+		product, err = h.service.GetByID(r.Context(), id)
+	}
 	if err != nil {
 		writeProductServiceError(w, err)
 		return

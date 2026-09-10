@@ -171,7 +171,11 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 		}
 		openInstant := fixture.logicalNow
 		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
-		assertCheckoutE2EError(t, fixture.rawPost(fixture.employee, fixture.key("employee-closed"), fixture.body(&fixture.company, fixture.product, "1.000"), true, true), 409, "company_shop_closed")
+		afterHours := fixture.post(t, fixture.employee, fixture.key("employee-closed"), fixture.body(&fixture.company, fixture.product, "1.000"))
+		assertCheckoutE2ESuccess(t, afterHours)
+		if afterHours.Order.CreatedByUserID != idText(fixture.employee) || afterHours.Order.PlannedDeliveryDate == "" {
+			t.Fatalf("Employee 24/7 incorrect: %+v", afterHours.Order)
+		}
 		fixture.logicalNow = openInstant
 		fixture.exec(t, `UPDATE company_employee_permissions SET active=FALSE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
 		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())

@@ -33,6 +33,7 @@ type ApplicationHandlers struct {
 	Stock              *stock.Handler
 	Users              *users.AdminHandler
 	Companies          *companies.Handler
+	EmployeeCompanies  *companies.EmployeeCompaniesHandler
 	Settings           *settings.Handler
 	Schedule           *schedule.Handler
 	DeliveryDays       *deliverydays.Handler
@@ -88,6 +89,10 @@ func NewRouter(
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Profile != nil {
 		mux.Handle("GET /profile",
 			requireAuthentication(http.HandlerFunc(applicationHandlers[0].Profile.Get)))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].EmployeeCompanies != nil {
+		mux.Handle("GET /shop/employee-companies",
+			requireAuthentication(http.HandlerFunc(applicationHandlers[0].EmployeeCompanies.List)))
 	}
 
 	// Checkout modifie l'état : le middleware valide donc la session et la

@@ -499,11 +499,52 @@
       (keydown.escape)="closeDeliveredOnEscape($event)"
     >
       <h2 id="delivered-confirm-title">Confirmer que cette commande a été livrée ?</h2>
+      @if (order()?.companyId !== null) {
+        <fieldset class="packaging-fieldset" [disabled]="markingDelivered() || loadingPackaging()">
+          <legend>Emballages consignés</legend>
+          @if (loadingPackaging()) {
+            <p role="status">Chargement des emballages consignés…</p>
+          } @else {
+            @for (entry of packagingEntries(); track entry.type.id) {
+              <section class="packaging-entry">
+                <div class="packaging-name">
+                  <strong>{{ entry.type.name }}</strong>
+                  <small>Valeur informative : {{ packagingValue(entry.type.unitValueCents) }}</small>
+                </div>
+                <label>
+                  Livré
+                  <input
+                    [attr.aria-describedby]="'packaging-help-' + entry.type.id"
+                    [attr.aria-invalid]="packagingQuantityInvalid(entry.delivered)"
+                    [value]="entry.delivered"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                    (input)="updatePackagingQuantity(entry.type.id, 'delivered', $event)"
+                  />
+                </label>
+                <label>
+                  Retour
+                  <input
+                    [attr.aria-describedby]="'packaging-help-' + entry.type.id"
+                    [attr.aria-invalid]="packagingQuantityInvalid(entry.returned)"
+                    [value]="entry.returned"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                    (input)="updatePackagingQuantity(entry.type.id, 'returned', $event)"
+                  />
+                </label>
+                <small [id]="'packaging-help-' + entry.type.id">Entier positif ou zéro. Un retour peut dépasser la quantité livrée.</small>
+              </section>
+            }
+          }
+        </fieldset>
+      }
       @if (deliveredError()) {
         <p class="action-error" role="alert">{{ deliveredError() }}</p>
       }
       <div class="dialog-actions">
         <button
+          cdkFocusInitial
           mat-stroked-button
           type="button"
           [disabled]="markingDelivered()"
@@ -512,10 +553,9 @@
           Annuler
         </button>
         <button
-          cdkFocusInitial
           mat-flat-button
           type="button"
-          [disabled]="markingDelivered()"
+          [disabled]="markingDelivered() || loadingPackaging() || !packagingLoaded()"
           (click)="confirmDelivered()"
         >
           {{ markingDelivered() ? 'CONFIRMATION…' : 'Confirmer' }}

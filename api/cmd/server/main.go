@@ -28,6 +28,7 @@ import (
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/orders"
+	"foodshop/api/internal/packaging"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
@@ -204,6 +205,8 @@ func run() error {
 	adminOrderPreparationService := orders.NewAdminOrderPreparationService(orderTransactor)
 	adminOrderDeliveryService := orders.NewAdminOrderDeliveryService(orderTransactor)
 	adminOrderDeliveredService := orders.NewAdminOrderDeliveredService(orderTransactor)
+	packagingRepository := packaging.NewRepository(pool)
+	packagingHandler := packaging.NewHandler(packagingRepository)
 	adminOrderCancellationService := orders.NewAdminOrderCancellationService(orderTransactor)
 	orderHandler := orders.NewAdminHandler(checkoutService, adminOrderRepository, adminOrderValidationService).
 		WithClientOrders(clientOrderService).
@@ -227,7 +230,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler, Packaging: packagingHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

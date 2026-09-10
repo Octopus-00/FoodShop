@@ -99,7 +99,7 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 			 FROM orders o JOIN invoices i ON i.order_id=o.id JOIN stocks s ON s.product_id=$2 WHERE o.id=$1`, order.ID, fixture.productIDs[0]).Scan(&beforePayment, &beforeMode, &beforeStock, &beforeTotals, &beforeItems, &beforeInvoice, &beforeInvoiceItems, &beforeVAT, &beforeMovements); err != nil {
 				t.Fatal(err)
 			}
-			if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt); err != nil {
+			if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt}); err != nil {
 				t.Fatal(err)
 			}
 			var status, afterPayment, afterMode, afterStock, afterTotals, afterItems, afterInvoice, afterInvoiceItems, afterVAT string
@@ -139,18 +139,18 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt); !errors.Is(err, ErrInvalidOrderTransition) {
+			if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt}); !errors.Is(err, ErrInvalidOrderTransition) {
 				t.Fatalf("status=%s err=%v", status, err)
 			}
 		}
 		stale := create(t, "delivered-stale", true)
-		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, stale.ID, stale.UpdatedAt.Add(-time.Second)); !errors.Is(err, ErrStaleOrder) {
+		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, stale.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: stale.UpdatedAt.Add(-time.Second)}); !errors.Is(err, ErrStaleOrder) {
 			t.Fatalf("stale=%v", err)
 		}
-		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, stale.ID, stale.UpdatedAt); err != nil {
+		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, stale.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: stale.UpdatedAt}); err != nil {
 			t.Fatal(err)
 		}
-		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, stale.ID, stale.UpdatedAt); !errors.Is(err, ErrInvalidOrderTransition) {
+		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, stale.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: stale.UpdatedAt}); !errors.Is(err, ErrInvalidOrderTransition) {
 			t.Fatalf("répétition=%v", err)
 		}
 	})
@@ -165,7 +165,7 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 			go func() {
 				defer wait.Done()
 				<-start
-				errs <- delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt)
+				errs <- delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt})
 			}()
 		}
 		close(start)
@@ -199,7 +199,7 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 		}()
 		go func() {
 			<-start
-			deliveredResult <- delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt)
+			deliveredResult <- delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt})
 		}()
 		close(start)
 		paymentErr, deliveredErr := <-paymentResult, <-deliveredResult
@@ -213,7 +213,7 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 			if err := payment.MarkOrderPaid(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt); err != nil {
 				t.Fatal(err)
 			}
-		} else if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt); err != nil {
+		} else if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt}); err != nil {
 			t.Fatal(err)
 		}
 		var status, paymentStatus string
@@ -225,7 +225,7 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 
 	t.Run("payment remains possible after delivery", func(t *testing.T) {
 		order := create(t, "delivered-payment-after", true)
-		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt); err != nil {
+		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt}); err != nil {
 			t.Fatal(err)
 		}
 		if err := fixture.pool.QueryRow(ctx, `SELECT updated_at FROM orders WHERE id=$1`, order.ID).Scan(&order.UpdatedAt); err != nil {
@@ -273,7 +273,7 @@ func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 		if err := fixture.pool.QueryRow(ctx, `SELECT pdf_path,pdf_sha256,pdf_template_version FROM invoices WHERE order_id=$1`, order.ID).Scan(&beforePath, &beforeHash, &beforeTemplate); err != nil {
 			t.Fatal(err)
 		}
-		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, order.UpdatedAt); err != nil {
+		if err := delivered.MarkOrderDelivered(ctx, fixture.otherOwnerID, order.ID, AdminOrderDeliveredRequest{ExpectedUpdatedAt: order.UpdatedAt}); err != nil {
 			t.Fatal(err)
 		}
 		afterInvoice, afterFile, err := pdfs.Open(ctx, order.ID)

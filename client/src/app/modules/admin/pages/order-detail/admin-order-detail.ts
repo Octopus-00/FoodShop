@@ -18,6 +18,14 @@ import { AdminInvoice } from '../../data-access/admin-invoices-api.models';
 import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.service';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductOption } from '../../data-access/admin-products-api.models';
+import { AdminPackagingTypesApiService } from '../../data-access/admin-packaging-types-api.service';
+import { AdminPackagingType } from '../../data-access/admin-packaging-types-api.models';
+
+interface PackagingEntry {
+  readonly type: AdminPackagingType;
+  readonly delivered: string;
+  readonly returned: string;
+}
 
 type EditDialog = 'add' | 'update' | 'remove' | null;
 
@@ -31,6 +39,7 @@ export class AdminOrderDetailPage implements OnInit {
   private readonly api = inject(AdminOrdersApiService);
   private readonly invoicesApi = inject(AdminInvoicesApiService);
   private readonly productsApi = inject(AdminProductsApiService);
+  private readonly packagingApi = inject(AdminPackagingTypesApiService);
   private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
   private focusOrigin: HTMLElement | null = null;
   private paymentFocusOrigin: HTMLElement | null = null;
@@ -65,6 +74,9 @@ export class AdminOrderDetailPage implements OnInit {
   readonly markingDelivered = signal(false);
   readonly deliveredMessage = signal('');
   readonly deliveredError = signal('');
+  readonly loadingPackaging = signal(false);
+  readonly packagingLoaded = signal(false);
+  readonly packagingEntries = signal<readonly PackagingEntry[]>([]);
   readonly confirmingCancellation = signal(false);
   readonly cancelling = signal(false);
   readonly cancellationMessage = signal('');
@@ -301,6 +313,23 @@ export class AdminOrderDetailPage implements OnInit {
     this.deliveredError.set('');
     this.deliveredMessage.set('');
     this.confirmingDelivered.set(true);
+    this.packagingEntries.set([]);
+    this.loadingPackaging.set(false);
+    this.packagingLoaded.set(this.order()?.companyId === null);
+    if (this.order()?.companyId !== null) {
+      this.loadingPackaging.set(true);
+      this.packagingApi.listActive().subscribe({
+        next: (types) => {
+          this.packagingEntries.set(types.map((type) => ({ type, delivered: '0', returned: '0' })));
+          this.loadingPackaging.set(false);
+          this.packagingLoaded.set(true);
+        },
+        error: () => {
+          this.loadingPackaging.set(false);
+          this.deliveredError.set('Impossible de charger les emballages consignés. Réessayez.');
+        },
+      });
+    }
   }
   cancelDelivered(): void {
     if (!this.markingDelivered()) this.closeDeliveredAndRestoreFocus();
@@ -320,9 +349,14 @@ export class AdminOrderDetailPage implements OnInit {
       order.status !== 'DELIVERY'
     )
       return;
+    const packaging = order.companyId === null ? undefined : this.packagingRequest();
+    if (packaging === null) {
+      this.deliveredError.set('Saisissez des quantités entières positives ou nulles.');
+      return;
+    }
     this.markingDelivered.set(true);
     this.deliveredError.set('');
-    this.api.markDelivered(order.id, order.updatedAt).subscribe({
+    this.api.markDelivered(order.id, order.updatedAt, packaging).subscribe({
       next: () => {
         this.markingDelivered.set(false);
         this.deliveredMessage.set('Commande marquée comme livrée.');
@@ -340,11 +374,44 @@ export class AdminOrderDetailPage implements OnInit {
           this.deliveredError.set('Cette commande ne peut pas être marquée comme livrée.');
           this.closeDeliveredAndRestoreFocus();
           this.load();
+        } else if (code === 'invalid_request') {
+          this.deliveredError.set('Les emballages consignés sont invalides. Vérifiez toutes les quantités.');
         } else {
           this.deliveredError.set('Impossible de confirmer la livraison. Réessayez.');
         }
       },
     });
+  }
+
+  updatePackagingQuantity(typeID: string, field: 'delivered' | 'returned', event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    this.packagingEntries.update((entries) => entries.map((entry) =>
+      entry.type.id === typeID ? { ...entry, [field]: target.value } : entry,
+    ));
+  }
+
+  packagingQuantityInvalid(value: string): boolean {
+    if (!/^(0|[1-9][0-9]*)$/.test(value)) return true;
+    const quantity = Number(value);
+    return !Number.isSafeInteger(quantity) || quantity < 0;
+  }
+
+  packagingValue(unitValueCents: number): string {
+    const cents = BigInt(unitValueCents);
+    return `CHF ${cents / 100n}.${(cents % 100n).toString().padStart(2, '0')}`;
+  }
+
+  private packagingRequest(): readonly { packagingTypeId: string; deliveredQuantity: number; returnedQuantity: number }[] | null {
+    const entries = this.packagingEntries();
+    if (this.loadingPackaging() || !this.packagingLoaded() || entries.some((entry) => this.packagingQuantityInvalid(entry.delivered) || this.packagingQuantityInvalid(entry.returned))) {
+      return null;
+    }
+    return entries.map((entry) => ({
+      packagingTypeId: entry.type.id,
+      deliveredQuantity: Number(entry.delivered),
+      returnedQuantity: Number(entry.returned),
+    }));
   }
 
   canCancel(): boolean {

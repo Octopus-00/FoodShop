@@ -7,6 +7,7 @@ import { AdminOrdersApiService } from '../../data-access/admin-orders-api.servic
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.service';
 import { AdminInvoice } from '../../data-access/admin-invoices-api.models';
+import { AdminPackagingTypesApiService } from '../../data-access/admin-packaging-types-api.service';
 import {
   AdminOrderDetailPage,
   adminOrderEventLabel,
@@ -17,6 +18,7 @@ describe('AdminOrderDetailPage', () => {
   let api: jasmine.SpyObj<AdminOrdersApiService>;
   let productsApi: jasmine.SpyObj<AdminProductsApiService>;
   let invoicesApi: jasmine.SpyObj<AdminInvoicesApiService>;
+  let packagingApi: jasmine.SpyObj<AdminPackagingTypesApiService>;
   beforeEach(async () => {
     api = jasmine.createSpyObj<AdminOrdersApiService>('AdminOrdersApiService', [
       'getOrder',
@@ -38,6 +40,8 @@ describe('AdminOrderDetailPage', () => {
       'getByOrder',
     ]);
     invoicesApi.getByOrder.and.returnValue(of(invoiceFixture()));
+    packagingApi = jasmine.createSpyObj<AdminPackagingTypesApiService>('AdminPackagingTypesApiService', ['listActive']);
+    packagingApi.listActive.and.returnValue(of([]));
     await TestBed.configureTestingModule({
       imports: [AdminOrderDetailPage],
       providers: [
@@ -45,6 +49,7 @@ describe('AdminOrderDetailPage', () => {
         { provide: AdminOrdersApiService, useValue: api },
         { provide: AdminProductsApiService, useValue: productsApi },
         { provide: AdminInvoicesApiService, useValue: invoicesApi },
+        { provide: AdminPackagingTypesApiService, useValue: packagingApi },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => '3466' } } } },
       ],
     }).compileComponents();
@@ -690,7 +695,7 @@ describe('AdminOrderDetailPage', () => {
     expect(dialog.contains(document.activeElement)).toBeTrue();
     fixture.componentInstance.confirmDelivered();
     fixture.componentInstance.confirmDelivered();
-    expect(api.markDelivered).toHaveBeenCalledOnceWith('3466', '2026-09-07T10:00:00Z');
+    expect(api.markDelivered).toHaveBeenCalledOnceWith('3466', '2026-09-07T10:00:00Z', undefined);
     mutation.next();
     mutation.complete();
     fixture.detectChanges();
@@ -699,6 +704,56 @@ describe('AdminOrderDetailPage', () => {
     expect(fixture.nativeElement.textContent).toContain('Livrée');
     expect(fixture.nativeElement.textContent).toContain('Commande livrée');
     expect(fixture.nativeElement.textContent).not.toContain('Marquer comme livrée');
+  });
+  it('collects all active packaging types for a Company and accepts returns above deliveries', () => {
+    const delivering = { ...detail(), status: 'DELIVERY', companyId: '9007199254740993', customerType: 'COMPANY' as const };
+    api.getOrder.and.returnValues(of(delivering), of({ ...delivering, status: 'DELIVERED' }));
+    api.markDelivered.and.returnValue(of(undefined));
+    packagingApi.listActive.and.returnValue(of([
+      { id: '1', name: 'IFCO LL', unitValueCents: 320, sortOrder: 1 },
+      { id: '2', name: 'G1', unitValueCents: 1000, sortOrder: 2 },
+    ]));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.requestDelivered({ currentTarget: document.createElement('button') } as unknown as Event);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Emballages consignés');
+    expect(fixture.nativeElement.textContent).toContain('IFCO LL');
+    expect(fixture.nativeElement.textContent).toContain('CHF 3.20');
+    expect(fixture.nativeElement.querySelector('fieldset legend').textContent).toContain('Emballages consignés');
+    expect(fixture.nativeElement.querySelectorAll('.packaging-entry label').length).toBe(4);
+    expect(fixture.nativeElement.querySelector('.packaging-entry input').getAttribute('aria-describedby')).toContain('packaging-help-1');
+    fixture.componentInstance.updatePackagingQuantity('1', 'delivered', { target: Object.assign(document.createElement('input'), { value: '14' }) } as unknown as Event);
+    fixture.componentInstance.updatePackagingQuantity('1', 'returned', { target: Object.assign(document.createElement('input'), { value: '17' }) } as unknown as Event);
+    fixture.componentInstance.confirmDelivered();
+    expect(api.markDelivered).toHaveBeenCalledOnceWith('3466', '2026-09-07T10:00:00Z', [
+      { packagingTypeId: '1', deliveredQuantity: 14, returnedQuantity: 17 },
+      { packagingTypeId: '2', deliveredQuantity: 0, returnedQuantity: 0 },
+    ]);
+  });
+  it('blocks Company confirmation when packaging types cannot be loaded', () => {
+    const delivering = { ...detail(), status: 'DELIVERY', companyId: '9007199254740993', customerType: 'COMPANY' as const };
+    api.getOrder.and.returnValue(of(delivering));
+    packagingApi.listActive.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.requestDelivered({ currentTarget: document.createElement('button') } as unknown as Event);
+    fixture.detectChanges();
+    const confirm = ([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
+      .find((button) => button.textContent?.trim() === 'Confirmer')!;
+    expect(fixture.nativeElement.textContent).toContain('Impossible de charger les emballages consignés. Réessayez.');
+    expect(confirm.disabled).toBeTrue();
+    fixture.componentInstance.confirmDelivered();
+    expect(api.markDelivered).not.toHaveBeenCalled();
+  });
+  it('accepts only non-negative safe integer packaging quantities', () => {
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    expect(fixture.componentInstance.packagingQuantityInvalid('0')).toBeFalse();
+    expect(fixture.componentInstance.packagingQuantityInvalid('1')).toBeFalse();
+    expect(fixture.componentInstance.packagingQuantityInvalid('9007199254740991')).toBeFalse();
+    for (const invalid of ['-1', '1.5', '01', '9007199254740992']) {
+      expect(fixture.componentInstance.packagingQuantityInvalid(invalid)).toBeTrue();
+    }
   });
   it('cancels delivered confirmation, restores focus and reloads stale state', fakeAsync(() => {
     const delivering = { ...detail(), status: 'DELIVERY' };

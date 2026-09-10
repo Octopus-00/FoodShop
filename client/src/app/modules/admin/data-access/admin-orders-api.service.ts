@@ -10,6 +10,7 @@ import {
   AdminOrdersPageDto,
   AdminOrderStatusFilter,
 } from './admin-orders-api.models';
+import { AdminDeliveredPackagingInput } from './admin-packaging-types-api.models';
 
 @Injectable({ providedIn: 'root' })
 export class AdminOrdersApiService {
@@ -51,10 +52,18 @@ export class AdminOrdersApiService {
     });
   }
 
-  markDelivered(id: string, expectedUpdatedAt: string): Observable<void> {
-    return this.http.post<void>(`/admin/orders/${id}/mark-delivered`, {
+  markDelivered(id: string, expectedUpdatedAt: string, packaging?: readonly AdminDeliveredPackagingInput[]): Observable<void> {
+    const body: { expected_updated_at: string; packaging?: readonly { packaging_type_id: string; delivered_quantity: number; returned_quantity: number }[] } = {
       expected_updated_at: expectedUpdatedAt,
-    });
+    };
+    if (packaging !== undefined) {
+      body.packaging = packaging.map((item) => ({
+        packaging_type_id: item.packagingTypeId,
+        delivered_quantity: item.deliveredQuantity,
+        returned_quantity: item.returnedQuantity,
+      }));
+    }
+    return this.http.post<void>(`/admin/orders/${id}/mark-delivered`, body);
   }
 
   cancelOrder(id: string, expectedUpdatedAt: string): Observable<void> {

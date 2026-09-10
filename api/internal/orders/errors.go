@@ -47,6 +47,8 @@ var (
 	ErrPaymentAlreadyRecorded          = errors.New("order payment already recorded")
 	ErrPaymentOrderState               = errors.New("order state does not allow payment")
 	ErrInvoiceRequired                 = errors.New("order invoice required")
+	ErrInvalidPackaging                = errors.New("invalid delivered packaging")
+	ErrPackagingInvoiceRequired        = errors.New("company order invoice required for packaging")
 	ErrOrderAlreadyCancelled           = errors.New("order already cancelled")
 	ErrCancellationPaymentState        = errors.New("order payment state does not allow cancellation")
 )

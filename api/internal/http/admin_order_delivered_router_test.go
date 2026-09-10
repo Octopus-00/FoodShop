@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalog"
@@ -20,7 +19,7 @@ import (
 
 type adminDeliveredMarkerDouble struct{ calls int }
 
-func (starter *adminDeliveredMarkerDouble) MarkOrderDelivered(context.Context, int64, int64, time.Time) error {
+func (starter *adminDeliveredMarkerDouble) MarkOrderDelivered(context.Context, int64, int64, orders.AdminOrderDeliveredRequest) error {
 	starter.calls++
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 	"foodshop/api/internal/deliveryexceptions"
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
+	"foodshop/api/internal/packaging"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
@@ -45,6 +46,7 @@ type ApplicationHandlers struct {
 	ClientInvoices *invoices.ClientHandler
 	Profile        *profile.Handler
 	Shop           *orders.ShopStatusHandler
+	Packaging      *packaging.Handler
 }
 
 // AdminHandlers conserve la compatibilité des appels existants.
@@ -134,6 +136,11 @@ func NewRouter(
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.MarkAdminOrderDelivered))))
 	mux.Handle("POST /admin/orders/{id}/cancel",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.CancelAdminOrder))))
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Packaging != nil {
+		handler := applicationHandlers[0].Packaging
+		mux.Handle("GET /admin/packaging-types",
+			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.ListActive))))
+	}
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Invoices != nil {
 		mux.Handle("GET /admin/orders/{id}/invoice",
 			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.Get))))

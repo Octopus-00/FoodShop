@@ -117,6 +117,22 @@ describe('AdminOrdersApiService', () => {
     expect(request.request.body).toEqual({ expected_updated_at: updatedAt });
     request.flush(null, { status: 204, statusText: 'No Content' });
   });
+  it('sends every Company packaging type including zero quantities', () => {
+    const updatedAt = '2026-09-07T10:00:00.123456Z';
+    service.markDelivered('3466', updatedAt, [
+      { packagingTypeId: '9223372036854775807', deliveredQuantity: 14, returnedQuantity: 17 },
+      { packagingTypeId: '2', deliveredQuantity: 0, returnedQuantity: 0 },
+    ]).subscribe();
+    const request = http.expectOne('/admin/orders/3466/mark-delivered');
+    expect(request.request.body).toEqual({
+      expected_updated_at: updatedAt,
+      packaging: [
+        { packaging_type_id: '9223372036854775807', delivered_quantity: 14, returned_quantity: 17 },
+        { packaging_type_id: '2', delivered_quantity: 0, returned_quantity: 0 },
+      ],
+    });
+    request.flush(null, { status: 204, statusText: 'No Content' });
+  });
   it('propagates a mark delivered conflict unchanged', () => {
     let received: unknown;
     service.markDelivered('3466', '2026-09-07T10:00:00Z').subscribe({

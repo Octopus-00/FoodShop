@@ -1,8 +1,10 @@
 package http_test
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -86,8 +88,15 @@ func TestAdminOrderDeliveredCompanyCanRemainPending(t *testing.T) {
 	for _, action := range []string{"start-preparation", "start-delivery", "mark-delivered"} {
 		var updatedAt time.Time
 		fixture.scan(t, `SELECT updated_at FROM orders WHERE id=$1`, &updatedAt, orderID)
-		response = fixture.adminMutation(http.MethodPost, "/admin/orders/"+created.Order.ID+"/"+action,
-			`{"expected_updated_at":"`+updatedAt.UTC().Format(time.RFC3339Nano)+`"}`)
+		body := `{"expected_updated_at":"` + updatedAt.UTC().Format(time.RFC3339Nano) + `"}`
+		if action == "mark-delivered" {
+			missing := fixture.adminMutation(http.MethodPost, "/admin/orders/"+created.Order.ID+"/"+action, body)
+			if missing.Code != http.StatusBadRequest {
+				t.Fatalf("missing packaging=%d %s", missing.Code, missing.Body.String())
+			}
+			body = companyPackagingRequest(t, fixture, updatedAt)
+		}
+		response = fixture.adminMutation(http.MethodPost, "/admin/orders/"+created.Order.ID+"/"+action, body)
 		if response.Code != http.StatusNoContent {
 			t.Fatalf("%s=%d %s", action, response.Code, response.Body.String())
 		}
@@ -100,4 +109,25 @@ func TestAdminOrderDeliveredCompanyCanRemainPending(t *testing.T) {
 	if status != "DELIVERED" || paymentStatus != "PENDING" || paymentMode != "INVOICE" {
 		t.Fatalf("company final=%s/%s/%s", status, paymentStatus, paymentMode)
 	}
+}
+
+func companyPackagingRequest(t *testing.T, fixture *checkoutE2EFixture, updatedAt time.Time) string {
+	t.Helper()
+	rows, err := fixture.pool.Query(t.Context(), `SELECT id FROM packaging_types WHERE active=TRUE ORDER BY sort_order,id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	items := make([]string, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, fmt.Sprintf(`{"packaging_type_id":"%d","delivered_quantity":0,"returned_quantity":0}`, id))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return `{"expected_updated_at":"` + updatedAt.UTC().Format(time.RFC3339Nano) + `","packaging":[` + strings.Join(items, ",") + `]}`
 }

@@ -210,6 +210,33 @@ li small {
 .field-error {
   color: #a12622;
 }
+.packaging-fieldset {
+  border: 1px solid #ccd4ce;
+  border-radius: 0.5rem;
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  padding: 1rem;
+}
+.packaging-entry {
+  align-items: start;
+  border-bottom: 1px solid #e4e8e5;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(10rem, 1fr) 6rem 6rem;
+  padding-bottom: 0.75rem;
+}
+.packaging-entry > small {
+  color: #647168;
+  grid-column: 2 / -1;
+}
+.packaging-name {
+  display: grid;
+  gap: 0.2rem;
+}
+.packaging-name small {
+  color: #647168;
+}
 .invoice-card {
   margin: 1rem 0;
   border-left: 4px solid #315c45;
@@ -253,5 +280,12 @@ li small {
     content: attr(data-label);
     font-size: 0.72rem;
     text-transform: uppercase;
+  }
+  .packaging-entry {
+    grid-template-columns: 1fr 1fr;
+  }
+  .packaging-name,
+  .packaging-entry > small {
+    grid-column: 1 / -1;
   }
 }

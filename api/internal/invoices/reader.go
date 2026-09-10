@@ -18,7 +18,7 @@ const invoiceAggregateSelect = `SELECT i.id,i.order_id,i.invoice_number,o.order_
 i.seller_legal_name,i.seller_address,i.seller_postal_code,i.seller_locality,i.seller_country,i.seller_uid,
 i.seller_vat_number,i.seller_email,i.seller_phone,i.seller_logo_path,i.seller_logo_sha256,
 i.customer_number,i.customer_name,i.customer_email,i.customer_phone,i.billing_address,i.billing_postal_code,
-i.billing_locality,i.billing_country,o.payment_mode::text,o.payment_status::text,i.total_ht_cents::text,
+i.billing_locality,i.billing_country,o.payment_mode::text,o.payment_status::text,o.status::text,i.document_policy,i.total_ht_cents::text,
 i.total_vat_cents::text,i.total_ttc_cents::text,i.locked,i.pdf_path,i.pdf_sha256,i.pdf_template_version
 FROM invoices i JOIN orders o ON o.id=i.order_id`
 
@@ -41,13 +41,16 @@ func (reader *Reader) get(ctx context.Context, query string, arguments ...any) (
 		&result.Seller.UID, &result.Seller.VATNumber, &result.Seller.Email, &result.Seller.Phone,
 		&result.Seller.LogoPath, &logoHash, &result.CustomerNumber, &result.CustomerName, &result.CustomerEmail,
 		&result.CustomerPhone, &result.BillingAddress, &result.BillingPostalCode, &result.BillingLocality,
-		&result.BillingCountry, &result.PaymentMode, &result.PaymentStatus, &result.TotalHTCents,
+		&result.BillingCountry, &result.PaymentMode, &result.PaymentStatus, &result.OrderStatus, &result.DocumentPolicy, &result.TotalHTCents,
 		&result.TotalVATCents, &result.TotalTTCCents, &result.Locked, &pdfPath, &pdfHash, &pdfTemplateVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invoice{}, ErrNotFound
 	}
 	if err != nil {
 		return Invoice{}, fmt.Errorf("read invoice: %w", err)
+	}
+	if !validDocumentPolicy(result.DocumentPolicy) {
+		return Invoice{}, ErrPDFInvariant
 	}
 	result.ID, result.OrderID = strconv.FormatInt(id, 10), strconv.FormatInt(storedOrderID, 10)
 	if logoHash != nil {
@@ -67,7 +70,14 @@ func (reader *Reader) get(ctx context.Context, query string, arguments ...any) (
 	if result.VAT, err = reader.vat(ctx, id); err != nil {
 		return Invoice{}, err
 	}
+	if result.PackagingLines, err = reader.packaging(ctx, id); err != nil {
+		return Invoice{}, err
+	}
 	return result, nil
+}
+
+func validDocumentPolicy(value string) bool {
+	return value == DocumentPolicyStandardV1 || value == DocumentPolicyCompanyPackagingV2
 }
 
 func mapPDFArtifact(invoice *Invoice, path *string, hash []byte, templateVersion *string) error {
@@ -132,4 +142,30 @@ taxable_base_cents::text,vat_amount_cents::text FROM invoice_vat_summaries WHERE
 		result = append(result, group)
 	}
 	return result, rows.Err()
+}
+
+func (reader *Reader) packaging(ctx context.Context, invoiceID int64) ([]InvoicePackagingLine, error) {
+	rows, err := reader.db.Query(ctx, `SELECT packaging_type_id,name_snapshot,unit_value_cents_snapshot,
+sort_order_snapshot,delivered_quantity,returned_quantity
+FROM invoice_packaging_lines WHERE invoice_id=$1 ORDER BY sort_order_snapshot,packaging_type_id`, invoiceID)
+	if err != nil {
+		return nil, fmt.Errorf("read invoice packaging: %w", err)
+	}
+	defer rows.Close()
+	result := make([]InvoicePackagingLine, 0)
+	for rows.Next() {
+		var line InvoicePackagingLine
+		if err = rows.Scan(&line.PackagingTypeID, &line.Name, &line.UnitValueCents, &line.SortOrder,
+			&line.DeliveredQuantity, &line.ReturnedQuantity); err != nil {
+			return nil, fmt.Errorf("scan invoice packaging: %w", err)
+		}
+		result = append(result, line)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate invoice packaging: %w", err)
+	}
+	if err = validatePackagingLines(result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

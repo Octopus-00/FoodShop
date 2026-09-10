@@ -95,6 +95,7 @@ func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 		issued.Seller.LogoPath == nil || *issued.Seller.LogoPath != logoKey || issued.Seller.LogoSHA256 == nil ||
 		*issued.Seller.LogoSHA256 != logoHash || issued.TotalHTCents != "5000" || issued.TotalVATCents != "405" ||
 		issued.TotalTTCCents != "5405" || issued.PaymentMode != "DELIVERY" || issued.PaymentStatus != "PENDING" ||
+		issued.DocumentPolicy != invoices.DocumentPolicyStandardV1 || issued.PDFStatus() != invoices.PDFStatusReadyToGenerate ||
 		len(issued.Items) != 1 || issued.Items[0].TotalHTCents != "5000" || issued.Items[0].TotalVATCents != "405" ||
 		len(issued.VAT) != 1 || issued.VAT[0].VATCents != "405" || issued.PDF != nil || !issued.Locked {
 		t.Fatalf("invoice=%+v", issued)

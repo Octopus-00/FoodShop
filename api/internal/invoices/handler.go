@@ -56,6 +56,10 @@ func (handler *Handler) GeneratePDF(w http.ResponseWriter, r *http.Request) {
 		invoiceError(w, 404, "not_found", "Facture introuvable.")
 		return
 	}
+	if errors.Is(err, ErrPDFNotReady) {
+		invoiceError(w, http.StatusConflict, "invoice_not_ready", "La facture PDF sera disponible après la livraison.")
+		return
+	}
 	if err != nil {
 		invoiceError(w, 500, "internal_error", "Impossible de générer le PDF de la facture.")
 		return
@@ -237,7 +241,7 @@ func invoiceDTO(invoice Invoice) map[string]any {
 			"postal_code": invoice.BillingPostalCode, "locality": invoice.BillingLocality, "country": invoice.BillingCountry},
 		"payment_mode": invoice.PaymentMode, "payment_status": invoice.PaymentStatus, "items": items, "vat_summaries": vat,
 		"totals": map[string]string{"total_ht_cents": invoice.TotalHTCents, "total_vat_cents": invoice.TotalVATCents,
-			"total_ttc_cents": invoice.TotalTTCCents}, "has_pdf": invoice.PDF != nil}
+			"total_ttc_cents": invoice.TotalTTCCents}, "has_pdf": invoice.PDF != nil, "pdf_status": invoice.PDFStatus()}
 }
 
 func invoiceError(w http.ResponseWriter, status int, code, message string) {

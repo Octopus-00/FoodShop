@@ -151,6 +151,102 @@ func TestPDFServiceConcurrentGenerationKeepsOneFile(t *testing.T) {
 	}
 }
 
+func TestPDFServiceCompanyPackagingReadinessAndTemplate(t *testing.T) {
+	for _, status := range []string{"VALIDATED", "PREPARATION", "DELIVERY"} {
+		t.Run(status, func(t *testing.T) {
+			invoice := companyPackagingInvoice(status)
+			renderer := &pdfRendererStub{data: []byte("%PDF v2")}
+			service := NewPDFService(pdfReaderStub{invoice: invoice}, &pdfRepositoryStub{}, renderer,
+				&pdfDocumentStoreStub{files: make(map[string][]byte)})
+			if _, err := service.Generate(context.Background(), 7); !errors.Is(err, ErrPDFNotReady) {
+				t.Fatalf("status=%s err=%v", status, err)
+			}
+			if renderer.calls != 0 {
+				t.Fatalf("status=%s renderer calls=%d", status, renderer.calls)
+			}
+		})
+	}
+
+	invoice := companyPackagingInvoice("DELIVERED")
+	renderer := &pdfRendererStub{data: []byte("%PDF v2")}
+	repository := &pdfRepositoryStub{}
+	service := NewPDFService(pdfReaderStub{invoice: invoice}, repository, renderer,
+		&pdfDocumentStoreStub{files: make(map[string][]byte)})
+	result, err := service.Generate(context.Background(), 7)
+	if err != nil || result.Artifact.TemplateVersion != PDFTemplateVersionV2 || !result.Created {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
+
+func TestPDFServiceCompanyPackagingNeverFallsBackWithoutSnapshot(t *testing.T) {
+	invoice := companyPackagingInvoice("DELIVERED")
+	invoice.PackagingLines = nil
+	renderer := &pdfRendererStub{data: []byte("%PDF forbidden fallback")}
+	service := NewPDFService(pdfReaderStub{invoice: invoice}, &pdfRepositoryStub{}, renderer,
+		&pdfDocumentStoreStub{files: make(map[string][]byte)})
+	if _, err := service.Generate(context.Background(), 7); !errors.Is(err, ErrPDFInvariant) {
+		t.Fatalf("err=%v", err)
+	}
+	if renderer.calls != 0 {
+		t.Fatalf("renderer calls=%d", renderer.calls)
+	}
+}
+
+func TestPDFServiceExistingCompanyPackagingArtifactWinsOverReadiness(t *testing.T) {
+	invoice := companyPackagingInvoice("VALIDATED")
+	artifact := PDFArtifact{Path: "invoices/existing-v2.pdf", SHA256: sha256Bytes([]byte("%PDF existing")), TemplateVersion: PDFTemplateVersionV2}
+	invoice.PDF = &artifact
+	renderer := &pdfRendererStub{}
+	service := NewPDFService(pdfReaderStub{invoice: invoice}, &pdfRepositoryStub{}, renderer,
+		&pdfDocumentStoreStub{files: make(map[string][]byte)})
+	result, err := service.Generate(context.Background(), 7)
+	if err != nil || result.Created || result.Artifact != artifact || renderer.calls != 0 {
+		t.Fatalf("result=%+v calls=%d err=%v", result, renderer.calls, err)
+	}
+}
+
+func TestPDFServiceConcurrentCompanyPackagingGenerationKeepsOneV2File(t *testing.T) {
+	renderer := &pdfRendererStub{data: []byte("%PDF concurrent v2")}
+	repository := &pdfRepositoryStub{}
+	documents := &pdfDocumentStoreStub{files: make(map[string][]byte)}
+	service := NewPDFService(pdfReaderStub{invoice: companyPackagingInvoice("DELIVERED")}, repository, renderer, documents)
+	var wait sync.WaitGroup
+	results := make(chan PDFGeneration, 2)
+	errorsChannel := make(chan error, 2)
+	for range 2 {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			result, err := service.Generate(context.Background(), 7)
+			results <- result
+			errorsChannel <- err
+		}()
+	}
+	wait.Wait()
+	close(results)
+	close(errorsChannel)
+	created := 0
+	for result := range results {
+		if result.Created {
+			created++
+		}
+		if result.Artifact.TemplateVersion != PDFTemplateVersionV2 {
+			t.Fatalf("template=%s", result.Artifact.TemplateVersion)
+		}
+	}
+	for err := range errorsChannel {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	documents.mu.Lock()
+	fileCount := len(documents.files)
+	documents.mu.Unlock()
+	if created != 1 || fileCount != 1 {
+		t.Fatalf("created=%d files=%d", created, fileCount)
+	}
+}
+
 func TestPDFServiceCleansFileAfterRepositoryFailure(t *testing.T) {
 	documents := &pdfDocumentStoreStub{files: make(map[string][]byte)}
 	service := NewPDFService(pdfReaderStub{invoice: rendererInvoice(1)}, &pdfRepositoryStub{err: errors.New("db")},
@@ -198,4 +294,17 @@ func TestPDFServiceOpenRejectsAlteredFile(t *testing.T) {
 
 func sha256Bytes(data []byte) [32]byte {
 	return sha256.Sum256(data)
+}
+
+func companyPackagingInvoice(status string) Invoice {
+	invoice := rendererInvoice(1)
+	invoice.OrderStatus = status
+	invoice.DocumentPolicy = DocumentPolicyCompanyPackagingV2
+	invoice.PackagingLines = []InvoicePackagingLine{
+		{PackagingTypeID: 1, Name: "IFCO", UnitValueCents: 2500, SortOrder: 10, DeliveredQuantity: 14, ReturnedQuantity: 17},
+		{PackagingTypeID: 2, Name: "G1", UnitValueCents: 1500, SortOrder: 20},
+		{PackagingTypeID: 3, Name: "Palette", UnitValueCents: 8000, SortOrder: 30, DeliveredQuantity: 1, ReturnedQuantity: 1},
+		{PackagingTypeID: 4, Name: "Palox", UnitValueCents: 12000, SortOrder: 40},
+	}
+	return invoice
 }

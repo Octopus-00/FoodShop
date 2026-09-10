@@ -54,6 +54,10 @@ func (service *PDFService) Generate(ctx context.Context, orderID int64) (PDFGene
 	if invoice.PDF != nil {
 		return PDFGeneration{InvoiceNumber: invoice.InvoiceNumber, Artifact: *invoice.PDF}, nil
 	}
+	templateVersion, err := templateVersionForInvoice(invoice)
+	if err != nil {
+		return PDFGeneration{}, err
+	}
 	data, err := service.renderer.Render(ctx, invoice)
 	if err != nil {
 		return PDFGeneration{}, fmt.Errorf("render invoice PDF: %w", err)
@@ -62,7 +66,7 @@ func (service *PDFService) Generate(ctx context.Context, orderID int64) (PDFGene
 	if err != nil {
 		return PDFGeneration{}, fmt.Errorf("store invoice PDF: %w", err)
 	}
-	candidate := PDFArtifact{Path: key, SHA256: sha256.Sum256(data), TemplateVersion: PDFTemplateVersion}
+	candidate := PDFArtifact{Path: key, SHA256: sha256.Sum256(data), TemplateVersion: templateVersion}
 	official, created, err := service.repository.AttachIfAbsent(ctx, orderID, candidate)
 	if err != nil {
 		_ = service.documents.Delete(context.WithoutCancel(ctx), key)
@@ -74,6 +78,26 @@ func (service *PDFService) Generate(ctx context.Context, orderID int64) (PDFGene
 		}
 	}
 	return PDFGeneration{InvoiceNumber: invoice.InvoiceNumber, Artifact: official, Created: created}, nil
+}
+
+func templateVersionForInvoice(invoice Invoice) (string, error) {
+	switch invoice.DocumentPolicy {
+	case DocumentPolicyStandardV1:
+		return PDFTemplateVersionV1, nil
+	case DocumentPolicyCompanyPackagingV2:
+		if invoice.OrderStatus != "DELIVERED" {
+			return "", ErrPDFNotReady
+		}
+		if len(invoice.PackagingLines) == 0 {
+			return "", ErrPDFInvariant
+		}
+		if err := validatePackagingLines(invoice.PackagingLines); err != nil {
+			return "", err
+		}
+		return PDFTemplateVersionV2, nil
+	default:
+		return "", ErrPDFInvariant
+	}
 }
 
 func (service *PDFService) Open(ctx context.Context, orderID int64) (Invoice, storage.OpenedDocument, error) {

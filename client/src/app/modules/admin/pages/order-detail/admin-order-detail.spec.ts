@@ -987,6 +987,7 @@ function invoiceFixture(): AdminInvoice {
     vat_summaries: [],
     totals: { total_ht_cents: '6060', total_vat_cents: '491', total_ttc_cents: '6551' },
     has_pdf: false,
+    pdf_status: 'READY_TO_GENERATE',
   };
 }
 

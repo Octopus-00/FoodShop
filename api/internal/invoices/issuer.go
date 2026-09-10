@@ -56,7 +56,10 @@ func (issuer *Issuer) Issue(ctx context.Context, db Executor, source Source, iss
 		return Invoice{}, err
 	}
 	invoiceDate := issuedAt.In(location)
-	documentPolicy := "STANDARD_V1"
+	documentPolicy := DocumentPolicyStandardV1
+	if source.CompanyOrder {
+		documentPolicy = DocumentPolicyCompanyPackagingV2
+	}
 	var invoiceID int64
 	var number string
 	for range maximumNumberAttempts {
@@ -121,7 +124,7 @@ VALUES ($1,$2::NUMERIC,$3::NUMERIC,$4::NUMERIC,$5::NUMERIC)`, invoiceID, group.R
 		CustomerNumber: source.CustomerNumber, CustomerName: source.CustomerName, CustomerEmail: source.CustomerEmail,
 		CustomerPhone: source.CustomerPhone, BillingAddress: source.BillingAddress, BillingPostalCode: source.BillingPostalCode,
 		BillingLocality: source.BillingLocality, BillingCountry: source.BillingCountry, PaymentMode: source.PaymentMode,
-		PaymentStatus: source.PaymentStatus, TotalHTCents: source.TotalHTCents, TotalVATCents: source.TotalVATCents,
+		PaymentStatus: source.PaymentStatus, DocumentPolicy: documentPolicy, TotalHTCents: source.TotalHTCents, TotalVATCents: source.TotalVATCents,
 		TotalTTCCents: source.TotalTTCCents, Locked: true}, nil
 }
 

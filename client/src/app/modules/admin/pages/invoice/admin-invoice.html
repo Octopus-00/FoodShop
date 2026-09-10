@@ -6,8 +6,10 @@
     <div class="pdf-actions">
       @if (current.has_pdf) {
         <a mat-flat-button [href]="pdfUrl()" [attr.aria-label]="'Télécharger la facture ' + current.invoice_number + ' en PDF'">Télécharger le PDF</a>
-      } @else {
+      } @else if (current.pdf_status === 'READY_TO_GENERATE') {
         <button mat-flat-button type="button" (click)="generatePdf()" [disabled]="generating()">{{generating() ? 'Génération…' : 'Générer le PDF'}}</button>
+      } @else {
+        <p role="status">La facture PDF sera disponible après la livraison.</p>
       }
       @if (pdfMessage()) { <p role="status">{{pdfMessage()}}</p> }
       @if (pdfError()) { <p role="alert">{{pdfError()}}</p> }

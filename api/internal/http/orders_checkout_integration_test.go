@@ -399,6 +399,8 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 			}
 		}
 		cleanup(`DELETE FROM stock_movements WHERE order_item_id IN (SELECT oi.id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.idempotency_key LIKE $1)`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
+		cleanup(`DELETE FROM packaging_movements WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE $1)`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
+		cleanup(`DELETE FROM invoice_packaging_lines WHERE invoice_id IN (SELECT i.id FROM invoices i JOIN orders o ON o.id=i.order_id WHERE o.idempotency_key LIKE $1)`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
 		cleanup(`DELETE FROM invoices WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE $1)`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
 		cleanup(`DELETE FROM orders WHERE idempotency_key LIKE $1`, fmt.Sprintf("47F7-%d-%%", fixture.stamp))
 		cleanup(`DELETE FROM sessions WHERE user_id=ANY($1::bigint[])`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})
@@ -520,13 +522,16 @@ func TestClientInvoicesHTTPPostgreSQLOwnershipAndArtifacts(t *testing.T) {
 	if response := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/pdf"); response.Code != 404 {
 		t.Fatalf("PDF absent=%d", response.Code)
 	}
-	employeeID, _ := strconv.ParseInt(employee.Order.ID, 10, 64)
-	if _, err := fixture.pdfs.Generate(t.Context(), employeeID); err != nil {
+	individualID, _ := strconv.ParseInt(individual.Order.ID, 10, 64)
+	if _, err := fixture.pdfs.Generate(t.Context(), individualID); err != nil {
 		t.Fatal(err)
 	}
-	pdf := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/pdf")
+	pdf := fixture.get(fixture.individual, "/orders/"+individual.Order.ID+"/invoice/pdf")
 	if pdf.Code != 200 || pdf.Header().Get("Content-Type") != "application/pdf" || pdf.Header().Get("ETag") == "" {
 		t.Fatalf("PDF présent=%d headers=%v", pdf.Code, pdf.Header())
+	}
+	if response := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/pdf"); response.Code != 404 {
+		t.Fatalf("PDF Company pré-livraison devenu disponible=%d", response.Code)
 	}
 	if strings.Contains(employeeInvoice.Body.String(), `"has_logo":true`) {
 		logo := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/logo")

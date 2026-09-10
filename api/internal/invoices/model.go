@@ -1,6 +1,17 @@
 package invoices
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+const (
+	DocumentPolicyStandardV1         = "STANDARD_V1"
+	DocumentPolicyCompanyPackagingV2 = "COMPANY_PACKAGING_V2"
+	PDFStatusAvailable               = "AVAILABLE"
+	PDFStatusReadyToGenerate         = "READY_TO_GENERATE"
+	PDFStatusNotReady                = "NOT_READY"
+)
 
 type Source struct {
 	OrderID, OrderNumber                        string
@@ -10,6 +21,7 @@ type Source struct {
 	BillingLocality, BillingCountry             string
 	PaymentMode, PaymentStatus                  string
 	TotalHTCents, TotalVATCents, TotalTTCCents  string
+	CompanyOrder                                bool
 	Items                                       []SourceItem
 	VAT                                         []SourceVAT
 }
@@ -53,12 +65,47 @@ type Invoice struct {
 	BillingAddress, BillingPostalCode       string
 	BillingLocality, BillingCountry         string
 	PaymentMode, PaymentStatus              string
+	OrderStatus, DocumentPolicy             string
 	TotalHTCents, TotalVATCents             string
 	TotalTTCCents                           string
 	Locked                                  bool
 	PDF                                     *PDFArtifact
 	Items                                   []Item
 	VAT                                     []VATSummary
+	PackagingLines                          []InvoicePackagingLine
+}
+
+type InvoicePackagingLine struct {
+	PackagingTypeID                     int64
+	Name                                string
+	UnitValueCents, SortOrder           int
+	DeliveredQuantity, ReturnedQuantity int64
+}
+
+func (invoice Invoice) PDFStatus() string {
+	if invoice.PDF != nil {
+		return PDFStatusAvailable
+	}
+	if invoice.DocumentPolicy == DocumentPolicyStandardV1 {
+		return PDFStatusReadyToGenerate
+	}
+	if invoice.DocumentPolicy == DocumentPolicyCompanyPackagingV2 && invoice.OrderStatus == "DELIVERED" && len(invoice.PackagingLines) > 0 && validatePackagingLines(invoice.PackagingLines) == nil {
+		return PDFStatusReadyToGenerate
+	}
+	return PDFStatusNotReady
+}
+
+func validatePackagingLines(lines []InvoicePackagingLine) error {
+	seen := make(map[int64]struct{}, len(lines))
+	for _, line := range lines {
+		_, duplicate := seen[line.PackagingTypeID]
+		if duplicate || line.PackagingTypeID <= 0 || line.Name == "" || strings.TrimSpace(line.Name) != line.Name ||
+			line.UnitValueCents < 0 || line.SortOrder <= 0 || line.DeliveredQuantity < 0 || line.ReturnedQuantity < 0 {
+			return ErrPDFInvariant
+		}
+		seen[line.PackagingTypeID] = struct{}{}
+	}
+	return nil
 }
 
 type Item struct {

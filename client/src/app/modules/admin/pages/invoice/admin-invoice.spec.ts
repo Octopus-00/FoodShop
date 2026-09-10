@@ -64,8 +64,15 @@ describe('AdminInvoicePage', () => {
     expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('Impossible de générer le PDF de la facture. Réessayez.');
     expect(fixture.nativeElement.querySelector('button').disabled).toBeFalse();
   });
+
+  it('explains that a Company Packaging PDF is unavailable before delivery', () => {
+    const { fixture, api } = setup(invoice(false, 'NOT_READY'));
+    expect(fixture.nativeElement.textContent).toContain('La facture PDF sera disponible après la livraison.');
+    expect(fixture.nativeElement.querySelector('.pdf-actions button')).toBeNull();
+    expect(api.generatePdf).not.toHaveBeenCalled();
+  });
 });
 
-function invoice(hasPdf = false): AdminInvoice {
-  return {id:'9',invoice_number:'INV-20260908-A1B2C3',order_id:'7',order_number:'FS-1',invoice_date:'2026-09-08',issued_at:'2026-09-07T22:30:00Z',seller:{legal_name:'FOODSHOP SARL',address:'Rue 1',postal_code:'1800',locality:'Vevey',country:'Suisse',uid:null,vat_number:null,email:'info@foodshop.ch',phone:'021',has_logo:false,logo_url:null},customer:{number:null,name:'Client',email:null,phone:null},billing_address:{address:'Rue 2',postal_code:'1000',locality:'Lausanne',country:'CH'},payment_mode:'DELIVERY',payment_status:'PENDING',items:[{id:'1',product_id:'2',product_reference:'REF',product_name:'Produit',product_detail:null,product_origin:null,product_unit:'KG',quantity:'1.000',unit_price_cents:'100',vat_rate:'8.10',line_ht_exact_cents:'100.000',total_ht_cents:'100',total_vat_cents:'8',total_ttc_cents:'108'}],vat_summaries:[{vat_rate:'8.10',taxable_base_exact_cents:'100.000',taxable_base_cents:'100',vat_amount_cents:'8'}],totals:{total_ht_cents:'100',total_vat_cents:'8',total_ttc_cents:'108'},has_pdf:hasPdf};
+function invoice(hasPdf = false, pdfStatus: AdminInvoice['pdf_status'] = hasPdf ? 'AVAILABLE' : 'READY_TO_GENERATE'): AdminInvoice {
+  return {id:'9',invoice_number:'INV-20260908-A1B2C3',order_id:'7',order_number:'FS-1',invoice_date:'2026-09-08',issued_at:'2026-09-07T22:30:00Z',seller:{legal_name:'FOODSHOP SARL',address:'Rue 1',postal_code:'1800',locality:'Vevey',country:'Suisse',uid:null,vat_number:null,email:'info@foodshop.ch',phone:'021',has_logo:false,logo_url:null},customer:{number:null,name:'Client',email:null,phone:null},billing_address:{address:'Rue 2',postal_code:'1000',locality:'Lausanne',country:'CH'},payment_mode:'DELIVERY',payment_status:'PENDING',items:[{id:'1',product_id:'2',product_reference:'REF',product_name:'Produit',product_detail:null,product_origin:null,product_unit:'KG',quantity:'1.000',unit_price_cents:'100',vat_rate:'8.10',line_ht_exact_cents:'100.000',total_ht_cents:'100',total_vat_cents:'8',total_ttc_cents:'108'}],vat_summaries:[{vat_rate:'8.10',taxable_base_exact_cents:'100.000',taxable_base_cents:'100',vat_amount_cents:'8'}],totals:{total_ht_cents:'100',total_vat_cents:'8',total_ttc_cents:'108'},has_pdf:hasPdf,pdf_status:pdfStatus};
 }

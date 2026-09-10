@@ -97,6 +97,7 @@ func invoiceSource(order Order, items []OrderItem, totals Totals) invoices.Sourc
 		CustomerPhone: order.CustomerPhone, BillingAddress: order.DeliveryAddress,
 		BillingPostalCode: order.DeliveryPostalCode, BillingLocality: order.DeliveryLocality,
 		BillingCountry: order.DeliveryCountry, PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus),
+		CompanyOrder: order.CompanyID != nil,
 		TotalHTCents: totals.TotalHTCents.PostgreSQLString(), TotalVATCents: totals.TotalVATCents.PostgreSQLString(),
 		TotalTTCCents: totals.TotalTTCCents.PostgreSQLString(), Items: make([]invoices.SourceItem, 0, len(items)),
 		VAT: make([]invoices.SourceVAT, 0, len(totals.VAT))}

@@ -51,7 +51,7 @@ func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 			Country: "Suisse", Email: "info@example.invalid", Phone: "021", LogoPath: &logo}, CustomerName: &name,
 		BillingAddress: "Rue 2", BillingPostalCode: "1000", BillingLocality: "Lausanne", BillingCountry: "CH",
 		PaymentMode: "DELIVERY", PaymentStatus: "PENDING", TotalHTCents: "100", TotalVATCents: "8", TotalTTCCents: "108",
-		Locked: true, Items: []Item{}, VAT: []VATSummary{}}
+		OrderStatus: "VALIDATED", DocumentPolicy: DocumentPolicyStandardV1, Locked: true, Items: []Item{}, VAT: []VATSummary{}}
 	handler := NewHandler(readerStub{invoice: value}, nil)
 	request := httptest.NewRequest(http.MethodGet, "/admin/orders/9007199254740995/invoice", nil)
 	request.SetPathValue("id", "9007199254740995")
@@ -60,9 +60,35 @@ func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 	body := response.Body.String()
 	if response.Code != 200 || !strings.Contains(body, `"id":"9007199254740993"`) ||
 		!strings.Contains(body, `"logo_url":"/admin/orders/9007199254740995/invoice/logo"`) ||
-		!strings.Contains(body, `"has_pdf":false`) ||
+		!strings.Contains(body, `"has_pdf":false`) || !strings.Contains(body, `"pdf_status":"READY_TO_GENERATE"`) ||
 		strings.Contains(body, "seller/opaque.png") || strings.Contains(body, "pdf_path") || strings.Contains(body, `"status"`) {
 		t.Fatalf("code=%d body=%s", response.Code, body)
+	}
+}
+
+func TestHandlerCompanyPackagingPDFStatus(t *testing.T) {
+	for _, test := range []struct {
+		status   string
+		artifact bool
+		expected string
+	}{
+		{status: "VALIDATED", expected: PDFStatusNotReady},
+		{status: "PREPARATION", expected: PDFStatusNotReady},
+		{status: "DELIVERY", expected: PDFStatusNotReady},
+		{status: "DELIVERED", expected: PDFStatusReadyToGenerate},
+		{status: "VALIDATED", artifact: true, expected: PDFStatusAvailable},
+	} {
+		invoice := companyPackagingInvoice(test.status)
+		if test.artifact {
+			invoice.PDF = &PDFArtifact{Path: "invoices/existing.pdf", TemplateVersion: PDFTemplateVersionV2}
+		}
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/admin/orders/7/invoice", nil)
+		request.SetPathValue("id", "7")
+		NewHandler(readerStub{invoice: invoice}, nil).Get(response, request)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"pdf_status":"`+test.expected+`"`) {
+			t.Fatalf("status=%s artifact=%v code=%d body=%s", test.status, test.artifact, response.Code, response.Body.String())
+		}
 	}
 }
 
@@ -111,6 +137,18 @@ func TestHandlerGeneratePDFReturnsCreatedThenExisting(t *testing.T) {
 		if response.Code != test.status || response.Body.String() != "{\"has_pdf\":true}\n" {
 			t.Fatalf("created=%v code=%d body=%s", test.created, response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestHandlerGeneratePDFReturnsControlledNotReadyConflict(t *testing.T) {
+	handler := NewHandler(readerStub{}, nil).WithPDFService(pdfServiceStub{err: ErrPDFNotReady})
+	request := httptest.NewRequest(http.MethodPost, "/admin/orders/7/invoice/pdf", nil)
+	request.SetPathValue("id", "7")
+	response := httptest.NewRecorder()
+	handler.GeneratePDF(response, request)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"invoice_not_ready"`) ||
+		strings.Contains(response.Body.String(), "DELIVERED") || strings.Contains(response.Body.String(), "invoice_packaging_lines") {
+		t.Fatalf("code=%d body=%s", response.Code, response.Body.String())
 	}
 }
 

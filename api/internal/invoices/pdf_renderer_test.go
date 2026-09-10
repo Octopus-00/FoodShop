@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"reflect"
 	"testing"
 	"time"
 
@@ -57,6 +59,72 @@ func TestPDFRendererSupports150ItemsAndLongText(t *testing.T) {
 	}
 }
 
+func TestPDFRendererCompanyPackagingV2IsDeterministicAndPreservesFinancialData(t *testing.T) {
+	invoice := companyPackagingInvoice("DELIVERED")
+	invoice.PackagingLines[1].Name = "G1 — réutilisable"
+	before := invoice
+	first, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) || !bytes.HasPrefix(first, []byte("%PDF")) {
+		t.Fatal("invoice-v2 must be a deterministic PDF")
+	}
+	if !reflect.DeepEqual(invoice, before) {
+		t.Fatal("rendering changed the invoice snapshot or financial values")
+	}
+	if invoice.PackagingLines[1].DeliveredQuantity != 0 || invoice.PackagingLines[1].ReturnedQuantity != 0 {
+		t.Fatal("zero packaging quantities were not preserved")
+	}
+}
+
+func TestPDFRendererCompanyPackagingV2SupportsManyLongSnapshotNamesAndPagination(t *testing.T) {
+	invoice := companyPackagingInvoice("DELIVERED")
+	invoice.Items = rendererInvoice(145).Items
+	invoice.PackagingLines = nil
+	for index := range 12 {
+		invoice.PackagingLines = append(invoice.PackagingLines, InvoicePackagingLine{
+			PackagingTypeID:   int64(index + 1),
+			Name:              fmt.Sprintf("Emballage réutilisable très long n° %02d — Zürich Genève Lausanne", index+1),
+			UnitValueCents:    1 + index*449,
+			SortOrder:         10 + index,
+			DeliveredQuantity: int64(index),
+			ReturnedQuantity:  int64(index / 2),
+		})
+	}
+	data, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pages := pdfPageCount(data); pages < 3 {
+		t.Fatalf("invoice-v2 pagination missing: %d pages", pages)
+	}
+}
+
+func TestPDFRendererRejectsInvalidCompanyPackagingSnapshots(t *testing.T) {
+	for name, mutate := range map[string]func(*Invoice){
+		"missing": func(invoice *Invoice) { invoice.PackagingLines = nil },
+		"duplicate": func(invoice *Invoice) {
+			invoice.PackagingLines[1].PackagingTypeID = invoice.PackagingLines[0].PackagingTypeID
+		},
+		"blank name":        func(invoice *Invoice) { invoice.PackagingLines[0].Name = " " },
+		"negative value":    func(invoice *Invoice) { invoice.PackagingLines[0].UnitValueCents = -1 },
+		"negative quantity": func(invoice *Invoice) { invoice.PackagingLines[0].DeliveredQuantity = -1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			invoice := companyPackagingInvoice("DELIVERED")
+			mutate(&invoice)
+			if _, err := NewPDFRenderer(nil).Render(context.Background(), invoice); !errors.Is(err, ErrPDFInvariant) {
+				t.Fatalf("err=%v", err)
+			}
+		})
+	}
+}
+
 func TestPDFRendererSupportsAbsentAndPresentSellerIdentifiers(t *testing.T) {
 	absent := rendererInvoice(1)
 	if _, err := NewPDFRenderer(nil).Render(context.Background(), absent); err != nil {
@@ -97,7 +165,7 @@ func TestPDFFormattersStayExact(t *testing.T) {
 			t.Fatalf("quantity %s = %s", input, got)
 		}
 	}
-	for input, expected := range map[string]string{"0": "CHF 0.00", "1": "CHF 0.01", "450": "CHF 4.50", "6551": "CHF 65.51"} {
+	for input, expected := range map[string]string{"0": "CHF 0.00", "1": "CHF 0.01", "320": "CHF 3.20", "450": "CHF 4.50", "1000": "CHF 10.00", "1700": "CHF 17.00", "6551": "CHF 65.51", "8000": "CHF 80.00"} {
 		if got := formatMoney(input); got != expected {
 			t.Fatalf("money %s = %s", input, got)
 		}
@@ -113,6 +181,7 @@ func rendererInvoice(itemCount int) Invoice {
 	name := "Client Exemple"
 	invoice := Invoice{ID: "9", OrderID: "7", InvoiceNumber: "INV-20260908-A1B2C3", OrderNumber: "FS-20260907-A1B2C3",
 		InvoiceDate: time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC), CreatedAt: time.Date(2026, 9, 7, 22, 30, 0, 0, time.UTC),
+		OrderStatus: "VALIDATED", DocumentPolicy: DocumentPolicyStandardV1,
 		Seller: SellerSnapshot{LegalName: "FOODSHOP SARL", Address: "Rue vendeur 1", PostalCode: "1800", Locality: "Vevey",
 			Country: "Suisse", Email: "info@example.invalid", Phone: "021 000 00 00"}, CustomerName: &name,
 		BillingAddress: "Rue client 2", BillingPostalCode: "1000", BillingLocality: "Lausanne", BillingCountry: "Suisse",

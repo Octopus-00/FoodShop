@@ -8,13 +8,15 @@ import { Subscription } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../../core/session/session-state';
+import { EmployeeCompanyContext } from '../../../components/employee-company-context/employee-company-context';
+import { ShopContextService } from '../../../state/shop-context';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { clientMoney, clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
 import { ClientOrderPage } from '../../models/client-orders.models';
 
 @Component({
   selector: 'app-client-order-list',
-  imports: [DatePipe, MatButtonModule, MatProgressSpinnerModule, RouterLink],
+  imports: [DatePipe, EmployeeCompanyContext, MatButtonModule, MatProgressSpinnerModule, RouterLink],
   templateUrl: './client-order-list.html',
   styleUrl: './client-order-list.scss',
 })
@@ -24,6 +26,7 @@ export class ClientOrderListPage implements OnDestroy {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthSessionCoordinator);
   private readonly session = inject(SessionState);
+  private readonly shopContext = inject(ShopContextService);
   private readonly subscription = new Subscription();
   readonly page = signal(1);
   readonly limit = 40;
@@ -33,6 +36,7 @@ export class ClientOrderListPage implements OnDestroy {
   readonly logoutPending = signal(false);
   readonly logoutError = signal(false);
   readonly canShop = computed(() => this.session.identity()?.role === 'USER');
+  readonly isEmployee = computed(() => this.session.identity()?.role === 'EMPLOYEE');
   readonly canViewProfile = computed(
     () =>
       this.session.identity()?.role === 'USER' &&
@@ -63,7 +67,10 @@ export class ClientOrderListPage implements OnDestroy {
     this.logoutPending.set(true);
     this.logoutError.set(false);
     this.auth.logout().subscribe({
-      next: () => void this.router.navigateByUrl('/login'),
+      next: () => {
+        this.shopContext.reset();
+        void this.router.navigateByUrl('/login');
+      },
       error: () => { this.logoutPending.set(false); this.logoutError.set(true); },
     });
   }

@@ -47,6 +47,26 @@ describe('CartSessionCoordinator', () => {
     coordinator.synchronize();
     expect(cart.isEmpty()).toBeTrue();
   });
+
+  it('preserves an explicitly attached Employee Company cart and rejects a missing context', () => {
+    session.setAuthenticated({
+      userId: '42',
+      email: 'employee@example.invalid',
+      role: 'EMPLOYEE',
+      customerType: 'INDIVIDUAL',
+    });
+    cart.attachUser('42', '9007199254740993');
+    cart.setQuantity(product('7'), '3');
+
+    coordinator.synchronize();
+    expect(cart.activeCompanyId()).toBe('9007199254740993');
+    expect(cart.lineFor('7')?.quantity).toBe('3');
+
+    cart.detachUser();
+    coordinator.synchronize();
+    expect(cart.activeCompanyId()).toBeNull();
+    expect(cart.isEmpty()).toBeTrue();
+  });
 });
 
 function identity(userId: string): AuthIdentity {

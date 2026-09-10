@@ -4,9 +4,12 @@ import { CartLine } from '../models/cart.models';
 const POSITIVE_ID = /^[1-9][0-9]*$/;
 const CENTS = /^(0|[1-9][0-9]*)$/;
 
-export function checkoutRequestFromCart(lines: readonly CartLine[]): CheckoutRequestDto {
+export function checkoutRequestFromCart(
+  lines: readonly CartLine[],
+  companyId: string | null = null,
+): CheckoutRequestDto {
   return {
-    company_id: null,
+    company_id: companyId,
     items: lines.map((line) => ({
       product_id: line.productId,
       quantity: line.quantity,

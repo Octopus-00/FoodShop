@@ -16,7 +16,7 @@ describe('CartStorage', () => {
   });
 
   it('uses a versioned key with the exact BIGINT user ID', () => {
-    storage.save('9007199254740993', [line('7', '3')]);
+    storage.save('9007199254740993', null, [line('7', '3')]);
 
     expect(browserStorage.key(0)).toBe('foodshop_cart:v1:9007199254740993');
     expect(storage.load('9007199254740993')).toEqual([line('7', '3')]);
@@ -24,22 +24,22 @@ describe('CartStorage', () => {
 
   it('does not construct storage keys for invalid user IDs', () => {
     for (const userId of ['', '-1', 'abc', '1.5']) {
-      storage.save(userId, [line('7', '3')]);
+      storage.save(userId, null, [line('7', '3')]);
       expect(storage.load(userId)).toEqual([]);
     }
     expect(browserStorage.length).toBe(0);
   });
 
   it('removes the user key when an empty cart is saved', () => {
-    storage.save('42', [line('7', '3')]);
-    storage.save('42', []);
+    storage.save('42', null, [line('7', '3')]);
+    storage.save('42', null, []);
 
     expect(browserStorage.getItem('foodshop_cart:v1:42')).toBeNull();
     expect(storage.load('42')).toEqual([]);
   });
 
   it('loads immutable snapshots instead of mutable parsed objects', () => {
-    storage.save('42', [line('7', '3')]);
+    storage.save('42', null, [line('7', '3')]);
     const restored = storage.load('42');
 
     expect(Object.isFrozen(restored)).toBeTrue();
@@ -88,8 +88,28 @@ describe('CartStorage', () => {
     storage = TestBed.inject(CartStorage);
 
     expect(storage.load('42')).toEqual([]);
-    expect(() => storage.save('42', [line('7', '3')])).not.toThrow();
-    expect(() => storage.save('42', [])).not.toThrow();
+    expect(() => storage.save('42', null, [line('7', '3')])).not.toThrow();
+    expect(() => storage.save('42', null, [])).not.toThrow();
+  });
+
+  it('isolates Employee carts by exact BIGINT Company ID', () => {
+    storage.save('42', '9007199254740993', [line('7', '3')]);
+    storage.save('42', '9223372036854775807', [line('8', '4')]);
+
+    expect(browserStorage.key(0)).toBe(
+      'foodshop_cart:v1:42:company:9007199254740993',
+    );
+    expect(storage.load('42', '9007199254740993')).toEqual([line('7', '3')]);
+    expect(storage.load('42', '9223372036854775807')).toEqual([line('8', '4')]);
+    expect(storage.load('42')).toEqual([]);
+  });
+
+  it('rejects invalid Company IDs without creating an ambiguous key', () => {
+    for (const companyId of ['', '0', '01', '-1', 'abc']) {
+      storage.save('42', companyId, [line('7', '3')]);
+      expect(storage.load('42', companyId)).toEqual([]);
+    }
+    expect(browserStorage.length).toBe(0);
   });
 });
 

@@ -32,6 +32,11 @@ describe('shopGuard', () => {
     expect(destination(evaluate())).toBe('/shop/orders');
   });
 
+  it('allows a correctly classified EMPLOYEE to enter the Shop context screen', () => {
+    session.setAuthenticated(identity('EMPLOYEE', 'INDIVIDUAL'));
+    expect(evaluate()).toBeTrue();
+  });
+
   it('should redirect an anonymous visitor to login', () => {
     session.setAnonymous();
     expect(destination(evaluate())).toBe('/login');

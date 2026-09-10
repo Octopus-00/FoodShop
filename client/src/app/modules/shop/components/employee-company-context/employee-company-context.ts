@@ -1,0 +1,27 @@
+import { Component, inject, OnInit } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+
+import { ShopContextService } from '../../state/shop-context';
+
+@Component({
+  selector: 'app-employee-company-context',
+  imports: [MatButtonModule, MatProgressSpinnerModule],
+  templateUrl: './employee-company-context.html',
+  styleUrl: './employee-company-context.scss',
+})
+export class EmployeeCompanyContext implements OnInit {
+  readonly context = inject(ShopContextService);
+
+  ngOnInit(): void {
+    this.context.initialize();
+  }
+
+  select(event: Event): void {
+    this.context.selectCompany((event.target as HTMLSelectElement).value);
+  }
+
+  refresh(): void {
+    this.context.refresh();
+  }
+}

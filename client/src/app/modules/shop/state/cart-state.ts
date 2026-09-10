@@ -12,10 +12,12 @@ export class CartState {
   private readonly storage = inject(CartStorage);
   private readonly linesState = signal<readonly CartLine[]>([]);
   private activeUserId: string | null = null;
+  private readonly activeCompanyIdState = signal<string | null>(null);
 
   readonly lines = this.linesState.asReadonly();
   readonly lineCount = computed(() => this.linesState().length);
   readonly isEmpty = computed(() => this.linesState().length === 0);
+  readonly activeCompanyId = this.activeCompanyIdState.asReadonly();
   readonly totalGrossCents = computed(() =>
     this.linesState().reduce(
       (total, line) =>
@@ -24,17 +26,19 @@ export class CartState {
     ),
   );
 
-  attachUser(userId: string): void {
-    if (!isValidCartUserId(userId)) {
+  attachUser(userId: string, companyId: string | null = null): void {
+    if (!isValidCartUserId(userId) || (companyId !== null && !isValidCartUserId(companyId))) {
       this.detachUser();
       return;
     }
     this.activeUserId = userId;
-    this.linesState.set(this.storage.load(userId));
+    this.activeCompanyIdState.set(companyId);
+    this.linesState.set(this.storage.load(userId, companyId));
   }
 
   detachUser(): void {
     this.activeUserId = null;
+    this.activeCompanyIdState.set(null);
     this.linesState.set([]);
   }
 
@@ -120,7 +124,7 @@ export class CartState {
 
   private persist(): void {
     if (this.activeUserId !== null) {
-      this.storage.save(this.activeUserId, this.linesState());
+      this.storage.save(this.activeUserId, this.activeCompanyIdState(), this.linesState());
     }
   }
 }

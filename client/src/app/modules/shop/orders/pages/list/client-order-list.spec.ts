@@ -7,21 +7,25 @@ import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-co
 import { SessionState } from '../../../../../core/session/session-state';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { ClientOrderPage } from '../../models/client-orders.models';
+import { ShopContextService } from '../../../state/shop-context';
 import { ClientOrderListPage } from './client-order-list';
 
 describe('ClientOrderListPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
   let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+  let shopContext: jasmine.SpyObj<ShopContextService>;
 
   beforeEach(async () => {
     api = jasmine.createSpyObj<ClientOrdersApiService>('ClientOrdersApiService', ['listOrders']);
     query = new BehaviorSubject(convertToParamMap({}));
+    shopContext = jasmine.createSpyObj<ShopContextService>('ShopContextService', ['reset']);
     await TestBed.configureTestingModule({
       imports: [ClientOrderListPage],
       providers: [
         provideRouter([]),
         { provide: ClientOrdersApiService, useValue: api },
         { provide: ActivatedRoute, useValue: { queryParamMap: query, snapshot: {} } },
+        { provide: ShopContextService, useValue: shopContext },
         {
           provide: AuthSessionCoordinator,
           useValue: jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']),

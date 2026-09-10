@@ -1,0 +1,42 @@
+<section class="company-context" aria-labelledby="employee-company-context-title">
+  <div>
+    <p class="eyebrow">Contexte Shop</p>
+    <h2 id="employee-company-context-title">Entreprise actuelle</h2>
+  </div>
+
+  @if (context.status() === 'loading') {
+    <p class="context-state" role="status">
+      <mat-spinner diameter="24" /> Chargement des entreprises…
+    </p>
+  } @else if (context.status() === 'error') {
+    <div class="context-state context-error" role="alert">
+      <p>Impossible de charger vos entreprises.</p>
+      <button mat-stroked-button type="button" (click)="refresh()">Réessayer</button>
+    </div>
+  } @else if (context.status() === 'ready' && context.companies().length === 0) {
+    <p class="context-state" role="status">Aucune entreprise disponible pour votre compte.</p>
+  } @else if (context.status() === 'ready') {
+    @if (context.companies().length === 1 && context.selectedCompany(); as company) {
+      <p class="current-company" aria-live="polite">{{ company.name }}</p>
+    } @else {
+      <label for="employee-company-select">Choisir l’entreprise pour le futur panier</label>
+      <select
+        id="employee-company-select"
+        [value]="context.selectedCompanyId() ?? ''"
+        (change)="select($event)"
+      >
+        <option value="" disabled>Sélectionner une entreprise</option>
+        @for (company of context.companies(); track company.companyId) {
+          <option [value]="company.companyId">{{ company.name }}</option>
+        }
+      </select>
+      @if (context.selectedCompany(); as company) {
+        <p class="current-company" aria-live="polite">Entreprise sélectionnée : {{ company.name }}</p>
+      } @else {
+        <p class="selection-help" role="status">
+          Sélectionnez une entreprise avant de préparer un panier.
+        </p>
+      }
+    }
+  }
+</section>

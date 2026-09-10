@@ -1,0 +1,88 @@
+:host {
+  display: block;
+  max-width: 73.75rem;
+  margin: 0 auto 1.25rem;
+}
+
+.company-context {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid #cfd8cf;
+  border-radius: 0.8rem;
+  background: #fff;
+}
+
+.eyebrow,
+h2,
+.context-state,
+.context-error p,
+.current-company,
+.selection-help {
+  margin: 0;
+}
+
+.eyebrow {
+  color: #47735d;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h2 {
+  margin-top: 0.15rem;
+  font-size: 1.15rem;
+}
+
+.context-state {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.context-error {
+  color: #9c2f25;
+}
+
+label {
+  font-weight: 700;
+}
+
+select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #78867c;
+  border-radius: 0.35rem;
+  background: #fff;
+  color: #25251f;
+  font: inherit;
+}
+
+select:focus-visible,
+button:focus-visible {
+  outline: 3px solid #f0a93a;
+  outline-offset: 2px;
+}
+
+.current-company {
+  font-weight: 800;
+}
+
+.selection-help {
+  color: #5f685f;
+}
+
+@media (min-width: 48rem) {
+  .company-context {
+    grid-template-columns: minmax(12rem, 0.7fr) minmax(16rem, 1.3fr);
+    align-items: center;
+  }
+
+  .current-company,
+  .selection-help,
+  .context-state {
+    grid-column: 2;
+  }
+}

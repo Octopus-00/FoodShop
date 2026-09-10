@@ -63,7 +63,7 @@ export class CartPage implements OnInit {
       return;
     }
 
-    const request = checkoutRequestFromCart(this.cart.lines());
+    const request = checkoutRequestFromCart(this.cart.lines(), this.cart.activeCompanyId());
     const fingerprint = JSON.stringify(request);
     if (this.retryAttempt?.fingerprint !== fingerprint) {
       this.retryAttempt = {

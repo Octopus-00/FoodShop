@@ -31,8 +31,8 @@ export const CART_LOCAL_STORAGE = new InjectionToken<Storage | null>('CART_LOCAL
 export class CartStorage {
   private readonly storage = inject(CART_LOCAL_STORAGE);
 
-  load(userId: string): readonly CartLine[] {
-    const key = storageKey(userId);
+  load(userId: string, companyId: string | null = null): readonly CartLine[] {
+    const key = storageKey(userId, companyId);
     if (key === null) {
       return Object.freeze([]);
     }
@@ -55,8 +55,8 @@ export class CartStorage {
     }
   }
 
-  save(userId: string, lines: readonly CartLine[]): void {
-    const key = storageKey(userId);
+  save(userId: string, companyId: string | null, lines: readonly CartLine[]): void {
+    const key = storageKey(userId, companyId);
     if (key === null) {
       return;
     }
@@ -81,8 +81,13 @@ export class CartStorage {
   }
 }
 
-function storageKey(userId: string): string | null {
-  return isValidCartUserId(userId) ? `${CART_KEY_PREFIX}${userId}` : null;
+function storageKey(userId: string, companyId: string | null): string | null {
+  if (!isValidCartUserId(userId) || (companyId !== null && !isValidCartUserId(companyId))) {
+    return null;
+  }
+  return companyId === null
+    ? `${CART_KEY_PREFIX}${userId}`
+    : `${CART_KEY_PREFIX}${userId}:company:${companyId}`;
 }
 
 export function isValidCartUserId(userId: string): boolean {

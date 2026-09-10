@@ -9,6 +9,10 @@
     @if (logoutError()) { <p class="error" role="alert">Impossible de vous déconnecter. Réessayez.</p> }
   </header>
 
+  @if (isEmployee()) {
+    <app-employee-company-context />
+  }
+
   @if (loading()) {
     <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de vos commandes…</section>
   } @else if (error()) {

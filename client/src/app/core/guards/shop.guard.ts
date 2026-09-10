@@ -25,5 +25,9 @@ export const shopGuard: CanActivateFn = () => {
     return true;
   }
 
+  if (identity.role === 'EMPLOYEE' && identity.customerType === 'INDIVIDUAL') {
+    return true;
+  }
+
   return router.parseUrl(destinationForIdentity(identity));
 };

@@ -275,6 +275,34 @@ describe('CartState', () => {
     expect(cart.lines().map((line) => `${line.productId}:${line.quantity}`)).toEqual(['2:4']);
   });
 
+  it('keeps separate carts when one Employee switches between Companies', () => {
+    cart.attachUser('42', '9007199254740993');
+    cart.setQuantity(product('1'), '2');
+
+    cart.attachUser('42', '9223372036854775807');
+    expect(cart.isEmpty()).toBeTrue();
+    cart.setQuantity(product('2'), '4');
+
+    cart.attachUser('42', '9007199254740993');
+    expect(cart.activeCompanyId()).toBe('9007199254740993');
+    expect(cart.lines().map((line) => `${line.productId}:${line.quantity}`)).toEqual(['1:2']);
+
+    cart.attachUser('42', '9223372036854775807');
+    expect(cart.lines().map((line) => `${line.productId}:${line.quantity}`)).toEqual(['2:4']);
+  });
+
+  it('detaches on an invalid Company context without altering saved carts', () => {
+    cart.attachUser('42', '9007199254740993');
+    cart.setQuantity(product('1'), '2');
+
+    cart.attachUser('42', '01');
+
+    expect(cart.isEmpty()).toBeTrue();
+    expect(cart.activeCompanyId()).toBeNull();
+    cart.attachUser('42', '9007199254740993');
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+  });
+
   it('detaches instead of creating an ambiguous cart for an invalid user ID', () => {
     cart.setQuantity(product('1'), '1');
 

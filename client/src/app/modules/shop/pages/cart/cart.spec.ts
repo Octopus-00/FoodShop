@@ -178,6 +178,56 @@ describe('CartPage', () => {
     });
   });
 
+  it('submits the exact Employee Company cart context without numeric conversion', () => {
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42',
+      email: 'employee@example.invalid',
+      role: 'EMPLOYEE',
+      customerType: 'INDIVIDUAL',
+    });
+    cart.attachUser('42', '9007199254740993');
+    cart.setQuantity(product('7'), '2');
+    checkoutApi.checkout.and.returnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    expect(checkoutApi.checkout).toHaveBeenCalledWith(
+      {
+        company_id: '9007199254740993',
+        items: [{ product_id: '7', quantity: '2' }],
+      },
+      'attempt-1',
+    );
+  });
+
+  it('uses a new idempotency key when the same cart is submitted for another Company', () => {
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42',
+      email: 'employee@example.invalid',
+      role: 'EMPLOYEE',
+      customerType: 'INDIVIDUAL',
+    });
+    checkoutApi.newIdempotencyKey.and.returnValues('company-a', 'company-b');
+    checkoutApi.checkout.and.returnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    cart.attachUser('42', '10');
+    cart.setQuantity(product('7'), '2');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    cart.attachUser('42', '20');
+    cart.setQuantity(product('7'), '2');
+    fixture.detectChanges();
+    buttonWithText(fixture.nativeElement, 'Commander').click();
+
+    expect(checkoutApi.checkout.calls.allArgs().map((args) => [args[0].company_id, args[1]])).toEqual([
+      ['10', 'company-a'],
+      ['20', 'company-b'],
+    ]);
+  });
+
   it('blocks repeated submission and all cart mutations while the request is pending', () => {
     const response = new Subject<CheckoutResult>();
     cart.setQuantity(product('1'), '2');
@@ -257,6 +307,9 @@ describe('CartPage', () => {
         role: identity.role,
         customerType: identity.customerType,
       });
+      if (identity.role === 'EMPLOYEE') {
+        cart.attachUser('42', '10');
+      }
       cart.setQuantity(product('1'), '2');
       checkoutApi.checkout.and.returnValue(
         throwError(

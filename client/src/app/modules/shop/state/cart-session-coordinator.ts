@@ -11,6 +11,12 @@ export class CartSessionCoordinator {
   synchronize(): void {
     const identity = this.session.identity();
     if (this.session.status() === 'authenticated' && identity !== null) {
+      if (identity.role === 'EMPLOYEE') {
+        if (identity.customerType !== 'INDIVIDUAL' || this.cart.activeCompanyId() === null) {
+          this.cart.detachUser();
+        }
+        return;
+      }
       this.cart.attachUser(identity.userId);
       return;
     }

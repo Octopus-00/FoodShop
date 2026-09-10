@@ -103,31 +103,49 @@ func seedCatalog(ctx context.Context, tx pgx.Tx) error {
 	categories := make(map[string]int64)
 	subcategories := make(map[string]int64)
 	for _, spec := range developmentProducts {
-		categoryID, ok := categories[spec.category]
-		if !ok {
-			categoryID, err = ensureCategory(ctx, tx, spec.category)
-			if err != nil {
-				return err
+		taxonomy := make(map[string][2]int64, 2)
+		for _, audience := range []string{"INDIVIDUAL", "COMPANY"} {
+			categoryKey := audience + "\x00" + spec.category
+			categoryID, ok := categories[categoryKey]
+			if !ok {
+				categoryID, err = ensureCategory(ctx, tx, audience, spec.category)
+				if err != nil {
+					return err
+				}
+				categories[categoryKey] = categoryID
 			}
-			categories[spec.category] = categoryID
-		}
-		subcategoryID, ok := subcategories[spec.subcategory]
-		if !ok {
-			subcategoryID, err = ensureSubcategory(ctx, tx, categoryID, spec.subcategory)
-			if err != nil {
-				return err
+			subcategoryKey := audience + "\x00" + spec.subcategory
+			subcategoryID, ok := subcategories[subcategoryKey]
+			if !ok {
+				subcategoryID, err = ensureSubcategory(ctx, tx, audience, categoryID, spec.subcategory)
+				if err != nil {
+					return err
+				}
+				subcategories[subcategoryKey] = subcategoryID
 			}
-			subcategories[spec.subcategory] = subcategoryID
+			taxonomy[audience] = [2]int64{categoryID, subcategoryID}
 		}
-		productID, err := ensureProduct(ctx, tx, taxID, categoryID, subcategoryID, spec)
+		individual := taxonomy["INDIVIDUAL"]
+		productID, err := ensureProduct(ctx, tx, taxID, individual[0], individual[1], spec)
 		if err != nil {
 			return err
+		}
+		for _, audience := range []string{"INDIVIDUAL", "COMPANY"} {
+			ids := taxonomy[audience]
+			if err := ensurePublication(ctx, tx, productID, audience, ids[0], ids[1], spec.price); err != nil {
+				return err
+			}
 		}
 		if err := ensureStock(ctx, tx, productID, spec.stock); err != nil {
 			return err
 		}
 		if err := ensurePromotion(ctx, tx, productID, spec.promotionalPrice); err != nil {
 			return err
+		}
+		for _, audience := range []string{"INDIVIDUAL", "COMPANY"} {
+			if err := ensurePublicationPromotion(ctx, tx, productID, audience, spec.promotionalPrice); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -152,10 +170,10 @@ func ensureTax(ctx context.Context, tx pgx.Tx) (int64, error) {
 	return id, wrapSeedError("create tax category", err)
 }
 
-func ensureCategory(ctx context.Context, tx pgx.Tx, name string) (int64, error) {
+func ensureCategory(ctx context.Context, tx pgx.Tx, audience, name string) (int64, error) {
 	var id int64
 	var active bool
-	err := tx.QueryRow(ctx, `SELECT id,active FROM categories WHERE name=$1 FOR UPDATE`, name).Scan(&id, &active)
+	err := tx.QueryRow(ctx, `SELECT id,active FROM categories WHERE customer_type=$1 AND name=$2 FOR UPDATE`, audience, name).Scan(&id, &active)
 	if err == nil {
 		if !active {
 			return 0, fmt.Errorf("dev catalog seed: category %q is inactive", name)
@@ -165,14 +183,14 @@ func ensureCategory(ctx context.Context, tx pgx.Tx, name string) (int64, error) 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("dev catalog seed: inspect category failed")
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO categories(name,active) VALUES($1,TRUE) RETURNING id`, name).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO categories(customer_type,name,active) VALUES($1,$2,TRUE) RETURNING id`, audience, name).Scan(&id)
 	return id, wrapSeedError("create category", err)
 }
 
-func ensureSubcategory(ctx context.Context, tx pgx.Tx, categoryID int64, name string) (int64, error) {
+func ensureSubcategory(ctx context.Context, tx pgx.Tx, audience string, categoryID int64, name string) (int64, error) {
 	var id, persistedCategory int64
 	var active bool
-	err := tx.QueryRow(ctx, `SELECT id,category_id,active FROM subcategories WHERE name=$1 FOR UPDATE`, name).Scan(&id, &persistedCategory, &active)
+	err := tx.QueryRow(ctx, `SELECT id,category_id,active FROM subcategories WHERE customer_type=$1 AND name=$2 FOR UPDATE`, audience, name).Scan(&id, &persistedCategory, &active)
 	if err == nil {
 		if persistedCategory != categoryID || !active {
 			return 0, fmt.Errorf("dev catalog seed: subcategory %q is incompatible", name)
@@ -182,7 +200,7 @@ func ensureSubcategory(ctx context.Context, tx pgx.Tx, categoryID int64, name st
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("dev catalog seed: inspect subcategory failed")
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO subcategories(category_id,name,active) VALUES($1,$2,TRUE) RETURNING id`, categoryID, name).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES($1,$2,$3,TRUE) RETURNING id`, audience, categoryID, name).Scan(&id)
 	return id, wrapSeedError("create subcategory", err)
 }
 
@@ -216,6 +234,29 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,TRUE) RETURNING id`,
 		spec.reference, spec.name, spec.detail, categoryID, subcategoryID, spec.price, spec.unit,
 		unitQuantity, contentValue, contentUnit, weight, spec.origin, taxID).Scan(&id)
 	return id, wrapSeedError("create product", err)
+}
+
+func ensurePublication(ctx context.Context, tx pgx.Tx, productID int64, audience string, categoryID, subcategoryID int64, price int32) error {
+	var persistedCategory, persistedSubcategory int64
+	var persistedPrice int32
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT category_id,subcategory_id,price_cents,active
+FROM catalog_product_publications
+WHERE product_id=$1 AND customer_type=$2
+FOR UPDATE`, productID, audience).Scan(&persistedCategory, &persistedSubcategory, &persistedPrice, &active)
+	if err == nil {
+		if persistedCategory != categoryID || persistedSubcategory != subcategoryID || persistedPrice != price || !active {
+			return fmt.Errorf("dev catalog seed: %s publication is incompatible", audience)
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("dev catalog seed: inspect publication failed")
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO catalog_product_publications
+    (product_id,customer_type,category_id,subcategory_id,price_cents,active)
+VALUES($1,$2,$3,$4,$5,TRUE)`, productID, audience, categoryID, subcategoryID, price)
+	return wrapSeedError("create publication", err)
 }
 
 func developmentMetadata(unit string) (unitQuantity, contentValue, contentUnit, weight any) {
@@ -266,6 +307,31 @@ func ensurePromotion(ctx context.Context, tx pgx.Tx, productID int64, wanted *in
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO product_promotions(product_id,promotional_price_cents,active) VALUES($1,$2,TRUE)`, productID, *wanted)
 	return wrapSeedError("create promotion", err)
+}
+
+func ensurePublicationPromotion(ctx context.Context, tx pgx.Tx, productID int64, audience string, wanted *int32) error {
+	var price int32
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT promotion.promotional_price_cents,promotion.active
+FROM catalog_product_publications AS publication
+JOIN catalog_product_promotions AS promotion ON promotion.publication_id=publication.id
+WHERE publication.product_id=$1 AND publication.customer_type=$2
+FOR UPDATE OF promotion`, productID, audience).Scan(&price, &active)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("dev catalog seed: inspect publication promotion failed")
+	}
+	if wanted == nil {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO catalog_product_promotions
+    (publication_id,promotional_price_cents,active)
+SELECT id,$3,TRUE
+FROM catalog_product_publications
+WHERE product_id=$1 AND customer_type=$2`, productID, audience, *wanted)
+	return wrapSeedError("create publication promotion", err)
 }
 
 func wrapSeedError(operation string, err error) error {

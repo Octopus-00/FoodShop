@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/promotions"
 )
 
@@ -13,7 +14,7 @@ const individualMinimumHTCents int64 = 4000
 // CheckoutPricingStore limite cette étape aux deux lectures verrouillées du
 // catalogue. Le calculateur ne peut ni écrire le Stock ni créer une commande.
 type CheckoutPricingStore interface {
-	LockProducts(context.Context, []int64) ([]LockedProduct, error)
+	LockProducts(context.Context, catalogaudience.Audience, []int64) ([]LockedProduct, error)
 	LockStocks(context.Context, []int64) ([]LockedStock, error)
 }
 
@@ -51,7 +52,7 @@ func PriceCheckout(
 	logicalNow time.Time,
 ) (PricedCheckout, error) {
 	productIDs := checkoutProductIDs(request.Items)
-	products, err := store.LockProducts(ctx, productIDs)
+	products, err := store.LockProducts(ctx, catalogaudience.ForOrder(customer.CompanyID), productIDs)
 	if err != nil {
 		return PricedCheckout{}, err
 	}

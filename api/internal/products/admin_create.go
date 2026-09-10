@@ -3,6 +3,8 @@ package products
 import (
 	"context"
 	"errors"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type adminCreateRepository interface {
@@ -58,7 +60,7 @@ func (s *Service) validateActiveCategoryPair(ctx context.Context, categoryID, su
 	if categoryID <= 0 || subcategoryID <= 0 {
 		return s.validateCategoryPair(ctx, categoryID, subcategoryID)
 	}
-	categoriesList, err := s.categories.List(ctx)
+	categoriesList, err := s.categories.List(ctx, catalogaudience.Individual)
 	if err != nil {
 		return serviceError("list categories", err)
 	}
@@ -75,7 +77,7 @@ func (s *Service) validateActiveCategoryPair(ctx context.Context, categoryID, su
 	if !foundCategory {
 		return ErrCategoryNotFound
 	}
-	subcategoriesList, err := s.subcategories.List(ctx)
+	subcategoriesList, err := s.subcategories.List(ctx, catalogaudience.Individual)
 	if err != nil {
 		return serviceError("list subcategories", err)
 	}

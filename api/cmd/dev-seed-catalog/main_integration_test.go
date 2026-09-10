@@ -75,13 +75,16 @@ WHERE p.reference LIKE 'DEV-CAT-%' ORDER BY p.reference LIMIT 1`).Scan(&promotio
 	if preservedPrice != 1 || preservedActive {
 		t.Fatalf("existing promotion overwritten: price=%d active=%t", preservedPrice, preservedActive)
 	}
-	if first != second || first.products != len(developmentProducts) || first.categories != 5 {
+	if first != second || first.products != len(developmentProducts) || first.categories != 5 ||
+		first.companyCategories != 5 || first.subcategories != 7 || first.companySubcategories != 7 ||
+		first.individualPublications != len(developmentProducts) || first.companyPublications != len(developmentProducts) {
 		t.Fatalf("counts first=%+v second=%+v", first, second)
 	}
 }
 
 type catalogSeedCounts struct {
-	products, categories, subcategories, stocks, promotions int
+	products, categories, companyCategories, subcategories, companySubcategories int
+	stocks, promotions, individualPublications, companyPublications              int
 }
 
 func seedCounts(t *testing.T, tx pgx.Tx) catalogSeedCounts {
@@ -92,10 +95,14 @@ func seedCounts(t *testing.T, tx pgx.Tx) catalogSeedCounts {
 		value *int
 	}{
 		{`SELECT COUNT(*) FROM products WHERE reference LIKE 'DEV-CAT-%'`, &counts.products},
-		{`SELECT COUNT(*) FROM categories WHERE name LIKE 'DEV — %' AND name <> 'DEV — Catalogue TVA 8.10'`, &counts.categories},
-		{`SELECT COUNT(*) FROM subcategories WHERE name LIKE 'DEV — %'`, &counts.subcategories},
+		{`SELECT COUNT(*) FROM categories WHERE customer_type='INDIVIDUAL' AND name LIKE 'DEV — %' AND name <> 'DEV — Catalogue TVA 8.10'`, &counts.categories},
+		{`SELECT COUNT(*) FROM categories WHERE customer_type='COMPANY' AND name LIKE 'DEV — %' AND name <> 'DEV — Catalogue TVA 8.10'`, &counts.companyCategories},
+		{`SELECT COUNT(*) FROM subcategories WHERE customer_type='INDIVIDUAL' AND name LIKE 'DEV — %'`, &counts.subcategories},
+		{`SELECT COUNT(*) FROM subcategories WHERE customer_type='COMPANY' AND name LIKE 'DEV — %'`, &counts.companySubcategories},
 		{`SELECT COUNT(*) FROM stocks s JOIN products p ON p.id=s.product_id WHERE p.reference LIKE 'DEV-CAT-%'`, &counts.stocks},
 		{`SELECT COUNT(*) FROM product_promotions pp JOIN products p ON p.id=pp.product_id WHERE p.reference LIKE 'DEV-CAT-%'`, &counts.promotions},
+		{`SELECT COUNT(*) FROM catalog_product_publications publication JOIN products product ON product.id=publication.product_id WHERE publication.customer_type='INDIVIDUAL' AND product.reference LIKE 'DEV-CAT-%'`, &counts.individualPublications},
+		{`SELECT COUNT(*) FROM catalog_product_publications publication JOIN products product ON product.id=publication.product_id WHERE publication.customer_type='COMPANY' AND product.reference LIKE 'DEV-CAT-%'`, &counts.companyPublications},
 	}
 	for _, item := range queries {
 		if err := tx.QueryRow(context.Background(), item.query).Scan(item.value); err != nil {

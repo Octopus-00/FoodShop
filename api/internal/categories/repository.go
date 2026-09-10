@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -31,16 +32,16 @@ func NewRepository(db DBTX) *Repository { return &Repository{db: db} }
 
 const categoryColumns = `id,name,active,created_at,updated_at`
 
-func (r *Repository) Create(ctx context.Context, name string, active bool) (Category, error) {
-	category, err := scanCategory(r.db.QueryRow(ctx, `INSERT INTO categories(name,active) VALUES($1,$2) RETURNING `+categoryColumns, name, active))
+func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audience, name string, active bool) (Category, error) {
+	category, err := scanCategory(r.db.QueryRow(ctx, `INSERT INTO categories(customer_type,name,active) VALUES($1,$2,$3) RETURNING `+categoryColumns, audience, name, active))
 	if err != nil {
 		return Category{}, mapCategoryWriteError("create", err)
 	}
 	return category, nil
 }
 
-func (r *Repository) List(ctx context.Context) ([]Category, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+categoryColumns+` FROM categories ORDER BY id ASC`)
+func (r *Repository) List(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+categoryColumns+` FROM categories WHERE customer_type=$1 ORDER BY id ASC`, audience)
 	if err != nil {
 		return nil, repositoryError("list", err)
 	}
@@ -61,13 +62,13 @@ func (r *Repository) List(ctx context.Context) ([]Category, error) {
 
 // Update verrouille d'abord la ligne. La comparaison de version et l'écriture
 // forment ainsi une seule décision atomique, même avec deux requêtes concurrentes.
-func (r *Repository) Update(ctx context.Context, id int64, name string, active bool, expected time.Time) (Category, error) {
+func (r *Repository) Update(ctx context.Context, audience catalogaudience.Audience, id int64, name string, active bool, expected time.Time) (Category, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return Category{}, repositoryError("update begin", err)
 	}
 	defer tx.Rollback(ctx)
-	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 FOR UPDATE`, id))
+	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, id, audience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Category{}, ErrCategoryNotFound
 	}
@@ -89,13 +90,13 @@ func (r *Repository) Update(ctx context.Context, id int64, name string, active b
 
 // Delete réutilise le même verrou/versioning. Les clés étrangères restent
 // l'autorité finale pour empêcher la suppression d'une catégorie utilisée.
-func (r *Repository) Delete(ctx context.Context, id int64, expected time.Time) error {
+func (r *Repository) Delete(ctx context.Context, audience catalogaudience.Audience, id int64, expected time.Time) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return repositoryError("delete begin", err)
 	}
 	defer tx.Rollback(ctx)
-	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 FOR UPDATE`, id))
+	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, id, audience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCategoryNotFound
 	}

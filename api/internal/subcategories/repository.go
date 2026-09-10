@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -32,14 +33,14 @@ const subcategoryColumns = `id,category_id,name,active,created_at,updated_at`
 
 // Create verrouille le parent contre sa suppression et refuse un nouveau
 // classement sous une catégorie inactive.
-func (r *Repository) Create(ctx context.Context, categoryID int64, name string, active bool) (Subcategory, error) {
+func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audience, categoryID int64, name string, active bool) (Subcategory, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return Subcategory{}, repositoryError("create begin", err)
 	}
 	defer tx.Rollback(ctx)
 	var parentActive bool
-	err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 FOR KEY SHARE`, categoryID).Scan(&parentActive)
+	err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 AND customer_type=$2 FOR KEY SHARE`, categoryID, audience).Scan(&parentActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Subcategory{}, ErrParentCategoryNotFound
 	}
@@ -49,7 +50,7 @@ func (r *Repository) Create(ctx context.Context, categoryID int64, name string, 
 	if !parentActive {
 		return Subcategory{}, ErrParentCategoryInactive
 	}
-	value, err := scanSubcategory(tx.QueryRow(ctx, `INSERT INTO subcategories(category_id,name,active) VALUES($1,$2,$3) RETURNING `+subcategoryColumns, categoryID, name, active))
+	value, err := scanSubcategory(tx.QueryRow(ctx, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES($1,$2,$3,$4) RETURNING `+subcategoryColumns, audience, categoryID, name, active))
 	if err != nil {
 		return Subcategory{}, mapSubcategoryWriteError("create", err)
 	}
@@ -59,8 +60,8 @@ func (r *Repository) Create(ctx context.Context, categoryID int64, name string, 
 	return value, nil
 }
 
-func (r *Repository) List(ctx context.Context) ([]Subcategory, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+subcategoryColumns+` FROM subcategories ORDER BY category_id ASC,id ASC`)
+func (r *Repository) List(ctx context.Context, audience catalogaudience.Audience) ([]Subcategory, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE customer_type=$1 ORDER BY category_id ASC,id ASC`, audience)
 	if err != nil {
 		return nil, repositoryError("list", err)
 	}
@@ -82,13 +83,13 @@ func (r *Repository) List(ctx context.Context) ([]Subcategory, error) {
 // Update vérifie la version avant toute règle dépendant de l'état courant. Un
 // changement de parent reste possible pour une sous-catégorie vide ; la FK
 // composite le refuse si des Products l'utilisent encore.
-func (r *Repository) Update(ctx context.Context, id, categoryID int64, name string, active bool, expected time.Time) (Subcategory, error) {
+func (r *Repository) Update(ctx context.Context, audience catalogaudience.Audience, id, categoryID int64, name string, active bool, expected time.Time) (Subcategory, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return Subcategory{}, repositoryError("update begin", err)
 	}
 	defer tx.Rollback(ctx)
-	current, err := scanSubcategory(tx.QueryRow(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE id=$1 FOR UPDATE`, id))
+	current, err := scanSubcategory(tx.QueryRow(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, id, audience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Subcategory{}, ErrSubcategoryNotFound
 	}
@@ -100,7 +101,7 @@ func (r *Repository) Update(ctx context.Context, id, categoryID int64, name stri
 	}
 	if current.CategoryID != categoryID {
 		var parentActive bool
-		err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 FOR KEY SHARE`, categoryID).Scan(&parentActive)
+		err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 AND customer_type=$2 FOR KEY SHARE`, categoryID, audience).Scan(&parentActive)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Subcategory{}, ErrParentCategoryNotFound
 		}
@@ -126,13 +127,13 @@ func (r *Repository) Update(ctx context.Context, id, categoryID int64, name stri
 
 // Delete sérialise DELETE et PUT sur la même ligne. Le nom exact de la FK réelle
 // transforme une sous-catégorie utilisée en conflit métier contrôlé.
-func (r *Repository) Delete(ctx context.Context, id int64, expected time.Time) error {
+func (r *Repository) Delete(ctx context.Context, audience catalogaudience.Audience, id int64, expected time.Time) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return repositoryError("delete begin", err)
 	}
 	defer tx.Rollback(ctx)
-	current, err := scanSubcategory(tx.QueryRow(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE id=$1 FOR UPDATE`, id))
+	current, err := scanSubcategory(tx.QueryRow(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, id, audience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrSubcategoryNotFound
 	}

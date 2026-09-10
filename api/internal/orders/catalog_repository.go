@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/promotions"
 	"github.com/jackc/pgx/v5"
 )
@@ -25,9 +26,10 @@ func (failure StockNotFoundError) Error() string { return "order stock not found
 func (failure StockNotFoundError) Unwrap() error { return ErrStockNotFound }
 
 const lockCatalogProductSQL = `
-SELECT id, tax_category_id
-FROM products
-WHERE id = $1
+SELECT product.id, product.tax_category_id
+FROM products AS product
+JOIN catalog_product_publications AS publication ON publication.product_id = product.id
+WHERE product.id = $1 AND publication.customer_type = $2
 FOR UPDATE;`
 
 const lockTaxCategorySQL = `
@@ -38,17 +40,20 @@ FOR SHARE;`
 
 const loadLockedProductSQL = `
 SELECT product.id, product.reference, product.name, product.detail,
-       product.origin, product.unit::text, product.active, product.price_cents,
+       product.origin, product.unit::text, publication.active, publication.price_cents,
        product.tax_category_id, tax.rate::text, tax.active
 FROM products AS product
+JOIN catalog_product_publications AS publication ON publication.product_id = product.id
 JOIN tax_categories AS tax ON tax.id = product.tax_category_id
-WHERE product.id = $1;`
+WHERE product.id = $1 AND publication.customer_type = $2;`
 
 const lockProductPromotionSQL = `
-SELECT id, product_id, promotional_price_cents, starts_at, ends_at,
-       active, created_at, updated_at
-FROM product_promotions
-WHERE product_id = $1
+SELECT promotion.id, publication.product_id, promotion.promotional_price_cents,
+       promotion.starts_at, promotion.ends_at, promotion.active,
+       promotion.created_at, promotion.updated_at
+FROM catalog_product_promotions AS promotion
+JOIN catalog_product_publications AS publication ON publication.id = promotion.publication_id
+WHERE publication.product_id = $1 AND publication.customer_type = $2
 FOR SHARE;`
 
 const lockStockSQL = `
@@ -61,6 +66,7 @@ FOR UPDATE;`
 // avant les Tax Categories et Promotions afin de conserver un ordre global fixe.
 func (store *TransactionStore) LockProducts(
 	ctx context.Context,
+	audience catalogaudience.Audience,
 	productIDs []int64,
 ) ([]LockedProduct, error) {
 	ids := sortedUniqueIDs(productIDs)
@@ -68,7 +74,7 @@ func (store *TransactionStore) LockProducts(
 	seenTax := make(map[int64]struct{}, len(ids))
 	for _, productID := range ids {
 		var lockedID, taxID int64
-		err := store.db.QueryRow(ctx, lockCatalogProductSQL, productID).Scan(&lockedID, &taxID)
+		err := store.db.QueryRow(ctx, lockCatalogProductSQL, productID, audience).Scan(&lockedID, &taxID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ProductNotFoundError{ProductID: productID}
 		}
@@ -95,7 +101,7 @@ func (store *TransactionStore) LockProducts(
 
 	products := make([]LockedProduct, 0, len(ids))
 	for _, productID := range ids {
-		product, err := scanLockedProduct(store.db.QueryRow(ctx, loadLockedProductSQL, productID))
+		product, err := scanLockedProduct(store.db.QueryRow(ctx, loadLockedProductSQL, productID, audience))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, newCatalogRepositoryFailure("load locked product", errInconsistentProductTaxCategory)
 		}
@@ -103,7 +109,7 @@ func (store *TransactionStore) LockProducts(
 			return nil, newCatalogRepositoryFailure("load locked product", err)
 		}
 
-		promotion, err := scanLockedPromotion(store.db.QueryRow(ctx, lockProductPromotionSQL, productID))
+		promotion, err := scanLockedPromotion(store.db.QueryRow(ctx, lockProductPromotionSQL, productID, audience))
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			product.Promotion = nil

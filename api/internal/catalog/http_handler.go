@@ -11,16 +11,17 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/products"
 )
 
 type CatalogProcessor interface {
-	ListCategories(context.Context) ([]Category, error)
-	ListProducts(context.Context, ProductFilter) (CatalogProductPage, error)
+	ListCategories(context.Context, catalogaudience.Audience) ([]Category, error)
+	ListProducts(context.Context, catalogaudience.Audience, ProductFilter) (CatalogProductPage, error)
 }
 
 type CatalogImageProcessor interface {
-	GetImage(context.Context, int64) (products.ProductImage, error)
+	GetImage(context.Context, catalogaudience.Audience, int64) (products.ProductImage, error)
 }
 
 type Handler struct {
@@ -97,7 +98,12 @@ func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 		writeCatalogInvalidRequest(w)
 		return
 	}
-	categories, err := h.service.ListCategories(r.Context())
+	audience, ok := catalogaudience.FromContext(r.Context())
+	if !ok {
+		writeCatalogInternalError(w)
+		return
+	}
+	categories, err := h.service.ListCategories(r.Context(), audience)
 	if err != nil {
 		writeCatalogInternalError(w)
 		return
@@ -120,7 +126,12 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 		writeCatalogInvalidRequest(w)
 		return
 	}
-	page, err := h.service.ListProducts(r.Context(), filter)
+	audience, ok := catalogaudience.FromContext(r.Context())
+	if !ok {
+		writeCatalogInternalError(w)
+		return
+	}
+	page, err := h.service.ListProducts(r.Context(), audience, filter)
 	if err != nil {
 		writeCatalogInternalError(w)
 		return
@@ -149,7 +160,12 @@ func (h *Handler) GetProductImage(w http.ResponseWriter, r *http.Request) {
 		writeCatalogInvalidRequest(w)
 		return
 	}
-	image, err := h.images.GetImage(r.Context(), id)
+	audience, ok := catalogaudience.FromContext(r.Context())
+	if !ok {
+		writeCatalogInternalError(w)
+		return
+	}
+	image, err := h.images.GetImage(r.Context(), audience, id)
 	if errors.Is(err, ErrVisibleProductNotFound) {
 		writeCatalogError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")
 		return

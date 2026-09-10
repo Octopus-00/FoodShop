@@ -3,12 +3,13 @@ package catalog
 import (
 	"context"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/storage"
 )
 
 type VisibleImagePathFinder interface {
-	FindVisibleProductImagePath(context.Context, int64) (*string, error)
+	FindVisibleProductImagePath(context.Context, catalogaudience.Audience, int64) (*string, error)
 }
 
 // ImageService vérifie d'abord la visibilité via le Service Catalogue, puis
@@ -22,8 +23,8 @@ func NewImageService(paths VisibleImagePathFinder, store storage.ImageStore) *Im
 	return &ImageService{paths: paths, store: store}
 }
 
-func (s *ImageService) GetImage(ctx context.Context, productID int64) (products.ProductImage, error) {
-	path, err := s.paths.FindVisibleProductImagePath(ctx, productID)
+func (s *ImageService) GetImage(ctx context.Context, audience catalogaudience.Audience, productID int64) (products.ProductImage, error) {
+	path, err := s.paths.FindVisibleProductImagePath(ctx, audience, productID)
 	if err != nil {
 		return products.ProductImage{}, err
 	}

@@ -16,14 +16,16 @@ import (
 )
 
 type orderIntegrationFixture struct {
-	pool          *pgxpool.Pool
-	ownerID       int64
-	otherOwnerID  int64
-	categoryID    int64
-	subcategoryID int64
-	taxID         int64
-	productIDs    []int64
-	stamp         int64
+	pool                 *pgxpool.Pool
+	ownerID              int64
+	otherOwnerID         int64
+	categoryID           int64
+	subcategoryID        int64
+	companyCategoryID    int64
+	companySubcategoryID int64
+	taxID                int64
+	productIDs           []int64
+	stamp                int64
 }
 
 func TestOrderRepositoryAtomicPersistencePostgreSQL(t *testing.T) {
@@ -321,6 +323,8 @@ func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 	fixture.ownerID, fixture.otherOwnerID = insertUser("owner"), insertUser("other")
 	mustScanCatalog(t, pool, `INSERT INTO categories(name) VALUES ($1) RETURNING id`, &fixture.categoryID, fmt.Sprintf("47D8 Category %d", fixture.stamp))
 	mustScanCatalog(t, pool, `INSERT INTO subcategories(category_id,name) VALUES ($1,$2) RETURNING id`, &fixture.subcategoryID, fixture.categoryID, fmt.Sprintf("47D8 Subcategory %d", fixture.stamp))
+	mustScanCatalog(t, pool, `INSERT INTO categories(customer_type,name) VALUES ('COMPANY',$1) RETURNING id`, &fixture.companyCategoryID, fmt.Sprintf("47D8 Company Category %d", fixture.stamp))
+	mustScanCatalog(t, pool, `INSERT INTO subcategories(customer_type,category_id,name) VALUES ('COMPANY',$1,$2) RETURNING id`, &fixture.companySubcategoryID, fixture.companyCategoryID, fmt.Sprintf("47D8 Company Subcategory %d", fixture.stamp))
 	mustScanCatalog(t, pool, `INSERT INTO tax_categories(name,rate,active) VALUES ($1,8.10,TRUE) RETURNING id`, &fixture.taxID, fmt.Sprintf("47D8 Tax %d", fixture.stamp))
 	for index := 1; index <= 2; index++ {
 		var productID int64
@@ -330,6 +334,9 @@ func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 			fmt.Sprintf("47D8-%d-%d", fixture.stamp, index), fmt.Sprintf("Produit fixture %d", index),
 			fixture.categoryID, fixture.subcategoryID, 100*index, fixture.taxID)
 		fixture.productIDs = append(fixture.productIDs, productID)
+		mustCustomerExec(t, pool, `INSERT INTO catalog_product_publications
+            (product_id,customer_type,category_id,subcategory_id,price_cents,active)
+            VALUES ($1,'COMPANY',$2,$3,$4,TRUE)`, productID, fixture.companyCategoryID, fixture.companySubcategoryID, 100*index)
 		mustCustomerExec(t, pool, `INSERT INTO stocks(product_id,quantity) VALUES ($1,10.000)`, productID)
 	}
 
@@ -341,7 +348,9 @@ func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM orders WHERE customer_user_id=ANY($1)`, []int64{fixture.ownerID, fixture.otherOwnerID})
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM products WHERE id=ANY($1)`, fixture.productIDs)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM subcategories WHERE id=$1`, fixture.subcategoryID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM subcategories WHERE id=$1`, fixture.companySubcategoryID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM categories WHERE id=$1`, fixture.categoryID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM categories WHERE id=$1`, fixture.companyCategoryID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM tax_categories WHERE id=$1`, fixture.taxID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM users WHERE id=ANY($1)`, []int64{fixture.ownerID, fixture.otherOwnerID})
 		pool.Close()

@@ -98,20 +98,24 @@ func seedCatalogVolume(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 
-	categories := make([]int64, volumeCategoryCount)
-	subcategories := make([][]int64, volumeCategoryCount)
-	for categoryIndex := range volumeCategoryCount {
-		categoryName := volumeCategoryName(categoryIndex)
-		categories[categoryIndex], err = ensureVolumeCategory(ctx, tx, categoryName)
-		if err != nil {
-			return err
-		}
-		subcategories[categoryIndex] = make([]int64, volumeSubcategories)
-		for subcategoryIndex := range volumeSubcategories {
-			name := volumeSubcategoryName(categoryIndex, subcategoryIndex)
-			subcategories[categoryIndex][subcategoryIndex], err = ensureVolumeSubcategory(ctx, tx, categories[categoryIndex], name)
+	categories := make(map[string][]int64, 2)
+	subcategories := make(map[string][][]int64, 2)
+	for _, audience := range []string{"INDIVIDUAL", "COMPANY"} {
+		categories[audience] = make([]int64, volumeCategoryCount)
+		subcategories[audience] = make([][]int64, volumeCategoryCount)
+		for categoryIndex := range volumeCategoryCount {
+			categoryName := volumeCategoryName(categoryIndex)
+			categories[audience][categoryIndex], err = ensureVolumeCategory(ctx, tx, audience, categoryName)
 			if err != nil {
 				return err
+			}
+			subcategories[audience][categoryIndex] = make([]int64, volumeSubcategories)
+			for subcategoryIndex := range volumeSubcategories {
+				name := volumeSubcategoryName(categoryIndex, subcategoryIndex)
+				subcategories[audience][categoryIndex][subcategoryIndex], err = ensureVolumeSubcategory(ctx, tx, audience, categories[audience][categoryIndex], name)
+				if err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -120,15 +124,25 @@ func seedCatalogVolume(ctx context.Context, tx pgx.Tx) error {
 		spec := makeVolumeProduct(productIndex)
 		categoryIndex := (productIndex - 1) % volumeCategoryCount
 		subcategoryIndex := ((productIndex - 1) / volumeCategoryCount) % volumeSubcategories
-		productID, err := ensureVolumeProduct(ctx, tx, taxID, categories[categoryIndex], subcategories[categoryIndex][subcategoryIndex], spec)
+		productID, err := ensureVolumeProduct(ctx, tx, taxID, categories["INDIVIDUAL"][categoryIndex], subcategories["INDIVIDUAL"][categoryIndex][subcategoryIndex], spec)
 		if err != nil {
 			return err
+		}
+		for _, audience := range []string{"INDIVIDUAL", "COMPANY"} {
+			if err := ensureVolumePublication(ctx, tx, productID, audience, categories[audience][categoryIndex], subcategories[audience][categoryIndex][subcategoryIndex], spec.price); err != nil {
+				return err
+			}
 		}
 		if err := ensureVolumeStock(ctx, tx, productID, spec.stock); err != nil {
 			return err
 		}
 		if err := ensureVolumePromotion(ctx, tx, productID, spec.promotionalPrice); err != nil {
 			return err
+		}
+		for _, audience := range []string{"INDIVIDUAL", "COMPANY"} {
+			if err := ensureVolumePublicationPromotion(ctx, tx, productID, audience, spec.promotionalPrice); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -139,6 +153,19 @@ func seedCatalogVolume(ctx context.Context, tx pgx.Tx) error {
 	expected := volumeCounts{products: 1200, categories: 10, subcategories: 40, stocks: 1080, promotions: 120}
 	if counts != expected {
 		return fmt.Errorf("dev catalog volume seed: namespace incompatible: got %+v, want %+v", counts, expected)
+	}
+	var companyCategories, companySubcategories, individualPublications, companyPublications int
+	if err := tx.QueryRow(ctx, `SELECT
+    (SELECT COUNT(*) FROM categories WHERE customer_type='COMPANY' AND name LIKE 'DEV VOL — Catégorie __'),
+    (SELECT COUNT(*) FROM subcategories WHERE customer_type='COMPANY' AND name LIKE 'DEV VOL — Catégorie __ — Sous-catégorie __'),
+    (SELECT COUNT(*) FROM catalog_product_publications publication JOIN products product ON product.id=publication.product_id WHERE publication.customer_type='INDIVIDUAL' AND product.reference LIKE 'DEV-VOL-%'),
+    (SELECT COUNT(*) FROM catalog_product_publications publication JOIN products product ON product.id=publication.product_id WHERE publication.customer_type='COMPANY' AND product.reference LIKE 'DEV-VOL-%')`).
+		Scan(&companyCategories, &companySubcategories, &individualPublications, &companyPublications); err != nil {
+		return errors.New("dev catalog volume seed: count audience namespace failed")
+	}
+	if companyCategories != volumeCategoryCount || companySubcategories != volumeCategoryCount*volumeSubcategories ||
+		individualPublications != volumeProductCount || companyPublications != volumeProductCount {
+		return errors.New("dev catalog volume seed: audience namespace incompatible")
 	}
 	return nil
 }
@@ -208,10 +235,10 @@ func ensureVolumeTax(ctx context.Context, tx pgx.Tx) (int64, error) {
 	return id, wrapVolumeError("create tax category", err)
 }
 
-func ensureVolumeCategory(ctx context.Context, tx pgx.Tx, name string) (int64, error) {
+func ensureVolumeCategory(ctx context.Context, tx pgx.Tx, audience, name string) (int64, error) {
 	var id int64
 	var active bool
-	err := tx.QueryRow(ctx, `SELECT id,active FROM categories WHERE name=$1 FOR UPDATE`, name).Scan(&id, &active)
+	err := tx.QueryRow(ctx, `SELECT id,active FROM categories WHERE customer_type=$1 AND name=$2 FOR UPDATE`, audience, name).Scan(&id, &active)
 	if err == nil {
 		if !active {
 			return 0, fmt.Errorf("dev catalog volume seed: category %q is inactive", name)
@@ -221,14 +248,14 @@ func ensureVolumeCategory(ctx context.Context, tx pgx.Tx, name string) (int64, e
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("dev catalog volume seed: inspect category failed")
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO categories(name,active) VALUES($1,TRUE) RETURNING id`, name).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO categories(customer_type,name,active) VALUES($1,$2,TRUE) RETURNING id`, audience, name).Scan(&id)
 	return id, wrapVolumeError("create category", err)
 }
 
-func ensureVolumeSubcategory(ctx context.Context, tx pgx.Tx, categoryID int64, name string) (int64, error) {
+func ensureVolumeSubcategory(ctx context.Context, tx pgx.Tx, audience string, categoryID int64, name string) (int64, error) {
 	var id, persistedCategory int64
 	var active bool
-	err := tx.QueryRow(ctx, `SELECT id,category_id,active FROM subcategories WHERE name=$1 FOR UPDATE`, name).Scan(&id, &persistedCategory, &active)
+	err := tx.QueryRow(ctx, `SELECT id,category_id,active FROM subcategories WHERE customer_type=$1 AND name=$2 FOR UPDATE`, audience, name).Scan(&id, &persistedCategory, &active)
 	if err == nil {
 		if persistedCategory != categoryID || !active {
 			return 0, fmt.Errorf("dev catalog volume seed: subcategory %q is incompatible", name)
@@ -238,7 +265,7 @@ func ensureVolumeSubcategory(ctx context.Context, tx pgx.Tx, categoryID int64, n
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("dev catalog volume seed: inspect subcategory failed")
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO subcategories(category_id,name,active) VALUES($1,$2,TRUE) RETURNING id`, categoryID, name).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES($1,$2,$3,TRUE) RETURNING id`, audience, categoryID, name).Scan(&id)
 	return id, wrapVolumeError("create subcategory", err)
 }
 
@@ -273,6 +300,29 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,TRUE) RETURNING id`,
 		spec.reference, spec.name, spec.detail, categoryID, subcategoryID, spec.price, spec.unit,
 		unitQuantity, contentValue, contentUnit, weight, spec.origin, taxID).Scan(&id)
 	return id, wrapVolumeError("create product", err)
+}
+
+func ensureVolumePublication(ctx context.Context, tx pgx.Tx, productID int64, audience string, categoryID, subcategoryID int64, price int32) error {
+	var persistedCategory, persistedSubcategory int64
+	var persistedPrice int32
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT category_id,subcategory_id,price_cents,active
+FROM catalog_product_publications
+WHERE product_id=$1 AND customer_type=$2
+FOR UPDATE`, productID, audience).Scan(&persistedCategory, &persistedSubcategory, &persistedPrice, &active)
+	if err == nil {
+		if persistedCategory != categoryID || persistedSubcategory != subcategoryID || persistedPrice != price || !active {
+			return fmt.Errorf("dev catalog volume seed: %s publication is incompatible", audience)
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("dev catalog volume seed: inspect publication failed")
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO catalog_product_publications
+    (product_id,customer_type,category_id,subcategory_id,price_cents,active)
+VALUES($1,$2,$3,$4,$5,TRUE)`, productID, audience, categoryID, subcategoryID, price)
+	return wrapVolumeError("create publication", err)
 }
 
 func volumeMetadata(unit, reference string) (unitQuantity, contentValue, contentUnit, weight any) {
@@ -335,6 +385,28 @@ func ensureVolumePromotion(ctx context.Context, tx pgx.Tx, productID int64, want
 	return wrapVolumeError("create promotion", err)
 }
 
+func ensureVolumePublicationPromotion(ctx context.Context, tx pgx.Tx, productID int64, audience string, wanted *int32) error {
+	var exists bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (
+    SELECT 1
+    FROM catalog_product_publications AS publication
+    JOIN catalog_product_promotions AS promotion ON promotion.publication_id=publication.id
+    WHERE publication.product_id=$1 AND publication.customer_type=$2
+)`, productID, audience).Scan(&exists)
+	if err != nil {
+		return errors.New("dev catalog volume seed: inspect publication promotion failed")
+	}
+	if exists || wanted == nil {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO catalog_product_promotions
+    (publication_id,promotional_price_cents,active)
+SELECT id,$3,TRUE
+FROM catalog_product_publications
+WHERE product_id=$1 AND customer_type=$2`, productID, audience, *wanted)
+	return wrapVolumeError("create publication promotion", err)
+}
+
 func readVolumeCounts(ctx context.Context, tx pgx.Tx) (volumeCounts, error) {
 	var counts volumeCounts
 	queries := []struct {
@@ -342,8 +414,8 @@ func readVolumeCounts(ctx context.Context, tx pgx.Tx) (volumeCounts, error) {
 		value *int
 	}{
 		{`SELECT COUNT(*) FROM products WHERE reference LIKE 'DEV-VOL-%'`, &counts.products},
-		{`SELECT COUNT(*) FROM categories WHERE name LIKE 'DEV VOL — Catégorie __'`, &counts.categories},
-		{`SELECT COUNT(*) FROM subcategories WHERE name LIKE 'DEV VOL — Catégorie __ — Sous-catégorie __'`, &counts.subcategories},
+		{`SELECT COUNT(*) FROM categories WHERE customer_type='INDIVIDUAL' AND name LIKE 'DEV VOL — Catégorie __'`, &counts.categories},
+		{`SELECT COUNT(*) FROM subcategories WHERE customer_type='INDIVIDUAL' AND name LIKE 'DEV VOL — Catégorie __ — Sous-catégorie __'`, &counts.subcategories},
 		{`SELECT COUNT(*) FROM stocks s JOIN products p ON p.id=s.product_id WHERE p.reference LIKE 'DEV-VOL-%'`, &counts.stocks},
 		{`SELECT COUNT(*) FROM product_promotions pp JOIN products p ON p.id=pp.product_id WHERE p.reference LIKE 'DEV-VOL-%'`, &counts.promotions},
 	}

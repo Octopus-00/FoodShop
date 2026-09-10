@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/promotions"
 )
@@ -12,9 +13,9 @@ import (
 // CatalogRepository décrit seulement les trois lectures dont le Service a
 // besoin. *Repository satisfait implicitement cette interface.
 type CatalogRepository interface {
-	ListCategories(context.Context) ([]Category, error)
-	ListProducts(context.Context, ProductFilter) (ProductPage, error)
-	FindVisibleProductImagePath(context.Context, int64) (*string, error)
+	ListCategories(context.Context, catalogaudience.Audience) ([]Category, error)
+	ListProducts(context.Context, catalogaudience.Audience, ProductFilter) (ProductPage, error)
+	FindVisibleProductImagePath(context.Context, catalogaudience.Audience, int64) (*string, error)
 }
 
 // Clock reste propre au cas d'usage Catalogue. Réutiliser sessions.Clock
@@ -71,8 +72,8 @@ type CatalogProductPage struct {
 
 // ListCategories maintient une frontière Service cohérente sans ajouter de
 // transformation : la visibilité et la hiérarchie sont des faits de lecture.
-func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
-	categories, err := s.repository.ListCategories(ctx)
+func (s *Service) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
+	categories, err := s.repository.ListCategories(ctx, audience)
 	if err != nil {
 		return nil, serviceError("list categories", err)
 	}
@@ -82,9 +83,9 @@ func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
 // ListProducts capture l'instant au début du cas d'usage. Toutes les promotions
 // de la page sont ainsi évaluées avec la même référence, même si une borne est
 // franchie pendant la requête PostgreSQL ou la construction de la projection.
-func (s *Service) ListProducts(ctx context.Context, filter ProductFilter) (CatalogProductPage, error) {
+func (s *Service) ListProducts(ctx context.Context, audience catalogaudience.Audience, filter ProductFilter) (CatalogProductPage, error) {
 	now := s.clock()
-	page, err := s.repository.ListProducts(ctx, filter)
+	page, err := s.repository.ListProducts(ctx, audience, filter)
 	if err != nil {
 		return CatalogProductPage{}, serviceError("list products", err)
 	}
@@ -101,8 +102,8 @@ func (s *Service) ListProducts(ctx context.Context, filter ProductFilter) (Catal
 
 // FindVisibleProductImagePath conserve la direction Handler -> Service ->
 // Repository. Le stockage et la lecture des octets restent hors de ce Service.
-func (s *Service) FindVisibleProductImagePath(ctx context.Context, productID int64) (*string, error) {
-	path, err := s.repository.FindVisibleProductImagePath(ctx, productID)
+func (s *Service) FindVisibleProductImagePath(ctx context.Context, audience catalogaudience.Audience, productID int64) (*string, error) {
+	path, err := s.repository.FindVisibleProductImagePath(ctx, audience, productID)
 	if err != nil {
 		return nil, serviceError("find visible product image", err)
 	}

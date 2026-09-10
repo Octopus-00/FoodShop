@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 )
@@ -23,36 +25,43 @@ type catalogHTTPServiceDouble struct {
 	err        error
 	ctx        context.Context
 	filter     ProductFilter
+	audience   catalogaudience.Audience
 	calls      int
 }
 
-func (s *catalogHTTPServiceDouble) ListCategories(ctx context.Context) ([]Category, error) {
-	s.ctx, s.calls = ctx, s.calls+1
+func (s *catalogHTTPServiceDouble) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
+	s.ctx, s.audience, s.calls = ctx, audience, s.calls+1
 	return s.categories, s.err
 }
 
-func (s *catalogHTTPServiceDouble) ListProducts(ctx context.Context, filter ProductFilter) (CatalogProductPage, error) {
-	s.ctx, s.filter, s.calls = ctx, filter, s.calls+1
+func (s *catalogHTTPServiceDouble) ListProducts(ctx context.Context, audience catalogaudience.Audience, filter ProductFilter) (CatalogProductPage, error) {
+	s.ctx, s.audience, s.filter, s.calls = ctx, audience, filter, s.calls+1
 	return s.page, s.err
 }
 
 type catalogHTTPImageDouble struct {
-	image products.ProductImage
-	err   error
-	ctx   context.Context
-	id    int64
-	calls int
+	image    products.ProductImage
+	err      error
+	ctx      context.Context
+	id       int64
+	audience catalogaudience.Audience
+	calls    int
 }
 
-func (s *catalogHTTPImageDouble) GetImage(ctx context.Context, id int64) (products.ProductImage, error) {
-	s.ctx, s.id, s.calls = ctx, id, s.calls+1
+func (s *catalogHTTPImageDouble) GetImage(ctx context.Context, audience catalogaudience.Audience, id int64) (products.ProductImage, error) {
+	s.ctx, s.audience, s.id, s.calls = ctx, audience, id, s.calls+1
 	return s.image, s.err
+}
+
+func catalogTestRequest(method, target string, body io.Reader) *http.Request {
+	request := httptest.NewRequest(method, target, body)
+	return request.WithContext(catalogaudience.WithContext(request.Context(), catalogaudience.Individual))
 }
 
 func TestCatalogCategoriesHandler(t *testing.T) {
 	service := &catalogHTTPServiceDouble{categories: []Category{{ID: 9007199254740993, Name: "Légumes <frais>", Subcategories: []Subcategory{{ID: math.MaxInt64, Name: "Tomates\nrouges"}}}}}
-	ctx := context.WithValue(context.Background(), struct{}{}, "value")
-	request := httptest.NewRequest(http.MethodGet, "/catalog/categories", nil).WithContext(ctx)
+	ctx := catalogaudience.WithContext(context.WithValue(context.Background(), struct{}{}, "value"), catalogaudience.Individual)
+	request := catalogTestRequest(http.MethodGet, "/catalog/categories", nil).WithContext(ctx)
 	response := httptest.NewRecorder()
 	NewHandler(service, nil).ListCategories(response, request)
 	if response.Code != 200 || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" || service.ctx != ctx {
@@ -89,7 +98,7 @@ func TestCatalogCategoriesEmptyInvalidAndFailure(t *testing.T) {
 		{"failure", "/catalog/categories", &catalogHTTPServiceDouble{err: errors.New("SECRET SQL")}, 500, 1, "internal_error"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodGet, test.target, nil)
+			request := catalogTestRequest(http.MethodGet, test.target, nil)
 			if test.name == "invalid_escape" {
 				request.URL.RawQuery = "q=%ZZ"
 			}
@@ -154,7 +163,7 @@ func TestCatalogProductsTotalsAreExactStrings(t *testing.T) {
 	for _, total := range []int64{0, 357, 9007199254740993, math.MaxInt64} {
 		service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{}, Page: 1, Limit: 40, Total: total}}
 		response := httptest.NewRecorder()
-		NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products", nil))
+		NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, "/catalog/products", nil))
 		var body struct {
 			Items []json.RawMessage `json:"items"`
 			Page  int               `json:"page"`
@@ -173,7 +182,7 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 	product.Name, product.Detail = name, &detail
 	service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{product}, Page: 10, Limit: 2, Total: math.MaxInt64}}
 	response := httptest.NewRecorder()
-	NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products?page=10&limit=2", nil))
+	NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, "/catalog/products?page=10&limit=2", nil))
 	if response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" || service.filter.Page != 10 || service.filter.Limit != 2 {
 		t.Fatalf("metadata/filter incorrect: %d %+v", response.Code, service.filter)
 	}
@@ -223,7 +232,7 @@ func TestCatalogProductsPreserveNumericStringsAndBeyondPage(t *testing.T) {
 	product.UnitContentUnit, product.WeightKg, product.Origin = &contentUnit, &weight, &origin
 	service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{product}, Page: 1, Limit: 40, Total: 1}}
 	response := httptest.NewRecorder()
-	NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products", nil))
+	NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, "/catalog/products", nil))
 	var complete struct {
 		Items []struct {
 			UnitQuantity     *string `json:"unit_quantity"`
@@ -241,7 +250,7 @@ func TestCatalogProductsPreserveNumericStringsAndBeyondPage(t *testing.T) {
 
 	service.page = CatalogProductPage{Items: []CatalogProduct{}, Page: 10, Limit: 40, Total: 357}
 	response = httptest.NewRecorder()
-	NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, "/catalog/products?page=10", nil))
+	NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, "/catalog/products?page=10", nil))
 	var beyond struct {
 		Items []json.RawMessage `json:"items"`
 		Page  int               `json:"page"`
@@ -265,7 +274,7 @@ func TestCatalogProductsInvalidAndServiceError(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			service := &catalogHTTPServiceDouble{err: test.err}
 			response := httptest.NewRecorder()
-			NewHandler(service, nil).ListProducts(response, httptest.NewRequest(http.MethodGet, test.target, nil))
+			NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, test.target, nil))
 			if response.Code != test.status || service.calls != test.calls || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" || strings.Contains(response.Body.String(), "SECRET SQL") {
 				t.Fatalf("response=%d calls=%d body=%s", response.Code, service.calls, response.Body.String())
 			}
@@ -277,7 +286,7 @@ func TestCatalogImageHandler(t *testing.T) {
 	content := []byte("image-content")
 	closed := 0
 	images := &catalogHTTPImageDouble{image: products.ProductImage{ContentType: "image/png", Content: bytes.NewReader(content), Size: int64(len(content)), ETag: `"etag"`, Close: func() error { closed++; return nil }}}
-	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request := catalogTestRequest(http.MethodGet, "/", nil)
 	request.SetPathValue("id", "9007199254740993")
 	response := httptest.NewRecorder()
 	NewHandler(nil, images).GetProductImage(response, request)
@@ -287,7 +296,7 @@ func TestCatalogImageHandler(t *testing.T) {
 
 	closed = 0
 	images.image = products.ProductImage{ContentType: "image/png", Content: bytes.NewReader(content), Size: int64(len(content)), ETag: `"etag"`, Close: func() error { closed++; return nil }}
-	request = httptest.NewRequest(http.MethodGet, "/", nil)
+	request = catalogTestRequest(http.MethodGet, "/", nil)
 	request.SetPathValue("id", "1")
 	request.Header.Set("If-None-Match", `"etag"`)
 	response = httptest.NewRecorder()
@@ -310,7 +319,7 @@ func TestCatalogImageHandlerErrors(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			images := &catalogHTTPImageDouble{err: test.err}
-			request := httptest.NewRequest(http.MethodGet, "/", nil)
+			request := catalogTestRequest(http.MethodGet, "/", nil)
 			request.SetPathValue("id", test.id)
 			response := httptest.NewRecorder()
 			NewHandler(nil, images).GetProductImage(response, request)

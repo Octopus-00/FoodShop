@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 var (
@@ -14,10 +16,10 @@ var (
 )
 
 type SubcategoryRepository interface {
-	Create(context.Context, int64, string, bool) (Subcategory, error)
-	List(context.Context) ([]Subcategory, error)
-	Update(context.Context, int64, int64, string, bool, time.Time) (Subcategory, error)
-	Delete(context.Context, int64, time.Time) error
+	Create(context.Context, catalogaudience.Audience, int64, string, bool) (Subcategory, error)
+	List(context.Context, catalogaudience.Audience) ([]Subcategory, error)
+	Update(context.Context, catalogaudience.Audience, int64, int64, string, bool, time.Time) (Subcategory, error)
+	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
 }
 type Service struct{ repository SubcategoryRepository }
 
@@ -29,15 +31,17 @@ func normalizeSubcategoryName(name string) (string, error) {
 	}
 	return normalized, nil
 }
-func (s *Service) Create(ctx context.Context, categoryID int64, name string, active bool) (Subcategory, error) {
+func (s *Service) Create(ctx context.Context, audience catalogaudience.Audience, categoryID int64, name string, active bool) (Subcategory, error) {
 	normalized, err := normalizeSubcategoryName(name)
 	if err != nil {
 		return Subcategory{}, err
 	}
-	return s.repository.Create(ctx, categoryID, normalized, active)
+	return s.repository.Create(ctx, audience, categoryID, normalized, active)
 }
-func (s *Service) List(ctx context.Context) ([]Subcategory, error) { return s.repository.List(ctx) }
-func (s *Service) Update(ctx context.Context, id, categoryID int64, name string, active bool, expected time.Time) (Subcategory, error) {
+func (s *Service) List(ctx context.Context, audience catalogaudience.Audience) ([]Subcategory, error) {
+	return s.repository.List(ctx, audience)
+}
+func (s *Service) Update(ctx context.Context, audience catalogaudience.Audience, id, categoryID int64, name string, active bool, expected time.Time) (Subcategory, error) {
 	if expected.IsZero() {
 		return Subcategory{}, ErrInvalidSubcategoryVersion
 	}
@@ -45,11 +49,11 @@ func (s *Service) Update(ctx context.Context, id, categoryID int64, name string,
 	if err != nil {
 		return Subcategory{}, err
 	}
-	return s.repository.Update(ctx, id, categoryID, normalized, active, expected)
+	return s.repository.Update(ctx, audience, id, categoryID, normalized, active, expected)
 }
-func (s *Service) Delete(ctx context.Context, id int64, expected time.Time) error {
+func (s *Service) Delete(ctx context.Context, audience catalogaudience.Audience, id int64, expected time.Time) error {
 	if expected.IsZero() {
 		return ErrInvalidSubcategoryVersion
 	}
-	return s.repository.Delete(ctx, id, expected)
+	return s.repository.Delete(ctx, audience, id, expected)
 }

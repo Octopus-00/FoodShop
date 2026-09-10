@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
@@ -40,10 +41,10 @@ type ProductRepository interface {
 	GetTaxCategoryByID(context.Context, int64) (TaxCategory, error)
 }
 type CategoryReader interface {
-	List(context.Context) ([]categories.Category, error)
+	List(context.Context, catalogaudience.Audience) ([]categories.Category, error)
 }
 type SubcategoryReader interface {
-	List(context.Context) ([]subcategories.Subcategory, error)
+	List(context.Context, catalogaudience.Audience) ([]subcategories.Subcategory, error)
 }
 
 type ProductImageRepository interface {
@@ -361,7 +362,7 @@ func (s *Service) validateCategoryPair(ctx context.Context, categoryID, subcateg
 	if subcategoryID <= 0 {
 		return invalid("subcategory_id", "must be greater than zero")
 	}
-	categoriesList, err := s.categories.List(ctx)
+	categoriesList, err := s.categories.List(ctx, catalogaudience.Individual)
 	if err != nil {
 		return serviceError("list categories", err)
 	}
@@ -375,7 +376,7 @@ func (s *Service) validateCategoryPair(ctx context.Context, categoryID, subcateg
 	if !foundCategory {
 		return ErrCategoryNotFound
 	}
-	subcategoriesList, err := s.subcategories.List(ctx)
+	subcategoriesList, err := s.subcategories.List(ctx, catalogaudience.Individual)
 	if err != nil {
 		return serviceError("list subcategories", err)
 	}

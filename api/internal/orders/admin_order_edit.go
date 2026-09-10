@@ -3,6 +3,8 @@ package orders
 import (
 	"context"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 // AdminOrderEditor est le contrat minimal de la frontière HTTP.
@@ -29,7 +31,7 @@ func (service *AdminOrderEditService) AddOrderItem(ctx context.Context, actorID,
 		}
 		return OrderDetail{}, ErrMalformedOrder
 	}
-	return service.edit(ctx, actorID, orderID, expected, func(store *TransactionStore, items []OrderItem, logicalNow time.Time) error {
+	return service.edit(ctx, actorID, orderID, expected, func(store *TransactionStore, audience catalogaudience.Audience, items []OrderItem, logicalNow time.Time) error {
 		if len(items) >= maxCheckoutItems {
 			return ErrTooManyItems
 		}
@@ -40,7 +42,7 @@ func (service *AdminOrderEditService) AddOrderItem(ctx context.Context, actorID,
 		}
 		productIDCopy := productID
 		candidate := OrderItem{OrderID: orderID, ProductID: &productIDCopy, Quantity: quantity}
-		repriced, totals, err := repricePendingOrder(ctx, store, append(items, candidate), logicalNow, false)
+		repriced, totals, err := repricePendingOrder(ctx, store, audience, append(items, candidate), logicalNow, false)
 		if err != nil {
 			return err
 		}
@@ -81,7 +83,7 @@ func (service *AdminOrderEditService) UpdateOrderItem(ctx context.Context, actor
 		}
 		return OrderDetail{}, ErrMalformedOrder
 	}
-	return service.edit(ctx, actorID, orderID, expected, func(store *TransactionStore, items []OrderItem, logicalNow time.Time) error {
+	return service.edit(ctx, actorID, orderID, expected, func(store *TransactionStore, audience catalogaudience.Audience, items []OrderItem, logicalNow time.Time) error {
 		index := orderItemIndex(items, itemID)
 		if index < 0 {
 			return ErrOrderItemNotFound
@@ -94,7 +96,7 @@ func (service *AdminOrderEditService) UpdateOrderItem(ctx context.Context, actor
 			return ErrInvalidQuantitySyntax
 		}
 		items[index].Quantity = quantity
-		repriced, totals, err := repricePendingOrder(ctx, store, items, logicalNow, false)
+		repriced, totals, err := repricePendingOrder(ctx, store, audience, items, logicalNow, false)
 		if err != nil {
 			return err
 		}
@@ -123,7 +125,7 @@ func (service *AdminOrderEditService) RemoveOrderItem(ctx context.Context, actor
 	if actorID <= 0 || orderID <= 0 || itemID <= 0 || expected.IsZero() {
 		return OrderDetail{}, ErrMalformedOrder
 	}
-	return service.edit(ctx, actorID, orderID, expected, func(store *TransactionStore, items []OrderItem, logicalNow time.Time) error {
+	return service.edit(ctx, actorID, orderID, expected, func(store *TransactionStore, audience catalogaudience.Audience, items []OrderItem, logicalNow time.Time) error {
 		index := orderItemIndex(items, itemID)
 		if index < 0 {
 			return ErrOrderItemNotFound
@@ -136,7 +138,7 @@ func (service *AdminOrderEditService) RemoveOrderItem(ctx context.Context, actor
 			return ErrProductNotFound
 		}
 		remaining := append(append([]OrderItem(nil), items[:index]...), items[index+1:]...)
-		repriced, totals, err := repricePendingOrder(ctx, store, remaining, logicalNow, false)
+		repriced, totals, err := repricePendingOrder(ctx, store, audience, remaining, logicalNow, false)
 		if err != nil {
 			return err
 		}
@@ -161,7 +163,7 @@ func (service *AdminOrderEditService) RemoveOrderItem(ctx context.Context, actor
 	})
 }
 
-func (service *AdminOrderEditService) edit(ctx context.Context, actorID, orderID int64, expected time.Time, mutation func(*TransactionStore, []OrderItem, time.Time) error) (OrderDetail, error) {
+func (service *AdminOrderEditService) edit(ctx context.Context, actorID, orderID int64, expected time.Time, mutation func(*TransactionStore, catalogaudience.Audience, []OrderItem, time.Time) error) (OrderDetail, error) {
 	logicalNow := service.now().UTC()
 	var detail OrderDetail
 	err := service.transactions.WithinTransaction(ctx, func(store *TransactionStore) error {
@@ -185,7 +187,7 @@ func (service *AdminOrderEditService) edit(ctx context.Context, actorID, orderID
 		if len(items) == 0 {
 			return ErrMalformedOrder
 		}
-		if err := mutation(store, items, logicalNow); err != nil {
+		if err := mutation(store, catalogaudience.ForOrder(order.CompanyID), items, logicalNow); err != nil {
 			return err
 		}
 		detail, err = store.GetOrderDetail(ctx, orderID)

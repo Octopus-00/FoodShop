@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/sessions"
 )
 
@@ -61,7 +62,12 @@ func (handler *ShopStatusHandler) RequireCatalogAccess(next http.Handler) http.H
 			writeShopAccessError(w, err)
 			return
 		}
-		next.ServeHTTP(w, r)
+		audience, err := catalogaudience.Resolve(identity, companyID)
+		if err != nil {
+			writeShopError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(catalogaudience.WithContext(r.Context(), audience)))
 	})
 }
 

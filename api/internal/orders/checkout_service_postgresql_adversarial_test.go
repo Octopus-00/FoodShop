@@ -234,7 +234,10 @@ func TestCheckoutServicePostgreSQLCatalogPromotionAndStockMatrix(t *testing.T) {
 		{"ends-equal", timePointer(now.Add(-time.Hour)), timePointer(now), 1200},
 	} {
 		t.Run(test.label, func(t *testing.T) {
-			mustCustomerExec(t, pool, `UPDATE product_promotions SET active=TRUE,starts_at=$1,ends_at=$2,promotional_price_cents=900 WHERE product_id=$3`, test.startsAt, test.endsAt, fixture.catalog.productID)
+			mustCustomerExec(t, pool, `UPDATE catalog_product_promotions AS promotion
+                SET active=TRUE,starts_at=$1,ends_at=$2,promotional_price_cents=900
+                FROM catalog_product_publications AS publication
+                WHERE promotion.publication_id=publication.id AND publication.customer_type='COMPANY' AND publication.product_id=$3`, test.startsAt, test.endsAt, fixture.catalog.productID)
 			detail, err := fixture.checkout(ctx, fixture.companyIdentity(), nil, fixture.catalog.productID, "1.000",
 				fixture.key("promotion-"+test.label), now, numbers)
 			if err != nil || len(detail.Items) != 1 || detail.Items[0].UnitPrice != test.want {
@@ -243,7 +246,9 @@ func TestCheckoutServicePostgreSQLCatalogPromotionAndStockMatrix(t *testing.T) {
 		})
 	}
 
-	mustCustomerExec(t, pool, `UPDATE product_promotions SET active=FALSE WHERE product_id=$1`, fixture.catalog.productID)
+	mustCustomerExec(t, pool, `UPDATE catalog_product_promotions AS promotion SET active=FALSE
+        FROM catalog_product_publications AS publication
+        WHERE promotion.publication_id=publication.id AND publication.customer_type='COMPANY' AND publication.product_id=$1`, fixture.catalog.productID)
 	for _, test := range []struct {
 		label    string
 		stock    string
@@ -555,7 +560,9 @@ func TestCheckoutServicePostgreSQLHoldsAllBusinessLocksUntilCommit(t *testing.T)
 		updateArgs func(checkoutPostgreSQLFixture) []any
 	}{
 		{"product", false, `UPDATE products SET name='47E9 concurrent' WHERE id=$1`, func(f checkoutPostgreSQLFixture) []any { return []any{f.catalog.productID} }},
-		{"promotion", false, `UPDATE product_promotions SET active=FALSE WHERE product_id=$1`, func(f checkoutPostgreSQLFixture) []any { return []any{f.catalog.productID} }},
+		{"promotion", false, `UPDATE catalog_product_promotions AS promotion SET active=FALSE
+            FROM catalog_product_publications AS publication
+            WHERE promotion.publication_id=publication.id AND publication.customer_type='COMPANY' AND publication.product_id=$1`, func(f checkoutPostgreSQLFixture) []any { return []any{f.catalog.productID} }},
 		{"stock", false, `UPDATE stocks SET quantity=4.000 WHERE product_id=$1`, func(f checkoutPostgreSQLFixture) []any { return []any{f.catalog.productID} }},
 		{"company", false, `UPDATE companies SET active=FALSE WHERE id=$1`, func(f checkoutPostgreSQLFixture) []any { return []any{f.customers.companyID} }},
 		{"main_account", false, `UPDATE users SET active=FALSE WHERE id=$1`, func(f checkoutPostgreSQLFixture) []any { return []any{f.customers.mainID} }},

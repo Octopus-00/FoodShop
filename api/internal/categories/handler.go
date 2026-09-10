@@ -8,18 +8,21 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 // CategoryService décrit les opérations métier dont la frontière HTTP a besoin.
 type CategoryService interface {
-	Create(context.Context, string, bool) (Category, error)
-	List(context.Context) ([]Category, error)
-	Update(context.Context, int64, string, bool, time.Time) (Category, error)
-	Delete(context.Context, int64, time.Time) error
+	Create(context.Context, catalogaudience.Audience, string, bool) (Category, error)
+	List(context.Context, catalogaudience.Audience) ([]Category, error)
+	Update(context.Context, catalogaudience.Audience, int64, string, bool, time.Time) (Category, error)
+	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
 }
 type Handler struct{ service CategoryService }
 
@@ -67,11 +70,12 @@ const maxCategoryBody = 16 * 1024
 // configuration complète, contrairement au catalogue client.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, ok := categoryAudience(r.URL.RawQuery)
+	if !ok {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	values, err := h.service.List(r.Context())
+	values, err := h.service.List(r.Context(), audience)
 	if err != nil {
 		writeCategoryError(w, 500, "internal_error", "Une erreur interne est survenue.")
 		return
@@ -87,7 +91,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 // créée par PostgreSQL, avec ses timestamps.
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, ok := categoryAudience(r.URL.RawQuery)
+	if !ok {
 		writeInvalidCategoryRequest(w)
 		return
 	}
@@ -99,7 +104,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	value, err := h.service.Create(r.Context(), *input.Name, *input.Active)
+	value, err := h.service.Create(r.Context(), audience, *input.Name, *input.Active)
 	if err != nil {
 		writeCategoryServiceError(w, err)
 		return
@@ -112,7 +117,8 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // verrou si la version observée par l'Admin est encore courante.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, queryOK := categoryAudience(r.URL.RawQuery)
+	if !queryOK {
 		writeInvalidCategoryRequest(w)
 		return
 	}
@@ -134,7 +140,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	value, err := h.service.Update(r.Context(), id, *input.Name, *input.Active, expected)
+	value, err := h.service.Update(r.Context(), audience, id, *input.Name, *input.Active, expected)
 	if err != nil {
 		writeCategoryServiceError(w, err)
 		return
@@ -146,7 +152,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 // contient volontairement aucun document JSON.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	setCategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, queryOK := categoryAudience(r.URL.RawQuery)
+	if !queryOK {
 		writeInvalidCategoryRequest(w)
 		return
 	}
@@ -168,11 +175,29 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		writeInvalidCategoryRequest(w)
 		return
 	}
-	if err := h.service.Delete(r.Context(), id, expected); err != nil {
+	if err := h.service.Delete(r.Context(), audience, id, expected); err != nil {
 		writeCategoryServiceError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// L'absence conserve temporairement l'Admin existant sur INDIVIDUAL. Un Admin
+// peut déjà choisir explicitement COMPANY ; le Shop n'appelle jamais ces routes.
+func categoryAudience(rawQuery string) (catalogaudience.Audience, bool) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil || len(query) > 1 {
+		return "", false
+	}
+	values, present := query["customer_type"]
+	if !present {
+		return catalogaudience.Individual, len(query) == 0
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	audience := catalogaudience.Audience(values[0])
+	return audience, catalogaudience.Valid(audience)
 }
 
 // decodeCategoryJSON applique une frontière stricte : media type unique, 16 KiB,

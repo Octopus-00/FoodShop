@@ -6,6 +6,7 @@ import (
 	"errors"
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalog"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -341,20 +342,20 @@ type categoryServiceDouble struct {
 	lastID                                           int64
 }
 
-func (s *categoryServiceDouble) List(context.Context) ([]categories.Category, error) {
+func (s *categoryServiceDouble) List(context.Context, catalogaudience.Audience) ([]categories.Category, error) {
 	s.listCalls++
 	return []categories.Category{{ID: 12, Name: "Boissons", Active: true}}, nil
 }
-func (s *categoryServiceDouble) Create(context.Context, string, bool) (categories.Category, error) {
+func (s *categoryServiceDouble) Create(context.Context, catalogaudience.Audience, string, bool) (categories.Category, error) {
 	s.createCalls++
 	return categories.Category{ID: 12, Name: "Boissons", Active: true}, nil
 }
-func (s *categoryServiceDouble) Update(_ context.Context, id int64, _ string, active bool, _ time.Time) (categories.Category, error) {
+func (s *categoryServiceDouble) Update(_ context.Context, _ catalogaudience.Audience, id int64, _ string, active bool, _ time.Time) (categories.Category, error) {
 	s.updateCalls++
 	s.lastID = id
 	return categories.Category{ID: id, Name: "Boissons", Active: active}, nil
 }
-func (s *categoryServiceDouble) Delete(_ context.Context, id int64, _ time.Time) error {
+func (s *categoryServiceDouble) Delete(_ context.Context, _ catalogaudience.Audience, id int64, _ time.Time) error {
 	s.deleteCalls++
 	s.lastID = id
 	return nil
@@ -538,20 +539,20 @@ type subcategoryServiceDouble struct {
 	lastID                                           int64
 }
 
-func (s *subcategoryServiceDouble) List(context.Context) ([]subcategories.Subcategory, error) {
+func (s *subcategoryServiceDouble) List(context.Context, catalogaudience.Audience) ([]subcategories.Subcategory, error) {
 	s.listCalls++
 	return []subcategories.Subcategory{{ID: 12, CategoryID: 4, Name: "Sodas", Active: true}}, nil
 }
-func (s *subcategoryServiceDouble) Create(context.Context, int64, string, bool) (subcategories.Subcategory, error) {
+func (s *subcategoryServiceDouble) Create(context.Context, catalogaudience.Audience, int64, string, bool) (subcategories.Subcategory, error) {
 	s.createCalls++
 	return subcategories.Subcategory{ID: 12, CategoryID: 4, Name: "Sodas", Active: true}, nil
 }
-func (s *subcategoryServiceDouble) Update(_ context.Context, id, _ int64, _ string, active bool, _ time.Time) (subcategories.Subcategory, error) {
+func (s *subcategoryServiceDouble) Update(_ context.Context, _ catalogaudience.Audience, id, _ int64, _ string, active bool, _ time.Time) (subcategories.Subcategory, error) {
 	s.updateCalls++
 	s.lastID = id
 	return subcategories.Subcategory{ID: id, CategoryID: 4, Name: "Sodas", Active: active}, nil
 }
-func (s *subcategoryServiceDouble) Delete(_ context.Context, id int64, _ time.Time) error {
+func (s *subcategoryServiceDouble) Delete(_ context.Context, _ catalogaudience.Audience, id int64, _ time.Time) error {
 	s.deleteCalls++
 	s.lastID = id
 	return nil

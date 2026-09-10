@@ -10,6 +10,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalog"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -24,17 +25,17 @@ type catalogRouterService struct {
 	imageCalls      int
 }
 
-func (s *catalogRouterService) ListCategories(context.Context) ([]catalog.Category, error) {
+func (s *catalogRouterService) ListCategories(context.Context, catalogaudience.Audience) ([]catalog.Category, error) {
 	s.categoriesCalls++
 	return []catalog.Category{}, nil
 }
 
-func (s *catalogRouterService) ListProducts(_ context.Context, filter catalog.ProductFilter) (catalog.CatalogProductPage, error) {
+func (s *catalogRouterService) ListProducts(_ context.Context, _ catalogaudience.Audience, filter catalog.ProductFilter) (catalog.CatalogProductPage, error) {
 	s.productsCalls++
 	return catalog.CatalogProductPage{Items: []catalog.CatalogProduct{}, Page: filter.Page, Limit: filter.Limit}, nil
 }
 
-func (s *catalogRouterService) GetImage(context.Context, int64) (products.ProductImage, error) {
+func (s *catalogRouterService) GetImage(context.Context, catalogaudience.Audience, int64) (products.ProductImage, error) {
 	s.imageCalls++
 	return products.ProductImage{ContentType: "image/png", Content: bytes.NewReader([]byte("png")), Size: 3,
 		ETag: `"etag"`, Close: func() error { return nil }}, nil

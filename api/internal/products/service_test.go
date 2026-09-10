@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/subcategories"
@@ -118,14 +119,16 @@ type categoryReader struct {
 	err    error
 }
 
-func (r categoryReader) List(context.Context) ([]categories.Category, error) { return r.values, r.err }
+func (r categoryReader) List(context.Context, catalogaudience.Audience) ([]categories.Category, error) {
+	return r.values, r.err
+}
 
 type subcategoryReader struct {
 	values []subcategories.Subcategory
 	err    error
 }
 
-func (r subcategoryReader) List(context.Context) ([]subcategories.Subcategory, error) {
+func (r subcategoryReader) List(context.Context, catalogaudience.Audience) ([]subcategories.Subcategory, error) {
 	return r.values, r.err
 }
 

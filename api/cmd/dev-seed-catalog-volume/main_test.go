@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"foodshop/api/internal/catalog"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 
@@ -150,8 +151,16 @@ func TestVolumeCatalogRepositoryPagination(t *testing.T) {
 	}
 	defer conn.Close(context.Background())
 
-	repository := catalog.NewRepository(conn)
-	page, err := repository.ListProducts(context.Background(), catalog.ProductFilter{Page: 1, Limit: 40})
+	tx, err := conn.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if err := seedCatalogVolume(context.Background(), tx); err != nil {
+		t.Fatal(err)
+	}
+	repository := catalog.NewRepository(tx)
+	page, err := repository.ListProducts(context.Background(), catalogaudience.Individual, catalog.ProductFilter{Page: 1, Limit: 40})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 )
 
@@ -22,24 +23,29 @@ type categoryHTTPDouble struct {
 	name             string
 	active           bool
 	version          time.Time
+	audience         catalogaudience.Audience
 }
 
-func (d *categoryHTTPDouble) Create(_ context.Context, n string, a bool) (categories.Category, error) {
+func (d *categoryHTTPDouble) Create(_ context.Context, audience catalogaudience.Audience, n string, a bool) (categories.Category, error) {
 	d.calls++
+	d.audience = audience
 	d.name, d.active = n, a
 	return d.created, d.err
 }
-func (d *categoryHTTPDouble) List(context.Context) ([]categories.Category, error) {
+func (d *categoryHTTPDouble) List(_ context.Context, audience catalogaudience.Audience) ([]categories.Category, error) {
 	d.calls++
+	d.audience = audience
 	return d.listed, d.err
 }
-func (d *categoryHTTPDouble) Update(_ context.Context, id int64, n string, a bool, v time.Time) (categories.Category, error) {
+func (d *categoryHTTPDouble) Update(_ context.Context, audience catalogaudience.Audience, id int64, n string, a bool, v time.Time) (categories.Category, error) {
 	d.calls++
+	d.audience = audience
 	d.id, d.name, d.active, d.version = id, n, a, v
 	return d.updated, d.err
 }
-func (d *categoryHTTPDouble) Delete(_ context.Context, id int64, v time.Time) error {
+func (d *categoryHTTPDouble) Delete(_ context.Context, audience catalogaudience.Audience, id int64, v time.Time) error {
 	d.calls++
+	d.audience = audience
 	d.id, d.version = id, v
 	return d.err
 }
@@ -56,8 +62,14 @@ func TestCategoryHandlerContract(t *testing.T) {
 	d := &categoryHTTPDouble{listed: []categories.Category{{ID: math.MaxInt64, Name: "Frais", Active: true, CreatedAt: now, UpdatedAt: now}}}
 	w := httptest.NewRecorder()
 	categories.NewHandler(d).List(w, categoryRequest("GET", "/", ""))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"9223372036854775807"`) || !strings.Contains(w.Body.String(), `"created_at":"2026-09-10T12:00:00.000123Z"`) || w.Header().Get("Cache-Control") != "no-store" {
+	if w.Code != 200 || d.audience != catalogaudience.Individual || !strings.Contains(w.Body.String(), `"id":"9223372036854775807"`) || !strings.Contains(w.Body.String(), `"created_at":"2026-09-10T12:00:00.000123Z"`) || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal(w.Body.String())
+	}
+	d = &categoryHTTPDouble{listed: []categories.Category{}}
+	w = httptest.NewRecorder()
+	categories.NewHandler(d).List(w, categoryRequest("GET", "/?customer_type=COMPANY", ""))
+	if w.Code != 200 || d.audience != catalogaudience.Company {
+		t.Fatalf("Company audience not forwarded: status=%d audience=%q", w.Code, d.audience)
 	}
 	d = &categoryHTTPDouble{created: categories.Category{ID: 8, Name: "Frais", Active: true, CreatedAt: now, UpdatedAt: now}}
 	w = httptest.NewRecorder()

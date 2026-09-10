@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/promotions"
 )
 
@@ -19,7 +20,7 @@ type checkoutPricingStoreDouble struct {
 	stockCalls   [][]int64
 }
 
-func (store *checkoutPricingStoreDouble) LockProducts(_ context.Context, ids []int64) ([]LockedProduct, error) {
+func (store *checkoutPricingStoreDouble) LockProducts(_ context.Context, _ catalogaudience.Audience, ids []int64) ([]LockedProduct, error) {
 	store.productCalls = append(store.productCalls, append([]int64(nil), ids...))
 	return store.products, store.productsErr
 }

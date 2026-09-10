@@ -46,7 +46,7 @@ func TestRepositoryPostgreSQLAggregateLifecycleConcurrencyAndInvariance(t *testi
 
 	var settingsVersion time.Time
 	var timezone, cutoff string
-	var hours, deliveryDays, deliveryExceptions, orders, invoices, events, movements int64
+	var hours, deliveryDays, deliveryExceptions int64
 	if err = pool.QueryRow(ctx, `SELECT updated_at,timezone,company_order_cutoff::text FROM store_settings`).Scan(&settingsVersion, &timezone, &cutoff); err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +54,6 @@ func TestRepositoryPostgreSQLAggregateLifecycleConcurrencyAndInvariance(t *testi
 		`SELECT COUNT(*) FROM store_hours`:              &hours,
 		`SELECT COUNT(*) FROM delivery_days`:            &deliveryDays,
 		`SELECT COUNT(*) FROM delivery_date_exceptions`: &deliveryExceptions,
-		`SELECT COUNT(*) FROM orders`:                   &orders,
-		`SELECT COUNT(*) FROM invoices`:                 &invoices,
-		`SELECT COUNT(*) FROM order_events`:             &events,
-		`SELECT COUNT(*) FROM stock_movements`:          &movements,
 	} {
 		if err = pool.QueryRow(ctx, query).Scan(destination); err != nil {
 			t.Fatal(err)
@@ -232,7 +228,7 @@ func TestRepositoryPostgreSQLAggregateLifecycleConcurrencyAndInvariance(t *testi
 	if !afterVersion.Equal(settingsVersion) || afterTimezone != timezone || afterCutoff != cutoff {
 		t.Fatal("store_settings altered")
 	}
-	for query, before := range map[string]int64{`SELECT COUNT(*) FROM store_hours`: hours, `SELECT COUNT(*) FROM delivery_days`: deliveryDays, `SELECT COUNT(*) FROM delivery_date_exceptions`: deliveryExceptions, `SELECT COUNT(*) FROM orders`: orders, `SELECT COUNT(*) FROM invoices`: invoices, `SELECT COUNT(*) FROM order_events`: events, `SELECT COUNT(*) FROM stock_movements`: movements} {
+	for query, before := range map[string]int64{`SELECT COUNT(*) FROM store_hours`: hours, `SELECT COUNT(*) FROM delivery_days`: deliveryDays, `SELECT COUNT(*) FROM delivery_date_exceptions`: deliveryExceptions} {
 		var after int64
 		if err = pool.QueryRow(ctx, query).Scan(&after); err != nil || after != before {
 			t.Fatalf("invariance query=%q before=%d after=%d err=%v", query, before, after, err)

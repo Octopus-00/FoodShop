@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 var (
@@ -15,10 +17,10 @@ var (
 )
 
 type CategoryRepository interface {
-	Create(context.Context, string, bool) (Category, error)
-	List(context.Context) ([]Category, error)
-	Update(context.Context, int64, string, bool, time.Time) (Category, error)
-	Delete(context.Context, int64, time.Time) error
+	Create(context.Context, catalogaudience.Audience, string, bool) (Category, error)
+	List(context.Context, catalogaudience.Audience) ([]Category, error)
+	Update(context.Context, catalogaudience.Audience, int64, string, bool, time.Time) (Category, error)
+	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
 }
 
 type Service struct{ repo CategoryRepository }
@@ -33,27 +35,27 @@ func normalizeCategoryName(name string) (string, error) {
 	return normalized, nil
 }
 
-func (s *Service) Create(ctx context.Context, name string, active bool) (Category, error) {
+func (s *Service) Create(ctx context.Context, audience catalogaudience.Audience, name string, active bool) (Category, error) {
 	normalized, err := normalizeCategoryName(name)
 	if err != nil {
 		return Category{}, err
 	}
-	value, err := s.repo.Create(ctx, normalized, active)
+	value, err := s.repo.Create(ctx, audience, normalized, active)
 	if err != nil {
 		return Category{}, serviceError("create", err)
 	}
 	return value, nil
 }
 
-func (s *Service) List(ctx context.Context) ([]Category, error) {
-	values, err := s.repo.List(ctx)
+func (s *Service) List(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
+	values, err := s.repo.List(ctx, audience)
 	if err != nil {
 		return nil, serviceError("list", err)
 	}
 	return values, nil
 }
 
-func (s *Service) Update(ctx context.Context, id int64, name string, active bool, expected time.Time) (Category, error) {
+func (s *Service) Update(ctx context.Context, audience catalogaudience.Audience, id int64, name string, active bool, expected time.Time) (Category, error) {
 	if expected.IsZero() {
 		return Category{}, ErrInvalidCategoryVersion
 	}
@@ -61,18 +63,18 @@ func (s *Service) Update(ctx context.Context, id int64, name string, active bool
 	if err != nil {
 		return Category{}, err
 	}
-	value, err := s.repo.Update(ctx, id, normalized, active, expected)
+	value, err := s.repo.Update(ctx, audience, id, normalized, active, expected)
 	if err != nil {
 		return Category{}, serviceError("update", err)
 	}
 	return value, nil
 }
 
-func (s *Service) Delete(ctx context.Context, id int64, expected time.Time) error {
+func (s *Service) Delete(ctx context.Context, audience catalogaudience.Audience, id int64, expected time.Time) error {
 	if expected.IsZero() {
 		return ErrInvalidCategoryVersion
 	}
-	if err := s.repo.Delete(ctx, id, expected); err != nil {
+	if err := s.repo.Delete(ctx, audience, id, expected); err != nil {
 		return serviceError("delete", err)
 	}
 	return nil

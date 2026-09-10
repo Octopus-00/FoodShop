@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/promotions"
 	"github.com/jackc/pgx/v5"
@@ -33,15 +34,17 @@ const listCategoriesSQL = `SELECT
 FROM categories AS c
 LEFT JOIN subcategories AS sc
     ON sc.category_id = c.id
+   AND sc.customer_type = c.customer_type
    AND sc.active = TRUE
-WHERE c.active = TRUE
+WHERE c.customer_type = $1
+  AND c.active = TRUE
 ORDER BY LOWER(c.name) ASC, c.id ASC,
          LOWER(sc.name) ASC NULLS LAST, sc.id ASC NULLS LAST;`
 
 // ListCategories utilise un JOIN unique : une catégorie active sans enfant reste
 // présente, puis le regroupement Go élimine la répétition produite par le JOIN.
-func (r *Repository) ListCategories(ctx context.Context) ([]Category, error) {
-	rows, err := r.db.Query(ctx, listCategoriesSQL)
+func (r *Repository) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
+	rows, err := r.db.Query(ctx, listCategoriesSQL, audience)
 	if err != nil {
 		return nil, repositoryError("list categories", err)
 	}
@@ -71,63 +74,68 @@ func (r *Repository) ListCategories(ctx context.Context) ([]Category, error) {
 }
 
 const visibleProductWhere = `
-WHERE p.active = TRUE
+WHERE publication.customer_type = $1
+  AND publication.active = TRUE
   AND c.active = TRUE
   AND sc.active = TRUE
-  AND ($1::bigint IS NULL OR p.category_id = $1)
-  AND ($2::bigint IS NULL OR p.subcategory_id = $2)
+  AND ($2::bigint IS NULL OR publication.category_id = $2)
+  AND ($3::bigint IS NULL OR publication.subcategory_id = $3)
   AND (
-      $3 = ''
-      OR LOWER(p.reference) LIKE LOWER($3) || '%' ESCAPE '\'
-      OR LOWER(p.name) LIKE '%' || LOWER($3) || '%' ESCAPE '\'
-      OR LOWER(COALESCE(p.detail, '')) LIKE '%' || LOWER($3) || '%' ESCAPE '\'
-      OR LOWER(COALESCE(p.origin, '')) LIKE '%' || LOWER($3) || '%' ESCAPE '\'
+      $4 = ''
+      OR LOWER(p.reference) LIKE LOWER($4) || '%' ESCAPE '\'
+      OR LOWER(p.name) LIKE '%' || LOWER($4) || '%' ESCAPE '\'
+      OR LOWER(COALESCE(p.detail, '')) LIKE '%' || LOWER($4) || '%' ESCAPE '\'
+      OR LOWER(COALESCE(p.origin, '')) LIKE '%' || LOWER($4) || '%' ESCAPE '\'
   )`
 
 const countProductsSQL = `SELECT COUNT(*)
 FROM products AS p
-JOIN categories AS c ON c.id = p.category_id
+JOIN catalog_product_publications AS publication ON publication.product_id = p.id
+JOIN categories AS c ON c.id = publication.category_id
 JOIN subcategories AS sc
-  ON sc.id = p.subcategory_id
- AND sc.category_id = p.category_id
+  ON sc.id = publication.subcategory_id
+ AND sc.category_id = publication.category_id
+ AND sc.customer_type = publication.customer_type
 ` + visibleProductWhere + `;`
 
 const listProductsSQL = `SELECT
-    p.id, p.reference, p.name, p.detail, p.category_id, p.subcategory_id,
-    p.price_cents, p.unit::text, p.unit_quantity::text,
+    p.id, p.reference, p.name, p.detail, publication.category_id, publication.subcategory_id,
+    publication.price_cents, p.unit::text, p.unit_quantity::text,
     p.unit_content_value::text, p.unit_content_unit::text,
     p.weight_kg::text, p.origin, tc.rate::text,
     COALESCE(st.quantity > 0, FALSE),
     pp.id, pp.promotional_price_cents, pp.starts_at, pp.ends_at, pp.active,
     pp.created_at, pp.updated_at
 FROM products AS p
-JOIN categories AS c ON c.id = p.category_id
+JOIN catalog_product_publications AS publication ON publication.product_id = p.id
+JOIN categories AS c ON c.id = publication.category_id
 JOIN subcategories AS sc
-  ON sc.id = p.subcategory_id
- AND sc.category_id = p.category_id
+  ON sc.id = publication.subcategory_id
+ AND sc.category_id = publication.category_id
+ AND sc.customer_type = publication.customer_type
 JOIN tax_categories AS tc ON tc.id = p.tax_category_id
 LEFT JOIN stocks AS st ON st.product_id = p.id
-LEFT JOIN product_promotions AS pp ON pp.product_id = p.id
+LEFT JOIN catalog_product_promotions AS pp ON pp.publication_id = publication.id
 ` + visibleProductWhere + `
 ORDER BY LOWER(p.name) ASC, p.id ASC
-OFFSET $4 LIMIT $5;`
+OFFSET $5 LIMIT $6;`
 
 // ListProducts exécute un COUNT puis une lecture paginée. Sous concurrence, ces
 // deux requêtes peuvent observer deux snapshots Read Committed légèrement
 // différents ; cette tolérance est intentionnelle pour un compteur de catalogue.
-func (r *Repository) ListProducts(ctx context.Context, filter ProductFilter) (ProductPage, error) {
+func (r *Repository) ListProducts(ctx context.Context, audience catalogaudience.Audience, filter ProductFilter) (ProductPage, error) {
 	offset, err := productOffset(filter.Page, filter.Limit)
 	if err != nil {
 		return ProductPage{}, err
 	}
 	query := escapeLikePattern(filter.Query)
-	args := []any{filter.CategoryID, filter.SubcategoryID, query}
+	args := []any{audience, filter.CategoryID, filter.SubcategoryID, query}
 
 	var total int64
 	if err := r.db.QueryRow(ctx, countProductsSQL, args...).Scan(&total); err != nil {
 		return ProductPage{}, repositoryError("count products", err)
 	}
-	rows, err := r.db.Query(ctx, listProductsSQL, filter.CategoryID, filter.SubcategoryID, query, offset, filter.Limit)
+	rows, err := r.db.Query(ctx, listProductsSQL, audience, filter.CategoryID, filter.SubcategoryID, query, offset, filter.Limit)
 	if err != nil {
 		return ProductPage{}, repositoryError("list products", err)
 	}
@@ -149,16 +157,19 @@ func (r *Repository) ListProducts(ctx context.Context, filter ProductFilter) (Pr
 
 // FindVisibleProductImagePath vérifie la même visibilité que la liste et ne lit
 // aucun fichier. nil signifie que le futur Service image devra servir le fallback.
-func (r *Repository) FindVisibleProductImagePath(ctx context.Context, productID int64) (*string, error) {
+func (r *Repository) FindVisibleProductImagePath(ctx context.Context, audience catalogaudience.Audience, productID int64) (*string, error) {
 	const query = `SELECT p.image_path
 FROM products AS p
-JOIN categories AS c ON c.id = p.category_id
+JOIN catalog_product_publications AS publication ON publication.product_id = p.id
+JOIN categories AS c ON c.id = publication.category_id
 JOIN subcategories AS sc
-  ON sc.id = p.subcategory_id
- AND sc.category_id = p.category_id
-WHERE p.id = $1 AND p.active = TRUE AND c.active = TRUE AND sc.active = TRUE;`
+  ON sc.id = publication.subcategory_id
+ AND sc.category_id = publication.category_id
+ AND sc.customer_type = publication.customer_type
+WHERE p.id = $1 AND publication.customer_type = $2
+  AND publication.active = TRUE AND c.active = TRUE AND sc.active = TRUE;`
 	var imagePath *string
-	err := r.db.QueryRow(ctx, query, productID).Scan(&imagePath)
+	err := r.db.QueryRow(ctx, query, productID, audience).Scan(&imagePath)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrVisibleProductNotFound
 	}

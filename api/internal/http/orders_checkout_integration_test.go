@@ -249,8 +249,10 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 		assertCheckoutE2EError(t, fixture.rawPost(fixture.main, fixture.key("missing-product"), fixture.body(nil, 9223372036854775807, "1"), true, true), 404, "not_found")
 		assertCheckoutE2EError(t, fixture.rawPost(fixture.main, fixture.key("stock"), fixture.body(nil, fixture.product, "11"), true, true), 409, "conflict")
 		fixture.exec(t, `UPDATE products SET active=FALSE WHERE id=$1`, fixture.product)
+		fixture.exec(t, `UPDATE catalog_product_publications SET active=FALSE WHERE product_id=$1 AND customer_type='COMPANY'`, fixture.product)
 		assertCheckoutE2EError(t, fixture.rawPost(fixture.main, fixture.key("inactive"), fixture.body(nil, fixture.product, "1"), true, true), 409, "conflict")
 		fixture.exec(t, `UPDATE products SET active=TRUE WHERE id=$1`, fixture.product)
+		fixture.exec(t, `UPDATE catalog_product_publications SET active=TRUE WHERE product_id=$1 AND customer_type='COMPANY'`, fixture.product)
 		fixture.exec(t, `UPDATE tax_categories SET active=FALSE WHERE id=(SELECT tax_category_id FROM products WHERE id=$1)`, fixture.product)
 		assertCheckoutE2ESuccess(t, fixture.post(t, fixture.main, fixture.key("inactive-tax"), fixture.body(nil, fixture.product, "1")))
 	})
@@ -339,13 +341,18 @@ VALUES($1,'Rue Société 2','2000','Neuchâtel','CH',$2,TRUE,$3) RETURNING id`,
 		t.Fatal(err)
 	}
 	fixture.exec(t, `INSERT INTO company_employee_permissions(company_id,employee_user_id,active) VALUES($1,$2,TRUE)`, fixture.company, fixture.employee)
-	var category, subcategory, tax int64
+	var category, subcategory, companyCategory, companySubcategory, tax int64
 	fixture.scan(t, `INSERT INTO categories(name) VALUES($1) RETURNING id`, &category, fmt.Sprintf("47F7 category %d", fixture.stamp))
 	fixture.scan(t, `INSERT INTO subcategories(category_id,name) VALUES($1,$2) RETURNING id`, &subcategory, category, fmt.Sprintf("47F7 subcategory %d", fixture.stamp))
+	fixture.scan(t, `INSERT INTO categories(customer_type,name) VALUES('COMPANY',$1) RETURNING id`, &companyCategory, fmt.Sprintf("47F7 company category %d", fixture.stamp))
+	fixture.scan(t, `INSERT INTO subcategories(customer_type,category_id,name) VALUES('COMPANY',$1,$2) RETURNING id`, &companySubcategory, companyCategory, fmt.Sprintf("47F7 company subcategory %d", fixture.stamp))
 	fixture.scan(t, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, &tax, fmt.Sprintf("47F7 tax %d", fixture.stamp))
 	fixture.scan(t, `INSERT INTO products(reference,name,detail,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock,active,origin)
 VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.product,
 		fmt.Sprintf("47F7-%d", fixture.stamp), "Produit été </script>", "Détail \"exact\"", category, subcategory, tax)
+	fixture.exec(t, `INSERT INTO catalog_product_publications
+        (product_id,customer_type,category_id,subcategory_id,price_cents,active)
+        VALUES($1,'COMPANY',$2,$3,4000,TRUE)`, fixture.product, companyCategory, companySubcategory)
 	fixture.exec(t, `INSERT INTO stocks(product_id,quantity) VALUES($1,10.000)`, fixture.product)
 	sessionService := sessions.NewService(sessions.NewRepository(pool), nil, nil)
 	for _, userID := range []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin} {
@@ -407,7 +414,9 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 		cleanup(`DELETE FROM company_employee_permissions WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
 		cleanup(`DELETE FROM products WHERE id=$1`, fixture.product)
 		cleanup(`DELETE FROM subcategories WHERE id=$1`, subcategory)
+		cleanup(`DELETE FROM subcategories WHERE id=$1`, companySubcategory)
 		cleanup(`DELETE FROM categories WHERE id=$1`, category)
+		cleanup(`DELETE FROM categories WHERE id=$1`, companyCategory)
 		cleanup(`DELETE FROM tax_categories WHERE id=$1`, tax)
 		cleanup(`DELETE FROM companies WHERE id=$1`, fixture.company)
 		cleanup(`DELETE FROM users WHERE id=ANY($1::bigint[])`, []int64{fixture.individual, fixture.main, fixture.employee, fixture.admin})

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,10 +21,12 @@ type catalogFixture struct {
 	pool                                   *pgxpool.Pool
 	marker                                 string
 	activeCategory, emptyCategory          int64
+	companyCategory, companySubcategory    int64
 	inactiveCategory                       int64
 	activeSubcategory, secondSubcategory   int64
 	inactiveSubcategory, hiddenSubcategory int64
 	visible                                []int64
+	companyOnly                            int64
 	inactiveProduct, hiddenCategoryProduct int64
 	hiddenSubcategoryProduct               int64
 }
@@ -34,7 +37,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("category hierarchy and visibility", func(t *testing.T) {
-		categories, err := repository.ListCategories(ctx)
+		categories, err := repository.ListCategories(ctx, catalogaudience.Individual)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +63,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	})
 
 	t.Run("visible products exact data promotion and stock", func(t *testing.T) {
-		page, err := repository.ListProducts(ctx, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100})
+		page, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,15 +114,15 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	})
 
 	t.Run("filters are independent and intersect", func(t *testing.T) {
-		categoryPage, err := repository.ListProducts(ctx, ProductFilter{CategoryID: &fixture.activeCategory, Query: fixture.marker, Page: 1, Limit: 100})
+		categoryPage, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{CategoryID: &fixture.activeCategory, Query: fixture.marker, Page: 1, Limit: 100})
 		if err != nil || categoryPage.Total != int64(len(fixture.visible)) {
 			t.Fatalf("category filter=%+v, %v", categoryPage, err)
 		}
-		subPage, err := repository.ListProducts(ctx, ProductFilter{SubcategoryID: &fixture.secondSubcategory, Query: fixture.marker, Page: 1, Limit: 100})
+		subPage, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{SubcategoryID: &fixture.secondSubcategory, Query: fixture.marker, Page: 1, Limit: 100})
 		if err != nil || subPage.Total != 1 || subPage.Items[0].ID != fixture.visible[6] {
 			t.Fatalf("subcategory filter=%+v, %v", subPage, err)
 		}
-		mismatch, err := repository.ListProducts(ctx, ProductFilter{CategoryID: &fixture.emptyCategory, SubcategoryID: &fixture.activeSubcategory, Query: fixture.marker, Page: 1, Limit: 100})
+		mismatch, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{CategoryID: &fixture.emptyCategory, SubcategoryID: &fixture.activeSubcategory, Query: fixture.marker, Page: 1, Limit: 100})
 		if err != nil || mismatch.Total != 0 || mismatch.Items == nil || len(mismatch.Items) != 0 {
 			t.Fatalf("mismatched filters=%+v, %v", mismatch, err)
 		}
@@ -134,19 +137,19 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 			`%_\`:           fixture.visible[0],
 		}
 		for query, wantID := range queries {
-			page, err := repository.ListProducts(ctx, ProductFilter{Query: query, Page: 1, Limit: 100})
+			page, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: query, Page: 1, Limit: 100})
 			if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != wantID {
 				t.Fatalf("query %q page=%+v err=%v", query, page, err)
 			}
 		}
-		page, err := repository.ListProducts(ctx, ProductFilter{Query: fixture.marker + " NULLABLE", Page: 1, Limit: 100})
+		page, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker + " NULLABLE", Page: 1, Limit: 100})
 		if err != nil || page.Total != 1 || page.Items[0].Detail != nil || page.Items[0].Origin != nil {
 			t.Fatalf("nullable search row=%+v, %v", page, err)
 		}
 	})
 
 	t.Run("ordering pagination total and page beyond end", func(t *testing.T) {
-		first, err := repository.ListProducts(ctx, ProductFilter{Query: fixture.marker, Page: 1, Limit: 2})
+		first, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker, Page: 1, Limit: 2})
 		if err != nil || first.Total != int64(len(fixture.visible)) || len(first.Items) != 2 {
 			t.Fatalf("first page=%+v, %v", first, err)
 		}
@@ -156,31 +159,70 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		if strings.EqualFold(first.Items[0].Name, first.Items[1].Name) && first.Items[0].ID > first.Items[1].ID {
 			t.Fatalf("id tie-break=%d then %d", first.Items[0].ID, first.Items[1].ID)
 		}
-		beyond, err := repository.ListProducts(ctx, ProductFilter{Query: fixture.marker, Page: 10, Limit: 2})
+		beyond, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker, Page: 10, Limit: 2})
 		if err != nil || beyond.Total != int64(len(fixture.visible)) || beyond.Items == nil || len(beyond.Items) != 0 {
 			t.Fatalf("beyond page=%+v, %v", beyond, err)
 		}
 	})
 
 	t.Run("visible image lookup", func(t *testing.T) {
-		path, err := repository.FindVisibleProductImagePath(ctx, fixture.visible[0])
+		path, err := repository.FindVisibleProductImagePath(ctx, catalogaudience.Individual, fixture.visible[0])
 		if err != nil || value(path) != "catalog/test/image.png" {
 			t.Fatalf("image path=%v, %v", path, err)
 		}
-		path, err = repository.FindVisibleProductImagePath(ctx, fixture.visible[1])
+		path, err = repository.FindVisibleProductImagePath(ctx, catalogaudience.Individual, fixture.visible[1])
 		if err != nil || path != nil {
 			t.Fatalf("fallback path=%v, %v", path, err)
 		}
-		_, err = repository.FindVisibleProductImagePath(ctx, fixture.inactiveProduct)
+		_, err = repository.FindVisibleProductImagePath(ctx, catalogaudience.Individual, fixture.inactiveProduct)
 		if !errors.Is(err, ErrVisibleProductNotFound) {
 			t.Fatalf("invisible image error=%v", err)
+		}
+	})
+
+	t.Run("audiences isolate taxonomy products prices promotions and images", func(t *testing.T) {
+		companyCategories, err := repository.ListCategories(ctx, catalogaudience.Company)
+		if err != nil || categoryByID(companyCategories, fixture.companyCategory) == nil || categoryByID(companyCategories, fixture.activeCategory) != nil {
+			t.Fatalf("company taxonomy=%+v err=%v", companyCategories, err)
+		}
+		individual, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100})
+		if err != nil || productByID(individual.Items, fixture.companyOnly) != nil {
+			t.Fatalf("individual isolation=%+v err=%v", individual, err)
+		}
+		company, err := repository.ListProducts(ctx, catalogaudience.Company, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100})
+		shared := productByID(company.Items, fixture.visible[0])
+		companyOnly := productByID(company.Items, fixture.companyOnly)
+		if err != nil || company.Total != 2 || shared == nil || companyOnly == nil || shared.PriceCents != 800 || shared.Promotion != nil ||
+			shared.CategoryID != fixture.companyCategory || shared.SubcategoryID != fixture.companySubcategory {
+			t.Fatalf("company publications=%+v err=%v", company, err)
+		}
+		if _, err := repository.FindVisibleProductImagePath(ctx, catalogaudience.Individual, fixture.companyOnly); !errors.Is(err, ErrVisibleProductNotFound) {
+			t.Fatalf("company-only image visible to Individual: %v", err)
+		}
+		if _, err := repository.FindVisibleProductImagePath(ctx, catalogaudience.Company, fixture.visible[1]); !errors.Is(err, ErrVisibleProductNotFound) {
+			t.Fatalf("individual-only image visible to Company: %v", err)
+		}
+		var stockBefore, stockAfter string
+		if err := fixture.pool.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1`, fixture.visible[0]).Scan(&stockBefore); err != nil {
+			t.Fatal(err)
+		}
+		catalogExec(t, fixture.pool, `UPDATE catalog_product_publications SET active=FALSE WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, fixture.visible[0])
+		if hidden, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100}); err != nil || productByID(hidden.Items, fixture.visible[0]) != nil {
+			t.Fatalf("deactivated Individual publication leaked: %+v %v", hidden, err)
+		}
+		if stillVisible, err := repository.ListProducts(ctx, catalogaudience.Company, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100}); err != nil || productByID(stillVisible.Items, fixture.visible[0]) == nil {
+			t.Fatalf("Company publication changed with Individual: %+v %v", stillVisible, err)
+		}
+		catalogExec(t, fixture.pool, `UPDATE catalog_product_publications SET active=TRUE WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, fixture.visible[0])
+		if err := fixture.pool.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1`, fixture.visible[0]).Scan(&stockAfter); err != nil || stockAfter != stockBefore {
+			t.Fatalf("global stock changed: %s/%s err=%v", stockBefore, stockAfter, err)
 		}
 	})
 
 	t.Run("canceled context reaches pgx", func(t *testing.T) {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		_, err := repository.ListProducts(canceled, ProductFilter{Page: 1, Limit: 40})
+		_, err := repository.ListProducts(canceled, catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 		if err == nil || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled error=%v", err)
 		}
@@ -194,7 +236,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 			wait.Add(1)
 			go func() {
 				defer wait.Done()
-				page, err := repository.ListProducts(ctx, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100})
+				page, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Query: fixture.marker, Page: 1, Limit: 100})
 				if err == nil && (page.Total != int64(len(fixture.visible)) || len(page.Items) != len(fixture.visible)) {
 					err = fmt.Errorf("unexpected concurrent page: %d/%d", page.Total, len(page.Items))
 				}
@@ -260,6 +302,8 @@ func newCatalogFixture(t *testing.T) catalogFixture {
 	f.secondSubcategory = insertSubcategory(f.activeCategory, marker+" beta sub", true)
 	f.inactiveSubcategory = insertSubcategory(f.activeCategory, marker+" hidden sub", false)
 	f.hiddenSubcategory = insertSubcategory(f.inactiveCategory, marker+" active child", true)
+	catalogScan(t, pool, `INSERT INTO categories(customer_type,name,active) VALUES('COMPANY',$1,TRUE) RETURNING id`, &f.companyCategory, marker+" company")
+	catalogScan(t, pool, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES('COMPANY',$1,$2,TRUE) RETURNING id`, &f.companySubcategory, f.companyCategory, marker+" company sub")
 
 	var taxID int64
 	catalogScan(t, pool, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, &taxID, marker+" tax")
@@ -296,6 +340,10 @@ func newCatalogFixture(t *testing.T) catalogFixture {
 	f.inactiveProduct = insertProduct(marker+"-HIDDEN-1", marker+" hidden product", f.activeCategory, f.activeSubcategory, false, nil, nil, false)
 	f.hiddenCategoryProduct = insertProduct(marker+"-HIDDEN-2", marker+" hidden category product", f.inactiveCategory, f.hiddenSubcategory, true, nil, nil, false)
 	f.hiddenSubcategoryProduct = insertProduct(marker+"-HIDDEN-3", marker+" hidden subcategory product", f.activeCategory, f.inactiveSubcategory, true, nil, nil, false)
+	f.companyOnly = insertProduct(marker+"-COMPANY-ONLY", marker+" Company only", f.activeCategory, f.activeSubcategory, true, nil, nil, false)
+	catalogExec(t, pool, `DELETE FROM catalog_product_publications WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, f.companyOnly)
+	catalogExec(t, pool, `INSERT INTO catalog_product_publications(product_id,customer_type,category_id,subcategory_id,price_cents,active)
+        VALUES($1,'COMPANY',$2,$3,700,TRUE),($4,'COMPANY',$2,$3,800,TRUE)`, f.companyOnly, f.companyCategory, f.companySubcategory, first)
 
 	catalogExec(t, pool, `INSERT INTO stocks(product_id,quantity) VALUES($1,9.875),($2,0),($3,1.000)`, first, second, fourth)
 	now := time.Now().UTC().Truncate(time.Microsecond)

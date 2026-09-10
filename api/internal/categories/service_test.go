@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 )
 
@@ -30,25 +31,25 @@ type serviceRepositoryDouble struct {
 	deleteCalls  int
 }
 
-func (r *serviceRepositoryDouble) Create(ctx context.Context, name string, active bool) (categories.Category, error) {
+func (r *serviceRepositoryDouble) Create(ctx context.Context, _ catalogaudience.Audience, name string, active bool) (categories.Category, error) {
 	r.ctx, r.name, r.active = ctx, name, active
 	r.createCalls++
 	return r.createResult, r.createErr
 }
 
-func (r *serviceRepositoryDouble) List(ctx context.Context) ([]categories.Category, error) {
+func (r *serviceRepositoryDouble) List(ctx context.Context, _ catalogaudience.Audience) ([]categories.Category, error) {
 	r.ctx = ctx
 	r.listCalls++
 	return r.listResult, r.listErr
 }
 
-func (r *serviceRepositoryDouble) Update(ctx context.Context, id int64, name string, active bool, _ time.Time) (categories.Category, error) {
+func (r *serviceRepositoryDouble) Update(ctx context.Context, _ catalogaudience.Audience, id int64, name string, active bool, _ time.Time) (categories.Category, error) {
 	r.ctx, r.id, r.name, r.active = ctx, id, name, active
 	r.updateCalls++
 	return r.updateResult, r.updateErr
 }
 
-func (r *serviceRepositoryDouble) Delete(ctx context.Context, id int64, _ time.Time) error {
+func (r *serviceRepositoryDouble) Delete(ctx context.Context, _ catalogaudience.Audience, id int64, _ time.Time) error {
 	r.ctx, r.id = ctx, id
 	r.deleteCalls++
 	return r.deleteErr
@@ -80,7 +81,7 @@ func TestCreateNormalizesAndValidatesName(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &serviceRepositoryDouble{createResult: categories.Category{Name: tc.want, Active: true}}
-			got, err := categories.NewService(repo).Create(context.Background(), tc.input, true)
+			got, err := categories.NewService(repo).Create(context.Background(), catalogaudience.Individual, tc.input, true)
 			if tc.valid {
 				if err != nil || got.Name != tc.want || repo.name != tc.want || repo.createCalls != 1 {
 					t.Fatal("nom valide mal normalisé ou non transmis")
@@ -103,14 +104,14 @@ func TestCreateResultContextAndErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	repo := &serviceRepositoryDouble{createResult: want}
-	got, err := categories.NewService(repo).Create(ctx, " Boissons ", false)
+	got, err := categories.NewService(repo).Create(ctx, catalogaudience.Individual, " Boissons ", false)
 	if err != nil || got != want || repo.ctx != ctx || repo.createCalls != 1 {
 		t.Fatal("résultat, active, contexte ou appel Create incorrect")
 	}
 
 	for _, cause := range []error{categories.ErrCategoryNameConflict, context.Canceled, errors.New("SENTINEL_PRIVATE_SERVICE_CREATE")} {
 		repo := &serviceRepositoryDouble{createErr: cause}
-		got, err := categories.NewService(repo).Create(ctx, "Valide", true)
+		got, err := categories.NewService(repo).Create(ctx, catalogaudience.Individual, "Valide", true)
 		if got != (categories.Category{}) || !errors.Is(err, cause) || repo.createCalls != 1 {
 			t.Fatal("erreur Create non préservée")
 		}
@@ -125,21 +126,21 @@ func TestServiceList(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	repo := &serviceRepositoryDouble{listResult: want}
-	got, err := categories.NewService(repo).List(ctx)
+	got, err := categories.NewService(repo).List(ctx, catalogaudience.Individual)
 	if err != nil || !reflect.DeepEqual(got, want) || repo.ctx != ctx || repo.listCalls != 1 {
 		t.Fatal("List a filtré, trié ou remplacé son résultat")
 	}
 
 	empty := make([]categories.Category, 0)
 	repo = &serviceRepositoryDouble{listResult: empty}
-	got, err = categories.NewService(repo).List(ctx)
+	got, err = categories.NewService(repo).List(ctx, catalogaudience.Individual)
 	if err != nil || got == nil || len(got) != 0 {
 		t.Fatal("slice vide non nil perdue")
 	}
 
 	cause := errors.New("SENTINEL_PRIVATE_SERVICE_LIST")
 	repo = &serviceRepositoryDouble{listErr: cause}
-	got, err = categories.NewService(repo).List(ctx)
+	got, err = categories.NewService(repo).List(ctx, catalogaudience.Individual)
 	if got != nil || !errors.Is(err, cause) || strings.Contains(err.Error(), cause.Error()) || repo.listCalls != 1 {
 		t.Fatal("erreur List mal propagée ou exposée")
 	}
@@ -152,7 +153,7 @@ func TestServiceUpdate(t *testing.T) {
 			defer cancel()
 			want := categories.Category{ID: -17, Name: "Boissons", Active: active}
 			repo := &serviceRepositoryDouble{updateResult: want}
-			got, err := categories.NewService(repo).Update(ctx, want.ID, "  Boissons  ", active, time.Now())
+			got, err := categories.NewService(repo).Update(ctx, catalogaudience.Individual, want.ID, "  Boissons  ", active, time.Now())
 			if err != nil || got != want || repo.ctx != ctx || repo.id != want.ID || repo.name != "Boissons" || repo.active != active || repo.updateCalls != 1 {
 				t.Fatal("Update n'a pas transmis exactement id, nom, active ou contexte")
 			}
@@ -163,7 +164,7 @@ func TestServiceUpdate(t *testing.T) {
 func TestUpdateInvalidNameDoesNotCallRepository(t *testing.T) {
 	for _, name := range []string{"", "   ", strings.Repeat("é", 256), string([]byte{0xff})} {
 		repo := &serviceRepositoryDouble{}
-		got, err := categories.NewService(repo).Update(context.Background(), 1, name, true, time.Now())
+		got, err := categories.NewService(repo).Update(context.Background(), catalogaudience.Individual, 1, name, true, time.Now())
 		if got != (categories.Category{}) || !errors.Is(err, categories.ErrInvalidCategoryName) || repo.updateCalls != 0 {
 			t.Fatal("Update invalide a appelé le repository")
 		}
@@ -173,7 +174,7 @@ func TestUpdateInvalidNameDoesNotCallRepository(t *testing.T) {
 func TestServiceUpdateErrors(t *testing.T) {
 	for _, cause := range []error{categories.ErrCategoryNotFound, categories.ErrCategoryNameConflict, context.Canceled, errors.New("SENTINEL_PRIVATE_SERVICE_UPDATE")} {
 		repo := &serviceRepositoryDouble{updateErr: cause}
-		got, err := categories.NewService(repo).Update(context.Background(), 0, "Valide", false, time.Now())
+		got, err := categories.NewService(repo).Update(context.Background(), catalogaudience.Individual, 0, "Valide", false, time.Now())
 		if got != (categories.Category{}) || !errors.Is(err, cause) || repo.updateCalls != 1 || repo.id != 0 || repo.active {
 			t.Fatal("erreur ou paramètres Update non préservés")
 		}
@@ -188,7 +189,7 @@ func TestServiceDelete(t *testing.T) {
 	defer cancel()
 	for _, cause := range []error{nil, categories.ErrCategoryNotFound, categories.ErrCategoryInUse, context.Canceled, errors.New("SENTINEL_PRIVATE_SERVICE_DELETE")} {
 		repo := &serviceRepositoryDouble{deleteErr: cause}
-		err := categories.NewService(repo).Delete(ctx, -42, time.Now())
+		err := categories.NewService(repo).Delete(ctx, catalogaudience.Individual, -42, time.Now())
 		if !errors.Is(err, cause) || repo.ctx != ctx || repo.id != -42 || repo.deleteCalls != 1 {
 			t.Fatal("résultat, contexte ou id Delete non préservé")
 		}

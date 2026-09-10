@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/sessions"
 )
 
@@ -88,5 +89,24 @@ func TestClosedShopStopsCatalogBeforeHandler(t *testing.T) {
 		"/catalog/products", NewShopStatusHandler(double).RequireCatalogAccess(next))
 	if response.Code != 409 || reached || double.catalogCalls != 1 || !strings.Contains(response.Body.String(), "company_shop_closed") {
 		t.Fatalf("status=%d reached=%v calls=%d", response.Code, reached, double.catalogCalls)
+	}
+}
+
+func TestEmployeeCatalogAccessCarriesCompanyAudience(t *testing.T) {
+	double := &shopStatusProcessorDouble{}
+	reached := false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		audience, ok := catalogaudience.FromContext(r.Context())
+		if !ok || audience != catalogaudience.Company {
+			t.Fatalf("audience=%q ok=%t", audience, ok)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	response := authenticatedShopRequest(t, sessions.Identity{UserID: 5, Role: "EMPLOYEE", CustomerType: "INDIVIDUAL"},
+		"/catalog/products?company_id=9007199254740993", NewShopStatusHandler(double).RequireCatalogAccess(next))
+	if response.Code != http.StatusNoContent || !reached || double.catalogCalls != 1 ||
+		double.companyID == nil || *double.companyID != int64(9007199254740993) {
+		t.Fatalf("status=%d reached=%t calls=%d company=%v", response.Code, reached, double.catalogCalls, double.companyID)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/promotions"
 )
@@ -25,17 +26,17 @@ type serviceRepositoryDouble struct {
 	imageProductID int64
 }
 
-func (r *serviceRepositoryDouble) ListCategories(ctx context.Context) ([]Category, error) {
+func (r *serviceRepositoryDouble) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
 	r.listContext = ctx
 	return r.categories, r.err
 }
 
-func (r *serviceRepositoryDouble) ListProducts(ctx context.Context, filter ProductFilter) (ProductPage, error) {
+func (r *serviceRepositoryDouble) ListProducts(ctx context.Context, audience catalogaudience.Audience, filter ProductFilter) (ProductPage, error) {
 	r.listContext, r.filter = ctx, filter
 	return r.products, r.err
 }
 
-func (r *serviceRepositoryDouble) FindVisibleProductImagePath(ctx context.Context, id int64) (*string, error) {
+func (r *serviceRepositoryDouble) FindVisibleProductImagePath(ctx context.Context, audience catalogaudience.Audience, id int64) (*string, error) {
 	r.imageContext, r.imageProductID = ctx, id
 	return r.imagePath, r.imageErr
 }
@@ -44,14 +45,14 @@ func TestServiceListCategoriesDelegatesContextAndErrors(t *testing.T) {
 	ctx := context.WithValue(context.Background(), struct{}{}, "value")
 	want := []Category{{ID: 1, Name: "A", Subcategories: []Subcategory{}}}
 	repository := &serviceRepositoryDouble{categories: want}
-	got, err := NewService(repository, nil).ListCategories(ctx)
+	got, err := NewService(repository, nil).ListCategories(ctx, catalogaudience.Individual)
 	if err != nil || repository.listContext != ctx || len(got) != 1 || got[0].ID != 1 {
 		t.Fatalf("categories=%+v context=%v error=%v", got, repository.listContext == ctx, err)
 	}
 
 	sentinel := errors.New("repository failed")
 	repository.err = sentinel
-	got, err = NewService(repository, nil).ListCategories(ctx)
+	got, err = NewService(repository, nil).ListCategories(ctx, catalogaudience.Individual)
 	if got != nil || !errors.Is(err, sentinel) {
 		t.Fatalf("failure categories=%+v error=%v", got, err)
 	}
@@ -70,7 +71,7 @@ func TestServiceListProductsUsesOneLogicalInstant(t *testing.T) {
 		return boundary
 	})
 	filter := ProductFilter{Page: 3, Limit: 40}
-	page, err := service.ListProducts(context.Background(), filter)
+	page, err := service.ListProducts(context.Background(), catalogaudience.Individual, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestServicePromotionStates(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repository := &serviceRepositoryDouble{products: ProductPage{Items: []Product{serviceProduct(t, 1, test.promotion)}, Total: 1}}
-			page, err := NewService(repository, func() time.Time { return now }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+			page, err := NewService(repository, func() time.Time { return now }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +134,7 @@ func TestServiceGrossPricesUseOrdersRounding(t *testing.T) {
 	}
 	product := serviceProduct(t, 1, &promotions.Promotion{PromotionalPriceCents: 400, Active: true})
 	product.TaxRate = rate
-	page, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	page, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestServicePreservesFieldsNullabilityExactStringsAndIDs(t *testing.T) {
 	product.Detail = nil
 	product.HasPositiveStock = true
 	repository := &serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}
-	page, err := NewService(repository, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	page, err := NewService(repository, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,23 +177,23 @@ func TestServicePreservesFieldsNullabilityExactStringsAndIDs(t *testing.T) {
 }
 
 func TestServiceEmptyBeyondOrderAndFailure(t *testing.T) {
-	empty, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{}, Total: 0}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	empty, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{}, Total: 0}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil || empty.Items == nil || len(empty.Items) != 0 || empty.Total != 0 {
 		t.Fatalf("empty page=%+v, %v", empty, err)
 	}
-	beyond, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{}, Total: 7}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 10, Limit: 2})
+	beyond, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{}, Total: 7}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 10, Limit: 2})
 	if err != nil || beyond.Items == nil || beyond.Total != 7 || beyond.Page != 10 {
 		t.Fatalf("beyond page=%+v, %v", beyond, err)
 	}
 
 	first, second := serviceProduct(t, 8, nil), serviceProduct(t, 3, nil)
-	ordered, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{first, second}, Total: 2}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	ordered, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{first, second}, Total: 2}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil || ordered.Items[0].ID != 8 || ordered.Items[1].ID != 3 {
 		t.Fatalf("service reordered items: %+v, %v", ordered.Items, err)
 	}
 
 	sentinel := errors.New("repository failed")
-	failed, err := NewService(&serviceRepositoryDouble{err: sentinel}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	failed, err := NewService(&serviceRepositoryDouble{err: sentinel}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if !errors.Is(err, sentinel) || failed.Items != nil || failed.Total != 0 {
 		t.Fatalf("failure page=%+v error=%v", failed, err)
 	}
@@ -201,7 +202,7 @@ func TestServiceEmptyBeyondOrderAndFailure(t *testing.T) {
 func TestServiceRejectsInvalidPersistedPriceAndSupportsMaximumInt32(t *testing.T) {
 	invalid := serviceProduct(t, 1, nil)
 	invalid.PriceCents = 0
-	page, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{invalid}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	page, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{invalid}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if !errors.Is(err, orders.ErrInvalidUnitPrice) || page.Items != nil {
 		t.Fatalf("invalid persisted price page=%+v error=%v", page, err)
 	}
@@ -209,7 +210,7 @@ func TestServiceRejectsInvalidPersistedPriceAndSupportsMaximumInt32(t *testing.T
 	maximum := serviceProduct(t, 1, nil)
 	maximum.PriceCents = math.MaxInt32
 	maximum.TaxRate, _ = orders.ParseVATRate("999.99")
-	page, err = NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{maximum}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+	page, err = NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{maximum}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil || page.Items[0].Price.NormalGross.PostgreSQLString() != "23622105369" {
 		t.Fatalf("maximum gross=%+v error=%v", page, err)
 	}
@@ -219,12 +220,12 @@ func TestServiceImageDelegation(t *testing.T) {
 	ctx := context.WithValue(context.Background(), struct{}{}, "value")
 	path := "catalog/image.png"
 	repository := &serviceRepositoryDouble{imagePath: &path}
-	got, err := NewService(repository, nil).FindVisibleProductImagePath(ctx, math.MaxInt64)
+	got, err := NewService(repository, nil).FindVisibleProductImagePath(ctx, catalogaudience.Individual, math.MaxInt64)
 	if err != nil || value(got) != path || repository.imageContext != ctx || repository.imageProductID != math.MaxInt64 {
 		t.Fatalf("path=%v context=%v id=%d error=%v", got, repository.imageContext == ctx, repository.imageProductID, err)
 	}
 	repository.imagePath, repository.imageErr = nil, ErrVisibleProductNotFound
-	got, err = NewService(repository, nil).FindVisibleProductImagePath(ctx, 1)
+	got, err = NewService(repository, nil).FindVisibleProductImagePath(ctx, catalogaudience.Individual, 1)
 	if got != nil || !errors.Is(err, ErrVisibleProductNotFound) {
 		t.Fatalf("not found path=%v error=%v", got, err)
 	}
@@ -232,13 +233,13 @@ func TestServiceImageDelegation(t *testing.T) {
 
 type concurrentServiceRepository struct{ product Product }
 
-func (r concurrentServiceRepository) ListCategories(context.Context) ([]Category, error) {
+func (r concurrentServiceRepository) ListCategories(context.Context, catalogaudience.Audience) ([]Category, error) {
 	return []Category{}, nil
 }
-func (r concurrentServiceRepository) ListProducts(context.Context, ProductFilter) (ProductPage, error) {
+func (r concurrentServiceRepository) ListProducts(context.Context, catalogaudience.Audience, ProductFilter) (ProductPage, error) {
 	return ProductPage{Items: []Product{r.product}, Total: 1}, nil
 }
-func (r concurrentServiceRepository) FindVisibleProductImagePath(context.Context, int64) (*string, error) {
+func (r concurrentServiceRepository) FindVisibleProductImagePath(context.Context, catalogaudience.Audience, int64) (*string, error) {
 	return nil, nil
 }
 
@@ -255,7 +256,7 @@ func TestServiceConcurrentListProducts(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			page, err := service.ListProducts(context.Background(), ProductFilter{Page: 1, Limit: 40})
+			page, err := service.ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 			if err == nil && (len(page.Items) != 1 || page.Items[0].ID != 1) {
 				err = errors.New("unexpected concurrent projection")
 			}

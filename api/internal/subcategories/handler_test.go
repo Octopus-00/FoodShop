@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/subcategories"
 )
 
@@ -22,24 +23,29 @@ type subHTTPDouble struct {
 	name             string
 	active           bool
 	version          time.Time
+	audience         catalogaudience.Audience
 }
 
-func (d *subHTTPDouble) Create(_ context.Context, c int64, n string, a bool) (subcategories.Subcategory, error) {
+func (d *subHTTPDouble) Create(_ context.Context, audience catalogaudience.Audience, c int64, n string, a bool) (subcategories.Subcategory, error) {
 	d.calls++
+	d.audience = audience
 	d.categoryID, d.name, d.active = c, n, a
 	return d.created, d.err
 }
-func (d *subHTTPDouble) List(context.Context) ([]subcategories.Subcategory, error) {
+func (d *subHTTPDouble) List(_ context.Context, audience catalogaudience.Audience) ([]subcategories.Subcategory, error) {
 	d.calls++
+	d.audience = audience
 	return d.listed, d.err
 }
-func (d *subHTTPDouble) Update(_ context.Context, id, c int64, n string, a bool, v time.Time) (subcategories.Subcategory, error) {
+func (d *subHTTPDouble) Update(_ context.Context, audience catalogaudience.Audience, id, c int64, n string, a bool, v time.Time) (subcategories.Subcategory, error) {
 	d.calls++
+	d.audience = audience
 	d.id, d.categoryID, d.name, d.active, d.version = id, c, n, a, v
 	return d.updated, d.err
 }
-func (d *subHTTPDouble) Delete(_ context.Context, id int64, v time.Time) error {
+func (d *subHTTPDouble) Delete(_ context.Context, audience catalogaudience.Audience, id int64, v time.Time) error {
 	d.calls++
+	d.audience = audience
 	d.id, d.version = id, v
 	return d.err
 }
@@ -56,8 +62,14 @@ func TestSubcategoryHandlerContract(t *testing.T) {
 	d := &subHTTPDouble{listed: []subcategories.Subcategory{{ID: math.MaxInt64, CategoryID: math.MaxInt64, Name: "Frais", Active: true, CreatedAt: now, UpdatedAt: now}}}
 	w := httptest.NewRecorder()
 	subcategories.NewHandler(d).List(w, subRequest("GET", "/", ""))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"9223372036854775807"`) || !strings.Contains(w.Body.String(), `"updated_at":"2026-09-10T12:00:00.000123Z"`) {
+	if w.Code != 200 || d.audience != catalogaudience.Individual || !strings.Contains(w.Body.String(), `"id":"9223372036854775807"`) || !strings.Contains(w.Body.String(), `"updated_at":"2026-09-10T12:00:00.000123Z"`) {
 		t.Fatal(w.Body.String())
+	}
+	d = &subHTTPDouble{listed: []subcategories.Subcategory{}}
+	w = httptest.NewRecorder()
+	subcategories.NewHandler(d).List(w, subRequest("GET", "/?customer_type=COMPANY", ""))
+	if w.Code != 200 || d.audience != catalogaudience.Company {
+		t.Fatalf("Company audience not forwarded: status=%d audience=%q", w.Code, d.audience)
 	}
 	d = &subHTTPDouble{created: subcategories.Subcategory{ID: 8, CategoryID: 7, Name: "Frais", Active: true, CreatedAt: now, UpdatedAt: now}}
 	w = httptest.NewRecorder()

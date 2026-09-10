@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,7 +25,7 @@ func TestLockProductsSortsDeduplicatesAndLoadsFacts(t *testing.T) {
 		promotionRow(70, 7, now),
 	}}
 
-	products, err := (&TransactionStore{db: db}).LockProducts(context.Background(), []int64{7, 2, 7})
+	products, err := (&TransactionStore{db: db}).LockProducts(context.Background(), catalogaudience.Individual, []int64{7, 2, 7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestLockProductsSortsDeduplicatesAndLoadsFacts(t *testing.T) {
 	if products[1].Promotion == nil || products[1].Promotion.ProductID != 7 || products[1].Promotion.StartsAt == nil {
 		t.Fatalf("Promotion non chargée: %+v", products[1].Promotion)
 	}
-	wantArgs := [][]any{{int64(2)}, {int64(7)}, {int64(5)}, {int64(6)}, {int64(2)}, {int64(2)}, {int64(7)}, {int64(7)}}
+	wantArgs := [][]any{{int64(2), catalogaudience.Individual}, {int64(7), catalogaudience.Individual}, {int64(5)}, {int64(6)}, {int64(2), catalogaudience.Individual}, {int64(2), catalogaudience.Individual}, {int64(7), catalogaudience.Individual}, {int64(7), catalogaudience.Individual}}
 	if !reflect.DeepEqual(db.args, wantArgs) {
 		t.Fatalf("ordre SQL=%#v, attendu=%#v", db.args, wantArgs)
 	}
@@ -54,7 +55,7 @@ func TestLockProductsReportsExactMissingID(t *testing.T) {
 		catalogProductLockRow(2, 5),
 		customerRow{err: pgx.ErrNoRows},
 	}}
-	_, err := (&TransactionStore{db: db}).LockProducts(context.Background(), []int64{9, 2})
+	_, err := (&TransactionStore{db: db}).LockProducts(context.Background(), catalogaudience.Individual, []int64{9, 2})
 	var missing ProductNotFoundError
 	if !errors.Is(err, ErrProductNotFound) || !errors.As(err, &missing) || missing.ProductID != 9 {
 		t.Fatalf("Product absent mal identifié: %v", err)
@@ -64,7 +65,7 @@ func TestLockProductsReportsExactMissingID(t *testing.T) {
 func TestLockProductsWrapsUnexpectedDatabaseError(t *testing.T) {
 	private := errors.New("private product database detail")
 	db := &customerDBDouble{rows: []pgx.Row{customerRow{err: private}}}
-	_, err := (&TransactionStore{db: db}).LockProducts(context.Background(), []int64{4})
+	_, err := (&TransactionStore{db: db}).LockProducts(context.Background(), catalogaudience.Individual, []int64{4})
 	if !errors.Is(err, private) || strings.Contains(err.Error(), private.Error()) {
 		t.Fatalf("erreur SQL incorrecte: %v", err)
 	}

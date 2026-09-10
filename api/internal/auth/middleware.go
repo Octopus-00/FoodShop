@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/sessions"
 )
 
@@ -142,7 +143,12 @@ func RequireShopCustomer(next http.Handler) http.Handler {
 			writeAuthorizationError(w, http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		audience, err := catalogaudience.Resolve(identity, nil)
+		if err != nil {
+			writeAuthorizationError(w, http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(catalogaudience.WithContext(r.Context(), audience)))
 	})
 }
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/invoices"
 )
 
@@ -50,7 +51,7 @@ func (service *AdminOrderValidationService) ValidateOrder(ctx context.Context, a
 		if len(items) == 0 {
 			return ErrMalformedOrder
 		}
-		repriced, totals, err := repricePendingOrder(ctx, store, items, logicalNow, true)
+		repriced, totals, err := repricePendingOrder(ctx, store, catalogaudience.ForOrder(order.CompanyID), items, logicalNow, true)
 		if err != nil {
 			return err
 		}

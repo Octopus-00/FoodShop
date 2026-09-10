@@ -8,18 +8,21 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 // SubcategoryService sépare le protocole HTTP de la logique métier et SQL.
 type SubcategoryService interface {
-	Create(context.Context, int64, string, bool) (Subcategory, error)
-	List(context.Context) ([]Subcategory, error)
-	Update(context.Context, int64, int64, string, bool, time.Time) (Subcategory, error)
-	Delete(context.Context, int64, time.Time) error
+	Create(context.Context, catalogaudience.Audience, int64, string, bool) (Subcategory, error)
+	List(context.Context, catalogaudience.Audience) ([]Subcategory, error)
+	Update(context.Context, catalogaudience.Audience, int64, int64, string, bool, time.Time) (Subcategory, error)
+	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
 }
 type Handler struct{ service SubcategoryService }
 
@@ -67,11 +70,12 @@ const maxSubcategoryBody = 16 * 1024
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, ok := subcategoryAudience(r.URL.RawQuery)
+	if !ok {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	items, err := h.service.List(r.Context())
+	items, err := h.service.List(r.Context(), audience)
 	if err != nil {
 		writeSubcategoryError(w, 500, "internal_error", "Une erreur interne est survenue.")
 		return
@@ -84,7 +88,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, ok := subcategoryAudience(r.URL.RawQuery)
+	if !ok {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
@@ -101,7 +106,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	item, err := h.service.Create(r.Context(), categoryID, *input.Name, *input.Active)
+	item, err := h.service.Create(r.Context(), audience, categoryID, *input.Name, *input.Active)
 	if err != nil {
 		writeSubcategoryServiceError(w, err)
 		return
@@ -114,7 +119,8 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // transaction et par la clé étrangère composite des Products.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, queryOK := subcategoryAudience(r.URL.RawQuery)
+	if !queryOK {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
@@ -141,7 +147,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	item, err := h.service.Update(r.Context(), id, categoryID, *input.Name, *input.Active, expected)
+	item, err := h.service.Update(r.Context(), audience, id, categoryID, *input.Name, *input.Active, expected)
 	if err != nil {
 		writeSubcategoryServiceError(w, err)
 		return
@@ -150,7 +156,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	setSubcategoryJSONHeaders(w)
-	if r.URL.RawQuery != "" {
+	audience, queryOK := subcategoryAudience(r.URL.RawQuery)
+	if !queryOK {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
@@ -172,11 +179,27 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		writeInvalidSubcategoryRequest(w)
 		return
 	}
-	if err := h.service.Delete(r.Context(), id, expected); err != nil {
+	if err := h.service.Delete(r.Context(), audience, id, expected); err != nil {
 		writeSubcategoryServiceError(w, err)
 		return
 	}
 	w.WriteHeader(204)
+}
+
+func subcategoryAudience(rawQuery string) (catalogaudience.Audience, bool) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil || len(query) > 1 {
+		return "", false
+	}
+	values, present := query["customer_type"]
+	if !present {
+		return catalogaudience.Individual, len(query) == 0
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	audience := catalogaudience.Audience(values[0])
+	return audience, catalogaudience.Valid(audience)
 }
 
 // decodeSubcategoryJSON applique la même frontière stricte que Categories.

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/subcategories"
@@ -25,7 +26,7 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 	for _, name := range []string{marker + " Concurrent", marker + " concurrent"} {
 		go func(name string) {
 			<-createStart
-			_, createErr := repo.Create(ctx, activeParent, name, true)
+			_, createErr := repo.Create(ctx, catalogaudience.Individual, activeParent, name, true)
 			createResults <- createErr
 		}(name)
 	}
@@ -44,25 +45,25 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 	if createSuccesses != 1 || createConflicts != 1 {
 		t.Fatalf("concurrent create success=%d conflict=%d", createSuccesses, createConflicts)
 	}
-	created, err := repo.Create(ctx, activeParent, marker+" Alpha", true)
+	created, err := repo.Create(ctx, catalogaudience.Individual, activeParent, marker+" Alpha", true)
 	if err != nil || !created.Active || created.CategoryID != activeParent {
 		t.Fatalf("create=%+v err=%v", created, err)
 	}
-	if _, err = repo.Create(ctx, activeParent, marker+" alpha", true); !errors.Is(err, subcategories.ErrSubcategoryNameConflict) {
+	if _, err = repo.Create(ctx, catalogaudience.Individual, activeParent, marker+" alpha", true); !errors.Is(err, subcategories.ErrSubcategoryNameConflict) {
 		t.Fatalf("duplicate=%v", err)
 	}
-	if _, err = repo.Create(ctx, inactiveParent, marker+" inactive", true); !errors.Is(err, subcategories.ErrParentCategoryInactive) {
+	if _, err = repo.Create(ctx, catalogaudience.Individual, inactiveParent, marker+" inactive", true); !errors.Is(err, subcategories.ErrParentCategoryInactive) {
 		t.Fatalf("inactive parent=%v", err)
 	}
-	other, err := repo.Create(ctx, otherParent, marker+" Alpha", false)
+	other, err := repo.Create(ctx, catalogaudience.Individual, otherParent, marker+" Alpha", false)
 	if err != nil {
 		t.Fatalf("same name other parent=%v", err)
 	}
-	moved, err := repo.Update(ctx, created.ID, otherParent, marker+" Moved", false, created.UpdatedAt)
+	moved, err := repo.Update(ctx, catalogaudience.Individual, created.ID, otherParent, marker+" Moved", false, created.UpdatedAt)
 	if err != nil || moved.CategoryID != otherParent || moved.Active || !moved.UpdatedAt.After(created.UpdatedAt) {
 		t.Fatalf("move=%+v err=%v", moved, err)
 	}
-	if _, err = repo.Update(ctx, created.ID, otherParent, marker+" stale", true, created.UpdatedAt); !errors.Is(err, subcategories.ErrStaleSubcategory) {
+	if _, err = repo.Update(ctx, catalogaudience.Individual, created.ID, otherParent, marker+" stale", true, created.UpdatedAt); !errors.Is(err, subcategories.ErrStaleSubcategory) {
 		t.Fatalf("stale=%v", err)
 	}
 
@@ -78,7 +79,7 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 		go func(i int) {
 			ready.Done()
 			<-start
-			value, writeErr := repo.Update(ctx, created.ID, otherParent, fmt.Sprintf("%s Race %d", marker, i), true, moved.UpdatedAt)
+			value, writeErr := repo.Update(ctx, catalogaudience.Individual, created.ID, otherParent, fmt.Sprintf("%s Race %d", marker, i), true, moved.UpdatedAt)
 			results <- outcome{value, writeErr}
 		}(i)
 	}
@@ -101,38 +102,43 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 		t.Fatalf("success=%d stale=%d", successes, stale)
 	}
 
-	var usedID, usedCategory int64
-	var usedName string
-	var usedActive bool
-	var usedUpdated time.Time
-	if err = pool.QueryRow(ctx, `SELECT s.id,s.category_id,s.name,s.active,s.updated_at FROM subcategories s JOIN products p ON p.subcategory_id=s.id LIMIT 1`).Scan(&usedID, &usedCategory, &usedName, &usedActive, &usedUpdated); err != nil {
+	used, err := repo.Create(ctx, catalogaudience.Individual, otherParent, marker+" Used", true)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = repo.Update(ctx, usedID, activeParent, usedName, usedActive, usedUpdated); !errors.Is(err, subcategories.ErrSubcategoryInUse) {
+	var taxID, productID int64
+	if err = pool.QueryRow(ctx, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, marker+" Tax").Scan(&taxID); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, `INSERT INTO products(reference,name,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock,active)
+        VALUES($1,$2,$3,$4,100,'PIECE',$5,0,TRUE) RETURNING id`, marker+"-PRODUCT", marker+" Product", otherParent, used.ID, taxID).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repo.Update(ctx, catalogaudience.Individual, used.ID, activeParent, used.Name, used.Active, used.UpdatedAt); !errors.Is(err, subcategories.ErrSubcategoryInUse) {
 		t.Fatalf("used move=%v", err)
 	}
-	if err = repo.Delete(ctx, usedID, usedUpdated); !errors.Is(err, subcategories.ErrSubcategoryInUse) {
+	if err = repo.Delete(ctx, catalogaudience.Individual, used.ID, used.UpdatedAt); !errors.Is(err, subcategories.ErrSubcategoryInUse) {
 		t.Fatalf("used delete=%v", err)
 	}
-	if err = repo.Delete(ctx, created.ID, winner.UpdatedAt); err != nil {
+	if err = repo.Delete(ctx, catalogaudience.Individual, created.ID, winner.UpdatedAt); err != nil {
 		t.Fatal(err)
 	}
-	if err = repo.Delete(ctx, created.ID, winner.UpdatedAt); !errors.Is(err, subcategories.ErrSubcategoryNotFound) {
+	if err = repo.Delete(ctx, catalogaudience.Individual, created.ID, winner.UpdatedAt); !errors.Is(err, subcategories.ErrSubcategoryNotFound) {
 		t.Fatalf("not found=%v", err)
 	}
-	if err = repo.Delete(ctx, other.ID, other.UpdatedAt); err != nil {
+	if err = repo.Delete(ctx, catalogaudience.Individual, other.ID, other.UpdatedAt); err != nil {
 		t.Fatal(err)
 	}
 
 	// Une FK prise par une écriture Product concurrente empêche la suppression
 	// du parent jusqu'à la fin de sa transaction. Après rollback, le DELETE peut
 	// gagner sans créer de Product orphelin ni modifier le Product existant.
-	fkRace, err := repo.Create(ctx, activeParent, marker+" FK Race", true)
+	fkRace, err := repo.Create(ctx, catalogaudience.Individual, activeParent, marker+" FK Race", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var productID, originalCategoryID, originalSubcategoryID int64
-	if err = pool.QueryRow(ctx, `SELECT id,category_id,subcategory_id FROM products LIMIT 1`).Scan(&productID, &originalCategoryID, &originalSubcategoryID); err != nil {
+	var originalCategoryID, originalSubcategoryID int64
+	if err = pool.QueryRow(ctx, `SELECT category_id,subcategory_id FROM products WHERE id=$1`, productID).Scan(&originalCategoryID, &originalSubcategoryID); err != nil {
 		t.Fatal(err)
 	}
 	productTx, err := pool.Begin(ctx)
@@ -144,7 +150,7 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	fkDelete := make(chan error, 1)
-	go func() { fkDelete <- repo.Delete(ctx, fkRace.ID, fkRace.UpdatedAt) }()
+	go func() { fkDelete <- repo.Delete(ctx, catalogaudience.Individual, fkRace.ID, fkRace.UpdatedAt) }()
 	time.Sleep(25 * time.Millisecond)
 	if err = productTx.Rollback(ctx); err != nil {
 		t.Fatal(err)
@@ -157,7 +163,7 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 		t.Fatalf("Product changed after rollback: category=%d subcategory=%d err=%v", finalCategoryID, finalSubcategoryID, err)
 	}
 
-	deleteRace, err := repo.Create(ctx, activeParent, marker+" Delete Race", true)
+	deleteRace, err := repo.Create(ctx, catalogaudience.Individual, activeParent, marker+" Delete Race", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,10 +171,13 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 	deleteResults := make(chan error, 2)
 	go func() {
 		<-deleteStart
-		_, writeErr := repo.Update(ctx, deleteRace.ID, activeParent, marker+" Delete Race Updated", true, deleteRace.UpdatedAt)
+		_, writeErr := repo.Update(ctx, catalogaudience.Individual, deleteRace.ID, activeParent, marker+" Delete Race Updated", true, deleteRace.UpdatedAt)
 		deleteResults <- writeErr
 	}()
-	go func() { <-deleteStart; deleteResults <- repo.Delete(ctx, deleteRace.ID, deleteRace.UpdatedAt) }()
+	go func() {
+		<-deleteStart
+		deleteResults <- repo.Delete(ctx, catalogaudience.Individual, deleteRace.ID, deleteRace.UpdatedAt)
+	}()
 	close(deleteStart)
 	wins, expectedFailures := 0, 0
 	for range 2 {
@@ -217,8 +226,10 @@ func subcategoryPool(t *testing.T) (*pgxpool.Pool, string, int64, int64, int64) 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		_, _ = pool.Exec(ctx, `DELETE FROM products WHERE reference=$1`, marker+"-PRODUCT")
 		_, _ = pool.Exec(ctx, `DELETE FROM subcategories WHERE name LIKE $1`, marker+"%")
 		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE name LIKE $1`, marker+"%")
+		_, _ = pool.Exec(ctx, `DELETE FROM tax_categories WHERE name=$1`, marker+" Tax")
 		pool.Close()
 	})
 	return pool, marker, active, inactive, other

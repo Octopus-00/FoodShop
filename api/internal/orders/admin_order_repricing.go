@@ -3,6 +3,8 @@ package orders
 import (
 	"context"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 // repricedOrderItem associe la ligne persistante à son snapshot autoritaire.
@@ -14,7 +16,7 @@ type repricedOrderItem struct {
 	Refresh  bool
 }
 
-func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, items []OrderItem, logicalNow time.Time, strict bool) ([]repricedOrderItem, Totals, error) {
+func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, audience catalogaudience.Audience, items []OrderItem, logicalNow time.Time, strict bool) ([]repricedOrderItem, Totals, error) {
 	productIDs := make([]int64, 0, len(items))
 	for _, item := range items {
 		if item.ProductID == nil || *item.ProductID <= 0 {
@@ -25,7 +27,7 @@ func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, items 
 		}
 		productIDs = append(productIDs, *item.ProductID)
 	}
-	products, err := store.LockProducts(ctx, productIDs)
+	products, err := store.LockProducts(ctx, audience, productIDs)
 	if err != nil {
 		return nil, Totals{}, err
 	}

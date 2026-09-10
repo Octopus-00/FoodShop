@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/schedule"
 )
 
@@ -54,7 +55,7 @@ func (store *checkoutServiceStoreDouble) GetOrderDetail(ctx context.Context, id 
 	store.calls = append(store.calls, "detail")
 	return store.retry.GetOrderDetail(ctx, id)
 }
-func (store *checkoutServiceStoreDouble) LockProducts(context.Context, []int64) ([]LockedProduct, error) {
+func (store *checkoutServiceStoreDouble) LockProducts(context.Context, catalogaudience.Audience, []int64) ([]LockedProduct, error) {
 	store.calls = append(store.calls, "products")
 	return store.products, store.productErr
 }

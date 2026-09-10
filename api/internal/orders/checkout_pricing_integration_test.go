@@ -84,8 +84,12 @@ func TestPriceCheckoutHoldsProductPromotionAndStockLocks(t *testing.T) {
 	})
 	t.Run("promotion", func(t *testing.T) {
 		assertCatalogUpdateWaits(t, fixture.pool, lockCheckout,
-			`UPDATE product_promotions SET active=FALSE WHERE product_id=$1`, fixture.productID)
-		mustCustomerExec(t, fixture.pool, `UPDATE product_promotions SET active=TRUE WHERE product_id=$1`, fixture.productID)
+			`UPDATE catalog_product_promotions AS promotion SET active=FALSE
+             FROM catalog_product_publications AS publication
+             WHERE promotion.publication_id=publication.id AND publication.product_id=$1 AND publication.customer_type='COMPANY'`, fixture.productID)
+		mustCustomerExec(t, fixture.pool, `UPDATE catalog_product_promotions AS promotion SET active=TRUE
+            FROM catalog_product_publications AS publication
+            WHERE promotion.publication_id=publication.id AND publication.product_id=$1 AND publication.customer_type='COMPANY'`, fixture.productID)
 	})
 	t.Run("stock", func(t *testing.T) {
 		assertCatalogUpdateWaits(t, fixture.pool, lockCheckout,

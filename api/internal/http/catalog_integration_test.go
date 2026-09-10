@@ -40,6 +40,7 @@ type catalogE2EFixture struct {
 	sessions                                                       map[string]sessions.CreatedSession
 	category, otherCategory                                        int64
 	subcategory, otherSubcategory                                  int64
+	companyCategory, companySubcategory                            int64
 	visible, zero, absent, promoted, future, literal               int64
 	hiddenProduct, hiddenCategoryProduct, hiddenSubcategoryProduct int64
 	customImage, customImageProduct                                string
@@ -151,7 +152,7 @@ func TestCatalogHTTPE2E(t *testing.T) {
 				t.Fatalf("produit invisible exposé: %d", hidden)
 			}
 		}
-		company := f.get("company", "/catalog/products?category_id="+idCatalogE2E(f.category)+"&limit=1", "")
+		company := f.get("company", "/catalog/products?category_id="+idCatalogE2E(f.companyCategory)+"&limit=1", "")
 		if company.Code != 200 || !strings.Contains(company.Body.String(), `"vat_rate":"8.10"`) {
 			t.Fatal("contrat Company incorrect")
 		}
@@ -296,6 +297,8 @@ func newCatalogE2EFixture(t *testing.T) *catalogE2EFixture {
 	f.otherSubcategory = insertSub(f.otherCategory, f.marker+" beta", true)
 	hiddenSub := insertSub(f.category, f.marker+" hidden sub", false)
 	hiddenParentSub := insertSub(hiddenCategory, f.marker+" hidden parent sub", true)
+	f.scan(t, `INSERT INTO categories(customer_type,name,active) VALUES('COMPANY',$1,TRUE) RETURNING id`, &f.companyCategory, f.marker+" company active")
+	f.scan(t, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES('COMPANY',$1,$2,TRUE) RETURNING id`, &f.companySubcategory, f.companyCategory, f.marker+" company sub")
 	var tax int64
 	f.scan(t, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, &tax, f.marker+" tax")
 	insertProduct := func(ref, name string, cat, sub int64, active bool, detail, origin *string) int64 {
@@ -314,9 +317,18 @@ func newCatalogE2EFixture(t *testing.T) *catalogE2EFixture {
 	f.hiddenProduct = insertProduct(f.marker+"-H1", f.marker+" hidden product", f.category, f.subcategory, false, nil, nil)
 	f.hiddenCategoryProduct = insertProduct(f.marker+"-H2", f.marker+" hidden category", hiddenCategory, hiddenParentSub, true, nil, nil)
 	f.hiddenSubcategoryProduct = insertProduct(f.marker+"-H3", f.marker+" hidden subcategory", f.category, hiddenSub, true, nil, nil)
+	f.exec(t, `INSERT INTO catalog_product_publications
+        (product_id,customer_type,category_id,subcategory_id,price_cents,active)
+    SELECT id,'COMPANY',$1,$2,price_cents,active
+    FROM products WHERE reference LIKE $3`, f.companyCategory, f.companySubcategory, f.marker+"%")
 	f.exec(t, `INSERT INTO stocks(product_id,quantity) VALUES($1,5),($2,0),($3,2),($4,3),($5,1)`, f.visible, f.zero, f.promoted, f.future, f.literal)
 	now := time.Now().UTC()
 	f.exec(t, `INSERT INTO product_promotions(product_id,promotional_price_cents,starts_at,ends_at,active) VALUES($1,900,$2,$3,TRUE),($4,800,$5,NULL,TRUE)`, f.promoted, now.Add(-time.Hour), now.Add(time.Hour), f.future, now.Add(24*time.Hour))
+	f.exec(t, `INSERT INTO catalog_product_promotions(publication_id,promotional_price_cents,starts_at,ends_at,active)
+        SELECT publication.id,promotion.promotional_price_cents,promotion.starts_at,promotion.ends_at,promotion.active
+        FROM catalog_product_publications AS publication
+        JOIN product_promotions AS promotion ON promotion.product_id=publication.product_id
+        WHERE publication.customer_type='COMPANY' AND publication.product_id=ANY($1)`, []int64{f.promoted, f.future})
 	store, err := storage.NewLocalImageStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

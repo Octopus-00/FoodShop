@@ -60,7 +60,10 @@ func (r *Repository) ListAdmin(ctx context.Context, input AdminListInput) (Admin
 			&item.NormalPriceCents, &item.Status); err != nil {
 			return result, repositoryError("list scan", err)
 		}
-		result.Items = append(result.Items, item)
+		promotion := item.Promotion
+		result.Items = append(result.Items, AdminPromotionListItem{ProductID: item.ProductID,
+			ProductReference: item.ProductReference, ProductName: item.ProductName,
+			NormalPriceCents: item.NormalPriceCents, Promotion: &promotion, Status: item.Status})
 	}
 	if err := rows.Err(); err != nil {
 		return result, repositoryError("list iterate", err)

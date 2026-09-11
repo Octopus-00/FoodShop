@@ -42,6 +42,21 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	cascadeProduct := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-CASCADE", true)
 	repository := promotions.NewRepository(pool)
 
+	t.Run("published products without promotions support search and pagination", func(t *testing.T) {
+		first := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-PAGE-A", true)
+		second := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-PAGE-B", true)
+		pageOne, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Individual, Page: 1, Limit: 1, Search: "E2E46C-PAGE", Now: time.Now()})
+		if err != nil || pageOne.Total != 2 || len(pageOne.Items) != 1 || pageOne.Items[0].Promotion != nil {
+			t.Fatalf("page 1 incorrecte: %+v err=%v", pageOne, err)
+		}
+		pageTwo, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Individual, Page: 2, Limit: 1, Search: "E2E46C-PAGE", Now: time.Now()})
+		if err != nil || pageTwo.Total != 2 || len(pageTwo.Items) != 1 || pageTwo.Items[0].Promotion != nil ||
+			pageTwo.Items[0].ProductID == pageOne.Items[0].ProductID ||
+			(pageTwo.Items[0].ProductID != first && pageTwo.Items[0].ProductID != second) {
+			t.Fatalf("page 2 incorrecte: %+v err=%v", pageTwo, err)
+		}
+	})
+
 	t.Run("audience promotions remain isolated", func(t *testing.T) {
 		audienceProduct := createProduct(t, ctx, pool, categoryID, subcategoryID, taxID, "E2E46C-AUDIENCE", true)
 		var companyCategoryID, companySubcategoryID int64
@@ -55,6 +70,12 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, companySubcategoryID); err != nil {
 			t.Fatal(err)
 		}
+		withoutPromotion, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Company, Page: 1, Limit: 1, Search: "E2E46C-AUDIENCE", Now: time.Now()})
+		if err != nil || withoutPromotion.Total != 1 || len(withoutPromotion.Items) != 1 || withoutPromotion.Items[0].Promotion != nil ||
+			withoutPromotion.Items[0].Status != promotions.PromotionStatusNone || withoutPromotion.Items[0].CategoryName != "E2E46C Company Category" ||
+			withoutPromotion.Items[0].SubcategoryName != "E2E46C Company Subcategory" || withoutPromotion.Items[0].NormalPriceCents != 1500 {
+			t.Fatalf("publication sans promotion absente ou incorrecte: %+v err=%v", withoutPromotion, err)
+		}
 		individual, err := repository.CreateAdminForAudience(ctx, promotions.AdminCreateInput{Audience: catalogaudience.Individual, ProductID: audienceProduct, PromotionalPriceCents: 800, Active: true})
 		if err != nil {
 			t.Fatalf("promotion Individual: %v", err)
@@ -64,12 +85,19 @@ VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, compa
 			t.Fatalf("promotion Company: %+v err=%v", company, err)
 		}
 		individualPage, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Individual, Page: 1, Limit: 40, Search: "E2E46C-AUDIENCE", Now: time.Now()})
-		if err != nil || individualPage.Total != 1 || individualPage.Items[0].ID != individual.ID {
+		if err != nil || individualPage.Total != 1 || individualPage.Items[0].Promotion == nil || individualPage.Items[0].Promotion.ID != individual.ID {
 			t.Fatalf("liste Individual incorrecte: %+v err=%v", individualPage, err)
 		}
 		companyPage, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Company, Page: 1, Limit: 40, Search: "E2E46C-AUDIENCE", Now: time.Now()})
-		if err != nil || companyPage.Total != 1 || companyPage.Items[0].ID != company.ID {
+		if err != nil || companyPage.Total != 1 || companyPage.Items[0].Promotion == nil || companyPage.Items[0].Promotion.ID != company.ID {
 			t.Fatalf("liste Company incorrecte: %+v err=%v", companyPage, err)
+		}
+		if _, err = pool.Exec(ctx, `UPDATE catalog_product_publications SET active=FALSE WHERE product_id=$1 AND customer_type='COMPANY'`, audienceProduct); err != nil {
+			t.Fatal(err)
+		}
+		inactivePublicationPage, err := repository.ListAdminForAudience(ctx, promotions.AdminListInput{Audience: catalogaudience.Company, Page: 1, Limit: 40, Search: "E2E46C-AUDIENCE", Now: time.Now()})
+		if err != nil || inactivePublicationPage.Total != 1 {
+			t.Fatalf("publication inactive exclue: %+v err=%v", inactivePublicationPage, err)
 		}
 		if err := repository.DisableAdminForAudience(ctx, catalogaudience.Company, individual.ID); !errors.Is(err, promotions.ErrPromotionNotFound) {
 			t.Fatalf("désactivation cross-audience non refusée: %v", err)

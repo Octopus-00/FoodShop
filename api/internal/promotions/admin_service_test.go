@@ -81,4 +81,7 @@ func TestAdminListValidation(t *testing.T) {
 			t.Fatalf("input accepted: %#v", input)
 		}
 	}
+	if _, err := service.List(context.Background(), AdminListInput{Status: PromotionStatusNone}); err != nil {
+		t.Fatalf("filtre sans promotion refusé: %v", err)
+	}
 }

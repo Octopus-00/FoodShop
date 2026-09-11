@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"foodshop/api/internal/catalogaudience"
 	"github.com/jackc/pgx/v5"
 )
 
-const audiencePromotionStatus = `CASE WHEN NOT promotion.active THEN 'INACTIVE'
+const audiencePromotionStatus = `CASE WHEN promotion.id IS NULL THEN 'NONE'
+ WHEN NOT promotion.active THEN 'INACTIVE'
  WHEN promotion.ends_at IS NOT NULL AND $3 >= promotion.ends_at THEN 'EXPIRED'
  WHEN promotion.starts_at IS NOT NULL AND $3 < promotion.starts_at THEN 'SCHEDULED'
  ELSE 'EFFECTIVE' END`
@@ -20,9 +22,11 @@ func (r *Repository) ListAdminForAudience(ctx context.Context, input AdminListIn
 		return AdminListResult{}, repositoryError("audience list", errors.New("query unsupported"))
 	}
 	search := escapePromotionLike(strings.TrimSpace(input.Search))
-	where := ` FROM catalog_product_promotions promotion
-JOIN catalog_product_publications publication ON publication.id=promotion.publication_id
+	where := ` FROM catalog_product_publications publication
 JOIN products product ON product.id=publication.product_id
+JOIN categories category ON category.id=publication.category_id AND category.customer_type=publication.customer_type
+JOIN subcategories subcategory ON subcategory.id=publication.subcategory_id AND subcategory.customer_type=publication.customer_type
+LEFT JOIN catalog_product_promotions promotion ON promotion.publication_id=publication.id
 WHERE publication.customer_type=$1
 AND ($2='' OR product.reference ILIKE '%'||$2||'%' ESCAPE '\' OR product.name ILIKE '%'||$2||'%' ESCAPE '\')
 AND ($4='' OR ` + audiencePromotionStatus + `=$4)`
@@ -30,21 +34,29 @@ AND ($4='' OR ` + audiencePromotionStatus + `=$4)`
 	if err := r.db.QueryRow(ctx, `SELECT COUNT(*)`+where, input.Audience, search, input.Now, input.Status).Scan(&result.Total); err != nil {
 		return result, repositoryError("audience list count", err)
 	}
-	rows, err := queryDB.Query(ctx, `SELECT promotion.id,publication.product_id,promotion.promotional_price_cents,
-promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,
-product.reference,product.name,publication.price_cents,`+audiencePromotionStatus+where+`
-ORDER BY promotion.updated_at DESC,promotion.id DESC LIMIT $5 OFFSET $6`, input.Audience, search, input.Now, input.Status, input.Limit, (input.Page-1)*input.Limit)
+	rows, err := queryDB.Query(ctx, `SELECT publication.product_id,product.reference,product.name,
+category.name,subcategory.name,publication.price_cents,promotion.id,promotion.promotional_price_cents,
+promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,`+audiencePromotionStatus+where+`
+ORDER BY COALESCE(promotion.updated_at,publication.updated_at) DESC,publication.id DESC LIMIT $5 OFFSET $6`, input.Audience, search, input.Now, input.Status, input.Limit, (input.Page-1)*input.Limit)
 	if err != nil {
 		return result, repositoryError("audience list rows", err)
 	}
 	defer rows.Close()
-	result.Items = []AdminPromotion{}
+	result.Items = []AdminPromotionListItem{}
 	for rows.Next() {
-		var item AdminPromotion
-		if err := rows.Scan(&item.ID, &item.ProductID, &item.PromotionalPriceCents, &item.StartsAt, &item.EndsAt,
-			&item.Active, &item.CreatedAt, &item.UpdatedAt, &item.ProductReference, &item.ProductName,
-			&item.NormalPriceCents, &item.Status); err != nil {
+		var item AdminPromotionListItem
+		var promotionID *int64
+		var price *int32
+		var startsAt, endsAt, createdAt, updatedAt *time.Time
+		var active *bool
+		if err := rows.Scan(&item.ProductID, &item.ProductReference, &item.ProductName, &item.CategoryName,
+			&item.SubcategoryName, &item.NormalPriceCents, &promotionID, &price, &startsAt, &endsAt,
+			&active, &createdAt, &updatedAt, &item.Status); err != nil {
 			return result, repositoryError("audience list scan", err)
+		}
+		if promotionID != nil {
+			item.Promotion = &Promotion{ID: *promotionID, ProductID: item.ProductID, PromotionalPriceCents: *price,
+				StartsAt: startsAt, EndsAt: endsAt, Active: *active, CreatedAt: *createdAt, UpdatedAt: *updatedAt}
 		}
 		result.Items = append(result.Items, item)
 	}

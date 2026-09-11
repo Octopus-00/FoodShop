@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"foodshop/api/internal/catalogaudience"
 )
 
 type promotionServiceDouble struct {
@@ -31,10 +33,15 @@ type promotionServiceDouble struct {
 type adminPromotionServiceDouble struct {
 	createCalls int
 	updateCalls int
+	listResult  AdminListResult
+	listCalls   int
+	listInput   AdminListInput
 }
 
-func (*adminPromotionServiceDouble) List(context.Context, AdminListInput) (AdminListResult, error) {
-	return AdminListResult{}, nil
+func (s *adminPromotionServiceDouble) List(_ context.Context, input AdminListInput) (AdminListResult, error) {
+	s.listCalls++
+	s.listInput = input
+	return s.listResult, nil
 }
 
 func (s *adminPromotionServiceDouble) Create(context.Context, AdminCreateInput) (AdminPromotion, error) {
@@ -48,6 +55,47 @@ func (s *adminPromotionServiceDouble) Update(context.Context, int64, AdminUpdate
 }
 
 func (*adminPromotionServiceDouble) Disable(context.Context, int64) error { return nil }
+
+func TestAdminPromotionListIncludesPublicationWithoutPromotion(t *testing.T) {
+	service := &adminPromotionServiceDouble{listResult: AdminListResult{Items: []AdminPromotionListItem{{
+		ProductID: 9007199254740993, ProductReference: "REF", ProductName: "Produit",
+		CategoryName: "Catégorie", SubcategoryName: "Sous-catégorie", NormalPriceCents: 500,
+		Status: PromotionStatusNone,
+	}}, Total: 1}}
+	recorder := httptest.NewRecorder()
+	NewHandler(&promotionServiceDouble{}).WithAdminService(service).ListAdmin(recorder,
+		httptest.NewRequest(http.MethodGet, "/admin/promotions?page=1&limit=40&q=REF", nil))
+	if recorder.Code != http.StatusOK || service.listCalls != 1 || service.listInput.Search != "REF" {
+		t.Fatalf("liste Admin incorrecte: status=%d calls=%d body=%s", recorder.Code, service.listCalls, recorder.Body.String())
+	}
+	var response adminPromotionPageDTO
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil || len(response.Items) != 1 {
+		t.Fatalf("réponse liste invalide: %v body=%s", err, recorder.Body.String())
+	}
+	item := response.Items[0]
+	if item.ProductID != "9007199254740993" || item.PromotionID != nil || item.PromotionalPriceCents != nil ||
+		item.Active != nil || item.Status != PromotionStatusNone || item.CategoryName != "Catégorie" || item.SubcategoryName != "Sous-catégorie" {
+		t.Fatalf("publication sans promotion mal projetée: %+v", item)
+	}
+}
+
+func TestAdminPromotionAudienceDefaultAndValidation(t *testing.T) {
+	for _, test := range []struct {
+		url      string
+		want     catalogaudience.Audience
+		accepted bool
+	}{
+		{"/admin/promotions", catalogaudience.Individual, true},
+		{"/admin/promotions?customer_type=INDIVIDUAL", catalogaudience.Individual, true},
+		{"/admin/promotions?customer_type=COMPANY", catalogaudience.Company, true},
+		{"/admin/promotions?customer_type=UNKNOWN", catalogaudience.Audience("UNKNOWN"), false},
+	} {
+		got, accepted := parseAdminPromotionAudience(httptest.NewRequest(http.MethodGet, test.url, nil))
+		if got != test.want || accepted != test.accepted {
+			t.Fatalf("audience %s: got=%q/%t want=%q/%t", test.url, got, accepted, test.want, test.accepted)
+		}
+	}
+}
 
 func (s *promotionServiceDouble) GetByProductID(ctx context.Context, productID int64) (PromotionState, error) {
 	s.ctx, s.productID, s.getCalls = ctx, productID, s.getCalls+1

@@ -47,10 +47,27 @@ type adminPromotionDTO struct {
 	UpdatedAt             string  `json:"updated_at"`
 }
 type adminPromotionPageDTO struct {
-	Items []adminPromotionDTO `json:"items"`
-	Page  int                 `json:"page"`
-	Limit int                 `json:"limit"`
-	Total string              `json:"total"`
+	Items []adminPromotionListItemDTO `json:"items"`
+	Page  int                         `json:"page"`
+	Limit int                         `json:"limit"`
+	Total string                      `json:"total"`
+}
+type adminPromotionListItemDTO struct {
+	PromotionID           *string `json:"promotion_id"`
+	ProductID             string  `json:"product_id"`
+	Reference             string  `json:"reference"`
+	ProductName           string  `json:"product_name"`
+	CategoryName          string  `json:"category_name"`
+	SubcategoryName       string  `json:"subcategory_name"`
+	NormalPriceCents      int32   `json:"normal_price_net_cents"`
+	PromotionalPriceCents *int32  `json:"promotional_price_net_cents"`
+	Active                *bool   `json:"active"`
+	StartsAt              *string `json:"starts_at"`
+	EndsAt                *string `json:"ends_at"`
+	Status                string  `json:"status"`
+	Effective             bool    `json:"effective"`
+	CreatedAt             *string `json:"created_at"`
+	UpdatedAt             *string `json:"updated_at"`
 }
 type adminPromotionWriteRequest struct {
 	ProductID             string                 `json:"product_id,omitempty"`
@@ -83,9 +100,9 @@ func (h *Handler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 		writePromotionServiceError(w, err)
 		return
 	}
-	items := make([]adminPromotionDTO, len(result.Items))
+	items := make([]adminPromotionListItemDTO, len(result.Items))
 	for i := range result.Items {
-		items[i] = toAdminPromotionDTO(result.Items[i])
+		items[i] = toAdminPromotionListItemDTO(result.Items[i])
 	}
 	page, limit := input.Page, input.Limit
 	if page == 0 {
@@ -95,6 +112,22 @@ func (h *Handler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 		limit = 40
 	}
 	writePromotionJSON(w, http.StatusOK, adminPromotionPageDTO{Items: items, Page: page, Limit: limit, Total: strconv.FormatInt(result.Total, 10)})
+}
+
+func toAdminPromotionListItemDTO(x AdminPromotionListItem) adminPromotionListItemDTO {
+	dto := adminPromotionListItemDTO{ProductID: strconv.FormatInt(x.ProductID, 10), Reference: x.ProductReference,
+		ProductName: x.ProductName, CategoryName: x.CategoryName, SubcategoryName: x.SubcategoryName,
+		NormalPriceCents: x.NormalPriceCents, Status: x.Status, Effective: x.Status == PromotionStatusEffective}
+	if x.Promotion == nil {
+		return dto
+	}
+	id := strconv.FormatInt(x.Promotion.ID, 10)
+	createdAt := x.Promotion.CreatedAt.UTC().Format(time.RFC3339Nano)
+	updatedAt := x.Promotion.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	dto.PromotionID, dto.PromotionalPriceCents, dto.Active = &id, &x.Promotion.PromotionalPriceCents, &x.Promotion.Active
+	dto.StartsAt, dto.EndsAt = formatPromotionTime(x.Promotion.StartsAt), formatPromotionTime(x.Promotion.EndsAt)
+	dto.CreatedAt, dto.UpdatedAt = &createdAt, &updatedAt
+	return dto
 }
 
 func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {

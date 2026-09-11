@@ -14,6 +14,8 @@ import { AdminProductsApiService } from '../../data-access/admin-products-api.se
 import { AdminProductOption } from '../../data-access/admin-products-api.models';
 import {
   AdminPromotion,
+  AdminPromotionListItem,
+  AdminPromotionListStatus,
   AdminPromotionStatus,
   AdminPromotionWrite,
 } from '../../data-access/admin-promotions-api.models';
@@ -38,7 +40,7 @@ export class AdminPromotionsPage implements OnInit {
   private readonly router = inject(Router);
   private readonly destroy = inject(DestroyRef);
   private focusOrigin: HTMLElement | null = null;
-  readonly items = signal<AdminPromotion[]>([]);
+  readonly items = signal<AdminPromotionListItem[]>([]);
   readonly total = signal(0n);
   readonly loading = signal(true);
   readonly error = signal(false);
@@ -53,7 +55,7 @@ export class AdminPromotionsPage implements OnInit {
   private loadGeneration = 0;
   readonly productSearch = new FormControl('', { nonNullable: true });
   readonly search = new FormControl('', { nonNullable: true });
-  readonly status = new FormControl<'' | AdminPromotionStatus>('', { nonNullable: true });
+  readonly status = new FormControl<'' | AdminPromotionListStatus>('', { nonNullable: true });
   readonly form = new FormGroup({
     productId: new FormControl('', { nonNullable: true, validators: Validators.required }),
     price: new FormControl('', {
@@ -70,7 +72,7 @@ export class AdminPromotionsPage implements OnInit {
     this.audience.set(catalogAudience(rawAudience));
     this.page.set(Number(q.get('page') ?? 1));
     this.search.setValue(q.get('q') ?? '');
-    this.status.setValue((q.get('status') ?? '') as '' | AdminPromotionStatus);
+    this.status.setValue((q.get('status') ?? '') as '' | AdminPromotionListStatus);
     this.search.valueChanges
       .pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroy))
       .subscribe(() => this.apply());
@@ -141,11 +143,11 @@ export class AdminPromotionsPage implements OnInit {
   hasNext() {
     return BigInt(this.page() * 40) < this.total();
   }
-  openCreate(event?: Event) {
+  openCreate(event?: Event, product?: AdminPromotionListItem) {
     this.rememberFocus(event);
     this.editing.set(null);
-    this.form.reset({ productId: '', price: '', active: true, startsAt: '', endsAt: '' });
-    this.products.set([]);
+    this.form.reset({ productId: product?.productId ?? '', price: '', active: true, startsAt: '', endsAt: '' });
+    this.products.set(product ? [{ id: product.productId, reference: product.reference, name: product.productName, priceCents: product.normalPriceCents, active: true }] : []);
     this.dialog.set(true);
   }
   openEdit(x: AdminPromotion, event?: Event) {

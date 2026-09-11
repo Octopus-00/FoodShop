@@ -5,6 +5,7 @@ import "time"
 import "foodshop/api/internal/catalogaudience"
 
 const (
+	PromotionStatusNone      = "NONE"
 	PromotionStatusEffective = "EFFECTIVE"
 	PromotionStatusScheduled = "SCHEDULED"
 	PromotionStatusExpired   = "EXPIRED"
@@ -19,6 +20,18 @@ type AdminPromotion struct {
 	Status           string
 }
 
+// AdminPromotionListItem represents one publication in the catalog managed by
+// the Admin. Promotion is nil when the publication has no configured
+// promotion yet.
+type AdminPromotionListItem struct {
+	ProductID                     int64
+	ProductReference, ProductName string
+	CategoryName, SubcategoryName string
+	NormalPriceCents              int32
+	Promotion                     *Promotion
+	Status                        string
+}
+
 type AdminListInput struct {
 	Audience    catalogaudience.Audience
 	Page, Limit int
@@ -28,7 +41,7 @@ type AdminListInput struct {
 }
 
 type AdminListResult struct {
-	Items []AdminPromotion
+	Items []AdminPromotionListItem
 	Total int64
 }
 

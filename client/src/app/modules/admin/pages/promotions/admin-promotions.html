@@ -23,7 +23,8 @@
         ><mat-option value="EFFECTIVE">Effectives</mat-option
         ><mat-option value="SCHEDULED">Programmées</mat-option
         ><mat-option value="INACTIVE">Inactives</mat-option
-        ><mat-option value="EXPIRED">Expirées</mat-option></mat-select
+        ><mat-option value="EXPIRED">Expirées</mat-option
+        ><mat-option value="NONE">Sans promotion</mat-option></mat-select
       ></mat-form-field
     >
   </div>
@@ -39,7 +40,7 @@
     </div>
   } @else if (items().length === 0) {
     <p>
-      {{ search.value || status.value ? 'Aucune promotion correspondante.' : 'Aucune promotion.' }}
+      {{ search.value || status.value ? 'Aucun produit correspondant.' : 'Aucun produit publié.' }}
     </p>
   } @else {
     <div class="desktop">
@@ -48,6 +49,8 @@
           <tr>
             <th>Produit</th>
             <th>Prix normal HT</th>
+            <th>Catégorie</th>
+            <th>Sous-catégorie</th>
             <th>Prix promo HT</th>
             <th>État</th>
             <th>Début</th>
@@ -56,22 +59,26 @@
           </tr>
         </thead>
         <tbody>
-          @for (x of items(); track x.id) {
+          @for (x of items(); track x.productId) {
             <tr>
               <td>
                 <strong>{{ x.productName }}</strong
                 ><small>{{ x.reference }}</small>
               </td>
               <td>{{ chf(x.normalPriceCents) }}</td>
-              <td>{{ chf(x.promotionalPriceCents) }}</td>
-              <td>{{ statusLabel(x.status) }}</td>
-              <td>{{ x.startsAt ? (x.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
-              <td>{{ x.endsAt ? (x.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
+              <td>{{ x.categoryName }}</td>
+              <td>{{ x.subcategoryName }}</td>
+              <td>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</td>
+              <td>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</td>
+              <td>{{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
+              <td>{{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
               <td>
-                <button mat-button (click)="openEdit(x, $event)">Modifier</button
-                ><button mat-button [disabled]="!x.active || saving()" (click)="disable(x)">
-                  Désactiver
-                </button>
+                @if (x.promotion) {
+                  <button mat-button (click)="openEdit(x.promotion, $event)">Modifier</button
+                  ><button mat-button [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
+                } @else {
+                  <button mat-button (click)="openCreate($event, x)">Créer une promotion</button>
+                }
               </td>
             </tr>
           }
@@ -79,22 +86,25 @@
       </table>
     </div>
     <div class="mobile">
-      @for (x of items(); track x.id) {
+      @for (x of items(); track x.productId) {
         <article>
           <h2>{{ x.productName }}</h2>
           <small>{{ x.reference }}</small>
           <p>
-            {{ chf(x.normalPriceCents) }} → <strong>{{ chf(x.promotionalPriceCents) }}</strong>
+            {{ chf(x.normalPriceCents) }} → <strong>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</strong>
           </p>
-          <p>{{ statusLabel(x.status) }}</p>
+          <p>{{ x.categoryName }} / {{ x.subcategoryName }}</p>
+          <p>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</p>
           <p>
-            Début : {{ x.startsAt ? (x.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}<br />Fin :
-            {{ x.endsAt ? (x.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}
+            Début : {{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}<br />Fin :
+            {{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}
           </p>
-          <button mat-button (click)="openEdit(x, $event)">Modifier</button
-          ><button mat-button [disabled]="!x.active || saving()" (click)="disable(x)">
-            Désactiver
-          </button>
+          @if (x.promotion) {
+            <button mat-button (click)="openEdit(x.promotion, $event)">Modifier</button
+            ><button mat-button [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
+          } @else {
+            <button mat-button (click)="openCreate($event, x)">Créer une promotion</button>
+          }
         </article>
       }
     </div>

@@ -16,23 +16,7 @@ describe('AdminPromotionsPage', () => {
     ]);
     api.list.and.returnValue(
       of({
-        items: [
-          {
-            id: '1',
-            productId: '2',
-            reference: 'REF',
-            productName: 'Produit',
-            normalPriceCents: 500,
-            promotionalPriceCents: 400,
-            active: true,
-            startsAt: null,
-            endsAt: null,
-            status: 'EFFECTIVE',
-            effective: true,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        ],
+        items: [promotionRow()],
         page: 1,
         limit: 40,
         total: 1n,
@@ -52,6 +36,29 @@ describe('AdminPromotionsPage', () => {
     expect(text).toContain('Désactiver');
     expect(text).toContain('Nouvelle promotion');
   });
+
+  it('shows a published product without promotion and preselects it for creation', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', ['list', 'create', 'update', 'disable']);
+    api.list.and.returnValue(of({
+      items: [{ productId: '3', reference: 'P000003', productName: 'Sans promo', categoryName: 'Épicerie', subcategoryName: 'Standard', normalPriceCents: 600, promotion: null }],
+      page: 1, limit: 40, total: 1n,
+    }));
+    const productsApi = jasmine.createSpyObj<AdminProductsApiService>('AdminProductsApiService', ['search']);
+    productsApi.search.and.returnValue(of([]));
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api }, { provide: AdminProductsApiService, useValue: productsApi }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPromotionsPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Sans promo');
+    expect(fixture.nativeElement.textContent).toContain('Épicerie');
+    expect(fixture.nativeElement.textContent).toContain('Créer une promotion');
+    visibleButton(fixture.nativeElement, 'Créer une promotion').click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.form.controls.productId.value).toBe('3');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+  });
 });
 
 describe('AdminPromotionsPage focus', () => {
@@ -64,7 +71,7 @@ describe('AdminPromotionsPage focus', () => {
       'update',
       'disable',
     ]);
-    api.list.and.returnValue(of({ items: [promotion()], page: 1, limit: 40, total: 1n }));
+    api.list.and.returnValue(of({ items: [promotionRow()], page: 1, limit: 40, total: 1n }));
     const productsApi = jasmine.createSpyObj<AdminProductsApiService>('AdminProductsApiService', ['search']);
     productsApi.search.and.returnValue(of([]));
     await TestBed.configureTestingModule({
@@ -167,6 +174,18 @@ function promotion(): AdminPromotion {
     effective: true,
     createdAt: new Date(),
     updatedAt: new Date(),
+  };
+}
+
+function promotionRow() {
+  return {
+    productId: '2',
+    reference: 'REF',
+    productName: 'Produit',
+    categoryName: 'Épicerie',
+    subcategoryName: 'Standard',
+    normalPriceCents: 500,
+    promotion: promotion(),
   };
 }
 

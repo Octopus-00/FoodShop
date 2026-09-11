@@ -165,7 +165,7 @@ func (s *AdminService) Disable(ctx context.Context, id int64) error {
 
 func validPromotionStatus(value string) bool {
 	switch strings.ToUpper(value) {
-	case "", PromotionStatusEffective, PromotionStatusScheduled, PromotionStatusExpired, PromotionStatusInactive:
+	case "", PromotionStatusNone, PromotionStatusEffective, PromotionStatusScheduled, PromotionStatusExpired, PromotionStatusInactive:
 		return true
 	}
 	return false

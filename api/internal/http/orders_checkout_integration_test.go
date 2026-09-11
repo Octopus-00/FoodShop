@@ -242,7 +242,7 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 	})
 
 	t.Run("minimum_stock_product_and_inactive_tax", func(t *testing.T) {
-		fixture.exec(t, `UPDATE products SET price_cents=3999 WHERE id=$1`, fixture.product)
+		fixture.exec(t, `UPDATE products SET price_cents=3997 WHERE id=$1`, fixture.product)
 		assertCheckoutE2EError(t, fixture.rawPost(fixture.individual, fixture.key("below"), fixture.body(nil, fixture.product, "1"), true, true), 422, "unprocessable_order")
 		fixture.exec(t, `UPDATE products SET price_cents=4000 WHERE id=$1`, fixture.product)
 		assertCheckoutE2ESuccess(t, fixture.post(t, fixture.individual, fixture.key("threshold"), fixture.body(nil, fixture.product, "1")))

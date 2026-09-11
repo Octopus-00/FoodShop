@@ -21,12 +21,14 @@ var (
 )
 
 var (
-	maxLineMilliCents  = decimalMaximum(22)
-	maxTotalMilliCents = decimalMaximum(24)
-	maxCents           = decimalMaximum(21)
-	thousand           = big.NewInt(1000)
-	vatDenominator     = big.NewInt(10_000_000)
-	vatHalfDenominator = big.NewInt(5_000_000)
+	maxLineMilliCents      = decimalMaximum(22)
+	maxTotalMilliCents     = decimalMaximum(24)
+	maxCents               = decimalMaximum(21)
+	thousand               = big.NewInt(1000)
+	fiveThousand           = big.NewInt(5000)
+	twoThousandFiveHundred = big.NewInt(2500)
+	vatDenominator         = big.NewInt(10_000_000)
+	vatHalfDenominator     = big.NewInt(5_000_000)
 )
 
 // UnitPriceCents distingue le prix unitaire HT des montants calculés.
@@ -211,6 +213,38 @@ func RoundToCents(amount ExactAmount) (Cents, error) {
 	return newCents(rounded)
 }
 
+// RoundToFiveCents applique une seule fois l'arrondi espèces suisse au total
+// HT exact. Les millièmes de centime restent entiers pendant tout le calcul.
+func RoundToFiveCents(amount ExactAmount) (Cents, error) {
+	rounded := new(big.Int).Add(&amount.milliCents, twoThousandFiveHundred)
+	rounded.Quo(rounded, fiveThousand)
+	rounded.Mul(rounded, big.NewInt(5))
+	return newCents(rounded)
+}
+
+// GrossUnitPrice calcule le TTC informatif d'une unité au centime. L'arrondi
+// espèces s'applique uniquement au total HT d'une commande, jamais à ce prix
+// unitaire de catalogue.
+func GrossUnitPrice(price UnitPriceCents, rate VATRate) (Cents, error) {
+	quantity, err := ParseQuantity("1.000")
+	if err != nil {
+		return Cents{}, err
+	}
+	exact, err := ExactLineAmount(quantity, price)
+	if err != nil {
+		return Cents{}, err
+	}
+	ht, err := RoundToCents(exact)
+	if err != nil {
+		return Cents{}, err
+	}
+	vat, err := calculateVAT(exact, rate)
+	if err != nil {
+		return Cents{}, err
+	}
+	return ht.add(vat)
+}
+
 // CalculateTotals recalcule toutes les lignes et agrège d'abord les bases exactes.
 // Les groupes TVA sont triés par taux afin que le résultat soit déterministe.
 func CalculateTotals(lines []PricedLine) (Totals, error) {
@@ -237,7 +271,7 @@ func CalculateTotals(lines []PricedLine) (Totals, error) {
 		groups[line.VATRate.hundredthsOfPercent] = group
 	}
 
-	totalHT, err := RoundToCents(totalExact)
+	totalHT, err := RoundToFiveCents(totalExact)
 	if err != nil {
 		return Totals{}, err
 	}

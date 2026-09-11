@@ -171,8 +171,9 @@ func TestPriceCheckoutMinimumUsesRoundedTotalHT(t *testing.T) {
 		company  bool
 		want     error
 	}{
-		{"individual_39_994", "39.994", false, ErrMinimumOrderAmount},
-		{"individual_39_995", "39.995", false, nil},
+		{"individual_39_970", "39.970", false, ErrMinimumOrderAmount},
+		{"individual_39_980", "39.980", false, nil},
+		{"individual_39_990", "39.990", false, nil},
 		{"individual_40_000", "40.000", false, nil},
 		{"company_below", "1.000", true, nil},
 	} {
@@ -208,8 +209,33 @@ func TestPriceCheckoutTotalsRoundTheExactSumNotRoundedLines(t *testing.T) {
 	}
 	if got.Items[0].LineHTExact.PostgreSQLString() != "0.500" || got.Items[0].LineTotal.PostgreSQLString() != "1" ||
 		got.Items[1].LineTotal.PostgreSQLString() != "1" || got.Totals.TotalHTExact.PostgreSQLString() != "1.000" ||
-		got.Totals.TotalHTCents.PostgreSQLString() != "1" {
+		got.Totals.TotalHTCents.PostgreSQLString() != "0" {
 		t.Fatalf("ROUND(SUM) non respecté: %+v", got)
+	}
+}
+
+func TestPriceCheckoutRoundsFinalHTToFiveCents(t *testing.T) {
+	for _, test := range []struct {
+		quantity  string
+		wantExact string
+		wantTotal string
+	}{
+		{"173.720", "17372.000", "17370"},
+		{"173.740", "17374.000", "17375"},
+	} {
+		quantity := mustPricingQuantity(t, test.quantity)
+		store := &checkoutPricingStoreDouble{
+			products: []LockedProduct{pricingProduct(t, 1, "KG", true, 100)},
+			stocks:   []LockedStock{{ProductID: 1, Available: StockMilliUnits(quantity.milliUnits)}},
+		}
+		got, err := PriceCheckout(context.Background(), store, ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{
+			ProductID: 1, Quantity: quantity,
+		}}}, companyCustomer(), time.Now())
+		if err != nil || got.Totals.TotalHTExact.PostgreSQLString() != test.wantExact ||
+			got.Totals.TotalHTCents.PostgreSQLString() != test.wantTotal {
+			t.Fatalf("quantité=%s totaux=%s/%s err=%v", test.quantity,
+				got.Totals.TotalHTExact.PostgreSQLString(), got.Totals.TotalHTCents.PostgreSQLString(), err)
+		}
 	}
 }
 

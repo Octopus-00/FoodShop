@@ -92,13 +92,13 @@ func TestCheckoutServicePostgreSQLMinimumAndIndividualCalendar(t *testing.T) {
 	ctx := context.Background()
 	productID := fixture.catalog.productID
 	mustCustomerExec(t, fixture.customers.pool, `UPDATE product_promotions SET active=FALSE WHERE product_id=$1`, productID)
-	mustCustomerExec(t, fixture.customers.pool, `UPDATE products SET price_cents=3999 WHERE id=$1`, productID)
+	mustCustomerExec(t, fixture.customers.pool, `UPDATE products SET price_cents=3997 WHERE id=$1`, productID)
 
 	belowKey := fixture.key("minimum-below")
 	_, err := fixture.checkout(ctx, fixture.individualIdentity(), nil, productID, "1.000", belowKey,
 		time.Date(2026, 9, 6, 12, 0, 0, 0, mustZurichLocation()), &integrationCheckoutNumbers{})
 	if !errors.Is(err, ErrMinimumOrderAmount) || fixture.orderCount(t, fixture.customers.individualID, belowKey) != 0 {
-		t.Fatalf("minimum 3999: err=%v orders=%d", err, fixture.orderCount(t, fixture.customers.individualID, belowKey))
+		t.Fatalf("minimum 3997: err=%v orders=%d", err, fixture.orderCount(t, fixture.customers.individualID, belowKey))
 	}
 
 	mustCustomerExec(t, fixture.customers.pool, `UPDATE products SET price_cents=4000 WHERE id=$1`, productID)

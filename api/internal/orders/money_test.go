@@ -91,6 +91,32 @@ func TestRoundToCents(t *testing.T) {
 	}
 }
 
+func TestRoundToFiveCents(t *testing.T) {
+	for _, test := range []struct {
+		exactMilliCents string
+		wantCents       string
+	}{
+		{"0", "0"}, {"1000", "0"}, {"2000", "0"}, {"3000", "5"},
+		{"4000", "5"}, {"5000", "5"}, {"6000", "5"}, {"7000", "5"},
+		{"8000", "10"}, {"9000", "10"},
+		{"17370000", "17370"}, {"17371000", "17370"}, {"17372000", "17370"},
+		{"17373000", "17375"}, {"17374000", "17375"}, {"17375000", "17375"},
+		{"17376000", "17375"}, {"17377000", "17375"}, {"17378000", "17380"},
+		{"17379000", "17380"},
+	} {
+		got, err := RoundToFiveCents(exactForTest(t, test.exactMilliCents))
+		if err != nil || got.PostgreSQLString() != test.wantCents {
+			t.Fatalf("arrondi 0.05 de %s=%s err=%v, attendu %s", test.exactMilliCents,
+				got.PostgreSQLString(), err, test.wantCents)
+		}
+	}
+
+	overflowing := exactForTest(t, "999999999999999999999999")
+	if _, err := RoundToFiveCents(overflowing); !errors.Is(err, ErrCentsOutOfRange) {
+		t.Fatalf("arrondi 0.05 hors NUMERIC(21,0): %v", err)
+	}
+}
+
 func TestCalculateTotalsRoundsOnlyAfterExactSum(t *testing.T) {
 	zeroRate := mustRate(t, "0.00")
 	lines := []PricedLine{
@@ -101,7 +127,7 @@ func TestCalculateTotalsRoundsOnlyAfterExactSum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertTotals(t, totals, "1.000", "1", "0", "1")
+	assertTotals(t, totals, "1.000", "0", "0", "0")
 	if len(totals.VAT) != 1 || totals.VAT[0].TaxableBaseCents.PostgreSQLString() != "1" {
 		t.Fatalf("groupe TVA incorrect: %+v", totals.VAT)
 	}
@@ -119,7 +145,7 @@ func TestCalculateTotalsVAT(t *testing.T) {
 		{"zero", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 100), mustRate(t, "0.00")}}, "100.000", "100", "0", "100", []string{"0.00:100.000:0"}},
 		{"reduced_fraction", []PricedLine{{mustQuantity(t, "0.125"), mustPrice(t, 199), mustRate(t, "2.60")}}, "24.875", "25", "1", "26", []string{"2.60:24.875:1"}},
 		{"normal_fraction", []PricedLine{{mustQuantity(t, "0.125"), mustPrice(t, 199), mustRate(t, "8.10")}}, "24.875", "25", "2", "27", []string{"8.10:24.875:2"}},
-		{"same_rate_once", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}, {mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}}, "12.000", "12", "1", "13", []string{"8.10:12.000:1"}},
+		{"same_rate_once", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}, {mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}}, "12.000", "10", "1", "11", []string{"8.10:12.000:1"}},
 		{"multiple_rates", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 10000), mustRate(t, "8.10")}, {mustQuantity(t, "1"), mustPrice(t, 10000), mustRate(t, "2.60")}, {mustQuantity(t, "1"), mustPrice(t, 100), mustRate(t, "0.00")}}, "20100.000", "20100", "1070", "21170", []string{"0.00:100.000:0", "2.60:10000.000:260", "8.10:10000.000:810"}},
 	}
 

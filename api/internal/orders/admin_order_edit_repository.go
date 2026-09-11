@@ -54,6 +54,7 @@ SET total_ht_exact_cents = $2::numeric,
     total_ht_cents = $3::numeric,
     total_vat_cents = $4::numeric,
     total_ttc_cents = $5::numeric,
+    total_ht_rounding_policy = 'CASH_0_05',
     updated_at = $6
 WHERE id = $1 AND status = 'PENDING';`
 

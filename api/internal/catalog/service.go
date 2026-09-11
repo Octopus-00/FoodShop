@@ -143,19 +143,10 @@ func projectProduct(product Product, now time.Time) (CatalogProduct, error) {
 	}, nil
 }
 
-// grossUnitPrice passe par le calcul officiel Orders avec une quantité exacte de
-// 1.000. Ce TTC unitaire est informatif : Checkout agrège ses lignes exactes et
-// ne doit pas multiplier ce montant arrondi par une quantité fractionnaire.
+// grossUnitPrice passe par le calcul unitaire officiel Orders. Ce TTC reste
+// informatif : l'arrondi espèces concerne uniquement le total HT de l'Order.
 func grossUnitPrice(net orders.UnitPriceCents, rate orders.VATRate) (orders.Cents, error) {
-	quantity, err := orders.ParseQuantity("1.000")
-	if err != nil {
-		return orders.Cents{}, err
-	}
-	totals, err := orders.CalculateTotals([]orders.PricedLine{{Quantity: quantity, UnitPrice: net, VATRate: rate}})
-	if err != nil {
-		return orders.Cents{}, err
-	}
-	return totals.TotalTTCCents, nil
+	return orders.GrossUnitPrice(net, rate)
 }
 
 func cloneString(value *string) *string {

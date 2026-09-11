@@ -50,7 +50,7 @@ func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 		Seller: SellerSnapshot{LegalName: "FOODSHOP SARL", Address: "Rue 1", PostalCode: "1800", Locality: "Vevey",
 			Country: "Suisse", Email: "info@example.invalid", Phone: "021", LogoPath: &logo}, CustomerName: &name,
 		BillingAddress: "Rue 2", BillingPostalCode: "1000", BillingLocality: "Lausanne", BillingCountry: "CH",
-		PaymentMode: "DELIVERY", PaymentStatus: "PENDING", TotalHTCents: "100", TotalVATCents: "8", TotalTTCCents: "108",
+		PaymentMode: "DELIVERY", PaymentStatus: "PENDING", TotalHTCents: "100", TotalVATCents: "8", CashRoundingCents: "0", TotalTTCCents: "108", TTCRoundingPolicy: "CENT",
 		OrderStatus: "VALIDATED", DocumentPolicy: DocumentPolicyStandardV1, Locked: true, Items: []Item{}, VAT: []VATSummary{}}
 	handler := NewHandler(readerStub{invoice: value}, nil)
 	request := httptest.NewRequest(http.MethodGet, "/admin/orders/9007199254740995/invoice", nil)
@@ -60,6 +60,7 @@ func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 	body := response.Body.String()
 	if response.Code != 200 || !strings.Contains(body, `"id":"9007199254740993"`) ||
 		!strings.Contains(body, `"logo_url":"/admin/orders/9007199254740995/invoice/logo"`) ||
+		!strings.Contains(body, `"cash_rounding_cents":"0"`) || !strings.Contains(body, `"total_ttc_rounding_policy":"CENT"`) ||
 		!strings.Contains(body, `"has_pdf":false`) || !strings.Contains(body, `"pdf_status":"READY_TO_GENERATE"`) ||
 		strings.Contains(body, "seller/opaque.png") || strings.Contains(body, "pdf_path") || strings.Contains(body, `"status"`) {
 		t.Fatalf("code=%d body=%s", response.Code, body)

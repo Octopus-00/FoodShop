@@ -114,7 +114,7 @@ func TestClientInvoiceRoutesReturnSnapshotsAndVerifiedFiles(t *testing.T) {
 	if structured.Code != http.StatusOK || structured.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("structured=%d headers=%v", structured.Code, structured.Header())
 	}
-	for _, expected := range []string{`"id":"9007199254740993"`, `"invoice_number":"INV-20260908-A1B2C3"`, `"has_logo":true`, `"has_pdf":true`, `"quantity":"0.125"`, `"total_ttc_cents":"6551"`} {
+	for _, expected := range []string{`"id":"9007199254740993"`, `"invoice_number":"INV-20260908-A1B2C3"`, `"has_logo":true`, `"has_pdf":true`, `"quantity":"0.125"`, `"cash_rounding_cents":"0"`, `"total_ttc_cents":"6551"`, `"total_ttc_rounding_policy":"CENT"`} {
 		if !strings.Contains(structured.Body.String(), expected) {
 			t.Fatalf("missing %s in %s", expected, structured.Body.String())
 		}
@@ -214,7 +214,7 @@ func clientInvoiceFixture(logo, pdf []byte) invoices.Invoice {
 		InvoiceDate: time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC), CreatedAt: time.Date(2026, 9, 8, 10, 0, 0, 123, time.UTC),
 		Seller:         invoices.SellerSnapshot{LegalName: "FoodShop", Address: "Rue 1", PostalCode: "1000", Locality: "Lausanne", Country: "CH", Email: "seller@example.invalid", Phone: "+41000"},
 		BillingAddress: "Rue client 2", BillingPostalCode: "2000", BillingLocality: "Neuchâtel", BillingCountry: "CH",
-		PaymentMode: "INVOICE", PaymentStatus: "PENDING", TotalHTCents: "6060", TotalVATCents: "491", TotalTTCCents: "6551", Locked: true,
+		PaymentMode: "INVOICE", PaymentStatus: "PENDING", TotalHTCents: "6060", TotalVATCents: "491", CashRoundingCents: "0", TotalTTCCents: "6551", TTCRoundingPolicy: "CENT", Locked: true,
 		Items: []invoices.Item{{ID: "9007199254740994", ProductReference: "REF", ProductName: "Produit", ProductUnit: "KG", Quantity: "0.125", UnitPriceCents: "450", VATRate: "8.10", LineHTExactCents: "6060.000", TotalHTCents: "6060", TotalVATCents: "491", TotalTTCCents: "6551"}},
 		VAT:   []invoices.VATSummary{{Rate: "8.10", TaxableBaseExactCents: "6060.000", TaxableBaseCents: "6060", VATCents: "491"}}}
 	if logo != nil {

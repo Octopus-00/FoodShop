@@ -37,9 +37,10 @@ func TestInvoiceNumberCollisionRetryAndExhaustionPostgreSQL(t *testing.T) {
 	occupied := create("invoice-number-occupied", 9910)
 	_, err := fixture.pool.Exec(ctx, `INSERT INTO invoices (
 invoice_number,order_id,invoice_date,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
-seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy)
+seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy,
+cash_rounding_cents,total_ttc_rounding_policy)
 SELECT 'INV-20990102-AAAAAA',$1,'2099-01-02','Fixture','Rue 1','1000','Lausanne','CH',
-legal_name,address,postal_code,locality,country,email,phone,'STANDARD_V1' FROM seller_settings WHERE id=1`, occupied.ID)
+legal_name,address,postal_code,locality,country,email,phone,'STANDARD_V1',0,'CENT' FROM seller_settings WHERE id=1`, occupied.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -195,6 +195,63 @@ func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 	}
 }
 
+func TestValidationSnapshotsFinalTTCCashRoundingPostgreSQL(t *testing.T) {
+	fixture := newOrderIntegrationFixture(t)
+	ctx := context.Background()
+	if _, err := fixture.pool.Exec(ctx, `UPDATE tax_categories SET rate=2.60 WHERE id=$1`, fixture.taxID); err != nil {
+		t.Fatal(err)
+	}
+	for index, price := range []int{355, 1155} {
+		if _, err := fixture.pool.Exec(ctx, `UPDATE catalog_product_publications SET price_cents=$2,active=TRUE WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, fixture.productIDs[index], price); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fixture.pool.Exec(ctx, `UPDATE stocks SET quantity=100 WHERE product_id=$1`, fixture.productIDs[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := fixture.itemRecords(t)
+	for index := range items {
+		items[index].Quantity = mustCheckoutQuantity(t, "10.000")
+		items[index].LineHTExact = persistedExactForRepositoryTest(t, "1000.000", maxLineMilliCents)
+		items[index].LineTotal = persistedCentsForRepositoryTest(t, 1000)
+	}
+	var order Order
+	if err := NewTransactor(fixture.pool).WithinTransaction(ctx, func(store *TransactionStore) error {
+		var err error
+		order, err = store.InsertOrder(ctx, fixture.orderRecord(t, "invoice-ttc-rounding", fixture.ownerID, 6402))
+		if err != nil {
+			return err
+		}
+		if _, err = store.InsertOrderItems(ctx, order.ID, items); err != nil {
+			return err
+		}
+		_, err = store.InsertCreatedEvent(ctx, order.ID, fixture.ownerID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service := NewAdminOrderValidationService(NewTransactor(fixture.pool), invoices.NewIssuer(invoices.NewNumberGenerator(), testInvoiceLogoStore(t)))
+	if err := service.ValidateOrder(ctx, fixture.otherOwnerID, order.ID); err != nil {
+		t.Fatal(err)
+	}
+	var orderHT, orderVAT, orderTTC, invoiceHT, invoiceVAT, invoiceTTC, invoicePolicy, itemTTC string
+	var orderCash, invoiceCash int16
+	err := fixture.pool.QueryRow(ctx, `SELECT o.total_ht_cents::text,o.total_vat_cents::text,o.cash_rounding_cents,o.total_ttc_cents::text,
+i.total_ht_cents::text,i.total_vat_cents::text,i.cash_rounding_cents,i.total_ttc_cents::text,i.total_ttc_rounding_policy,
+(SELECT SUM(total_ttc_cents)::text FROM invoice_items WHERE invoice_id=i.id)
+FROM orders o JOIN invoices i ON i.order_id=o.id WHERE o.id=$1`, order.ID).
+		Scan(&orderHT, &orderVAT, &orderCash, &orderTTC, &invoiceHT, &invoiceVAT, &invoiceCash, &invoiceTTC, &invoicePolicy, &itemTTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orderHT != "15100" || orderVAT != "393" || orderCash != 2 || orderTTC != "15495" ||
+		invoiceHT != orderHT || invoiceVAT != orderVAT || invoiceCash != orderCash || invoiceTTC != orderTTC ||
+		invoicePolicy != "CASH_0_05" || itemTTC != "15493" {
+		t.Fatalf("order=%s/%s/%d/%s invoice=%s/%s/%d/%s/%s items=%s", orderHT, orderVAT, orderCash,
+			orderTTC, invoiceHT, invoiceVAT, invoiceCash, invoiceTTC, invoicePolicy, itemTTC)
+	}
+}
+
 type invoicePDFSideEffectSnapshot struct {
 	status, payment, ht, vat, ttc, stock string
 	items, vats, movements               int

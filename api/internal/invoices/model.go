@@ -20,7 +20,9 @@ type Source struct {
 	BillingAddress, BillingPostalCode           string
 	BillingLocality, BillingCountry             string
 	PaymentMode, PaymentStatus                  string
-	TotalHTCents, TotalVATCents, TotalTTCCents  string
+	TotalHTCents, TotalVATCents                 string
+	CashRoundingCents, TotalTTCCents            string
+	TTCRoundingPolicy                           string
 	CompanyOrder                                bool
 	Items                                       []SourceItem
 	VAT                                         []SourceVAT
@@ -67,6 +69,7 @@ type Invoice struct {
 	PaymentMode, PaymentStatus              string
 	OrderStatus, DocumentPolicy             string
 	TotalHTCents, TotalVATCents             string
+	CashRoundingCents, TTCRoundingPolicy    string
 	TotalTTCCents                           string
 	Locked                                  bool
 	PDF                                     *PDFArtifact

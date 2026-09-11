@@ -117,6 +117,44 @@ func TestRoundToFiveCents(t *testing.T) {
 	}
 }
 
+func TestRoundTTCToFiveCentsAndSignedDelta(t *testing.T) {
+	for _, test := range []struct {
+		raw, final string
+		delta      CashRoundingCents
+	}{
+		{"15490", "15490", 0}, {"15491", "15490", -1}, {"15492", "15490", -2},
+		{"15493", "15495", 2}, {"15494", "15495", 1}, {"15495", "15495", 0},
+		{"15496", "15495", -1}, {"15497", "15495", -2}, {"15498", "15500", 2},
+		{"15499", "15500", 1},
+	} {
+		raw, _ := new(big.Int).SetString(test.raw, 10)
+		final, delta, err := roundTTCToFiveCents(Cents{value: *raw}, Cents{})
+		if err != nil || final.PostgreSQLString() != test.final || delta != test.delta {
+			t.Fatalf("TTC brut %s => %s delta=%d err=%v, attendu %s/%d", test.raw,
+				final.PostgreSQLString(), delta, err, test.final, test.delta)
+		}
+	}
+	for _, invalid := range []int64{-3, 3} {
+		if _, err := newCashRoundingCents(invalid); !errors.Is(err, ErrInvalidCashRounding) {
+			t.Fatalf("delta %d accepté: %v", invalid, err)
+		}
+	}
+}
+
+func TestCalculateTotalsRealOrderRoundsFinalTTC(t *testing.T) {
+	totals, err := CalculateTotals([]PricedLine{
+		{mustQuantity(t, "10.000"), mustPrice(t, 355), mustRate(t, "2.60")},
+		{mustQuantity(t, "10.000"), mustPrice(t, 1155), mustRate(t, "2.60")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTotals(t, totals, "15100.000", "15100", "393", "15495")
+	if totals.CashRoundingCents != 2 || totals.TTCRoundingPolicy != TTCRoundingPolicyCash005 {
+		t.Fatalf("arrondi réel=%d policy=%s", totals.CashRoundingCents, totals.TTCRoundingPolicy)
+	}
+}
+
 func TestCalculateTotalsRoundsOnlyAfterExactSum(t *testing.T) {
 	zeroRate := mustRate(t, "0.00")
 	lines := []PricedLine{
@@ -143,9 +181,9 @@ func TestCalculateTotalsVAT(t *testing.T) {
 		groups  []string
 	}{
 		{"zero", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 100), mustRate(t, "0.00")}}, "100.000", "100", "0", "100", []string{"0.00:100.000:0"}},
-		{"reduced_fraction", []PricedLine{{mustQuantity(t, "0.125"), mustPrice(t, 199), mustRate(t, "2.60")}}, "24.875", "25", "1", "26", []string{"2.60:24.875:1"}},
-		{"normal_fraction", []PricedLine{{mustQuantity(t, "0.125"), mustPrice(t, 199), mustRate(t, "8.10")}}, "24.875", "25", "2", "27", []string{"8.10:24.875:2"}},
-		{"same_rate_once", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}, {mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}}, "12.000", "10", "1", "11", []string{"8.10:12.000:1"}},
+		{"reduced_fraction", []PricedLine{{mustQuantity(t, "0.125"), mustPrice(t, 199), mustRate(t, "2.60")}}, "24.875", "25", "1", "25", []string{"2.60:24.875:1"}},
+		{"normal_fraction", []PricedLine{{mustQuantity(t, "0.125"), mustPrice(t, 199), mustRate(t, "8.10")}}, "24.875", "25", "2", "25", []string{"8.10:24.875:2"}},
+		{"same_rate_once", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}, {mustQuantity(t, "1"), mustPrice(t, 6), mustRate(t, "8.10")}}, "12.000", "10", "1", "10", []string{"8.10:12.000:1"}},
 		{"multiple_rates", []PricedLine{{mustQuantity(t, "1"), mustPrice(t, 10000), mustRate(t, "8.10")}, {mustQuantity(t, "1"), mustPrice(t, 10000), mustRate(t, "2.60")}, {mustQuantity(t, "1"), mustPrice(t, 100), mustRate(t, "0.00")}}, "20100.000", "20100", "1070", "21170", []string{"0.00:100.000:0", "2.60:10000.000:260", "8.10:10000.000:810"}},
 	}
 
@@ -290,7 +328,8 @@ func describeVAT(groups []VATTotal) []string {
 
 func sameTotals(left, right Totals) bool {
 	if !left.TotalHTExact.Equal(right.TotalHTExact) || !left.TotalHTCents.Equal(right.TotalHTCents) ||
-		!left.TotalVATCents.Equal(right.TotalVATCents) || !left.TotalTTCCents.Equal(right.TotalTTCCents) || len(left.VAT) != len(right.VAT) {
+		!left.TotalVATCents.Equal(right.TotalVATCents) || left.CashRoundingCents != right.CashRoundingCents ||
+		!left.TotalTTCCents.Equal(right.TotalTTCCents) || left.TTCRoundingPolicy != right.TTCRoundingPolicy || len(left.VAT) != len(right.VAT) {
 		return false
 	}
 	for index := range left.VAT {

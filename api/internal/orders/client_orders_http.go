@@ -192,5 +192,8 @@ func clientOrderDetailFromDomain(detail ClientOrderDetail) clientOrderDetailDTO 
 		Status: string(order.Status), PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus),
 		Customer:        checkoutCustomerDTO{Number: copyCheckoutString(order.CustomerNumber), Name: copyCheckoutString(order.CustomerName), Email: copyCheckoutString(order.CustomerEmail), Phone: copyCheckoutString(order.CustomerPhone)},
 		DeliveryAddress: checkoutDeliveryAddressDTO{Address: order.DeliveryAddress, PostalCode: order.DeliveryPostalCode, Locality: order.DeliveryLocality, Country: order.DeliveryCountry},
-		Items:           items, Totals: checkoutTotalsDTO{TotalHTExactCents: order.TotalHTExact.PostgreSQLString(), TotalHTCents: order.TotalHT.PostgreSQLString(), TotalVATCents: order.TotalVAT.PostgreSQLString(), TotalTTCCents: order.TotalTTC.PostgreSQLString()}, Timeline: timeline}
+		Items:           items, Totals: checkoutTotalsDTO{TotalHTExactCents: order.TotalHTExact.PostgreSQLString(),
+			TotalHTCents: order.TotalHT.PostgreSQLString(), TotalVATCents: order.TotalVAT.PostgreSQLString(),
+			CashRoundingCents: order.CashRounding.PostgreSQLString(), TotalTTCCents: order.TotalTTC.PostgreSQLString(),
+			TTCRoundingPolicy: string(order.TTCRoundingPolicy)}, Timeline: timeline}
 }

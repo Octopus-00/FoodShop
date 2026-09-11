@@ -18,6 +18,14 @@ var (
 	ErrExactAmountOutOfRange = errors.New("exact amount exceeds PostgreSQL capacity")
 	ErrCentsOutOfRange       = errors.New("cents amount exceeds NUMERIC(21,0)")
 	ErrEmptyPricedLines      = errors.New("priced lines must not be empty")
+	ErrInvalidCashRounding   = errors.New("cash rounding must be between -2 and 2 cents")
+)
+
+type TTCRoundingPolicy string
+
+const (
+	TTCRoundingPolicyCent    TTCRoundingPolicy = "CENT"
+	TTCRoundingPolicyCash005 TTCRoundingPolicy = "CASH_0_05"
 )
 
 var (
@@ -45,6 +53,10 @@ type Cents struct {
 	value big.Int
 }
 
+// CashRoundingCents représente exclusivement l'écart signé appliqué au TTC
+// brut. Sa plage fermée empêche de confondre cet écart avec un montant fiscal.
+type CashRoundingCents int16
+
 // VATRate conserve des centièmes de pourcentage : 8.10 % devient 810.
 type VATRate struct {
 	hundredthsOfPercent int32
@@ -64,11 +76,13 @@ type VATTotal struct {
 }
 
 type Totals struct {
-	TotalHTExact  ExactAmount
-	TotalHTCents  Cents
-	TotalVATCents Cents
-	TotalTTCCents Cents
-	VAT           []VATTotal
+	TotalHTExact      ExactAmount
+	TotalHTCents      Cents
+	TotalVATCents     Cents
+	CashRoundingCents CashRoundingCents
+	TotalTTCCents     Cents
+	TTCRoundingPolicy TTCRoundingPolicy
+	VAT               []VATTotal
 }
 
 func NewUnitPriceCents(value int32) (UnitPriceCents, error) {
@@ -198,6 +212,42 @@ func (amount Cents) Equal(other Cents) bool {
 	return amount.value.Cmp(&other.value) == 0
 }
 
+func newCashRoundingCents(value int64) (CashRoundingCents, error) {
+	if value < -2 || value > 2 {
+		return 0, ErrInvalidCashRounding
+	}
+	return CashRoundingCents(value), nil
+}
+
+func (amount CashRoundingCents) PostgreSQLString() string {
+	return strconv.FormatInt(int64(amount), 10)
+}
+
+func exactFromCents(amount Cents) (ExactAmount, error) {
+	return newExactAmount(new(big.Int).Mul(&amount.value, thousand), maxTotalMilliCents)
+}
+
+func roundTTCToFiveCents(totalHT, totalVAT Cents) (Cents, CashRoundingCents, error) {
+	grossBeforeCash, err := totalHT.add(totalVAT)
+	if err != nil {
+		return Cents{}, 0, err
+	}
+	grossExact, err := exactFromCents(grossBeforeCash)
+	if err != nil {
+		return Cents{}, 0, err
+	}
+	totalTTC, err := RoundToFiveCents(grossExact)
+	if err != nil {
+		return Cents{}, 0, err
+	}
+	deltaValue := new(big.Int).Sub(&totalTTC.value, &grossBeforeCash.value)
+	if !deltaValue.IsInt64() {
+		return Cents{}, 0, ErrInvalidCashRounding
+	}
+	cashRounding, err := newCashRoundingCents(deltaValue.Int64())
+	return totalTTC, cashRounding, err
+}
+
 // AtLeastInt64 compare le montant à un seuil exprimé en centimes sans passer
 // par une chaîne ou un float. La comparaison reste mathématiquement correcte
 // pour tout int64, y compris un seuil négatif.
@@ -303,12 +353,13 @@ func CalculateTotals(lines []PricedLine) (Totals, error) {
 			TaxableBaseCents: baseCents, VATCents: vatCents})
 	}
 
-	totalTTC, err := totalHT.add(totalVAT)
+	totalTTC, cashRounding, err := roundTTCToFiveCents(totalHT, totalVAT)
 	if err != nil {
 		return Totals{}, err
 	}
 	return Totals{TotalHTExact: totalExact, TotalHTCents: totalHT,
-		TotalVATCents: totalVAT, TotalTTCCents: totalTTC, VAT: vatTotals}, nil
+		TotalVATCents: totalVAT, CashRoundingCents: cashRounding, TotalTTCCents: totalTTC,
+		TTCRoundingPolicy: TTCRoundingPolicyCash005, VAT: vatTotals}, nil
 }
 
 func calculateVAT(base ExactAmount, rate VATRate) (Cents, error) {

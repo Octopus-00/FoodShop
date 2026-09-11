@@ -160,7 +160,8 @@ func TestCheckoutServicePersistsEveryCalculatedFieldInOrder(t *testing.T) {
 		record.IdempotencyKey != "all-fields" || record.IdempotencyRequestHash != wantHash ||
 		record.PlannedDeliveryDate.Format("2006-01-02") != "2026-09-08" ||
 		record.TotalHTExact.PostgreSQLString() != "4000.000" || record.TotalHT.PostgreSQLString() != "4000" ||
-		record.TotalVAT.PostgreSQLString() != "159" || record.TotalTTC.PostgreSQLString() != "4159" {
+		record.TotalVAT.PostgreSQLString() != "159" || record.CashRounding != 1 ||
+		record.TotalTTC.PostgreSQLString() != "4160" || record.TTCRoundingPolicy != TTCRoundingPolicyCash005 {
 		t.Fatalf("CreateOrderRecord incomplet: %+v", record)
 	}
 	if store.orderIDForItems != 91 || store.orderIDForEvent != 91 || store.eventActor != 12 || len(store.itemRecords) != 2 {

@@ -571,17 +571,18 @@ func createHistoryParents(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	t.Helper()
 	var orderID, invoiceID int64
 	mustScan(t, pool.QueryRow(ctx, `INSERT INTO orders
-        (order_number,customer_user_id,created_by_user_id,payment_mode,planned_delivery_date,
+		 (order_number,customer_user_id,created_by_user_id,payment_mode,planned_delivery_date,
 		 delivery_address,delivery_postal_code,delivery_locality,delivery_country,
 		 idempotency_key,idempotency_request_hash,
-		 total_ht_exact_cents,total_ht_cents,total_vat_cents,total_ttc_cents)
+		 total_ht_exact_cents,total_ht_cents,total_vat_cents,cash_rounding_cents,total_ttc_cents,total_ttc_rounding_policy)
 		VALUES ('FS-20990101-E2E45I',$1,$1,'INVOICE',CURRENT_DATE,'Test','0000','Test','Test',
-		        'e2e45i-history',decode(repeat('00',32),'hex'),0,0,0,0) RETURNING id`, userID), &orderID)
+		        'e2e45i-history',decode(repeat('00',32),'hex'),0,0,0,0,0,'CENT') RETURNING id`, userID), &orderID)
 	mustScan(t, pool.QueryRow(ctx, `INSERT INTO invoices
         (invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
-         seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy)
+		 cash_rounding_cents,total_ttc_rounding_policy,
+		 seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,document_policy)
 		VALUES ('INV-20990101-E2E45I',$1,'Test','Test','0000','Test','Test',
-                'Test Seller','Test','0000','Test','Test','seller@example.invalid','000','STANDARD_V1') RETURNING id`, orderID), &invoiceID)
+		        0,'CENT','Test Seller','Test','0000','Test','Test','seller@example.invalid','000','STANDARD_V1') RETURNING id`, orderID), &invoiceID)
 	return orderID, invoiceID
 }
 

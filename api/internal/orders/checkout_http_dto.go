@@ -151,7 +151,9 @@ type checkoutTotalsDTO struct {
 	TotalHTExactCents string `json:"total_ht_exact_cents"`
 	TotalHTCents      string `json:"total_ht_cents"`
 	TotalVATCents     string `json:"total_vat_cents"`
+	CashRoundingCents string `json:"cash_rounding_cents"`
 	TotalTTCCents     string `json:"total_ttc_cents"`
+	TTCRoundingPolicy string `json:"total_ttc_rounding_policy"`
 }
 
 type checkoutOrderItemDTO struct {
@@ -237,7 +239,9 @@ func checkoutResponseFromOrderDetail(detail OrderDetail) checkoutResponseDTO {
 				TotalHTExactCents: order.TotalHTExact.PostgreSQLString(),
 				TotalHTCents:      order.TotalHT.PostgreSQLString(),
 				TotalVATCents:     order.TotalVAT.PostgreSQLString(),
+				CashRoundingCents: order.CashRounding.PostgreSQLString(),
 				TotalTTCCents:     order.TotalTTC.PostgreSQLString(),
+				TTCRoundingPolicy: string(order.TTCRoundingPolicy),
 			},
 			CreatedAt: formatCheckoutTimestamp(order.CreatedAt),
 			UpdatedAt: formatCheckoutTimestamp(order.UpdatedAt),

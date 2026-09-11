@@ -105,7 +105,8 @@ func createCheckoutOrder(
 		PlannedDeliveryDate: plannedDeliveryDate,
 		IdempotencyKey:      request.IdempotencyKey, IdempotencyRequestHash: requestHash,
 		TotalHTExact: priced.Totals.TotalHTExact, TotalHT: priced.Totals.TotalHTCents,
-		TotalVAT: priced.Totals.TotalVATCents, TotalTTC: priced.Totals.TotalTTCCents,
+		TotalVAT: priced.Totals.TotalVATCents, CashRounding: priced.Totals.CashRoundingCents,
+		TotalTTC: priced.Totals.TotalTTCCents, TTCRoundingPolicy: priced.Totals.TTCRoundingPolicy,
 	}
 	order, err := store.InsertOrder(ctx, record)
 	if err != nil {

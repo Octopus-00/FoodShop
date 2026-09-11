@@ -44,7 +44,9 @@ type adminOrderTotalsDTO struct {
 	TotalHTExactCents string `json:"total_ht_exact_cents"`
 	TotalHTCents      string `json:"total_ht_cents"`
 	TotalVATCents     string `json:"total_vat_cents"`
+	CashRoundingCents string `json:"cash_rounding_cents"`
 	TotalTTCCents     string `json:"total_ttc_cents"`
+	TTCRoundingPolicy string `json:"total_ttc_rounding_policy"`
 }
 type adminOrderItemDTO struct {
 	ID               string  `json:"id"`
@@ -117,7 +119,7 @@ func adminOrderDetailFromDomain(detail OrderDetail) adminOrderDetailDTO {
 	if order.CompanyID != nil {
 		customerType = "COMPANY"
 	}
-	return adminOrderDetailDTO{ID: strconv.FormatInt(order.ID, 10), OrderNumber: order.OrderNumber, CustomerUserID: strconv.FormatInt(order.CustomerUserID, 10), CompanyID: formatOptionalCheckoutID(order.CompanyID), CreatedByUserID: strconv.FormatInt(order.CreatedByUserID, 10), CustomerType: customerType, Status: string(order.Status), PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus), PlannedDeliveryDate: order.PlannedDeliveryDate.Format(time.DateOnly), Customer: adminOrderCustomerDTO{Number: copyCheckoutString(order.CustomerNumber), Name: copyCheckoutString(order.CustomerName), Email: copyCheckoutString(order.CustomerEmail), Phone: copyCheckoutString(order.CustomerPhone)}, DeliveryAddress: adminOrderAddressDTO{Address: order.DeliveryAddress, PostalCode: order.DeliveryPostalCode, Locality: order.DeliveryLocality, Country: order.DeliveryCountry}, Totals: adminOrderTotalsDTO{TotalHTExactCents: order.TotalHTExact.PostgreSQLString(), TotalHTCents: order.TotalHT.PostgreSQLString(), TotalVATCents: order.TotalVAT.PostgreSQLString(), TotalTTCCents: order.TotalTTC.PostgreSQLString()}, CreatedAt: order.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: order.UpdatedAt.UTC().Format(time.RFC3339Nano), Items: items, Events: events}
+	return adminOrderDetailDTO{ID: strconv.FormatInt(order.ID, 10), OrderNumber: order.OrderNumber, CustomerUserID: strconv.FormatInt(order.CustomerUserID, 10), CompanyID: formatOptionalCheckoutID(order.CompanyID), CreatedByUserID: strconv.FormatInt(order.CreatedByUserID, 10), CustomerType: customerType, Status: string(order.Status), PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus), PlannedDeliveryDate: order.PlannedDeliveryDate.Format(time.DateOnly), Customer: adminOrderCustomerDTO{Number: copyCheckoutString(order.CustomerNumber), Name: copyCheckoutString(order.CustomerName), Email: copyCheckoutString(order.CustomerEmail), Phone: copyCheckoutString(order.CustomerPhone)}, DeliveryAddress: adminOrderAddressDTO{Address: order.DeliveryAddress, PostalCode: order.DeliveryPostalCode, Locality: order.DeliveryLocality, Country: order.DeliveryCountry}, Totals: adminOrderTotalsDTO{TotalHTExactCents: order.TotalHTExact.PostgreSQLString(), TotalHTCents: order.TotalHT.PostgreSQLString(), TotalVATCents: order.TotalVAT.PostgreSQLString(), CashRoundingCents: order.CashRounding.PostgreSQLString(), TotalTTCCents: order.TotalTTC.PostgreSQLString(), TTCRoundingPolicy: string(order.TTCRoundingPolicy)}, CreatedAt: order.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: order.UpdatedAt.UTC().Format(time.RFC3339Nano), Items: items, Events: events}
 }
 
 func adminOrderEventItemChangeFromDomain(item *OrderEventItemChange) *adminOrderEventItemChangeDTO {

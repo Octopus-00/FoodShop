@@ -241,7 +241,8 @@ func invoiceDTO(invoice Invoice) map[string]any {
 			"postal_code": invoice.BillingPostalCode, "locality": invoice.BillingLocality, "country": invoice.BillingCountry},
 		"payment_mode": invoice.PaymentMode, "payment_status": invoice.PaymentStatus, "items": items, "vat_summaries": vat,
 		"totals": map[string]string{"total_ht_cents": invoice.TotalHTCents, "total_vat_cents": invoice.TotalVATCents,
-			"total_ttc_cents": invoice.TotalTTCCents}, "has_pdf": invoice.PDF != nil, "pdf_status": invoice.PDFStatus()}
+			"cash_rounding_cents": invoice.CashRoundingCents, "total_ttc_cents": invoice.TotalTTCCents,
+			"total_ttc_rounding_policy": invoice.TTCRoundingPolicy}, "has_pdf": invoice.PDF != nil, "pdf_status": invoice.PDFStatus()}
 }
 
 func invoiceError(w http.ResponseWriter, status int, code, message string) {

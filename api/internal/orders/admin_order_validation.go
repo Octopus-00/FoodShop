@@ -100,6 +100,7 @@ func invoiceSource(order Order, items []OrderItem, totals Totals) invoices.Sourc
 		BillingCountry: order.DeliveryCountry, PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus),
 		CompanyOrder: order.CompanyID != nil,
 		TotalHTCents: totals.TotalHTCents.PostgreSQLString(), TotalVATCents: totals.TotalVATCents.PostgreSQLString(),
+		CashRoundingCents: totals.CashRoundingCents.PostgreSQLString(), TTCRoundingPolicy: string(totals.TTCRoundingPolicy),
 		TotalTTCCents: totals.TotalTTCCents.PostgreSQLString(), Items: make([]invoices.SourceItem, 0, len(items)),
 		VAT: make([]invoices.SourceVAT, 0, len(totals.VAT))}
 	for _, item := range items {

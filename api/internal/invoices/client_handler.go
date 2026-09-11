@@ -184,9 +184,11 @@ type clientInvoiceVATDTO struct {
 }
 
 type clientInvoiceTotalsDTO struct {
-	TotalHTCents  string `json:"total_ht_cents"`
-	TotalVATCents string `json:"total_vat_cents"`
-	TotalTTCCents string `json:"total_ttc_cents"`
+	TotalHTCents      string `json:"total_ht_cents"`
+	TotalVATCents     string `json:"total_vat_cents"`
+	CashRoundingCents string `json:"cash_rounding_cents"`
+	TotalTTCCents     string `json:"total_ttc_cents"`
+	TTCRoundingPolicy string `json:"total_ttc_rounding_policy"`
 }
 
 func clientInvoiceDTOFromDomain(invoice Invoice) clientInvoiceDTO {
@@ -220,5 +222,6 @@ func clientInvoiceDTOFromDomain(invoice Invoice) clientInvoiceDTO {
 			Locality: invoice.BillingLocality, Country: invoice.BillingCountry},
 		PaymentMode: invoice.PaymentMode, PaymentStatus: invoice.PaymentStatus, Items: items, VAT: vat,
 		Totals: clientInvoiceTotalsDTO{TotalHTCents: invoice.TotalHTCents, TotalVATCents: invoice.TotalVATCents,
-			TotalTTCCents: invoice.TotalTTCCents}, HasPDF: invoice.PDF != nil}
+			CashRoundingCents: invoice.CashRoundingCents, TotalTTCCents: invoice.TotalTTCCents,
+			TTCRoundingPolicy: invoice.TTCRoundingPolicy}, HasPDF: invoice.PDF != nil}
 }

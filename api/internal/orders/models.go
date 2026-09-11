@@ -114,7 +114,9 @@ type Order struct {
 	TotalHTExact           ExactAmount
 	TotalHT                Cents
 	TotalVAT               Cents
+	CashRounding           CashRoundingCents
 	TotalTTC               Cents
+	TTCRoundingPolicy      TTCRoundingPolicy
 }
 
 // OrderItem est un snapshot historique. ProductID est nullable parce que la FK
@@ -188,7 +190,9 @@ type CreateOrderRecord struct {
 	TotalHTExact           ExactAmount
 	TotalHT                Cents
 	TotalVAT               Cents
+	CashRounding           CashRoundingCents
 	TotalTTC               Cents
+	TTCRoundingPolicy      TTCRoundingPolicy
 }
 
 // CreateOrderItemRecord exige un Product courant. Seul le modèle historique

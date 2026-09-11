@@ -53,15 +53,18 @@ const updatePendingOrderTotalsSQL = `UPDATE orders
 SET total_ht_exact_cents = $2::numeric,
     total_ht_cents = $3::numeric,
     total_vat_cents = $4::numeric,
-    total_ttc_cents = $5::numeric,
+    cash_rounding_cents = $5,
+    total_ttc_cents = $6::numeric,
     total_ht_rounding_policy = 'CASH_0_05',
-    updated_at = $6
+    total_ttc_rounding_policy = 'CASH_0_05',
+    updated_at = $7
 WHERE id = $1 AND status = 'PENDING';`
 
 func (store *TransactionStore) UpdatePendingOrderTotals(ctx context.Context, orderID int64, totals Totals, updatedAt time.Time) error {
 	tag, err := store.db.Exec(ctx, updatePendingOrderTotalsSQL, orderID,
 		totals.TotalHTExact.PostgreSQLString(), totals.TotalHTCents.PostgreSQLString(),
-		totals.TotalVATCents.PostgreSQLString(), totals.TotalTTCCents.PostgreSQLString(), updatedAt,
+		totals.TotalVATCents.PostgreSQLString(), int16(totals.CashRoundingCents),
+		totals.TotalTTCCents.PostgreSQLString(), updatedAt,
 	)
 	if err != nil {
 		return mapOrderWriteError("update order totals", err)

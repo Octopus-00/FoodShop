@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"strconv"
 	"time"
 
@@ -70,15 +71,15 @@ func (issuer *Issuer) Issue(ctx context.Context, db Executor, source Source, iss
 		number = "INV-" + invoiceDate.Format("20060102") + "-" + suffix
 		err = db.QueryRow(ctx, `INSERT INTO invoices (
 invoice_number,order_id,invoice_date,customer_number,customer_name,customer_email,customer_phone,
-billing_address,billing_postal_code,billing_locality,billing_country,total_ht_cents,total_vat_cents,total_ttc_cents,
+billing_address,billing_postal_code,billing_locality,billing_country,total_ht_cents,total_vat_cents,cash_rounding_cents,total_ttc_cents,total_ttc_rounding_policy,
 document_policy,pdf_path,locked,created_at,seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,
 seller_uid,seller_vat_number,seller_email,seller_phone,seller_logo_path,seller_logo_sha256)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::NUMERIC,$13::NUMERIC,$14::NUMERIC,
-$15,NULL,TRUE,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::NUMERIC,$13::NUMERIC,$14,$15::NUMERIC,$16,
+$17,NULL,TRUE,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
 ON CONFLICT (invoice_number) DO NOTHING RETURNING id`, number, source.OrderID, invoiceDate, source.CustomerNumber,
 			source.CustomerName, source.CustomerEmail, source.CustomerPhone, source.BillingAddress, source.BillingPostalCode,
-			source.BillingLocality, source.BillingCountry, source.TotalHTCents, source.TotalVATCents, source.TotalTTCCents,
-			documentPolicy, issuedAt, seller.LegalName, seller.Address, seller.PostalCode, seller.Locality, seller.Country, seller.UID,
+			source.BillingLocality, source.BillingCountry, source.TotalHTCents, source.TotalVATCents, source.CashRoundingCents,
+			source.TotalTTCCents, source.TTCRoundingPolicy, documentPolicy, issuedAt, seller.LegalName, seller.Address, seller.PostalCode, seller.Locality, seller.Country, seller.UID,
 			seller.VATNumber, seller.Email, seller.Phone, seller.LogoPath, hashBytes(seller.LogoSHA256)).Scan(&invoiceID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
@@ -125,6 +126,7 @@ VALUES ($1,$2::NUMERIC,$3::NUMERIC,$4::NUMERIC,$5::NUMERIC)`, invoiceID, group.R
 		CustomerPhone: source.CustomerPhone, BillingAddress: source.BillingAddress, BillingPostalCode: source.BillingPostalCode,
 		BillingLocality: source.BillingLocality, BillingCountry: source.BillingCountry, PaymentMode: source.PaymentMode,
 		PaymentStatus: source.PaymentStatus, DocumentPolicy: documentPolicy, TotalHTCents: source.TotalHTCents, TotalVATCents: source.TotalVATCents,
+		CashRoundingCents: source.CashRoundingCents, TTCRoundingPolicy: source.TTCRoundingPolicy,
 		TotalTTCCents: source.TotalTTCCents, Locked: true}, nil
 }
 
@@ -188,10 +190,33 @@ func (issuer *Issuer) verifyLogo(ctx context.Context, seller SellerSnapshot) err
 func validateSource(source Source) error {
 	orderID, err := strconv.ParseInt(source.OrderID, 10, 64)
 	if err != nil || orderID <= 0 || source.OrderNumber == "" || source.CustomerName == nil || *source.CustomerName == "" ||
-		source.BillingAddress == "" || source.BillingPostalCode == "" || source.BillingLocality == "" || source.BillingCountry == "" || len(source.Items) == 0 {
+		source.BillingAddress == "" || source.BillingPostalCode == "" || source.BillingLocality == "" || source.BillingCountry == "" || len(source.Items) == 0 ||
+		!validSourceTotals(source) {
 		return ErrInvalidSource
 	}
 	return nil
+}
+
+func validSourceTotals(source Source) bool {
+	ht, htOK := new(big.Int).SetString(source.TotalHTCents, 10)
+	vat, vatOK := new(big.Int).SetString(source.TotalVATCents, 10)
+	ttc, ttcOK := new(big.Int).SetString(source.TotalTTCCents, 10)
+	delta, deltaErr := strconv.ParseInt(source.CashRoundingCents, 10, 16)
+	if !htOK || !vatOK || !ttcOK || deltaErr != nil || ht.Sign() < 0 || vat.Sign() < 0 || ttc.Sign() < 0 || delta < -2 || delta > 2 {
+		return false
+	}
+	raw := new(big.Int).Add(ht, vat)
+	if new(big.Int).Sub(ttc, raw).Cmp(big.NewInt(delta)) != 0 {
+		return false
+	}
+	switch source.TTCRoundingPolicy {
+	case "CENT":
+		return delta == 0
+	case "CASH_0_05":
+		return new(big.Int).Mod(new(big.Int).Set(ttc), big.NewInt(5)).Sign() == 0
+	default:
+		return false
+	}
 }
 
 func hashBytes(value *[32]byte) []byte {

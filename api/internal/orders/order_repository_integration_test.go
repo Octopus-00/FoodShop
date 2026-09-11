@@ -378,7 +378,8 @@ func (fixture orderIntegrationFixture) orderRecordWithHash(t *testing.T, key str
 		IdempotencyKey:      key, IdempotencyRequestHash: hash,
 		TotalHTExact: persistedExactForRepositoryTest(t, "250.000", maxTotalMilliCents),
 		TotalHT:      persistedCentsForRepositoryTest(t, 250), TotalVAT: persistedCentsForRepositoryTest(t, 20),
-		TotalTTC: persistedCentsForRepositoryTest(t, 270),
+		CashRounding: 0, TotalTTC: persistedCentsForRepositoryTest(t, 270),
+		TTCRoundingPolicy: TTCRoundingPolicyCash005,
 	}
 }
 

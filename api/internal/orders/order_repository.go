@@ -23,7 +23,8 @@ const orderReturningColumns = `
     customer_phone, delivery_address, delivery_postal_code, delivery_locality,
     delivery_country, created_at, updated_at, idempotency_key,
     idempotency_request_hash, total_ht_exact_cents::text,
-    total_ht_cents::text, total_vat_cents::text, total_ttc_cents::text`
+    total_ht_cents::text, total_vat_cents::text, cash_rounding_cents,
+    total_ttc_cents::text, total_ttc_rounding_policy`
 
 const insertOrderSQL = `INSERT INTO orders (
     order_number, customer_user_id, company_id, created_by_user_id,
@@ -31,10 +32,11 @@ const insertOrderSQL = `INSERT INTO orders (
     customer_number, customer_name, customer_email, customer_phone,
     delivery_address, delivery_postal_code, delivery_locality, delivery_country,
     idempotency_key, idempotency_request_hash,
-    total_ht_exact_cents, total_ht_cents, total_vat_cents, total_ttc_cents
+    total_ht_exact_cents, total_ht_cents, total_vat_cents, cash_rounding_cents,
+    total_ttc_cents, total_ttc_rounding_policy
 ) VALUES (
     $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-    $19::numeric,$20::numeric,$21::numeric,$22::numeric
+    $19::numeric,$20::numeric,$21::numeric,$22,$23::numeric,$24
 ) RETURNING` + orderReturningColumns + `;`
 
 // InsertOrder persiste fidèlement un record déjà validé. Il ne relit aucune
@@ -62,7 +64,9 @@ func (store *TransactionStore) InsertOrder(ctx context.Context, record CreateOrd
 		record.TotalHTExact.PostgreSQLString(),
 		record.TotalHT.PostgreSQLString(),
 		record.TotalVAT.PostgreSQLString(),
+		int16(record.CashRounding),
 		record.TotalTTC.PostgreSQLString(),
+		record.TTCRoundingPolicy,
 	))
 	if err != nil {
 		return Order{}, mapOrderWriteError("insert order", err)
@@ -141,7 +145,8 @@ func scanOrder(row pgx.Row) (Order, error) {
 	var order Order
 	var status, paymentMode, paymentStatus string
 	var hash []byte
-	var totalHTExact, totalHT, totalVAT, totalTTC string
+	var totalHTExact, totalHT, totalVAT, totalTTC, ttcPolicy string
+	var cashRounding int16
 	err := row.Scan(
 		&order.ID, &order.OrderNumber, &order.CustomerUserID, &order.CompanyID,
 		&order.CreatedByUserID, &status, &paymentMode, &paymentStatus,
@@ -149,7 +154,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&order.CustomerEmail, &order.CustomerPhone, &order.DeliveryAddress,
 		&order.DeliveryPostalCode, &order.DeliveryLocality, &order.DeliveryCountry,
 		&order.CreatedAt, &order.UpdatedAt, &order.IdempotencyKey, &hash,
-		&totalHTExact, &totalHT, &totalVAT, &totalTTC,
+		&totalHTExact, &totalHT, &totalVAT, &cashRounding, &totalTTC, &ttcPolicy,
 	)
 	if err != nil {
 		return Order{}, err
@@ -175,8 +180,15 @@ func scanOrder(row pgx.Row) (Order, error) {
 	if order.TotalVAT, err = parsePersistedCents(totalVAT); err != nil {
 		return Order{}, err
 	}
+	if order.CashRounding, err = newCashRoundingCents(int64(cashRounding)); err != nil {
+		return Order{}, err
+	}
 	if order.TotalTTC, err = parsePersistedCents(totalTTC); err != nil {
 		return Order{}, err
+	}
+	order.TTCRoundingPolicy = TTCRoundingPolicy(ttcPolicy)
+	if order.TTCRoundingPolicy != TTCRoundingPolicyCent && order.TTCRoundingPolicy != TTCRoundingPolicyCash005 {
+		return Order{}, ErrInvalidCashRounding
 	}
 	return order, nil
 }

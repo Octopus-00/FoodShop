@@ -25,15 +25,17 @@ func TestInsertOrderSerializesAndMapsAllFields(t *testing.T) {
 		t.Fatalf("Order mappée incorrectement: %+v", order)
 	}
 	if order.TotalHTExact.PostgreSQLString() != "24.875" || order.TotalHT.PostgreSQLString() != "25" ||
-		order.TotalVAT.PostgreSQLString() != "2" || order.TotalTTC.PostgreSQLString() != "27" {
+		order.TotalVAT.PostgreSQLString() != "2" || order.CashRounding.PostgreSQLString() != "-2" ||
+		order.TotalTTC.PostgreSQLString() != "25" || order.TTCRoundingPolicy != TTCRoundingPolicyCash005 {
 		t.Fatalf("Money mappée incorrectement: %+v", order)
 	}
-	if len(db.args) != 1 || len(db.args[0]) != 22 {
+	if len(db.args) != 1 || len(db.args[0]) != 24 {
 		t.Fatalf("arguments InsertOrder=%#v", db.args)
 	}
 	args := db.args[0]
 	if args[0] != record.OrderNumber || args[1] != int64(10) || args[2] != (*int64)(nil) || args[3] != int64(10) ||
-		args[18] != "24.875" || args[19] != "25" || args[20] != "2" || args[21] != "27" {
+		args[18] != "24.875" || args[19] != "25" || args[20] != "2" || args[21] != int16(-2) ||
+		args[22] != "25" || args[23] != record.TTCRoundingPolicy {
 		t.Fatalf("sérialisation InsertOrder incorrecte: %#v", args)
 	}
 	if got, ok := args[17].([]byte); !ok || !reflect.DeepEqual(got, record.IdempotencyRequestHash[:]) {
@@ -140,10 +142,12 @@ func orderRecordForRepositoryTest(t *testing.T) CreateOrderRecord {
 		Status: OrderStatusPending, PaymentStatus: PaymentStatusPending,
 		PlannedDeliveryDate: time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC),
 		IdempotencyKey:      "key", IdempotencyRequestHash: hash,
-		TotalHTExact: persistedExactForRepositoryTest(t, "24.875", maxTotalMilliCents),
-		TotalHT:      persistedCentsForRepositoryTest(t, 25),
-		TotalVAT:     persistedCentsForRepositoryTest(t, 2),
-		TotalTTC:     persistedCentsForRepositoryTest(t, 27),
+		TotalHTExact:      persistedExactForRepositoryTest(t, "24.875", maxTotalMilliCents),
+		TotalHT:           persistedCentsForRepositoryTest(t, 25),
+		TotalVAT:          persistedCentsForRepositoryTest(t, 2),
+		CashRounding:      -2,
+		TotalTTC:          persistedCentsForRepositoryTest(t, 25),
+		TTCRoundingPolicy: TTCRoundingPolicyCash005,
 	}
 }
 
@@ -174,7 +178,8 @@ func orderRowForRepositoryTest(record CreateOrderRecord, id int64) pgx.Row {
 		record.Customer.DeliveryAddress, record.Customer.DeliveryPostalCode,
 		record.Customer.DeliveryLocality, record.Customer.DeliveryCountry, now, now, &key,
 		record.IdempotencyRequestHash[:], record.TotalHTExact.PostgreSQLString(),
-		record.TotalHT.PostgreSQLString(), record.TotalVAT.PostgreSQLString(), record.TotalTTC.PostgreSQLString(),
+		record.TotalHT.PostgreSQLString(), record.TotalVAT.PostgreSQLString(), int16(record.CashRounding),
+		record.TotalTTC.PostgreSQLString(), string(record.TTCRoundingPolicy),
 	}}
 }
 

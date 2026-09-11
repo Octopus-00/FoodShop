@@ -102,7 +102,8 @@ func TestCheckoutResponseFromOrderDetailExactJSON(t *testing.T) {
 			CustomerNumber: &number, CustomerName: &name, DeliveryAddress: "Rue Exemple 1",
 			DeliveryPostalCode: "1000", DeliveryLocality: "Lausanne", DeliveryCountry: "CH",
 			CreatedAt: createdAt, UpdatedAt: updatedAt, TotalHTExact: totalExact,
-			TotalHT: totalHT, TotalVAT: totalVAT, TotalTTC: totalTTC,
+			TotalHT: totalHT, TotalVAT: totalVAT, CashRounding: 0, TotalTTC: totalTTC,
+			TTCRoundingPolicy: TTCRoundingPolicyCent,
 		},
 		Items: []OrderItem{
 			{ID: 100, ProductID: &productID, ProductReference: "REF-1", ProductName: "Produit", ProductDetail: &detailText,
@@ -131,7 +132,8 @@ func TestCheckoutResponseFromOrderDetailExactJSON(t *testing.T) {
 	if got.Order.CreatedAt != "2026-09-06T20:30:00.123456789Z" {
 		t.Fatalf("created at = %q", got.Order.CreatedAt)
 	}
-	if got.Order.Totals.TotalHTExactCents != "9007199254740993123.000" || got.Order.Totals.TotalHTCents != "9007199254740993123" {
+	if got.Order.Totals.TotalHTExactCents != "9007199254740993123.000" || got.Order.Totals.TotalHTCents != "9007199254740993123" ||
+		got.Order.Totals.CashRoundingCents != "0" || got.Order.Totals.TTCRoundingPolicy != "CENT" {
 		t.Fatalf("totals = %#v", got.Order.Totals)
 	}
 	if got.Items[0].Quantity != "1.500" || got.Items[0].UnitPriceCents != 199 || got.Items[0].VATRate != "8.10" || got.Items[0].LineHTExactCents != "298.500" {
@@ -152,6 +154,7 @@ func TestCheckoutResponseFromOrderDetailExactJSON(t *testing.T) {
 	checks := []string{
 		`"id":"42"`, `"company_id":"50"`, `"product_id":null`, `"quantity":"1.500"`,
 		`"unit_price_cents":199`, `"vat_rate":"8.10"`, `"total_ht_cents":"9007199254740993123"`,
+		`"cash_rounding_cents":"0"`, `"total_ttc_rounding_policy":"CENT"`,
 		`"planned_delivery_date":"2026-09-08"`, `"created_by_user_id":null`,
 	}
 	for _, check := range checks {

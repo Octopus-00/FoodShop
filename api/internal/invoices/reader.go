@@ -19,7 +19,7 @@ i.seller_legal_name,i.seller_address,i.seller_postal_code,i.seller_locality,i.se
 i.seller_vat_number,i.seller_email,i.seller_phone,i.seller_logo_path,i.seller_logo_sha256,
 i.customer_number,i.customer_name,i.customer_email,i.customer_phone,i.billing_address,i.billing_postal_code,
 i.billing_locality,i.billing_country,o.payment_mode::text,o.payment_status::text,o.status::text,i.document_policy,i.total_ht_cents::text,
-i.total_vat_cents::text,i.total_ttc_cents::text,i.locked,i.pdf_path,i.pdf_sha256,i.pdf_template_version
+i.total_vat_cents::text,i.cash_rounding_cents::text,i.total_ttc_cents::text,i.total_ttc_rounding_policy,i.locked,i.pdf_path,i.pdf_sha256,i.pdf_template_version
 FROM invoices i JOIN orders o ON o.id=i.order_id`
 
 func (reader *Reader) GetByOrderID(ctx context.Context, orderID int64) (Invoice, error) {
@@ -42,7 +42,8 @@ func (reader *Reader) get(ctx context.Context, query string, arguments ...any) (
 		&result.Seller.LogoPath, &logoHash, &result.CustomerNumber, &result.CustomerName, &result.CustomerEmail,
 		&result.CustomerPhone, &result.BillingAddress, &result.BillingPostalCode, &result.BillingLocality,
 		&result.BillingCountry, &result.PaymentMode, &result.PaymentStatus, &result.OrderStatus, &result.DocumentPolicy, &result.TotalHTCents,
-		&result.TotalVATCents, &result.TotalTTCCents, &result.Locked, &pdfPath, &pdfHash, &pdfTemplateVersion)
+		&result.TotalVATCents, &result.CashRoundingCents, &result.TotalTTCCents, &result.TTCRoundingPolicy,
+		&result.Locked, &pdfPath, &pdfHash, &pdfTemplateVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invoice{}, ErrNotFound
 	}
@@ -50,6 +51,9 @@ func (reader *Reader) get(ctx context.Context, query string, arguments ...any) (
 		return Invoice{}, fmt.Errorf("read invoice: %w", err)
 	}
 	if !validDocumentPolicy(result.DocumentPolicy) {
+		return Invoice{}, ErrPDFInvariant
+	}
+	if !validTTCRounding(result.TTCRoundingPolicy, result.CashRoundingCents) {
 		return Invoice{}, ErrPDFInvariant
 	}
 	result.ID, result.OrderID = strconv.FormatInt(id, 10), strconv.FormatInt(storedOrderID, 10)
@@ -74,6 +78,14 @@ func (reader *Reader) get(ctx context.Context, query string, arguments ...any) (
 		return Invoice{}, err
 	}
 	return result, nil
+}
+
+func validTTCRounding(policy, delta string) bool {
+	value, err := strconv.ParseInt(delta, 10, 16)
+	if err != nil || value < -2 || value > 2 {
+		return false
+	}
+	return (policy == "CENT" && value == 0) || policy == "CASH_0_05"
 }
 
 func validDocumentPolicy(value string) bool {

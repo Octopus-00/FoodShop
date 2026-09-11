@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
@@ -20,17 +20,48 @@ describe('AdminProductCreatePage', () => {
   it('shows only active lookups and submits exact strings once', () => {
     const pending = new Subject<AdminCreatedProduct>(); api.createProduct.and.returnValue(pending);
     const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
-    fixture.componentInstance.form.patchValue({ reference: 'REF', name: 'Nom', categoryId: '9007199254740993', subcategoryId: '2', price: '4.50', taxCategoryId: '9223372036854775807', unit: 'PIECE' });
+    fixture.componentInstance.form.patchValue({ name: 'Nom', categoryId: '9007199254740993', subcategoryId: '2', price: '4.50', taxCategoryId: '9223372036854775807', unit: 'PIECE' });
     fixture.componentInstance.submit(); fixture.componentInstance.submit();
     expect(api.createProduct).toHaveBeenCalledTimes(1);
     const body = api.createProduct.calls.mostRecent().args[0];
-    expect(body.price_cents).toBe(450); expect(body.category_id).toBe('9007199254740993'); expect(body.tax_category_id).toBe('9223372036854775807'); expect(body.minimum_stock).toBe('0.000'); expect(Object.keys(body)).not.toContain('initial_stock');
+    expect(body.price_cents).toBe(450); expect(body.category_id).toBe('9007199254740993'); expect(body.tax_category_id).toBe('9223372036854775807'); expect(body.minimum_stock).toBe('0'); expect(Object.keys(body)).not.toContain('initial_stock');
+    expect(Object.keys(body)).not.toContain('reference');
     expect(fixture.componentInstance.activeCategories().length).toBe(1);
   });
-  it('reports duplicate and generic failures without raw details', () => {
+  it('shows a compact zero initially and submits quantity strings without precision loss', () => {
     const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
-    fixture.componentInstance.form.patchValue({ reference: 'REF', name: 'Nom', categoryId: '9007199254740993', subcategoryId: '2', price: '4.50', taxCategoryId: '9223372036854775807', unit: 'PIECE' });
+    expect(fixture.componentInstance.form.controls.minimumStock.value).toBe('0');
+    expect((fixture.nativeElement.querySelector('#minimum') as HTMLInputElement).value).toBe('0');
+    api.createProduct.and.returnValue(new Subject<AdminCreatedProduct>());
+    fixture.componentInstance.form.patchValue({ name: 'Nom', categoryId: '9007199254740993', subcategoryId: '2', price: '4.50', taxCategoryId: '9223372036854775807', unit: 'KG', unitQuantity: '2.500', unitContentValue: '2.050', unitContentUnit: 'KG', weightKg: '2.125', minimumStock: '0.125' });
+    fixture.componentInstance.submit();
+    const body = api.createProduct.calls.mostRecent().args[0];
+    expect(body.unit_quantity).toBe('2.500');
+    expect(body.unit_content_value).toBe('2.050');
+    expect(body.weight_kg).toBe('2.125');
+    expect(body.minimum_stock).toBe('0.125');
+  });
+  it('keeps validation actionable and explains every invalid field without an HTTP call', fakeAsync(() => {
+    const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
+    fixture.componentInstance.form.patchValue({ detail: 'x'.repeat(256), origin: 'x'.repeat(101), unitQuantity: '0', unitContentValue: '0', weightKg: '-1', minimumStock: '-1' });
+    const button = fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(button.disabled).toBeFalse();
+    fixture.componentInstance.submit(); fixture.detectChanges(); tick(); fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    for (const message of ['Le nom est obligatoire.', 'Le détail ne peut pas dépasser 255 caractères.', 'L’origine ne peut pas dépasser 100 caractères.', 'Sélectionnez une catégorie.', 'Sélectionnez une sous-catégorie.', 'Le prix HT est obligatoire.', 'Sélectionnez une catégorie de TVA.', 'Sélectionnez une unité.', 'Saisissez une quantité positive', 'Saisissez un contenu positif', 'Le contenu et son unité doivent être renseignés ensemble.', 'Saisissez un poids positif', 'Saisissez un seuil positif ou nul']) expect(text).toContain(message);
+    expect(api.createProduct).not.toHaveBeenCalled();
+    expect((document.activeElement as HTMLElement).id).toBe('name');
+    expect(fixture.nativeElement.querySelector('#reference').value).toBe('Générée automatiquement');
+
+    api.createProduct.and.returnValue(new Subject<AdminCreatedProduct>());
+    fixture.componentInstance.form.patchValue({ name: 'Nom', detail: '', origin: '', categoryId: '9007199254740993', subcategoryId: '2', price: '4.50', taxCategoryId: '9223372036854775807', unit: 'PIECE', unitQuantity: '', unitContentValue: '', unitContentUnit: '', weightKg: '', minimumStock: '0' });
+    fixture.componentInstance.submit();
+    expect(api.createProduct).toHaveBeenCalledTimes(1);
+  }));
+  it('reports generic failures without raw details', () => {
+    const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
+    fixture.componentInstance.form.patchValue({ name: 'Nom', categoryId: '9007199254740993', subcategoryId: '2', price: '4.50', taxCategoryId: '9223372036854775807', unit: 'PIECE' });
     api.createProduct.and.returnValue(throwError(() => ({ status: 409, message: 'SECRET' })));
-    fixture.componentInstance.submit(); fixture.detectChanges(); expect(fixture.nativeElement.textContent).toContain('Cette référence produit existe déjà.'); expect(fixture.nativeElement.textContent).not.toContain('SECRET');
+    fixture.componentInstance.submit(); fixture.detectChanges(); expect(fixture.nativeElement.textContent).toContain('Impossible de créer le produit. Réessayez.'); expect(fixture.nativeElement.textContent).not.toContain('SECRET');
   });
 });

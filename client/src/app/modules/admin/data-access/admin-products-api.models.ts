@@ -17,7 +17,6 @@ export interface AdminTaxCategory {
 }
 
 export interface AdminCreateProductRequest {
-  reference: string;
   name: string;
   detail: string | null;
   category_id: string;

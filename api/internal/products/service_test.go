@@ -42,6 +42,26 @@ func (r *productRepoDouble) Create(_ context.Context, p products.CreateParams) (
 func (r *productRepoDouble) CreateAdmin(ctx context.Context, p products.CreateParams) (products.AdminProduct, error) {
 	return r.Create(ctx, p)
 }
+func (r *productRepoDouble) CreateAdminForAudience(ctx context.Context, _ catalogaudience.Audience, p products.CreateParams) (products.AdminProduct, error) {
+	return r.Create(ctx, p)
+}
+func (r *productRepoDouble) GetAdminForAudience(ctx context.Context, _ catalogaudience.Audience, id int64) (products.AdminProduct, error) {
+	return r.GetByID(ctx, id)
+}
+func (r *productRepoDouble) UpdateAdminForAudience(_ context.Context, _ catalogaudience.Audience, id int64, p products.AdminUpdateParams) (products.AdminProduct, error) {
+	r.updateCalls++
+	r.id, r.adminUpdateIn = id, p
+	return r.updateOut, r.updateErr
+}
+func (r *productRepoDouble) SetAdminActiveForAudience(_ context.Context, _ catalogaudience.Audience, id int64, active bool, version time.Time) (products.AdminActiveResult, error) {
+	return r.SetAdminActive(context.Background(), id, active, version)
+}
+func (r *productRepoDouble) ListUnpublished(context.Context, catalogaudience.Audience, string) ([]products.UnpublishedProduct, error) {
+	return nil, nil
+}
+func (r *productRepoDouble) PublishExisting(context.Context, catalogaudience.Audience, int64, products.PublishExistingInput) (products.AdminProduct, error) {
+	return products.AdminProduct{}, nil
+}
 func (r *productRepoDouble) ListAdminTaxCategories(context.Context) ([]products.TaxCategory, error) {
 	return []products.TaxCategory{}, nil
 }
@@ -183,6 +203,22 @@ func TestServiceCreateAdminRequiresActiveTaxonomy(t *testing.T) {
 				t.Fatalf("résultat création Admin incorrect: err=%v calls=%d", err, repository.createCalls)
 			}
 		})
+	}
+}
+
+func TestServiceCreateAdminForAudienceLeavesReferenceToRepository(t *testing.T) {
+	input := validCreate()
+	input.Reference = "CLIENT-MUST-NOT-CHOOSE"
+	repository := &productRepoDouble{
+		taxOut:    products.TaxCategory{ID: 3, Active: true},
+		createOut: products.AdminProduct{Product: products.Product{Reference: "P000123"}},
+	}
+	service := products.NewProductService(repository,
+		categoryReader{values: []categories.Category{{ID: 1, Active: true}}},
+		subcategoryReader{values: []subcategories.Subcategory{{ID: 2, CategoryID: 1, Active: true}}})
+	created, err := service.CreateAdminProductForAudience(context.Background(), catalogaudience.Individual, input)
+	if err != nil || created.Reference != "P000123" || repository.createCalls != 1 || repository.createIn.Reference != "" || repository.createIn.InitialStock != "0" {
+		t.Fatalf("création automatique incorrecte: created=%+v params=%+v calls=%d err=%v", created, repository.createIn, repository.createCalls, err)
 	}
 }
 

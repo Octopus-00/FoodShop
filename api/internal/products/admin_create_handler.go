@@ -10,7 +10,6 @@ import (
 )
 
 type adminCreateService interface {
-	CreateAdminProduct(context.Context, CreateInput) (AdminProduct, error)
 	ListAdminTaxCategories(context.Context) ([]TaxCategory, error)
 }
 
@@ -19,7 +18,6 @@ type adminAudienceCreateService interface {
 }
 
 type adminCreateProductRequest struct {
-	Reference        string  `json:"reference"`
 	Name             string  `json:"name"`
 	Detail           *string `json:"detail"`
 	CategoryID       string  `json:"category_id"`
@@ -63,27 +61,21 @@ func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	service, ok := h.service.(adminCreateService)
-	if !ok {
-		writeProductServiceError(w, serviceError("create admin dependencies", errAdminListUnavailable))
-		return
-	}
 	createdBy := identity.UserID
 	input := CreateInput{
-		Reference: request.Reference, Name: request.Name, Detail: request.Detail,
+		Name: request.Name, Detail: request.Detail,
 		CategoryID: categoryID, SubcategoryID: subcategoryID, PriceCents: request.PriceCents,
 		Unit: request.Unit, UnitQuantity: request.UnitQuantity, UnitContentValue: request.UnitContentValue,
 		UnitContentUnit: request.UnitContentUnit, WeightKg: request.WeightKg, Origin: request.Origin,
 		TaxCategoryID: taxCategoryID, MinimumStock: request.MinimumStock, Active: *request.Active,
 		CreatedBy: &createdBy,
 	}
-	var product AdminProduct
-	var err error
-	if audienceService, supported := h.service.(adminAudienceCreateService); supported {
-		product, err = audienceService.CreateAdminProductForAudience(r.Context(), audience, input)
-	} else {
-		product, err = service.CreateAdminProduct(r.Context(), input)
+	audienceService, supported := h.service.(adminAudienceCreateService)
+	if !supported {
+		writeProductServiceError(w, serviceError("create admin audience dependencies", errAdminListUnavailable))
+		return
 	}
+	product, err := audienceService.CreateAdminProductForAudience(r.Context(), audience, input)
 	if err != nil {
 		writeProductServiceError(w, err)
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -113,6 +114,9 @@ func TestRepositoryIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateAdminForAudience Company: %v", err)
 		}
+		if !regexp.MustCompile(`^P[0-9]{6,}$`).MatchString(created.Reference) || created.Reference == params.Reference {
+			t.Fatalf("référence automatique incorrecte: %q", created.Reference)
+		}
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE id=$1", created.ID, 1)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1 AND customer_type='COMPANY'", created.ID, 1)
@@ -124,6 +128,9 @@ func TestRepositoryIntegration(t *testing.T) {
 		if err != nil || published.ID != created.ID || published.PriceCents != 799 || published.Active {
 			t.Fatalf("PublishExisting Individual: product=%+v err=%v", published, err)
 		}
+		if published.Reference != created.Reference {
+			t.Fatalf("PublishExisting a remplacé la référence: avant=%q après=%q", created.Reference, published.Reference)
+		}
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE id=$1", created.ID, 1)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stocks WHERE product_id=$1", created.ID, 1)
 		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM catalog_product_publications WHERE product_id=$1", created.ID, 2)
@@ -132,6 +139,42 @@ func TestRepositoryIntegration(t *testing.T) {
 		}); !errors.Is(err, products.ErrPublicationExists) {
 			t.Fatalf("publication dupliquée non refusée: %v", err)
 		}
+	})
+
+	t.Run("audience create reserves unique references concurrently", func(t *testing.T) {
+		type outcome struct {
+			product products.AdminProduct
+			err     error
+		}
+		outcomes := make(chan outcome, 2)
+		var ready sync.WaitGroup
+		ready.Add(2)
+		start := make(chan struct{})
+		for i := range 2 {
+			go func(index int) {
+				params := fixture.params("IGNORED", "E2E45I Automatic Concurrent "+string(rune('A'+index)), "0", true)
+				ready.Done()
+				<-start
+				product, createErr := repository.CreateAdminForAudience(ctx, catalogaudience.Individual, params)
+				outcomes <- outcome{product, createErr}
+			}(i)
+		}
+		ready.Wait()
+		close(start)
+		first, second := <-outcomes, <-outcomes
+		if first.err != nil || second.err != nil || first.product.Reference == second.product.Reference ||
+			!regexp.MustCompile(`^P[0-9]{6,}$`).MatchString(first.product.Reference) ||
+			!regexp.MustCompile(`^P[0-9]{6,}$`).MatchString(second.product.Reference) {
+			t.Fatalf("créations concurrentes incorrectes: first=%+v second=%+v", first, second)
+		}
+	})
+
+	t.Run("audience create rolls back product after generated reference", func(t *testing.T) {
+		params := fixture.params("IGNORED", "E2E45I Automatic Rollback", "-1", true)
+		if _, err := repository.CreateAdminForAudience(ctx, catalogaudience.Individual, params); err == nil {
+			t.Fatal("stock invalide accepté")
+		}
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM products WHERE name=$1", "E2E45I Automatic Rollback", 0)
 	})
 
 	t.Run("concurrent publication creates exactly one audience row", func(t *testing.T) {
@@ -594,7 +637,7 @@ func cleanupFixtures(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		`DELETE FROM stock_movements WHERE product_reference LIKE 'E2E45I-%'`,
 		`DELETE FROM invoices WHERE invoice_number='INV-20990101-E2E45I'`,
 		`DELETE FROM orders WHERE order_number='FS-20990101-E2E45I'`,
-		`DELETE FROM products WHERE reference LIKE 'E2E45I-%'`,
+		`DELETE FROM products WHERE reference LIKE 'E2E45I-%' OR tax_category_id IN (SELECT id FROM tax_categories WHERE name LIKE 'E2E45I%')`,
 		`DELETE FROM subcategories WHERE name LIKE 'E2E45I%'`,
 		`DELETE FROM categories WHERE name LIKE 'E2E45I%'`,
 		`DELETE FROM tax_categories WHERE name LIKE 'E2E45I%'`,

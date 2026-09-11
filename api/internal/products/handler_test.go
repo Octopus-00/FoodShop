@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/sessions"
 )
@@ -45,6 +46,7 @@ type handlerService struct {
 	adminActiveVersion                                         time.Time
 	imageID                                                    int64
 	imageData                                                  []byte
+	createAudience                                             catalogaudience.Audience
 }
 
 func (s *handlerService) Create(_ context.Context, in products.CreateInput) (products.AdminProduct, error) {
@@ -53,6 +55,10 @@ func (s *handlerService) Create(_ context.Context, in products.CreateInput) (pro
 	return s.createOut, s.createErr
 }
 func (s *handlerService) CreateAdminProduct(ctx context.Context, in products.CreateInput) (products.AdminProduct, error) {
+	return s.Create(ctx, in)
+}
+func (s *handlerService) CreateAdminProductForAudience(ctx context.Context, audience catalogaudience.Audience, in products.CreateInput) (products.AdminProduct, error) {
+	s.createAudience = audience
 	return s.Create(ctx, in)
 }
 func (s *handlerService) ListAdminTaxCategories(context.Context) ([]products.TaxCategory, error) {
@@ -125,6 +131,9 @@ func ptr(v string) *string { return &v }
 func validCreateJSON(active string) string {
 	return `{"reference":"REF","name":"Nom","detail":null,"category_id":"1","subcategory_id":"2","price_cents":1200,"unit":"PIECE","unit_quantity":null,"unit_content_value":null,"unit_content_unit":null,"weight_kg":null,"origin":null,"tax_category_id":"3","minimum_stock":"1.000","active":` + active + `,"initial_stock":"5.500"}`
 }
+func validAdminCreateJSON(active string) string {
+	return `{"name":"Nom","detail":null,"category_id":"1","subcategory_id":"2","price_cents":1200,"unit":"PIECE","unit_quantity":null,"unit_content_value":null,"unit_content_unit":null,"weight_kg":null,"origin":null,"tax_category_id":"3","minimum_stock":"1.000","active":` + active + `}`
+}
 func validUpdateJSON(active string) string {
 	return `{"name":"Nom","detail":null,"category_id":"1","subcategory_id":"2","price_cents":1200,"unit":"PIECE","unit_quantity":null,"unit_content_value":null,"unit_content_unit":null,"weight_kg":null,"origin":null,"tax_category_id":"3","minimum_stock":"1.000","active":` + active + `}`
 }
@@ -149,6 +158,14 @@ func serveCreate(s *handlerService, body string) *httptest.ResponseRecorder {
 	r := jsonRequest(http.MethodPost, "/admin/products", body)
 	r.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "token"})
 	withIdentity(http.HandlerFunc(products.NewHandler(s).Create), 42).ServeHTTP(w, r)
+	return w
+}
+
+func serveAdminCreate(s *handlerService, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := jsonRequest(http.MethodPost, "/admin/products?customer_type=INDIVIDUAL", body)
+	r.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "token"})
+	withIdentity(http.HandlerFunc(products.NewHandler(s).CreateAdmin), 42).ServeHTTP(w, r)
 	return w
 }
 
@@ -240,6 +257,22 @@ func TestHandlerCreate(t *testing.T) {
 			t.Fatal("application/json avec charset refusé")
 		}
 	})
+}
+
+func TestAdminCreateHandlerUsesServerGeneratedReference(t *testing.T) {
+	s := &handlerService{createOut: product()}
+	w := serveAdminCreate(s, validAdminCreateJSON("true"))
+	if w.Code != http.StatusCreated || s.createCalls != 1 || s.createIn.Reference != "" ||
+		s.createAudience != catalogaudience.Individual || !strings.Contains(w.Body.String(), `"reference":"REF"`) {
+		t.Fatalf("création Admin automatique incorrecte: status=%d input=%+v body=%s", w.Code, s.createIn, w.Body.String())
+	}
+
+	s = &handlerService{createOut: product()}
+	withReference := strings.TrimSuffix(validAdminCreateJSON("true"), "}") + `,"reference":"CLIENT-REF"}`
+	w = serveAdminCreate(s, withReference)
+	if w.Code != http.StatusBadRequest || s.createCalls != 0 {
+		t.Fatalf("référence client acceptée: status=%d calls=%d", w.Code, s.createCalls)
+	}
 }
 func TestHandlerCreateRejectsInvalidRequests(t *testing.T) {
 	valid := validCreateJSON("true")

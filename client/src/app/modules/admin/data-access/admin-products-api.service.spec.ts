@@ -48,7 +48,7 @@ describe('AdminProductsApiService', () => {
   });
 
   it('posts the exact create body and preserves bigint ids', () => {
-    const body = { reference: 'REF', name: 'Nom', detail: null, category_id: '9007199254740993', subcategory_id: '2', price_cents: 450, unit: 'PIECE', unit_quantity: null, unit_content_value: null, unit_content_unit: null, weight_kg: null, origin: null, tax_category_id: '3', minimum_stock: '0.000', active: true };
+    const body = { name: 'Nom', detail: null, category_id: '9007199254740993', subcategory_id: '2', price_cents: 450, unit: 'PIECE', unit_quantity: null, unit_content_value: null, unit_content_unit: null, weight_kg: null, origin: null, tax_category_id: '3', minimum_stock: '0.000', active: true };
     api.createProduct(body).subscribe((product) => expect(product.id).toBe('9223372036854775807'));
     const request = http.expectOne('/admin/products?customer_type=INDIVIDUAL');
     expect(request.request.method).toBe('POST');

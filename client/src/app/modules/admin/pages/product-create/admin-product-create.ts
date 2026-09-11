@@ -6,6 +6,7 @@ import { forkJoin } from 'rxjs';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminCreateProductRequest, AdminTaxonomy, AdminTaxCategory } from '../../data-access/admin-products-api.models';
 import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
+import { compactProductQuantity } from '../product-quantity-display';
 
 @Component({ selector: 'app-admin-product-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-product-create.html', styleUrl: './admin-product-create.scss' })
 export class AdminProductCreatePage implements OnInit {
@@ -22,8 +23,7 @@ export class AdminProductCreatePage implements OnInit {
   readonly audience = signal<CatalogAudience>('INDIVIDUAL');
   readonly audienceLabel = () => catalogAudienceLabel(this.audience());
   readonly form = new FormGroup({
-    reference: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(50)] }),
-    name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(255)] }),
+    name: new FormControl('', { nonNullable: true, validators: [trimmedRequiredValidator, Validators.maxLength(255)] }),
     detail: new FormControl('', { nonNullable: true, validators: Validators.maxLength(255) }),
     origin: new FormControl('', { nonNullable: true, validators: Validators.maxLength(100) }),
     categoryId: new FormControl('', { nonNullable: true, validators: Validators.required }),
@@ -35,7 +35,7 @@ export class AdminProductCreatePage implements OnInit {
     unitContentValue: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
     unitContentUnit: new FormControl('', { nonNullable: true }),
     weightKg: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
-    minimumStock: new FormControl('0.000', { nonNullable: true, validators: [Validators.required, exactNonNegativeDecimalValidator] }),
+    minimumStock: new FormControl(compactProductQuantity('0.000'), { nonNullable: true, validators: [Validators.required, exactNonNegativeDecimalValidator] }),
     active: new FormControl(true, { nonNullable: true }),
   });
 
@@ -62,7 +62,7 @@ export class AdminProductCreatePage implements OnInit {
     const priceCents = parseExactCHFCents(value.price);
     if (priceCents === null) { this.focusFirstInvalid(); return; }
     const body: AdminCreateProductRequest = {
-      reference: value.reference, name: value.name, detail: nullable(value.detail), origin: nullable(value.origin),
+      name: value.name, detail: nullable(value.detail), origin: nullable(value.origin),
       category_id: value.categoryId, subcategory_id: value.subcategoryId, price_cents: priceCents,
       tax_category_id: value.taxCategoryId, unit: value.unit, unit_quantity: nullable(value.unitQuantity),
       unit_content_value: nullable(value.unitContentValue), unit_content_unit: nullable(value.unitContentUnit),
@@ -71,7 +71,7 @@ export class AdminProductCreatePage implements OnInit {
     this.saving.set(true);
     this.api.createProduct(body, this.audience()).subscribe({
       next: () => void this.router.navigate(['/admin/products'], { queryParams: { customer_type: this.audience() }, state: { productCreated: true } }),
-      error: (failure: { status?: number }) => { this.saving.set(false); this.error.set(failure.status === 409 ? 'Cette référence produit existe déjà.' : 'Impossible de créer le produit. Réessayez.'); },
+      error: () => { this.saving.set(false); this.error.set('Impossible de créer le produit. Réessayez.'); },
     });
   }
   validContentPair(): boolean { const v = this.form.getRawValue(); return Boolean(v.unitContentValue) === Boolean(v.unitContentUnit); }
@@ -79,6 +79,7 @@ export class AdminProductCreatePage implements OnInit {
 }
 
 function nullable(value: string): string | null { const trimmed = value.trim(); return trimmed === '' ? null : trimmed; }
+function trimmedRequiredValidator(control: { value: string }) { return control.value.replace(/^ +| +$/g, '') === '' ? { required: true } : null; }
 export function parseExactCHFCents(value: string): number | null {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
   if (!match) return null;

@@ -56,6 +56,46 @@ RETURNING
     unit_content_unit, weight_kg, origin, image_path,
     tax_category_id, minimum_stock, active, created_at, updated_at;`
 
+// createGeneratedProductSQL réserve l'ID avec la séquence BIGSERIAL existante,
+// puis en dérive une référence stable. NEXTVAL est sûr entre transactions et
+// peut laisser un trou après rollback, ce que le contrat métier autorise.
+// Au-delà de six chiffres, l'ID complet est conservé afin de ne jamais tronquer
+// ni réutiliser une référence.
+const createGeneratedProductSQL = `WITH reserved AS (
+    SELECT nextval(pg_get_serial_sequence('products', 'id'))::bigint AS id
+)
+INSERT INTO products (
+    id, reference, name, detail, category_id, subcategory_id, price_cents,
+    unit, unit_quantity, unit_content_value, unit_content_unit, weight_kg,
+    origin, image_path, tax_category_id, minimum_stock, active
+)
+SELECT
+    id, 'P' || CASE WHEN id < 1000000 THEN lpad(id::text, 6, '0') ELSE id::text END,
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10, $11,
+    NULL, $12, $13, $14
+FROM reserved
+ON CONFLICT ((lower(reference))) DO NOTHING
+RETURNING
+    id, reference, name, detail, category_id, subcategory_id,
+    price_cents, unit, unit_quantity, unit_content_value,
+    unit_content_unit, weight_kg, origin, image_path,
+    tax_category_id, minimum_stock, active, created_at, updated_at;`
+
+func createGeneratedProduct(ctx context.Context, tx pgx.Tx, p CreateParams) (Product, error) {
+	args := []any{p.Name, p.Detail, p.CategoryID, p.SubcategoryID, p.PriceCents,
+		p.Unit, p.UnitQuantity, p.UnitContentValue, p.UnitContentUnit, p.WeightKg,
+		p.Origin, p.TaxCategoryID, p.MinimumStock, p.Active}
+	for {
+		product, err := scanProduct(tx.QueryRow(ctx, createGeneratedProductSQL, args...))
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Une ancienne référence saisie manuellement peut occuper ce numéro.
+			continue
+		}
+		return product, err
+	}
+}
+
 const createStockSQL = `INSERT INTO stocks (product_id, quantity)
 VALUES ($1, $2);`
 

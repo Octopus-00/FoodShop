@@ -14,6 +14,7 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalog"
+	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
@@ -37,6 +38,9 @@ func (s *productServiceDouble) Create(_ context.Context, input products.CreateIn
 		Unit: input.Unit, TaxCategoryID: input.TaxCategoryID, MinimumStock: input.MinimumStock, Active: input.Active}}, s.createErr
 }
 func (s *productServiceDouble) CreateAdminProduct(ctx context.Context, input products.CreateInput) (products.AdminProduct, error) {
+	return s.Create(ctx, input)
+}
+func (s *productServiceDouble) CreateAdminProductForAudience(ctx context.Context, _ catalogaudience.Audience, input products.CreateInput) (products.AdminProduct, error) {
 	return s.Create(ctx, input)
 }
 func (*productServiceDouble) ListAdminTaxCategories(context.Context) ([]products.TaxCategory, error) {

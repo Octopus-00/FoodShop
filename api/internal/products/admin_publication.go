@@ -39,7 +39,7 @@ func (s *Service) CreateAdminProductForAudience(ctx context.Context, audience ca
 	if !catalogaudience.Valid(audience) {
 		return AdminProduct{}, invalid("customer_type", "is invalid")
 	}
-	p, err := validateCreateProductOnly(input)
+	p, err := validateCreateProductWithoutReference(input)
 	if err != nil {
 		return AdminProduct{}, err
 	}
@@ -65,6 +65,24 @@ func (s *Service) CreateAdminProductForAudience(ctx context.Context, audience ca
 		return AdminProduct{}, mapServiceError("create admin publication", err)
 	}
 	return result, nil
+}
+
+// validateCreateProductWithoutReference valide les données choisies par
+// l'Admin. La référence est réservée par PostgreSQL dans la transaction de
+// création et ne fait donc pas partie de l'entrée HTTP.
+func validateCreateProductWithoutReference(input CreateInput) (CreateParams, error) {
+	common, err := validateCommon(input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
+		input.Unit, input.UnitQuantity, input.UnitContentValue, input.UnitContentUnit, input.WeightKg,
+		input.Origin, input.TaxCategoryID, input.MinimumStock, input.Active)
+	if err != nil {
+		return CreateParams{}, err
+	}
+	return CreateParams{Name: common.Name, Detail: common.Detail,
+		CategoryID: common.CategoryID, SubcategoryID: common.SubcategoryID, PriceCents: common.PriceCents,
+		Unit: common.Unit, UnitQuantity: common.UnitQuantity, UnitContentValue: common.UnitContentValue,
+		UnitContentUnit: common.UnitContentUnit, WeightKg: common.WeightKg, Origin: common.Origin,
+		TaxCategoryID: common.TaxCategoryID, MinimumStock: common.MinimumStock, Active: common.Active,
+		CreatedBy: input.CreatedBy}, nil
 }
 
 func (s *Service) GetAdminProductForAudience(ctx context.Context, audience catalogaudience.Audience, id int64) (AdminProduct, error) {
@@ -212,7 +230,7 @@ WHERE subcategory.customer_type='INDIVIDUAL' ORDER BY category.id,subcategory.id
 			return AdminProduct{}, repositoryError("create audience legacy taxonomy", err)
 		}
 	}
-	product, err := scanProduct(tx.QueryRow(ctx, createProductSQL, createArgs(legacy)...))
+	product, err := createGeneratedProduct(ctx, tx, legacy)
 	if err != nil {
 		return AdminProduct{}, mapWriteError("create audience product", err)
 	}

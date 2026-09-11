@@ -11,7 +11,7 @@ import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
 import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
-import { formatBigIntCHF, formatCHF, unitLabel } from '../../models/shop-formatters';
+import { formatBigIntCHF, unitLabel } from '../../models/shop-formatters';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CartState } from '../../state/cart-state';
 
@@ -39,14 +39,14 @@ export class CartPage implements OnInit {
       this.session.identity()?.role === 'USER' &&
       this.session.identity()?.customerType === 'INDIVIDUAL',
   );
-  readonly formattedTotalGross = computed(() => formatBigIntCHF(this.cart.totalGrossCents()));
+  readonly formattedTotalNet = computed(() => formatBigIntCHF(this.cart.totalNetCents()));
   readonly lineViews = computed(() =>
     this.cart.lines().map((line) => ({
       line,
       target: quantityTarget(line, !this.checkoutPending()),
       unit: unitLabel(line.unit),
-      grossPrice: formatCHF(line.effectiveGrossCents),
-      netPrice: formatCHF(line.effectiveNetCents),
+      netPrice: formatBigIntCHF(BigInt(line.effectiveNetCents)),
+      netSubtotal: formatBigIntCHF(this.cart.lineNetCents(line)),
     })),
   );
 
@@ -125,7 +125,7 @@ interface CheckoutAttempt {
 }
 
 function quantityTarget(line: CartLine, enabled: boolean): QuantityTarget {
-  return { id: line.productId, name: line.name, enabled };
+  return { id: line.productId, name: line.name, unit: line.unit, enabled };
 }
 
 function checkoutErrorMessage(error: unknown): string {

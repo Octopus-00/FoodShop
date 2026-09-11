@@ -1,11 +1,11 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
 
 import { CartLine } from '../models/cart.models';
+import { parseCartQuantity } from '../models/cart-quantity';
 import { CatalogProductUnit } from '../models/catalog.models';
 
 const CART_KEY_PREFIX = 'foodshop_cart:v1:';
 const USER_ID = /^[1-9][0-9]*$/;
-const POSITIVE_INTEGER_QUANTITY = /^[1-9][0-9]{0,8}$/;
 const PRODUCT_UNITS: ReadonlySet<string> = new Set([
   'KG',
   'G',
@@ -121,12 +121,16 @@ function parseStoredLine(value: unknown): CartLine | null {
     typeof value['name'] !== 'string' ||
     !isProductUnit(value['unit']) ||
     typeof value['quantity'] !== 'string' ||
-    !POSITIVE_INTEGER_QUANTITY.test(value['quantity']) ||
     typeof value['imageUrl'] !== 'string' ||
     !isValidCents(value['effectiveNetCents']) ||
     !isValidCents(value['effectiveGrossCents']) ||
     typeof value['isPromotional'] !== 'boolean'
   ) {
+    return null;
+  }
+
+  const quantity = parseCartQuantity(value['quantity'], value['unit']);
+  if (quantity === null || quantity.milliUnits === 0n || quantity.canonical !== value['quantity']) {
     return null;
   }
 

@@ -17,6 +17,7 @@ export interface CartLine {
 export interface QuantityTarget {
   readonly id: string;
   readonly name: string;
+  readonly unit: CatalogProductUnit;
   readonly enabled: boolean;
 }
 

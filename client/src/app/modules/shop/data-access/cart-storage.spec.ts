@@ -64,7 +64,7 @@ describe('CartStorage', () => {
       { ...line('7', '3'), productId: '-1' },
       { ...line('7', '3'), productId: '01' },
       { ...line('7', '3'), unit: 'UNKNOWN' },
-      { ...line('7', '3'), quantity: '1.250' },
+      { ...line('7', '3'), quantity: '1.2500' },
       { ...line('7', '3'), quantity: '0' },
       { ...line('7', '3'), quantity: '1000000000' },
       { ...line('7', '3'), effectiveNetCents: -1 },
@@ -78,6 +78,11 @@ describe('CartStorage', () => {
       expect(storage.load('42')).toEqual([]);
       expect(browserStorage.getItem(key)).toBeNull();
     }
+  });
+
+  it('round-trips a canonical decimal quantity for a mass product', () => {
+    storage.save('42', null, [line('7', '1.25')]);
+    expect(storage.load('42')).toEqual([line('7', '1.25')]);
   });
 
   it('continues safely when browser storage throws on load or save', () => {

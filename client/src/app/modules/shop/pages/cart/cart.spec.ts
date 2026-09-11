@@ -54,6 +54,8 @@ describe('CartPage', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
+    expect(fixture.nativeElement.textContent).toContain('Total HT');
+    expect(fixture.nativeElement.textContent).toContain('CHF 0.00');
     expect(linkTo(fixture.nativeElement, '/shop')).toBeTruthy();
     expect(fixture.nativeElement.textContent).not.toContain('Vider le panier');
     expect(fixture.nativeElement.textContent).not.toContain('Commander');
@@ -71,15 +73,25 @@ describe('CartPage', () => {
     expect(lines[0].textContent).toContain('REF-1');
     expect(lines[0].textContent).toContain('kg');
     expect(lines[0].textContent).toContain('Promo');
-    expect(lines[0].textContent).toContain('4.86');
+    expect(lines[0].textContent).toContain('CHF 4.50 HT');
+    expect(lines[0].textContent).toContain('CHF 9.00 HT');
+    expect(lines[0].querySelector('.price-cell strong')?.getAttribute('aria-label')).toBe(
+      'Prix unitaire HT CHF 4.50',
+    );
+    expect(lines[0].querySelector('.subtotal-cell strong')?.getAttribute('aria-label')).toBe(
+      'Sous-total HT CHF 9.00',
+    );
     expect((lines[0].querySelector('img') as HTMLImageElement).src).toContain(
       '/catalog/products/1/image',
     );
     expect((lines[0].querySelector('input') as HTMLInputElement).value).toBe('2');
     expect(lines[1].textContent).toContain('Produit 2');
     expect(lines[1].textContent).toContain('pièce');
-    expect(fixture.nativeElement.textContent).toContain('Total indicatif TTC');
-    expect(fixture.nativeElement.textContent).toContain('CHF 34.02');
+    expect(fixture.nativeElement.textContent).toContain('Prix unitaire HT');
+    expect(fixture.nativeElement.textContent).toContain('Sous-total HT');
+    expect(fixture.nativeElement.textContent).toContain('Total HT');
+    expect(fixture.nativeElement.textContent).toContain('CHF 31.50');
+    expect(fixture.nativeElement.textContent).not.toContain('Total indicatif TTC');
     const checkout = buttonWithText(fixture.nativeElement, 'Commander');
     expect(checkout.disabled).toBeFalse();
     expect(checkout.getAttribute('aria-describedby')).toBe('checkout-preparation');
@@ -97,12 +109,11 @@ describe('CartPage', () => {
 
     expect(cart.lineFor('1')?.quantity).toBe('5');
     expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].quantity).toBe('5');
-    expect(fixture.nativeElement.textContent).toContain('CHF 24.30');
+    expect(fixture.nativeElement.textContent).toContain('CHF 22.50');
   });
 
-  it('rejects a decimal quantity without changing state or persistence', () => {
+  it('accepts an exact decimal quantity and persists it without floating-point conversion', () => {
     cart.setQuantity(product('1'), '2');
-    const before = storage.getItem('foodshop_cart:v1:42');
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
     const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
@@ -111,10 +122,36 @@ describe('CartPage', () => {
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
-    expect(cart.lineFor('1')?.quantity).toBe('2');
-    expect(storage.getItem('foodshop_cart:v1:42')).toBe(before);
-    expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
+    expect(cart.lineFor('1')?.quantity).toBe('3.5');
+    expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].quantity).toBe('3.5');
+    expect(fixture.nativeElement.textContent).toContain('CHF 15.75 HT');
   });
+
+  for (const identity of [
+    { label: 'Individual', role: 'USER' as const, customerType: 'INDIVIDUAL' as const },
+    { label: 'Company', role: 'USER' as const, customerType: 'COMPANY' as const },
+    { label: 'Employee', role: 'EMPLOYEE' as const, customerType: 'INDIVIDUAL' as const },
+  ]) {
+    it(`uses the effective HT publication price for ${identity.label}`, () => {
+      TestBed.inject(SessionState).setAuthenticated({
+        userId: '42',
+        email: 'person@example.invalid',
+        role: identity.role,
+        customerType: identity.customerType,
+      });
+      if (identity.role === 'EMPLOYEE') {
+        cart.attachUser('42', '10');
+      }
+      cart.setQuantity(product('1', { promotional: true }), '2.5');
+      const fixture = TestBed.createComponent(CartPage);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain('CHF 4.50 HT');
+      expect(fixture.nativeElement.textContent).toContain('CHF 11.25 HT');
+      expect(fixture.nativeElement.textContent).toContain('Total HT');
+      expect(fixture.nativeElement.textContent).not.toContain('TTC');
+    });
+  }
 
   it('removes one line and updates persistent state', () => {
     cart.setQuantity(product('1'), '1');
@@ -133,7 +170,7 @@ describe('CartPage', () => {
     expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].productId).toBe(
       '2',
     );
-    expect(fixture.nativeElement.textContent).toContain('CHF 9.72');
+    expect(fixture.nativeElement.textContent).toContain('CHF 9.00');
   });
 
   it('clears memory and removes the current user storage key', () => {

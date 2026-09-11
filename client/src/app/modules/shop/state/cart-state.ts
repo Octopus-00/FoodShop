@@ -1,11 +1,10 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { CartStorage, isValidCartUserId } from '../data-access/cart-storage';
+import { cartNetCents, lineNetCents } from '../models/cart-money';
 import { CartLine, CartMutationResult } from '../models/cart.models';
+import { parseCartQuantity } from '../models/cart-quantity';
 import { CatalogProduct } from '../models/catalog.models';
-
-const INTEGER_QUANTITY = /^[0-9]+$/;
-const MAX_WHOLE_DIGITS = 9;
 
 @Injectable({ providedIn: 'root' })
 export class CartState {
@@ -18,13 +17,8 @@ export class CartState {
   readonly lineCount = computed(() => this.linesState().length);
   readonly isEmpty = computed(() => this.linesState().length === 0);
   readonly activeCompanyId = this.activeCompanyIdState.asReadonly();
-  readonly totalGrossCents = computed(() =>
-    this.linesState().reduce(
-      (total, line) =>
-        total + BigInt(line.quantity) * BigInt(line.effectiveGrossCents),
-      0n,
-    ),
-  );
+  readonly totalNetCents = computed(() => cartNetCents(this.linesState()));
+  readonly lineNetCents = lineNetCents;
 
   attachUser(userId: string, companyId: string | null = null): void {
     if (!isValidCartUserId(userId) || (companyId !== null && !isValidCartUserId(companyId))) {
@@ -43,11 +37,11 @@ export class CartState {
   }
 
   setQuantity(product: CatalogProduct, quantity: string): CartMutationResult {
-    const normalizedQuantity = normalizeQuantity(quantity);
-    if (normalizedQuantity === null) {
+    const parsedQuantity = parseCartQuantity(quantity, product.unit);
+    if (parsedQuantity === null) {
       return { ok: false, reason: 'invalid_quantity' };
     }
-    if (normalizedQuantity === '0') {
+    if (parsedQuantity.milliUnits === 0n) {
       this.remove(product.id);
       return { ok: true };
     }
@@ -55,7 +49,7 @@ export class CartState {
       return { ok: false, reason: 'unavailable_product' };
     }
 
-    const line = snapshotLine(product, normalizedQuantity);
+    const line = snapshotLine(product, parsedQuantity.canonical);
     this.linesState.update((current) => {
       const index = current.findIndex((candidate) => candidate.productId === product.id);
       if (index < 0) {
@@ -70,11 +64,15 @@ export class CartState {
   }
 
   setExistingQuantity(productId: string, quantity: string): CartMutationResult {
-    const normalizedQuantity = normalizeQuantity(quantity);
-    if (normalizedQuantity === null) {
+    const currentLine = this.lineFor(productId);
+    if (currentLine === null) {
+      return { ok: true };
+    }
+    const parsedQuantity = parseCartQuantity(quantity, currentLine.unit);
+    if (parsedQuantity === null) {
       return { ok: false, reason: 'invalid_quantity' };
     }
-    if (normalizedQuantity === '0') {
+    if (parsedQuantity.milliUnits === 0n) {
       this.remove(productId);
       return { ok: true };
     }
@@ -87,7 +85,7 @@ export class CartState {
             return line;
           }
           changed = true;
-          return Object.freeze({ ...line, quantity: normalizedQuantity });
+          return Object.freeze({ ...line, quantity: parsedQuantity.canonical });
         }),
       ),
     );
@@ -127,18 +125,6 @@ export class CartState {
       this.storage.save(this.activeUserId, this.activeCompanyIdState(), this.linesState());
     }
   }
-}
-
-function normalizeQuantity(value: string): string | null {
-  if (!INTEGER_QUANTITY.test(value)) {
-    return null;
-  }
-
-  const significantDigits = value.replace(/^0+/, '');
-  if (significantDigits.length > MAX_WHOLE_DIGITS) {
-    return null;
-  }
-  return significantDigits || '0';
 }
 
 function snapshotLine(product: CatalogProduct, quantity: string): CartLine {

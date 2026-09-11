@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { CatalogProduct, CatalogProductUnit } from '../models/catalog.models';
+import { roundExactToFiveCents } from '../models/cart-money';
 import { CART_LOCAL_STORAGE } from '../data-access/cart-storage';
 import { CartState } from './cart-state';
 
@@ -21,40 +22,42 @@ describe('CartState', () => {
     expect(cart.lines()).toEqual([]);
     expect(cart.lineCount()).toBe(0);
     expect(cart.isEmpty()).toBeTrue();
-    expect(cart.totalGrossCents()).toBe(0n);
+    expect(cart.totalNetCents()).toBe(0n);
   });
 
-  it('computes one exact gross line total', () => {
-    cart.setQuantity(withGrossPrice(product('1'), 415), '3');
-    expect(cart.totalGrossCents()).toBe(1245n);
+  it('computes one exact HT line total', () => {
+    cart.setQuantity(withNetPrice(product('1'), 415), '3');
+    expect(cart.totalNetCents()).toBe(1245n);
   });
 
-  it('sums several gross line totals exactly', () => {
-    cart.setQuantity(withGrossPrice(product('1'), 415), '2');
-    cart.setQuantity(withGrossPrice(product('2'), 495), '2');
-    cart.setQuantity(withGrossPrice(product('3'), 2295), '3');
-    expect(cart.totalGrossCents()).toBe(8705n);
+  it('sums several HT line bases before one cash rounding', () => {
+    cart.setQuantity(withNetPrice(product('1'), 415), '2');
+    cart.setQuantity(withNetPrice(product('2'), 495), '2');
+    cart.setQuantity(withNetPrice(product('3'), 2295), '3');
+    expect(cart.totalNetCents()).toBe(8705n);
   });
 
   it('keeps totals above Number.MAX_SAFE_INTEGER exact', () => {
-    const grossCents = Number.MAX_SAFE_INTEGER;
-    cart.setQuantity(withGrossPrice(product('1'), grossCents), '999999999');
-    expect(cart.totalGrossCents()).toBe(BigInt(grossCents) * 999999999n);
+    const netCents = Number.MAX_SAFE_INTEGER;
+    cart.setQuantity(withNetPrice(product('1'), netCents), '999999999');
+    expect(cart.totalNetCents()).toBe(
+      roundExactToFiveCents(BigInt(netCents) * 999999999n * 1000n),
+    );
   });
 
   it('recomputes the total after update, remove and clear', () => {
-    cart.setQuantity(withGrossPrice(product('1'), 415), '2');
-    cart.setQuantity(withGrossPrice(product('2'), 495), '1');
-    expect(cart.totalGrossCents()).toBe(1325n);
+    cart.setQuantity(withNetPrice(product('1'), 415), '2');
+    cart.setQuantity(withNetPrice(product('2'), 495), '1');
+    expect(cart.totalNetCents()).toBe(1325n);
 
     cart.setExistingQuantity('1', '5');
-    expect(cart.totalGrossCents()).toBe(2570n);
+    expect(cart.totalNetCents()).toBe(2570n);
 
     cart.remove('2');
-    expect(cart.totalGrossCents()).toBe(2075n);
+    expect(cart.totalNetCents()).toBe(2075n);
 
     cart.clear();
-    expect(cart.totalGrossCents()).toBe(0n);
+    expect(cart.totalNetCents()).toBe(0n);
   });
 
   it('adds an exact minimal snapshot without storing the complete product', () => {
@@ -126,7 +129,7 @@ describe('CartState', () => {
     expect(cart.lineFor('1')?.quantity).toBe('999999999');
   });
 
-  it('rejects non-integer syntax and values above the compatible bound without mutation', () => {
+  it('rejects invalid decimal syntax and values above the compatible bound without mutation', () => {
     const source = product('1', 'KG');
     cart.setQuantity(source, '3');
     const unchanged = cart.lines();
@@ -139,7 +142,6 @@ describe('CartState', () => {
       '+1',
       '.1',
       '1.',
-      '3.5',
       '3,5',
       '1e3',
       '1E3',
@@ -148,7 +150,7 @@ describe('CartState', () => {
       'abc',
       '1.2.3',
       '1000000000',
-      '999999999.999',
+      '999999999.9999',
     ];
 
     for (const quantity of invalid) {
@@ -165,8 +167,15 @@ describe('CartState', () => {
     }
   });
 
-  it('rejects decimal quantities independently of the product unit', () => {
-    for (const unit of ['KG', 'L', 'PIECE', 'COLIS'] as const) {
+  it('accepts decimal quantities for mass and volume units', () => {
+    for (const unit of ['KG', 'G', 'L', 'ML'] as const) {
+      expect(cart.setQuantity(product(unit, unit), '3.125')).toEqual({ ok: true });
+      expect(cart.lineFor(unit)?.quantity).toBe('3.125');
+    }
+  });
+
+  it('rejects fractional quantities for countable units', () => {
+    for (const unit of ['PIECE', 'BOUTEILLE', 'COLIS'] as const) {
       expect(cart.setQuantity(product(unit, unit), '3.5')).toEqual({
         ok: false,
         reason: 'invalid_quantity',
@@ -238,7 +247,7 @@ describe('CartState', () => {
     cart.setQuantity(product('1'), '3');
     const before = browserStorage.getItem('foodshop_cart:v1:42');
 
-    expect(cart.setQuantity(product('1'), '3.5')).toEqual({
+    expect(cart.setQuantity(product('1'), '3.5000')).toEqual({
       ok: false,
       reason: 'invalid_quantity',
     });
@@ -327,7 +336,7 @@ describe('CartState', () => {
     restored.attachUser('42');
 
     expect(restored.lines().map((line) => line.quantity)).toEqual(['1', '2']);
-    expect(restored.totalGrossCents()).toBe(1458n);
+    expect(restored.totalNetCents()).toBe(1350n);
   });
 });
 
@@ -390,6 +399,6 @@ function product(
   };
 }
 
-function withGrossPrice(source: CatalogProduct, effectiveGrossCents: number): CatalogProduct {
-  return { ...source, price: { ...source.price, effectiveGrossCents } };
+function withNetPrice(source: CatalogProduct, effectiveNetCents: number): CatalogProduct {
+  return { ...source, price: { ...source.price, effectiveNetCents } };
 }

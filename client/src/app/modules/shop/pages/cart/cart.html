@@ -33,13 +33,14 @@
     @if (cart.isEmpty()) {
       <div class="empty-cart">
         <p>Votre panier est vide.</p>
+        <p class="empty-total"><span>Total HT</span> <strong>{{ formattedTotalNet() }}</strong></p>
         <a mat-flat-button routerLink="/shop">Retour au catalogue</a>
       </div>
     } @else {
       <div class="cart-table">
         <div class="cart-header" aria-hidden="true">
-          <span>Article</span><span>Quantité</span><span>Prix unitaire indicatif</span
-          ><span>Action</span>
+          <span>Article</span><span>Quantité</span><span>Prix unitaire HT</span
+          ><span>Sous-total HT</span><span>Action</span>
         </div>
         <div class="cart-lines">
           @for (view of lineViews(); track view.line.productId) {
@@ -73,9 +74,16 @@
                 />
               </div>
               <div class="price-cell">
-                <span class="mobile-label">Prix unitaire indicatif</span>
-                <strong>{{ view.grossPrice }} TTC</strong>
-                <small>{{ view.netPrice }} HT</small>
+                <span class="mobile-label">Prix HT</span>
+                <strong [attr.aria-label]="'Prix unitaire HT ' + view.netPrice">
+                  {{ view.netPrice }} HT
+                </strong>
+              </div>
+              <div class="subtotal-cell">
+                <span class="mobile-label">Sous-total HT</span>
+                <strong [attr.aria-label]="'Sous-total HT ' + view.netSubtotal">
+                  {{ view.netSubtotal }} HT
+                </strong>
               </div>
               <div class="remove-cell">
                 <button
@@ -97,8 +105,9 @@
           {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
         </p>
         <div class="summary-total">
-          <span id="cart-total-label">Total indicatif TTC</span>
-          <strong>{{ formattedTotalGross() }}</strong>
+          <span id="cart-total-label">Total HT</span>
+          <strong>{{ formattedTotalNet() }}</strong>
+          <small>Arrondi au CHF 0.05</small>
         </div>
         <p id="checkout-preparation" class="checkout-note">
           Le montant définitif sera recalculé lors de la validation de la commande.

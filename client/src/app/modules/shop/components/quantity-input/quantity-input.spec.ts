@@ -27,11 +27,13 @@ describe('QuantityInput', () => {
   });
 
   for (const unit of ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'] as const) {
-    it(`commits an integer and requests a numeric keyboard for ${unit}`, () => {
+    it(`commits an integer with the appropriate keyboard for ${unit}`, () => {
       const fixture = createComponent(product('1', unit));
       enterValue(fixture, '3');
       expect(cart.lineFor('1')?.quantity).toBe('3');
-      expect(inputOf(fixture).getAttribute('inputmode')).toBe('numeric');
+      expect(inputOf(fixture).getAttribute('inputmode')).toBe(
+        ['KG', 'G', 'L', 'ML'].includes(unit) ? 'decimal' : 'numeric',
+      );
     });
   }
 
@@ -86,7 +88,6 @@ describe('QuantityInput', () => {
     'abc',
     '3a',
     'a3',
-    '3.5',
     '3,5',
     '+3',
     '-3',
@@ -103,16 +104,34 @@ describe('QuantityInput', () => {
       enterValue(fixture, invalid);
 
       expect(cart.lineFor('1')?.quantity).toBe('2');
-      expect(fixture.nativeElement.textContent).toContain(
-        invalid.includes('.') || invalid.includes(',')
-          ? 'Quantité entière requise.'
-          : 'Quantité invalide.',
-      );
+      expect(fixture.nativeElement.textContent).toContain('Quantité invalide.');
       blur(fixture);
       expect(inputOf(fixture).value).toBe('2');
       expect(inputOf(fixture).hasAttribute('aria-invalid')).toBeFalse();
     });
   }
+
+  it('accepts and canonicalizes an exact decimal quantity for mass and volume', () => {
+    const source = product('1', 'KG');
+    const fixture = createComponent(source);
+    focus(fixture);
+    enterValue(fixture, '0002.375');
+
+    expect(cart.lineFor('1')?.quantity).toBe('2.375');
+    expect(inputOf(fixture).value).toBe('0002.375');
+    blur(fixture);
+    expect(inputOf(fixture).value).toBe('2.375');
+  });
+
+  it('explains that countable product quantities must be integral', () => {
+    const source = product('1', 'PIECE');
+    cart.setQuantity(source, '2');
+    const fixture = createComponent(source);
+    enterValue(fixture, '3.5');
+
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
+  });
 
   it('keeps leading zeros while editing and shows the canonical integer on blur', () => {
     const source = product('1');
@@ -180,6 +199,7 @@ describe('QuantityInput', () => {
     fixture.componentRef.setInput('target', {
       id: source.id,
       name: source.name,
+      unit: source.unit,
       enabled: source.available,
     });
     fixture.componentRef.setInput('quantity', cart.lineFor(source.id)?.quantity ?? '0');

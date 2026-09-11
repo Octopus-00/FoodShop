@@ -156,7 +156,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   quantityTarget(product: CatalogProduct): QuantityTarget {
-    return { id: product.id, name: product.name, enabled: product.available };
+    return { id: product.id, name: product.name, unit: product.unit, enabled: product.available };
   }
 
   logout(): void {

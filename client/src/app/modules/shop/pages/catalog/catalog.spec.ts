@@ -186,7 +186,7 @@ describe('CatalogPage', () => {
     expect(cart.lineCount()).toBe(2);
   });
 
-  it('keeps a decimal KG quantity out of CartState and disables unavailable products', () => {
+  it('accepts a decimal KG quantity and disables unavailable products', () => {
     const available = product({ id: '1', unit: 'KG' });
     const unavailable = product({ id: '2', available: false });
     cart.setQuantity(available, '2');
@@ -198,9 +198,9 @@ describe('CatalogPage', () => {
     ] as HTMLInputElement[];
 
     enterQuantity(quantities[0], '1.5', fixture);
-    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(cart.lineFor('1')?.quantity).toBe('1.5');
     expect(cart.lineCount()).toBe(1);
-    expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
+    expect(fixture.nativeElement.textContent).not.toContain('Quantité entière requise.');
     expect(quantities[1].disabled).toBeTrue();
   });
 

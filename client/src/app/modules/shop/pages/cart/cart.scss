@@ -72,6 +72,16 @@ h1 {
   text-align: center;
 }
 
+.empty-total {
+  margin: 0;
+  color: #425047;
+}
+
+.empty-total span {
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
 .cart-table {
   overflow: hidden;
   border: 1px solid #d5ddd6;
@@ -122,6 +132,10 @@ h1 {
 .summary-total strong {
   color: #174c29;
   font-size: 1.6rem;
+}
+
+.summary-total small {
+  color: #667269;
 }
 
 .summary-actions {
@@ -196,6 +210,7 @@ h2 {
 
 .quantity-cell,
 .price-cell,
+.subtotal-cell,
 .remove-cell {
   display: flex;
   align-items: center;
@@ -208,12 +223,8 @@ h2 {
 }
 
 .price-cell strong,
-.price-cell small {
+.subtotal-cell strong {
   white-space: nowrap;
-}
-
-.price-cell small {
-  color: #68736b;
 }
 
 .mobile-label {
@@ -241,7 +252,7 @@ a:focus-visible {
   .cart-header,
   .cart-line {
     display: grid;
-    grid-template-columns: minmax(16rem, 2fr) 6rem minmax(11rem, 1fr) 7rem;
+    grid-template-columns: minmax(14rem, 2fr) 6rem minmax(8rem, 1fr) minmax(8rem, 1fr) 7rem;
     gap: 1rem;
     align-items: center;
   }
@@ -285,13 +296,9 @@ a:focus-visible {
 
   .quantity-cell,
   .price-cell,
+  .subtotal-cell,
   .remove-cell {
     display: block;
-  }
-
-  .price-cell small {
-    display: block;
-    margin-top: 0.2rem;
   }
 
   .mobile-label {

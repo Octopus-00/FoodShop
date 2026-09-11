@@ -1,6 +1,7 @@
 import { Component, computed, effect, input, output, signal } from '@angular/core';
 
 import { QuantityTarget } from '../../models/cart.models';
+import { parseCartQuantity, unitAcceptsDecimalQuantity } from '../../models/cart-quantity';
 
 @Component({
   selector: 'app-quantity-input',
@@ -17,6 +18,9 @@ export class QuantityInput {
   readonly editing = signal(false);
   readonly errorId = `quantity-error-${QuantityInput.nextId++}`;
   readonly ariaLabel = computed(() => `Quantité pour ${this.target().name}`);
+  readonly inputMode = computed(() =>
+    unitAcceptsDecimalQuantity(this.target().unit) ? 'decimal' : 'numeric',
+  );
 
   constructor() {
     effect(() => {
@@ -40,14 +44,15 @@ export class QuantityInput {
       this.errorMessage.set(null);
       return;
     }
-    const normalized = normalizeQuantity(value);
-    if (normalized !== null) {
-      this.quantityChange.emit(normalized);
+    const parsed = parseCartQuantity(value, this.target().unit);
+    if (parsed !== null) {
+      this.quantityChange.emit(parsed.canonical);
       this.errorMessage.set(null);
       return;
     }
     this.errorMessage.set(
-      value.includes('.') || value.includes(',')
+      !unitAcceptsDecimalQuantity(this.target().unit) &&
+        (value.includes('.') || value.includes(','))
         ? 'Quantité entière requise.'
         : 'Quantité invalide.',
     );
@@ -58,15 +63,4 @@ export class QuantityInput {
     this.draftValue.set(this.quantity());
     this.errorMessage.set(null);
   }
-}
-
-function normalizeQuantity(value: string): string | null {
-  if (!/^[0-9]+$/.test(value)) {
-    return null;
-  }
-  const significantDigits = value.replace(/^0+/, '');
-  if (significantDigits.length > 9) {
-    return null;
-  }
-  return significantDigits || '0';
 }

@@ -15,6 +15,11 @@ const CATALOG_PAGE_SIZE = 40;
 const SEARCH_DEBOUNCE_MS = 250;
 const INVALID_TOTAL_ERROR = 'La réponse du catalogue est invalide.';
 
+interface SearchChange {
+  readonly query: string;
+  readonly contextGeneration: number;
+}
+
 @Injectable()
 export class CatalogState {
   private readonly api = inject(CatalogApiService);
@@ -34,10 +39,12 @@ export class CatalogState {
   private readonly initialLoadingValue = signal(false);
   private readonly nextPageLoadingValue = signal(false);
   private readonly productsErrorValue = signal<unknown | null>(null);
-  private readonly searchChanges = new Subject<string>();
+  private readonly searchChanges = new Subject<SearchChange>();
 
-  private generation = 0;
-  private initialized = false;
+  private productGeneration = 0;
+  private categoryGeneration = 0;
+  private contextGeneration = 0;
+  private sessionContextKey: string | null | undefined;
   private companyId: string | undefined;
 
   readonly categories = this.categoriesValue.asReadonly();
@@ -61,7 +68,10 @@ export class CatalogState {
   constructor() {
     this.searchChanges
       .pipe(debounceTime(SEARCH_DEBOUNCE_MS), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe((query) => {
+      .subscribe(({ query, contextGeneration }) => {
+        if (contextGeneration !== this.contextGeneration) {
+          return;
+        }
         if (query === this.searchQueryValue()) {
           return;
         }
@@ -71,34 +81,41 @@ export class CatalogState {
   }
 
   initialize(): void {
-    this.loadCategories();
-    if (this.initialized) {
-      return;
-    }
-    this.initialized = true;
+    this.reloadCategories();
     this.reloadProducts();
   }
 
-  setCompanyContext(companyId: string | null): void {
-    const next = companyId ?? undefined;
-    if (this.companyId === next) {
+  setSessionContext(sessionKey: string | null, companyId: string | null): void {
+    const nextCompanyId = companyId ?? undefined;
+    const nextContextKey = sessionKey === null ? null : `${sessionKey}\u0000${nextCompanyId ?? ''}`;
+    if (this.sessionContextKey === nextContextKey) {
       return;
     }
-    this.companyId = next;
-    this.generation++;
-    this.initialized = false;
+    this.sessionContextKey = nextContextKey;
+    this.companyId = nextCompanyId;
+    this.contextGeneration++;
+    this.productGeneration++;
+    this.categoryGeneration++;
     this.categoriesValue.set([]);
     this.categoriesLoadedValue.set(false);
     this.categoriesLoadingValue.set(false);
+    this.categoriesErrorValue.set(null);
+    this.selectedCategoryIdValue.set(null);
+    this.selectedSubcategoryIdValue.set(null);
+    this.searchQueryValue.set('');
     this.productsValue.set([]);
     this.currentPageValue.set(0);
     this.totalValue.set('0');
+    this.initialLoadingValue.set(false);
+    this.nextPageLoadingValue.set(false);
+    this.productsErrorValue.set(null);
   }
 
   loadCategories(): void {
     if (this.categoriesLoadingValue() || this.categoriesLoadedValue()) {
       return;
     }
+    const generation = ++this.categoryGeneration;
     this.categoriesLoadingValue.set(true);
     this.categoriesErrorValue.set(null);
     this.api
@@ -106,11 +123,17 @@ export class CatalogState {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (categories) => {
+          if (generation !== this.categoryGeneration) {
+            return;
+          }
           this.categoriesValue.set(categories);
           this.categoriesLoadedValue.set(true);
           this.categoriesLoadingValue.set(false);
         },
         error: (error: unknown) => {
+          if (generation !== this.categoryGeneration) {
+            return;
+          }
           this.handleShopClosed(error);
           this.categoriesErrorValue.set(error);
           this.categoriesLoadingValue.set(false);
@@ -122,7 +145,6 @@ export class CatalogState {
     if (this.initialLoadingValue()) {
       return;
     }
-    this.initialized = true;
     this.reloadProducts();
   }
 
@@ -135,7 +157,7 @@ export class CatalogState {
     ) {
       return;
     }
-    const generation = this.generation;
+    const generation = this.productGeneration;
     const page = this.currentPageValue() + 1;
     this.nextPageLoadingValue.set(true);
     this.productsErrorValue.set(null);
@@ -144,7 +166,7 @@ export class CatalogState {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
-          if (generation !== this.generation) {
+          if (generation !== this.productGeneration) {
             return;
           }
           if (!this.acceptTotal(response)) {
@@ -157,7 +179,7 @@ export class CatalogState {
           this.nextPageLoadingValue.set(false);
         },
         error: (error: unknown) => {
-          if (generation !== this.generation) {
+          if (generation !== this.productGeneration) {
             return;
           }
           this.handleShopClosed(error);
@@ -169,6 +191,9 @@ export class CatalogState {
 
   selectCategory(id: string | null): void {
     if (id === this.selectedCategoryIdValue() && this.selectedSubcategoryIdValue() === null) {
+      if (id === null) {
+        this.reloadProducts();
+      }
       return;
     }
     this.selectedCategoryIdValue.set(id);
@@ -185,7 +210,7 @@ export class CatalogState {
   }
 
   setSearchQuery(query: string): void {
-    this.searchChanges.next(query);
+    this.searchChanges.next({ query, contextGeneration: this.contextGeneration });
   }
 
   resetFilters(): void {
@@ -203,7 +228,7 @@ export class CatalogState {
   }
 
   private reloadProducts(): void {
-    const generation = ++this.generation;
+    const generation = ++this.productGeneration;
     this.productsValue.set([]);
     this.currentPageValue.set(0);
     this.totalValue.set('0');
@@ -215,7 +240,7 @@ export class CatalogState {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
-          if (generation !== this.generation) {
+          if (generation !== this.productGeneration) {
             return;
           }
           if (!this.acceptTotal(response)) {
@@ -228,7 +253,7 @@ export class CatalogState {
           this.initialLoadingValue.set(false);
         },
         error: (error: unknown) => {
-          if (generation !== this.generation) {
+          if (generation !== this.productGeneration) {
             return;
           }
           this.handleShopClosed(error);
@@ -236,6 +261,15 @@ export class CatalogState {
           this.initialLoadingValue.set(false);
         },
       });
+  }
+
+  private reloadCategories(): void {
+    this.categoryGeneration++;
+    this.categoriesValue.set([]);
+    this.categoriesLoadedValue.set(false);
+    this.categoriesLoadingValue.set(false);
+    this.categoriesErrorValue.set(null);
+    this.loadCategories();
   }
 
   private productQuery(page: number): CatalogProductQuery {

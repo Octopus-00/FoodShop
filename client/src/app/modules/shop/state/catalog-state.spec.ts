@@ -55,13 +55,15 @@ describe('CatalogState', () => {
     expect(shopStatus.markClosed).toHaveBeenCalledTimes(1);
   });
 
-  it('initializes categories and page one independently and only once', () => {
+  it('refreshes categories and page one authoritatively on every catalogue entry', () => {
     state.initialize();
+    const firstCategories = api.categoryRequests[0];
+    const firstProducts = api.productRequests[0].response;
     state.initialize();
 
-    expect(api.categoryRequests.length).toBe(1);
-    expect(api.productRequests.length).toBe(1);
-    expect(api.productRequests[0].query).toEqual({
+    expect(api.categoryRequests.length).toBe(2);
+    expect(api.productRequests.length).toBe(2);
+    expect(api.productRequests[1].query).toEqual({
       categoryId: undefined,
       subcategoryId: undefined,
       query: undefined,
@@ -71,8 +73,10 @@ describe('CatalogState', () => {
     expect(state.categoriesLoading()).toBeTrue();
     expect(state.initialLoading()).toBeTrue();
 
-    api.categoryRequests[0].error(new Error('categories unavailable'));
-    api.productRequests[0].response.next(page([product('1')], 1, '2'));
+    api.categoryRequests[1].error(new Error('categories unavailable'));
+    api.productRequests[1].response.next(page([product('1')], 1, '2'));
+    firstCategories.next([category('stale')]);
+    firstProducts.next(page([product('stale')], 1, '1'));
 
     expect(state.categoriesError()).toEqual(jasmine.any(Error));
     expect(state.categoriesLoading()).toBeFalse();
@@ -82,6 +86,94 @@ describe('CatalogState', () => {
     expect(state.hasMore()).toBeTrue();
     expect(state.initialLoading()).toBeFalse();
   });
+
+  it('clears filters and pagination when the authenticated session or audience changes', fakeAsync(() => {
+    state.setSessionContext('1\u0000USER\u0000INDIVIDUAL', null);
+    state.selectCategory('10');
+    api.productRequests[0].response.next(page([product('old')], 1, '2'));
+    state.setSearchQuery('tomate');
+    tick(250);
+    api.productRequests[1].response.next(page([product('filtered')], 1, '1'));
+
+    state.setSessionContext('2\u0000USER\u0000COMPANY', null);
+
+    expect(state.selectedCategoryId()).toBeNull();
+    expect(state.selectedSubcategoryId()).toBeNull();
+    expect(state.searchQuery()).toBe('');
+    expect(state.products()).toEqual([]);
+    expect(state.currentPage()).toBe(0);
+    expect(state.total()).toBe('0');
+
+    state.initialize();
+    expect(api.productRequests[2].query).toEqual({
+      categoryId: undefined, subcategoryId: undefined, query: undefined, page: 1, limit: 40,
+    });
+  }));
+
+  it('clears on logout and reloads from page one after the same user logs in again', () => {
+    const individual = '1\u0000USER\u0000INDIVIDUAL';
+    state.setSessionContext(individual, null);
+    state.selectCategory('10');
+    api.productRequests[0].response.next(page([product('old')], 3, '81'));
+
+    state.setSessionContext(null, null);
+    expect(state.products()).toEqual([]);
+    expect(state.selectedCategoryId()).toBeNull();
+    expect(state.currentPage()).toBe(0);
+    expect(state.total()).toBe('0');
+
+    state.setSessionContext(individual, null);
+    state.initialize();
+    expect(api.productRequests[1].query).toEqual({
+      categoryId: undefined,
+      subcategoryId: undefined,
+      query: undefined,
+      page: 1,
+      limit: 40,
+    });
+  });
+
+  it('keeps state for an identical session context and resets it for an Employee Company switch', () => {
+    state.setSessionContext('2\u0000EMPLOYEE\u0000INDIVIDUAL', '10');
+    state.loadInitialProducts();
+    api.productRequests[0].response.next(page([product('10')], 1, '1'));
+
+    state.setSessionContext('2\u0000EMPLOYEE\u0000INDIVIDUAL', '10');
+    expect(state.products().map(({ id }) => id)).toEqual(['10']);
+
+    state.setSessionContext('2\u0000EMPLOYEE\u0000INDIVIDUAL', '20');
+    expect(state.products()).toEqual([]);
+    state.loadInitialProducts();
+    expect(api.productRequests[1].query.companyId).toBe('20');
+  });
+
+  it('ignores late category and product responses from the preceding session', () => {
+    state.setSessionContext('1\u0000USER\u0000INDIVIDUAL', null);
+    state.initialize();
+    const oldCategories = api.categoryRequests[0];
+    const oldProducts = api.productRequests[0].response;
+
+    state.setSessionContext('2\u0000USER\u0000COMPANY', null);
+    state.initialize();
+    api.categoryRequests[1].next([category('new')]);
+    api.productRequests[1].response.next(page([product('new')], 1, '1'));
+    oldCategories.next([category('old')]);
+    oldProducts.next(page([product('old')], 1, '1'));
+
+    expect(state.categories().map(({ id }) => id)).toEqual(['new']);
+    expect(state.products().map(({ id }) => id)).toEqual(['new']);
+  });
+
+  it('ignores a debounced search queued by the preceding session', fakeAsync(() => {
+    state.setSessionContext('1\u0000USER\u0000INDIVIDUAL', null);
+    state.setSearchQuery('ancien');
+    tick(100);
+    state.setSessionContext('2\u0000USER\u0000COMPANY', null);
+    tick(150);
+
+    expect(state.searchQuery()).toBe('');
+    expect(api.productRequests).toEqual([]);
+  }));
 
   it('loads one next page at a time, deduplicates IDs, and preserves first occurrence order', () => {
     state.loadInitialProducts();
@@ -173,6 +265,24 @@ describe('CatalogState', () => {
     });
     expect(state.selectedCategoryId()).toBeNull();
     expect(state.selectedSubcategoryId()).toBeNull();
+  });
+
+  it('reloads the authoritative first page when All products is selected explicitly', () => {
+    state.loadInitialProducts();
+    api.productRequests[0].response.next(page([product('old')], 1, '1'));
+
+    state.selectCategory(null);
+
+    expect(api.productRequests.length).toBe(2);
+    expect(api.productRequests[1].query).toEqual({
+      categoryId: undefined,
+      subcategoryId: undefined,
+      query: undefined,
+      page: 1,
+      limit: 40,
+    });
+    api.productRequests[1].response.next(page([product('new')], 1, '1'));
+    expect(state.products().map(({ id }) => id)).toEqual(['new']);
   });
 
   it('debounces rapid searches, accepts one character, and clears q', fakeAsync(() => {
@@ -281,4 +391,8 @@ function product(id: string): CatalogProduct {
     weightKg: null, origin: null, available: true,
     imageUrl: `/catalog/products/${id}/image`,
   };
+}
+
+function category(id: string): CatalogCategory {
+  return { id, name: `Category ${id}`, subcategories: [] };
 }

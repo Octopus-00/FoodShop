@@ -49,9 +49,16 @@ export class CatalogGatePage implements OnInit {
   );
 
   constructor() {
-    effect(() => this.catalog.setCompanyContext(
-      this.session.identity()?.role === 'EMPLOYEE' ? this.context.selectedCompanyId() : null,
-    ));
+    effect(() => {
+      const identity = this.session.identity();
+      const sessionKey = identity === null
+        ? null
+        : `${identity.userId}\u0000${identity.role}\u0000${identity.customerType}`;
+      this.catalog.setSessionContext(
+        sessionKey,
+        identity?.role === 'EMPLOYEE' ? this.context.selectedCompanyId() : null,
+      );
+    });
   }
 
   ngOnInit(): void {

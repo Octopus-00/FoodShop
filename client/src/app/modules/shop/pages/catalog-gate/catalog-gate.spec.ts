@@ -24,7 +24,7 @@ describe('CatalogGatePage', () => {
   const selectedCompanyId = signal<string | null>(null);
   const context = { selectedCompanyId, initialize: jasmine.createSpy('initialize') };
   const shopStatus = { state: status, refresh: jasmine.createSpy('refresh') };
-  const catalog = { setCompanyContext: jasmine.createSpy('setCompanyContext') };
+  const catalog = { setSessionContext: jasmine.createSpy('setSessionContext') };
   const authSession = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']);
   const cartSession = jasmine.createSpyObj<CartSessionCoordinator>('CartSessionCoordinator', ['detachUser']);
 
@@ -33,7 +33,7 @@ describe('CatalogGatePage', () => {
     selectedCompanyId.set(null);
     context.initialize.calls.reset();
     shopStatus.refresh.calls.reset();
-    catalog.setCompanyContext.calls.reset();
+    catalog.setSessionContext.calls.reset();
     authSession.logout.calls.reset();
     authSession.logout.and.returnValue(of(undefined));
     cartSession.detachUser.calls.reset();
@@ -132,11 +132,17 @@ describe('CatalogGatePage', () => {
     expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
     selectedCompanyId.set('9007199254740993');
     fixture.detectChanges();
-    expect(catalog.setCompanyContext).toHaveBeenCalledWith('9007199254740993');
+    expect(catalog.setSessionContext).toHaveBeenCalledWith(
+      '2\u0000EMPLOYEE\u0000INDIVIDUAL',
+      '9007199254740993',
+    );
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
     selectedCompanyId.set('9223372036854775807');
     fixture.detectChanges();
-    expect(catalog.setCompanyContext).toHaveBeenCalledWith('9223372036854775807');
+    expect(catalog.setSessionContext).toHaveBeenCalledWith(
+      '2\u0000EMPLOYEE\u0000INDIVIDUAL',
+      '9223372036854775807',
+    );
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
   });
 
@@ -145,6 +151,10 @@ describe('CatalogGatePage', () => {
     status.set('idle');
     const fixture = TestBed.createComponent(CatalogGatePage);
     fixture.detectChanges();
+    expect(catalog.setSessionContext).toHaveBeenCalledWith(
+      '3\u0000USER\u0000INDIVIDUAL',
+      null,
+    );
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
   });
 });

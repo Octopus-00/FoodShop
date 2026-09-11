@@ -68,6 +68,26 @@ describe('ClientOrderDetailPage', () => {
     buttonWithText(fixture.nativeElement, 'Actualiser').click();
     expect(api.getOrder).toHaveBeenCalledTimes(3);
   });
+
+  it('shows only non-zero cash rounding, with its persisted sign', () => {
+    for (const [policy, delta, label] of [
+      ['CASH_0_05', '2', '+0.02 CHF'],
+      ['CASH_0_05', '-2', '-0.02 CHF'],
+      ['CASH_0_05', '0', null],
+      ['CENT', '0', null],
+    ] as const) {
+      api.getOrder.and.returnValue(of({ ...detail(), totals: { ...detail().totals, totalTtcRoundingPolicy: policy, cashRoundingCents: delta } }));
+      const fixture = TestBed.createComponent(ClientOrderDetailPage);
+      fixture.detectChanges();
+      const rounding = fixture.nativeElement.querySelector('.cash-rounding') as HTMLElement | null;
+      if (label === null) {
+        expect(rounding).toBeNull();
+      } else {
+        expect(rounding?.textContent).toContain(label);
+      }
+      fixture.destroy();
+    }
+  });
 });
 
 function detail(): ClientOrderDetail {
@@ -76,7 +96,7 @@ function detail(): ClientOrderDetail {
     customer: { number: null, name: 'Client snapshot', email: null, phone: null },
     deliveryAddress: { address: 'Rue historique 1', postalCode: '1000', locality: 'Lausanne', country: 'CH' },
     items: [{ productReference: 'OLD-1', productName: 'Produit snapshot supprimé', productDetail: null, productOrigin: null, productUnit: 'kg', quantity: '2.500', unitPriceCents: 450, vatRate: '8.10', lineHtExactCents: '6060.000', lineTotalCents: '6060' }],
-    totals: { totalHtExactCents: '6060.000', totalHtCents: '6060', totalVatCents: '491', totalTtcCents: '6551' },
+    totals: { totalHtExactCents: '6060.000', totalHtCents: '6060', totalVatCents: '491', cashRoundingCents: '0', totalTtcCents: '6551', totalTtcRoundingPolicy: 'CENT' },
     timeline: [{ eventType: 'CREATED', createdAt: new Date('2026-09-08T10:00:00Z') }, { eventType: 'DELIVERED', createdAt: new Date('2026-09-09T10:00:00Z') }],
   };
 }

@@ -24,6 +24,6 @@ function invoiceDTO() {
     id: '9223372036854775807', invoice_number: 'INV-20260908-A1B2C3', invoice_date: '2026-09-08', issued_at: '2026-09-08T10:00:00Z', order_number: 'FS-48C',
     seller: { legal_name: 'FoodShop', address: 'Rue 1', postal_code: '1000', locality: 'Lausanne', country: 'CH', uid: null, vat_number: null, email: 'seller@example.invalid', phone: '+41000', has_logo: false },
     customer: { number: null, name: 'Client', email: null, phone: null }, billing_address: { address: 'Rue 2', postal_code: '2000', locality: 'Neuchâtel', country: 'CH' },
-    payment_mode: 'INVOICE', payment_status: 'PENDING', items: [], vat_summaries: [], totals: { total_ht_cents: '0', total_vat_cents: '0', total_ttc_cents: '0' }, has_pdf: false,
+    payment_mode: 'INVOICE', payment_status: 'PENDING', items: [], vat_summaries: [], totals: { total_ht_cents: '0', total_vat_cents: '0', cash_rounding_cents: '0', total_ttc_cents: '0', total_ttc_rounding_policy: 'CENT' }, has_pdf: false,
   };
 }

@@ -2,6 +2,12 @@ export function formatAdminCHF(cents: string): string {
   const value = BigInt(cents);
   return `${value / 100n}.${(value % 100n).toString().padStart(2, '0')} CHF`;
 }
+export function formatAdminCashRounding(cents: string): string {
+  const value = BigInt(cents);
+  const absolute = value < 0n ? -value : value;
+  const sign = value > 0n ? '+' : value < 0n ? '-' : '';
+  return `${sign}${absolute / 100n}.${(absolute % 100n).toString().padStart(2, '0')} CHF`;
+}
 export function adminStatusLabel(status: string): string {
   return (
     (

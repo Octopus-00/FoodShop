@@ -29,6 +29,15 @@ export function publicOrderEventLabel(event: PublicOrderEventType): string {
 
 export function clientMoney(cents: string): string { return formatBigIntCHF(BigInt(cents)); }
 
+export function clientCashRounding(cents: string): string {
+  const value = BigInt(cents);
+  const absolute = value < 0n ? -value : value;
+  const sign = value > 0n ? '+' : value < 0n ? '-' : '';
+  const francs = absolute / 100n;
+  const centimes = (absolute % 100n).toString().padStart(2, '0');
+  return `${sign}${francs}.${centimes} CHF`;
+}
+
 export function clientQuantity(value: string): string {
   const [whole, fraction = ''] = value.split('.');
   const trimmed = fraction.replace(/0+$/, '');

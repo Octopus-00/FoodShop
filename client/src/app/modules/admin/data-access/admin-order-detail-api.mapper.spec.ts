@@ -54,6 +54,18 @@ describe('Admin Order Detail API mapper', () => {
       );
     });
   });
+
+  it('enforces the persisted TTC rounding contract', () => {
+    const valid = detailWithEvents([]);
+    expect(mapAdminOrderDetail({
+      ...valid,
+      totals: { ...valid.totals, cash_rounding_cents: '-2', total_ttc_rounding_policy: 'CASH_0_05' },
+    }).totals.cash_rounding_cents).toBe('-2');
+    expect(() => mapAdminOrderDetail({
+      ...valid,
+      totals: { ...valid.totals, cash_rounding_cents: '2', total_ttc_rounding_policy: 'CENT' },
+    })).toThrowError('Invalid admin order detail response');
+  });
 });
 
 function historicalEvent(id: string, eventType: string): AdminOrderDetailDto['events'][number] {
@@ -98,7 +110,9 @@ function detailWithEvents(events: AdminOrderDetailDto['events']): AdminOrderDeta
       total_ht_exact_cents: '1000.000',
       total_ht_cents: '1000',
       total_vat_cents: '81',
+      cash_rounding_cents: '0',
       total_ttc_cents: '1081',
+      total_ttc_rounding_policy: 'CENT',
     },
     created_at: '2026-09-07T10:00:00Z',
     updated_at: '2026-09-07T10:00:00Z',

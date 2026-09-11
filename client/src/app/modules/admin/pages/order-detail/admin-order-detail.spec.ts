@@ -76,6 +76,29 @@ describe('AdminOrderDetailPage', () => {
     expect(text).toContain('Annuler la commande');
     expect(text).not.toContain('Refuser');
   });
+  it('shows only non-zero cash rounding, with its persisted sign', () => {
+    for (const [policy, delta, label] of [
+      ['CASH_0_05', '2', '+0.02 CHF'],
+      ['CASH_0_05', '-2', '-0.02 CHF'],
+      ['CASH_0_05', '0', null],
+      ['CENT', '0', null],
+    ] as const) {
+      const current = detail();
+      api.getOrder.and.returnValue(of({
+        ...current,
+        totals: { ...current.totals, total_ttc_rounding_policy: policy, cash_rounding_cents: delta },
+      }));
+      const fixture = TestBed.createComponent(AdminOrderDetailPage);
+      fixture.detectChanges();
+      const rounding = fixture.nativeElement.querySelector('.cash-rounding') as HTMLElement | null;
+      if (label === null) {
+        expect(rounding).toBeNull();
+      } else {
+        expect(rounding?.textContent).toContain(label);
+      }
+      fixture.destroy();
+    }
+  });
   it('cancels a pending unpaid order once, reloads it and prioritizes the cancelled payment label', () => {
     const mutation = new Subject<void>();
     const cancelled = {
@@ -916,7 +939,9 @@ function detail(): AdminOrderDetail {
       total_ht_exact_cents: '6060.000',
       total_ht_cents: '6060',
       total_vat_cents: '491',
+      cash_rounding_cents: '0',
       total_ttc_cents: '6551',
+      total_ttc_rounding_policy: 'CENT',
     },
     createdAt: new Date('2026-09-07T10:00:00Z'),
     updatedAt: '2026-09-07T10:00:00Z',
@@ -985,7 +1010,7 @@ function invoiceFixture(): AdminInvoice {
     payment_status: 'PENDING',
     items: [],
     vat_summaries: [],
-    totals: { total_ht_cents: '6060', total_vat_cents: '491', total_ttc_cents: '6551' },
+    totals: { total_ht_cents: '6060', total_vat_cents: '491', cash_rounding_cents: '0', total_ttc_cents: '6551', total_ttc_rounding_policy: 'CENT' },
     has_pdf: false,
     pdf_status: 'READY_TO_GENERATE',
   };

@@ -32,7 +32,8 @@ describe('client invoice mapper', () => {
     expect(() => mapClientInvoice({ ...fixture(), payment_status: 'REFUNDED' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), invoice_date: '08.09.2026' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), has_pdf: 'true' })).toThrowError(TypeError);
-    expect(() => mapClientInvoice({ ...fixture(), totals: { total_ht_cents: 7002, total_vat_cents: '568', total_ttc_cents: '7570' } })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), totals: { total_ht_cents: 7002, total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), totals: { ...fixture().totals, cash_rounding_cents: '2', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);
   });
 });
 
@@ -51,6 +52,6 @@ export function fixture() {
     payment_mode: 'INVOICE', payment_status: 'PENDING',
     items: [item('9007199254740993', '2.000', '1', '1'), item('9007199254740994', '2.500', '450', '450'), item('9007199254740995', '0.125', '6551', '6551')],
     vat_summaries: [{ vat_rate: '8.10', taxable_base_exact_cents: '7002.125', taxable_base_cents: '7002', vat_amount_cents: '568' }],
-    totals: { total_ht_cents: '7002', total_vat_cents: '568', total_ttc_cents: '7570' }, has_pdf: true,
+    totals: { total_ht_cents: '7002', total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', total_ttc_rounding_policy: 'CENT' }, has_pdf: true,
   };
 }

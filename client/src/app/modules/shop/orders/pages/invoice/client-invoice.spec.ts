@@ -68,6 +68,26 @@ describe('ClientInvoicePage', () => {
     fixture.detectChanges();
     expect(api.getInvoice).toHaveBeenCalledTimes(2);
   });
+
+  it('shows only non-zero cash rounding, with its persisted sign', () => {
+    for (const [policy, delta, label] of [
+      ['CASH_0_05', '2', '+0.02 CHF'],
+      ['CASH_0_05', '-2', '-0.02 CHF'],
+      ['CASH_0_05', '0', null],
+      ['CENT', '0', null],
+    ] as const) {
+      api.getInvoice.and.returnValue(of({ ...invoice(), totals: { ...invoice().totals, totalTtcRoundingPolicy: policy, cashRoundingCents: delta } }));
+      const fixture = TestBed.createComponent(ClientInvoicePage);
+      fixture.detectChanges();
+      const rounding = fixture.nativeElement.querySelector('.cash-rounding') as HTMLElement | null;
+      if (label === null) {
+        expect(rounding).toBeNull();
+      } else {
+        expect(rounding?.textContent).toContain(label);
+      }
+      fixture.destroy();
+    }
+  });
 });
 
 function invoice(): ClientInvoice {
@@ -76,6 +96,6 @@ function invoice(): ClientInvoice {
     seller: { legalName: 'FoodShop', address: 'Rue 1', postalCode: '1000', locality: 'Lausanne', country: 'CH', uid: null, vatNumber: null, email: 'seller@example.invalid', phone: '+41000', hasLogo: true },
     customer: { number: null, name: 'Client snapshot', email: null, phone: null }, billingAddress: { address: 'Rue 2', postalCode: '2000', locality: 'Neuchâtel', country: 'CH' },
     paymentMode: 'INVOICE', paymentStatus: 'PENDING', items: [{ id: '9007199254740993', productId: null, productReference: 'REF', productName: 'Snapshot', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '0.125', unitPriceCents: '6551', vatRate: '8.10', lineHtExactCents: '6551.000', totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }],
-    vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }, hasPdf: true,
+    vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', cashRoundingCents: '0', totalTtcCents: '7082', totalTtcRoundingPolicy: 'CENT' }, hasPdf: true,
   };
 }

@@ -293,6 +293,12 @@
           <dt>TVA</dt>
           <dd>{{ formatCHF(current.totals.total_vat_cents) }}</dd>
         </div>
+        @if (current.totals.total_ttc_rounding_policy === 'CASH_0_05' && current.totals.cash_rounding_cents !== '0') {
+          <div class="cash-rounding">
+            <dt>Arrondi</dt>
+            <dd>{{ formatCashRounding(current.totals.cash_rounding_cents) }}</dd>
+          </div>
+        }
         <div class="grand">
           <dt>Total TTC</dt>
           <dd>{{ formatCHF(current.totals.total_ttc_cents) }}</dd>

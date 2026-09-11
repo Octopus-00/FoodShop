@@ -105,6 +105,34 @@ func TestPDFRendererCompanyPackagingV2SupportsManyLongSnapshotNamesAndPagination
 	}
 }
 
+func TestPDFRendererV3CashRoundingVariantsAreDeterministic(t *testing.T) {
+	for _, policy := range []string{DocumentPolicyStandardV1, DocumentPolicyCompanyPackagingV2} {
+		for _, delta := range []string{"2", "-2", "0"} {
+			t.Run(policy+"/"+delta, func(t *testing.T) {
+				invoice := rendererInvoice(145)
+				if policy == DocumentPolicyCompanyPackagingV2 {
+					invoice = companyPackagingInvoice("DELIVERED")
+					invoice.Items = rendererInvoice(145).Items
+				}
+				invoice.TTCRoundingPolicy = "CASH_0_05"
+				invoice.CashRoundingCents = delta
+				invoice.Items[0].ProductName = "Crème brûlée — Zürich"
+				first, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+				if err != nil {
+					t.Fatal(err)
+				}
+				second, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+				if err != nil || !bytes.Equal(first, second) || pdfPageCount(first) < 2 {
+					t.Fatalf("invoice-v3 invalide, non déterministe ou non paginée: err=%v pages=%d", err, pdfPageCount(first))
+				}
+				if showCashRounding(invoice) != (delta != "0") {
+					t.Fatalf("visibilité delta=%s", delta)
+				}
+			})
+		}
+	}
+}
+
 func TestPDFRendererRejectsInvalidCompanyPackagingSnapshots(t *testing.T) {
 	for name, mutate := range map[string]func(*Invoice){
 		"missing": func(invoice *Invoice) { invoice.PackagingLines = nil },
@@ -170,6 +198,11 @@ func TestPDFFormattersStayExact(t *testing.T) {
 			t.Fatalf("money %s = %s", input, got)
 		}
 	}
+	for input, expected := range map[string]string{"-2": "-0.02 CHF", "0": "0.00 CHF", "2": "+0.02 CHF"} {
+		if got := formatCashRounding(input); got != expected {
+			t.Fatalf("cash rounding %s = %s", input, got)
+		}
+	}
 	for input, expected := range map[string]string{"8.10": "8.10 %", "2.60": "2.60 %"} {
 		if got := formatVAT(input); got != expected {
 			t.Fatalf("VAT %s = %s", input, got)
@@ -185,7 +218,7 @@ func rendererInvoice(itemCount int) Invoice {
 		Seller: SellerSnapshot{LegalName: "FOODSHOP SARL", Address: "Rue vendeur 1", PostalCode: "1800", Locality: "Vevey",
 			Country: "Suisse", Email: "info@example.invalid", Phone: "021 000 00 00"}, CustomerName: &name,
 		BillingAddress: "Rue client 2", BillingPostalCode: "1000", BillingLocality: "Lausanne", BillingCountry: "Suisse",
-		TotalHTCents: "6551", TotalVATCents: "531", TotalTTCCents: "7082",
+		TotalHTCents: "6551", TotalVATCents: "531", CashRoundingCents: "0", TotalTTCCents: "7082", TTCRoundingPolicy: "CENT",
 		VAT: []VATSummary{{Rate: "8.10", TaxableBaseCents: "6551", VATCents: "531"}}, Locked: true}
 	for index := range itemCount {
 		invoice.Items = append(invoice.Items, Item{ID: fmt.Sprint(index + 1), ProductReference: fmt.Sprintf("REF-%03d", index+1),

@@ -20,6 +20,8 @@ const PAYMENT_MODES: readonly ClientPaymentMode[] = ['INVOICE', 'DELIVERY'];
 const PAYMENT_STATUSES: readonly ClientPaymentStatus[] = ['PENDING', 'PAID', 'OVERDUE'];
 const EVENT_TYPES: readonly PublicOrderEventType[] = ['CREATED', 'VALIDATED', 'PREPARATION_STARTED', 'DELIVERY_STARTED', 'DELIVERED', 'CANCELLED'];
 const PRODUCT_UNITS = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'] as const;
+const CASH_ROUNDING = /^-?[0-2]$/;
+const TTC_POLICIES = ['CENT', 'CASH_0_05'] as const;
 
 export function mapClientOrderPage(value: unknown): ClientOrderPage {
   const dto = record(value, 'orders page');
@@ -41,6 +43,9 @@ export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
   if (!Array.isArray(dto['items']) || !Array.isArray(dto['timeline'])) {
     throw new TypeError('order detail collections are invalid');
   }
+  const cashRounding = decimal(totals['cash_rounding_cents'], CASH_ROUNDING, 'totals.cash_rounding_cents');
+  const ttcPolicy = enumValue(totals['total_ttc_rounding_policy'], TTC_POLICIES, 'totals.total_ttc_rounding_policy');
+  if (ttcPolicy === 'CENT' && cashRounding !== '0') throw new TypeError('totals cash rounding is invalid');
   return {
     ...summary,
     customer: {
@@ -60,7 +65,9 @@ export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
       totalHtExactCents: decimal(totals['total_ht_exact_cents'], DECIMAL, 'totals.total_ht_exact_cents'),
       totalHtCents: decimal(totals['total_ht_cents'], CENTS, 'totals.total_ht_cents'),
       totalVatCents: decimal(totals['total_vat_cents'], CENTS, 'totals.total_vat_cents'),
+      cashRoundingCents: cashRounding,
       totalTtcCents: decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents'),
+      totalTtcRoundingPolicy: ttcPolicy,
     },
     timeline: dto['timeline'].map(mapPublicOrderEvent),
   };

@@ -116,7 +116,10 @@ func TestPDFServiceConcurrentGenerationKeepsOneFile(t *testing.T) {
 	renderer := &pdfRendererStub{data: []byte("%PDF concurrent")}
 	repository := &pdfRepositoryStub{}
 	documents := &pdfDocumentStoreStub{files: make(map[string][]byte)}
-	service := NewPDFService(pdfReaderStub{invoice: rendererInvoice(1)}, repository, renderer, documents)
+	invoice := rendererInvoice(1)
+	invoice.TTCRoundingPolicy = "CASH_0_05"
+	invoice.CashRoundingCents = "2"
+	service := NewPDFService(pdfReaderStub{invoice: invoice}, repository, renderer, documents)
 	results := make(chan PDFGeneration, 2)
 	errorsChannel := make(chan error, 2)
 	var wait sync.WaitGroup
@@ -136,6 +139,9 @@ func TestPDFServiceConcurrentGenerationKeepsOneFile(t *testing.T) {
 	for result := range results {
 		if result.Created {
 			created++
+		}
+		if result.Artifact.TemplateVersion != PDFTemplateVersionV3 {
+			t.Fatalf("template=%s", result.Artifact.TemplateVersion)
 		}
 	}
 	for err := range errorsChannel {
@@ -175,6 +181,48 @@ func TestPDFServiceCompanyPackagingReadinessAndTemplate(t *testing.T) {
 	result, err := service.Generate(context.Background(), 7)
 	if err != nil || result.Artifact.TemplateVersion != PDFTemplateVersionV2 || !result.Created {
 		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
+
+func TestPDFServiceCashRoundedInvoicesUseSharedV3FeatureTemplate(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		invoice Invoice
+		delta   string
+	}{
+		{name: "standard positive", invoice: rendererInvoice(1), delta: "2"},
+		{name: "standard negative", invoice: rendererInvoice(1), delta: "-2"},
+		{name: "standard zero", invoice: rendererInvoice(1), delta: "0"},
+		{name: "company packaging positive", invoice: companyPackagingInvoice("DELIVERED"), delta: "2"},
+		{name: "company packaging negative", invoice: companyPackagingInvoice("DELIVERED"), delta: "-2"},
+		{name: "company packaging zero", invoice: companyPackagingInvoice("DELIVERED"), delta: "0"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			invoice := test.invoice
+			invoice.TTCRoundingPolicy = "CASH_0_05"
+			invoice.CashRoundingCents = test.delta
+			service := NewPDFService(pdfReaderStub{invoice: invoice}, &pdfRepositoryStub{}, &pdfRendererStub{data: []byte("%PDF v3")},
+				&pdfDocumentStoreStub{files: make(map[string][]byte)})
+			result, err := service.Generate(context.Background(), 7)
+			if err != nil || !result.Created || result.Artifact.TemplateVersion != PDFTemplateVersionV3 {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestPDFServiceExistingHistoricalArtifactIsNeverReplacedForCashInvoice(t *testing.T) {
+	invoice := rendererInvoice(1)
+	invoice.TTCRoundingPolicy = "CASH_0_05"
+	invoice.CashRoundingCents = "2"
+	artifact := PDFArtifact{Path: "invoices/existing-v1.pdf", SHA256: sha256Bytes([]byte("%PDF existing")), TemplateVersion: PDFTemplateVersionV1}
+	invoice.PDF = &artifact
+	renderer := &pdfRendererStub{}
+	service := NewPDFService(pdfReaderStub{invoice: invoice}, &pdfRepositoryStub{}, renderer,
+		&pdfDocumentStoreStub{files: make(map[string][]byte)})
+	result, err := service.Generate(context.Background(), 7)
+	if err != nil || result.Created || result.Artifact != artifact || renderer.calls != 0 {
+		t.Fatalf("result=%+v calls=%d err=%v", result, renderer.calls, err)
 	}
 }
 

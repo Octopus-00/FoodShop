@@ -22,6 +22,7 @@ const (
 	PDFTemplateVersion   = "invoice-v1"
 	PDFTemplateVersionV1 = PDFTemplateVersion
 	PDFTemplateVersionV2 = "invoice-v2"
+	PDFTemplateVersionV3 = "invoice-v3"
 )
 
 //go:embed assets/fonts/NotoSans-Regular.ttf
@@ -136,6 +137,9 @@ func layoutInvoicePDF(invoice Invoice, logoData []byte, logoWidth, logoHeight fl
 		}
 	}
 	blockHeight := 34 + float64(len(invoice.VAT))*18 + 76
+	if showCashRounding(invoice) {
+		blockHeight += 18
+	}
 	if y+blockHeight > 782 {
 		pdf.AddPage()
 		y = 52
@@ -449,7 +453,17 @@ func drawVATAndTotals(pdf *gopdf.GoPdf, y float64, invoice Invoice) error {
 	if err := text(pdf, 450, y, 104, 16, "noto", 9, formatMoney(invoice.TotalVATCents), gopdf.Right); err != nil {
 		return err
 	}
-	y += 20
+	y += 18
+	if showCashRounding(invoice) {
+		if err := text(pdf, totalX, y, 95, 16, "noto", 9, "Arrondi", gopdf.Left); err != nil {
+			return err
+		}
+		if err := text(pdf, 450, y, 104, 16, "noto", 9, formatCashRounding(invoice.CashRoundingCents), gopdf.Right); err != nil {
+			return err
+		}
+		y += 18
+	}
+	y += 2
 	if err := pdf.Rectangle(totalX, y-3, totalX+199, y+22, "D", 0, 0); err != nil {
 		return err
 	}
@@ -457,6 +471,27 @@ func drawVATAndTotals(pdf *gopdf.GoPdf, y float64, invoice Invoice) error {
 		return err
 	}
 	return text(pdf, 450, y, 98, 17, "noto-bold", 11, formatMoney(invoice.TotalTTCCents), gopdf.Right)
+}
+
+func showCashRounding(invoice Invoice) bool {
+	return invoice.TTCRoundingPolicy == "CASH_0_05" && invoice.CashRoundingCents != "0"
+}
+
+func formatCashRounding(value string) string {
+	cents, ok := new(big.Int).SetString(value, 10)
+	if !ok {
+		return "0.00 CHF"
+	}
+	sign := ""
+	if cents.Sign() > 0 {
+		sign = "+"
+	} else if cents.Sign() < 0 {
+		sign = "-"
+	}
+	cents.Abs(cents)
+	major, minor := new(big.Int), new(big.Int)
+	major.QuoRem(cents, big.NewInt(100), minor)
+	return fmt.Sprintf("%s%s.%02d CHF", sign, major.String(), minor.Int64())
 }
 
 func drawFooter(pdf *gopdf.GoPdf, seller SellerSnapshot, page, pages int) error {

@@ -3,7 +3,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
-import { formatAdminCHF } from '../../admin-formatters';
+import { formatAdminCashRounding, formatAdminCHF } from '../../admin-formatters';
 import { AdminInvoice } from '../../data-access/admin-invoices-api.models';
 import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.service';
 
@@ -18,6 +18,7 @@ export class AdminInvoicePage implements OnInit {
   readonly pdfMessage=signal('');
   readonly pdfError=signal('');
   readonly formatCHF=formatAdminCHF;
+  readonly formatCashRounding=formatAdminCashRounding;
   ngOnInit():void { this.api.getByOrder(this.orderId).subscribe({next:value=>{this.invoice.set(value);this.loading.set(false)},error:failure=>{this.loading.set(false);this.error.set(failure.status===404?'Facture introuvable.':'Impossible de charger la facture.')}}); }
 
   generatePdf(): void {

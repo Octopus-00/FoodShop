@@ -67,6 +67,17 @@ describe('CheckoutApiService', () => {
     expect(received).toBeInstanceOf(TypeError);
   });
 
+  it('rejects an inconsistent CENT rounding response', () => {
+    let received: unknown;
+    service.checkout({ company_id: null, items: [] }, 'key').subscribe({
+      error: (error: unknown) => (received = error),
+    });
+    const response = validResponse() as { order: { totals: Record<string, string> } };
+    response.order.totals['cash_rounding_cents'] = '2';
+    http.expectOne('/orders/checkout').flush(response);
+    expect(received).toBeInstanceOf(TypeError);
+  });
+
   it('uses the injectable idempotency key factory', () => {
     expect(service.newIdempotencyKey()).toBe('generated-key');
   });
@@ -79,7 +90,11 @@ function validResponse(): object {
       order_number: 'FS-20260907-ABC',
       status: 'PENDING',
       payment_status: 'PENDING',
-      totals: { total_ttc_cents: '9223372036854775807' },
+      totals: {
+        total_ttc_cents: '9223372036854775807',
+        cash_rounding_cents: '0',
+        total_ttc_rounding_policy: 'CENT',
+      },
     },
     items: [],
     events: [],

@@ -6,7 +6,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
-import { adminPaymentLabel, adminStatusLabel, formatAdminCHF } from '../../admin-formatters';
+import { adminPaymentLabel, adminStatusLabel, formatAdminCashRounding, formatAdminCHF } from '../../admin-formatters';
 import {
   AdminOrderDetail,
   AdminOrderEvent,
@@ -93,6 +93,7 @@ export class AdminOrderDetailPage implements OnInit {
   readonly productSearch = new FormControl('', { nonNullable: true });
   readonly quantity = new FormControl('', { nonNullable: true });
   readonly formatCHF = formatAdminCHF;
+  readonly formatCashRounding = formatAdminCashRounding;
   readonly statusLabel = adminStatusLabel;
 
   ngOnInit(): void {

@@ -70,7 +70,9 @@ export interface ClientOrderDetail extends ClientOrderSummary {
     readonly totalHtExactCents: string;
     readonly totalHtCents: string;
     readonly totalVatCents: string;
+    readonly cashRoundingCents: string;
     readonly totalTtcCents: string;
+    readonly totalTtcRoundingPolicy: 'CENT' | 'CASH_0_05';
   };
   readonly timeline: readonly PublicOrderEvent[];
 }

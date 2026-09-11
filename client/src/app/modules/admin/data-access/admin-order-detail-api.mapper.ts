@@ -10,6 +10,7 @@ import {
 const ID = /^[1-9][0-9]*$/;
 const MONEY = /^(0|[1-9][0-9]*)$/;
 const QUANTITY = /^(0|[1-9][0-9]*)\.[0-9]{3}$/;
+const CASH_ROUNDING = /^-?[0-2]$/;
 
 export function mapAdminOrderDetail(dto: AdminOrderDetailDto): AdminOrderDetail {
   const createdAt = new Date(dto.created_at);
@@ -21,7 +22,10 @@ export function mapAdminOrderDetail(dto: AdminOrderDetailDto): AdminOrderDetail 
     (dto.company_id !== null && !ID.test(dto.company_id)) ||
     !MONEY.test(dto.totals.total_ht_cents) ||
     !MONEY.test(dto.totals.total_vat_cents) ||
+    !CASH_ROUNDING.test(dto.totals.cash_rounding_cents) ||
     !MONEY.test(dto.totals.total_ttc_cents) ||
+    !isTTCRoundingPolicy(dto.totals.total_ttc_rounding_policy) ||
+    (dto.totals.total_ttc_rounding_policy === 'CENT' && dto.totals.cash_rounding_cents !== '0') ||
     Number.isNaN(createdAt.getTime()) ||
     Number.isNaN(updatedAt.getTime()) ||
     !Array.isArray(dto.items) ||
@@ -59,6 +63,10 @@ export function mapAdminOrderDetail(dto: AdminOrderDetailDto): AdminOrderDetail 
     items: Object.freeze([...dto.items]),
     events: Object.freeze(events),
   });
+}
+
+function isTTCRoundingPolicy(value: string): value is 'CENT' | 'CASH_0_05' {
+  return value === 'CENT' || value === 'CASH_0_05';
 }
 
 function mapAdminOrderEvent(event: AdminOrderEventDto): AdminOrderEvent {

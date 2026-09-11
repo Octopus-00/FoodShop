@@ -25,6 +25,11 @@ export function checkoutResultFromDto(value: unknown): CheckoutResult {
   if (!Array.isArray(response['items']) || !Array.isArray(response['events'])) {
     throw new TypeError('checkout response collections are invalid');
   }
+  const cashRounding = signedCashRounding(totals['cash_rounding_cents']);
+  const policy = totals['total_ttc_rounding_policy'];
+  if ((policy !== 'CENT' && policy !== 'CASH_0_05') || (policy === 'CENT' && cashRounding !== '0')) {
+    throw new TypeError('order.totals.total_ttc_rounding_policy is invalid');
+  }
 
   return {
     orderId: positiveId(order['id'], 'order.id'),
@@ -33,6 +38,12 @@ export function checkoutResultFromDto(value: unknown): CheckoutResult {
     paymentStatus: nonEmptyString(order['payment_status'], 'order.payment_status'),
     totalTtcCents: cents(totals['total_ttc_cents'], 'order.totals.total_ttc_cents'),
   };
+}
+
+function signedCashRounding(value: unknown): string {
+  const text = nonEmptyString(value, 'order.totals.cash_rounding_cents');
+  if (!/^-?[0-2]$/.test(text)) throw new TypeError('order.totals.cash_rounding_cents is invalid');
+  return text;
 }
 
 function record(value: unknown, name: string): Record<string, unknown> {

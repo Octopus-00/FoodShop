@@ -45,7 +45,9 @@ export interface ClientOrderDetailDto extends ClientOrderSummaryDto {
     readonly total_ht_exact_cents: string;
     readonly total_ht_cents: string;
     readonly total_vat_cents: string;
+    readonly cash_rounding_cents: string;
     readonly total_ttc_cents: string;
+    readonly total_ttc_rounding_policy: 'CENT' | 'CASH_0_05';
   };
   readonly timeline: readonly {
     readonly event_type: string;

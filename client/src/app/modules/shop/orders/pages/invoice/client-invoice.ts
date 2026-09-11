@@ -6,7 +6,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { ClientInvoicesApiService } from '../../data-access/client-invoices-api.service';
-import { clientMoney, clientQuantity } from '../../models/client-order-formatters';
+import { clientCashRounding, clientMoney, clientQuantity } from '../../models/client-order-formatters';
 import { ClientInvoice } from '../../models/client-invoices.models';
 
 @Component({
@@ -24,6 +24,7 @@ export class ClientInvoicePage {
   readonly error = signal(false);
   readonly logoFailed = signal(false);
   readonly money = clientMoney;
+  readonly cashRounding = clientCashRounding;
   readonly quantity = clientQuantity;
 
   constructor() {

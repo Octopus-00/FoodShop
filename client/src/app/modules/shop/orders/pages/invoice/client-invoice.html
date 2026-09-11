@@ -91,6 +91,9 @@
         <dl>
           <div><dt>Total HT</dt><dd>{{ money(current.totals.totalHtCents) }}</dd></div>
           <div><dt>Total TVA</dt><dd>{{ money(current.totals.totalVatCents) }}</dd></div>
+          @if (current.totals.totalTtcRoundingPolicy === 'CASH_0_05' && current.totals.cashRoundingCents !== '0') {
+            <div class="cash-rounding"><dt>Arrondi</dt><dd>{{ cashRounding(current.totals.cashRoundingCents) }}</dd></div>
+          }
           <div class="grand"><dt>TOTAL TTC</dt><dd>{{ money(current.totals.totalTtcCents) }}</dd></div>
         </dl>
       </section>

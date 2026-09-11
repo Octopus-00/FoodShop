@@ -14,6 +14,8 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:
 const PAYMENT_MODES: readonly ClientPaymentMode[] = ['INVOICE', 'DELIVERY'];
 const PAYMENT_STATUSES: readonly ClientPaymentStatus[] = ['PENDING', 'PAID', 'OVERDUE'];
 const PRODUCT_UNITS: readonly ClientInvoiceProductUnit[] = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'];
+const CASH_ROUNDING = /^-?[0-2]$/;
+const TTC_POLICIES = ['CENT', 'CASH_0_05'] as const;
 
 export function mapClientInvoice(value: unknown): ClientInvoice {
   const dto = record(value, 'invoice');
@@ -24,6 +26,9 @@ export function mapClientInvoice(value: unknown): ClientInvoice {
   if (!Array.isArray(dto['items']) || !Array.isArray(dto['vat_summaries'])) {
     throw new TypeError('invoice collections are invalid');
   }
+  const cashRounding = decimal(totals['cash_rounding_cents'], CASH_ROUNDING, 'totals.cash_rounding_cents');
+  const ttcPolicy = enumValue(totals['total_ttc_rounding_policy'], TTC_POLICIES, 'totals.total_ttc_rounding_policy');
+  if (ttcPolicy === 'CENT' && cashRounding !== '0') throw new TypeError('invoice cash rounding is invalid');
   return {
     id: decimal(dto['id'], POSITIVE_ID, 'id'),
     invoiceNumber: nonEmptyString(dto['invoice_number'], 'invoice_number'),
@@ -61,7 +66,9 @@ export function mapClientInvoice(value: unknown): ClientInvoice {
     totals: {
       totalHtCents: decimal(totals['total_ht_cents'], CENTS, 'totals.total_ht_cents'),
       totalVatCents: decimal(totals['total_vat_cents'], CENTS, 'totals.total_vat_cents'),
+      cashRoundingCents: cashRounding,
       totalTtcCents: decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents'),
+      totalTtcRoundingPolicy: ttcPolicy,
     },
     hasPdf: booleanValue(dto['has_pdf'], 'has_pdf'),
   };

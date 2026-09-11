@@ -6,7 +6,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
-import { clientMoney, clientOrderStatusLabel, clientPaymentLabel, clientQuantity, publicOrderEventLabel } from '../../models/client-order-formatters';
+import { clientCashRounding, clientMoney, clientOrderStatusLabel, clientPaymentLabel, clientQuantity, publicOrderEventLabel } from '../../models/client-order-formatters';
 import { ClientOrderDetail } from '../../models/client-orders.models';
 
 @Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
@@ -20,6 +20,7 @@ export class ClientOrderDetailPage {
   readonly statusLabel=clientOrderStatusLabel;
   readonly paymentLabel=clientPaymentLabel;
   readonly money=clientMoney;
+  readonly cashRounding=clientCashRounding;
   readonly quantity=clientQuantity;
   readonly eventLabel=publicOrderEventLabel;
   readonly title=computed(()=>this.order()?.orderNumber ?? 'Commande');

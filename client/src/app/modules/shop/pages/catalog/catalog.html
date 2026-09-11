@@ -130,8 +130,9 @@
           } @else {
             <div class="product-table">
               <div class="product-header" aria-hidden="true">
-                <span>Qté</span><span>Article</span><span>Détail</span><span>Prix</span
-                ><span>Unité</span><span>Poids</span><span>Origine</span>
+                <span>Qté</span><span>Article</span><span>Détail</span
+                ><span class="price-header">Prix</span><span>Unité</span><span>Poids</span
+                ><span>Origine</span>
               </div>
               <div class="product-list">
                 @for (view of displayedProducts(); track view.product.id) {

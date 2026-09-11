@@ -261,6 +261,31 @@ describe('CatalogPage', () => {
     }
   });
 
+  it('keeps short and long prices on the same desktop axis away from the unit column', () => {
+    state.products.set([
+      product({ id: '1', effectiveNetCents: 355 }),
+      product({ id: '2', effectiveNetCents: 9995 }),
+      product({ id: '3', effectiveNetCents: 99995 }),
+      product({ id: '4', effectiveNetCents: 123450 }),
+    ]);
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+
+    const header = fixture.nativeElement.querySelector('.price-header') as HTMLElement;
+    const prices = [
+      ...fixture.nativeElement.querySelectorAll('.price-cell'),
+    ] as HTMLElement[];
+    const expectedPrices = ['3.55 CHF', '99.95 CHF', '999.95 CHF', '1 234.50 CHF'];
+    prices.forEach((price, index) => {
+      expect(price.querySelector('.effective-price')?.textContent).toContain(expectedPrices[index]);
+    });
+    expect(getComputedStyle(header).textAlign).toBe('right');
+    expect(getComputedStyle(header).paddingInlineEnd).toBe(
+      getComputedStyle(prices[0]).paddingInlineEnd,
+    );
+    expect(getComputedStyle(prices[0]).fontVariantNumeric).toContain('tabular-nums');
+  });
+
   it('does not render absent optional product data', () => {
     state.products.set([product({ detail: null, origin: null, weightKg: null })]);
     state.total.set('1');

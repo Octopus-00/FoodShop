@@ -286,6 +286,7 @@ input:focus-visible {
 .price-cell {
   grid-area: price;
   min-width: 6rem;
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .unit-cell {
@@ -468,6 +469,11 @@ input:focus-visible {
   .product-header span:nth-child(6),
   .product-header span:nth-child(7) {
     display: none;
+  }
+  .price-header,
+  .price-cell {
+    padding-inline-end: 0.75rem;
+    text-align: right;
   }
 }
 

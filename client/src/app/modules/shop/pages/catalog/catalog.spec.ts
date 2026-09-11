@@ -213,13 +213,52 @@ describe('CatalogPage', () => {
     const element: HTMLElement = fixture.nativeElement;
     expect(element.textContent).toContain('Tomates de test');
     expect(element.textContent).toContain('Prix promotionnel');
-    expect(element.textContent).toContain('4.50 CHF');
-    expect(element.textContent).toContain('5.90 CHF');
+    expect(element.textContent).toContain('4.16 CHF');
+    expect(element.textContent).toContain('5.46 CHF');
+    expect(element.textContent).not.toContain('4.50 CHF');
+    expect(element.textContent).not.toContain('5.90 CHF');
+    expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8.10 %');
     expect(element.textContent).toContain('Suisse');
     expect(element.textContent).toContain('Indisponible');
     expect(element.querySelector('.catalog-count')?.textContent).toContain('1 / 1');
     expect(element.querySelector('img')?.getAttribute('src')).toBe('/catalog/products/1/image');
     expect(element.querySelector('img')?.getAttribute('loading')).toBe('lazy');
+  });
+
+  it('renders the audience publication HT price for Individual, Company and Employee', () => {
+    const session = TestBed.inject(SessionState);
+    const cases = [
+      {
+        identity: { userId: '1', email: 'individual@example.invalid', role: 'USER' as const, customerType: 'INDIVIDUAL' as const },
+        product: product({ normalNetCents: 355, effectiveNetCents: 355, normalGrossCents: 364, effectiveGrossCents: 364, vatRate: '2.60' }),
+        displayed: '3.55 CHF',
+        hiddenGross: '3.64 CHF',
+      },
+      {
+        identity: { userId: '2', email: 'company@example.invalid', role: 'USER' as const, customerType: 'COMPANY' as const },
+        product: product({ normalNetCents: 1155, effectiveNetCents: 1155, normalGrossCents: 1185, effectiveGrossCents: 1185, vatRate: '2.60' }),
+        displayed: '11.55 CHF',
+        hiddenGross: '11.85 CHF',
+      },
+      {
+        identity: { userId: '3', email: 'employee@example.invalid', role: 'EMPLOYEE' as const, customerType: 'INDIVIDUAL' as const },
+        product: product({ promotional: true, normalNetCents: 1000, effectiveNetCents: 850, normalGrossCents: 1026, effectiveGrossCents: 872, vatRate: '2.60' }),
+        displayed: '8.50 CHF',
+        hiddenGross: '8.72 CHF',
+      },
+    ];
+
+    for (const testCase of cases) {
+      session.setAuthenticated(testCase.identity);
+      state.products.set([testCase.product]);
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.price-cell') as HTMLElement;
+      expect(price.textContent).toContain(testCase.displayed);
+      expect(price.textContent).not.toContain(testCase.hiddenGross);
+      expect(price.querySelector('.net-price')?.textContent).toContain('HT · TVA 2.60 %');
+      fixture.destroy();
+    }
   });
 
   it('does not render absent optional product data', () => {
@@ -378,6 +417,11 @@ function product(options: {
   detail?: string | null;
   origin?: string | null;
   weightKg?: string | null;
+  normalNetCents?: number;
+  effectiveNetCents?: number;
+  normalGrossCents?: number;
+  effectiveGrossCents?: number;
+  vatRate?: string;
 }): CatalogProduct {
   const id = options.id ?? '1';
   return {
@@ -396,11 +440,11 @@ function product(options: {
     available: options.available ?? true,
     imageUrl: `/catalog/products/${id}/image`,
     price: {
-      normalNetCents: 546,
-      effectiveNetCents: options.promotional ? 416 : 546,
-      normalGrossCents: 590,
-      effectiveGrossCents: options.promotional ? 450 : 590,
-      vatRate: '8.10',
+      normalNetCents: options.normalNetCents ?? 546,
+      effectiveNetCents: options.effectiveNetCents ?? (options.promotional ? 416 : 546),
+      normalGrossCents: options.normalGrossCents ?? 590,
+      effectiveGrossCents: options.effectiveGrossCents ?? (options.promotional ? 450 : 590),
+      vatRate: options.vatRate ?? '8.10',
       isPromotional: options.promotional ?? false,
     },
   };

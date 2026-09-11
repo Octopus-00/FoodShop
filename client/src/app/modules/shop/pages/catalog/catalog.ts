@@ -28,8 +28,7 @@ import { CatalogState } from '../../state/catalog-state';
 
 interface CatalogProductView {
   readonly product: CatalogProduct;
-  readonly normalGross: string;
-  readonly effectiveGross: string;
+  readonly normalNet: string;
   readonly effectiveNet: string;
   readonly unit: string;
   readonly commercialMetadata: string | null;
@@ -74,8 +73,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly displayedProducts = computed<readonly CatalogProductView[]>(() =>
     this.state.products().map((product) => ({
       product,
-      normalGross: formatCHF(product.price.normalGrossCents),
-      effectiveGross: formatCHF(product.price.effectiveGrossCents),
+      normalNet: formatCHF(product.price.normalNetCents),
       effectiveNet: formatCHF(product.price.effectiveNetCents),
       unit: unitLabel(product.unit),
       commercialMetadata: commercialMetadata(product),

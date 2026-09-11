@@ -171,11 +171,11 @@
                     <div class="price-cell">
                       @if (view.product.price.isPromotional) {
                         <p class="normal-price">
-                          <span class="visually-hidden">Prix normal :</span>{{ view.normalGross }}
+                          <span class="visually-hidden">Prix normal HT :</span>{{ view.normalNet }}
                         </p>
                       }
                       <p class="effective-price">
-                        <span class="visually-hidden">Prix TTC :</span>{{ view.effectiveGross }}
+                        <span class="visually-hidden">Prix HT :</span>{{ view.effectiveNet }}
                       </p>
                       @if (view.product.price.isPromotional) {
                         <p class="promotion-label">
@@ -184,7 +184,7 @@
                         </p>
                       }
                       <p class="net-price">
-                        {{ view.effectiveNet }} HT · TVA {{ view.product.price.vatRate }} %
+                        HT · TVA {{ view.product.price.vatRate }} %
                       </p>
                     </div>
                     <p class="unit-cell"><span class="mobile-label">Unité</span>{{ view.unit }}</p>

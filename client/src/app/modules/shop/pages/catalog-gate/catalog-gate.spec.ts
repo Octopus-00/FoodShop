@@ -5,9 +5,12 @@ import { of, Subject, throwError } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
+import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
+import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
 import { EmployeeCompanyContext } from '../../shell/employee-company-context/employee-company-context';
 import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
+import { CartState } from '../../state/cart-state';
 import { ShopContextService } from '../../shell/shop-context';
 import { ShopStatusService, ShopStatusState } from '../../shell/shop-status';
 import { CatalogPage } from '../catalog/catalog';
@@ -156,6 +159,81 @@ describe('CatalogGatePage', () => {
       null,
     );
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
+  });
+});
+
+describe('CatalogGatePage Employee context composition', () => {
+  let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
+  let context: ShopContextService;
+
+  beforeEach(async () => {
+    employeeCompaniesApi = jasmine.createSpyObj<EmployeeCompaniesApiService>(
+      'EmployeeCompaniesApiService',
+      ['listEmployeeCompanies'],
+    );
+    await TestBed.configureTestingModule({
+      imports: [CatalogGatePage],
+      providers: [
+        provideRouter([]),
+        { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
+        {
+          provide: CartState,
+          useValue: jasmine.createSpyObj<CartState>('CartState', ['attachUser', 'detachUser']),
+        },
+        {
+          provide: ShopStatusService,
+          useValue: { state: signal<ShopStatusState>('context-required'), refresh: jasmine.createSpy('refresh') },
+        },
+        {
+          provide: CatalogState,
+          useValue: { setSessionContext: jasmine.createSpy('setSessionContext') },
+        },
+        {
+          provide: AuthSessionCoordinator,
+          useValue: jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']),
+        },
+        {
+          provide: CartSessionCoordinator,
+          useValue: jasmine.createSpyObj<CartSessionCoordinator>('CartSessionCoordinator', ['detachUser']),
+        },
+      ],
+    })
+      .overrideComponent(CatalogGatePage, {
+        remove: { imports: [CatalogPage] },
+        add: { imports: [CatalogStub] },
+      })
+      .compileComponents();
+    context = TestBed.inject(ShopContextService);
+  });
+
+  it('keeps the latest Employee Companies response authoritative across the current double initialization', () => {
+    const firstRequest = new Subject<readonly EmployeeCompany[]>();
+    const secondRequest = new Subject<readonly EmployeeCompany[]>();
+    employeeCompaniesApi.listEmployeeCompanies.and.returnValues(firstRequest, secondRequest);
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42',
+      email: 'employee@example.invalid',
+      role: 'EMPLOYEE',
+      customerType: 'INDIVIDUAL',
+    });
+    const fixture = TestBed.createComponent(CatalogGatePage);
+
+    fixture.detectChanges();
+
+    expect(employeeCompaniesApi.listEmployeeCompanies).toHaveBeenCalledTimes(2);
+
+    const companyB: EmployeeCompany = { companyId: '20', name: 'Company B' };
+    secondRequest.next([companyB]);
+    expect(context.status()).toBe('ready');
+    expect(context.companies()).toEqual([companyB]);
+    expect(context.selectedCompanyId()).toBe('20');
+    expect(context.selectedCompany()).toEqual(companyB);
+
+    firstRequest.next([{ companyId: '10', name: 'Company A' }]);
+    expect(context.status()).toBe('ready');
+    expect(context.companies()).toEqual([companyB]);
+    expect(context.selectedCompanyId()).toBe('20');
+    expect(context.selectedCompany()).toEqual(companyB);
   });
 });
 

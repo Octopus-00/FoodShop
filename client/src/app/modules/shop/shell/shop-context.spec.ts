@@ -3,33 +3,25 @@ import { of, Subject } from 'rxjs';
 
 import { AuthIdentity } from '../../../core/auth/auth.models';
 import { SessionState } from '../../../core/session/session-state';
-import { CART_LOCAL_STORAGE } from '../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../data-access/employee-companies-api.models';
-import { CatalogProduct } from '../models/catalog.models';
-import { CartState } from '../state/cart-state';
 import { ShopContextService } from './shop-context';
 
 describe('ShopContextService', () => {
   let api: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let session: SessionState;
-  let cart: CartState;
   let context: ShopContextService;
-  let storage: MemoryStorage;
 
   beforeEach(() => {
     api = jasmine.createSpyObj<EmployeeCompaniesApiService>('EmployeeCompaniesApiService', [
       'listEmployeeCompanies',
     ]);
-    storage = new MemoryStorage();
     TestBed.configureTestingModule({
       providers: [
         { provide: EmployeeCompaniesApiService, useValue: api },
-        { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     });
     session = TestBed.inject(SessionState);
-    cart = TestBed.inject(CartState);
     context = TestBed.inject(ShopContextService);
     session.setAuthenticated(employee('42'));
   });
@@ -41,7 +33,6 @@ describe('ShopContextService', () => {
     expect(context.status()).toBe('ready');
     expect(context.companies()).toEqual([]);
     expect(context.selectedCompanyId()).toBeNull();
-    expect(cart.activeCompanyId()).toBeNull();
   });
 
   it('automatically selects the single accessible Company explicitly', () => {
@@ -50,7 +41,6 @@ describe('ShopContextService', () => {
 
     expect(context.selectedCompanyId()).toBe('9007199254740993');
     expect(context.selectedCompany()?.name).toBe('A');
-    expect(cart.activeCompanyId()).toBe('9007199254740993');
   });
 
   it('requires an explicit choice when several Companies are accessible', () => {
@@ -62,25 +52,19 @@ describe('ShopContextService', () => {
     expect(context.selectedCompanyId()).toBeNull();
     expect(context.selectCompany('20')).toBeTrue();
     expect(context.selectedCompany()?.name).toBe('B');
-    expect(cart.activeCompanyId()).toBe('20');
   });
 
-  it('keeps a distinct non-empty cart for every selected Company', () => {
+  it('switches the selected Company within the accessible context', () => {
     api.listEmployeeCompanies.and.returnValue(
       completed([company('10', 'A'), company('20', 'B')]),
     );
     context.initialize();
-    context.selectCompany('10');
-    cart.setQuantity(product('1'), '2');
+    expect(context.selectCompany('10')).toBeTrue();
+    expect(context.selectedCompany()?.name).toBe('A');
 
-    context.selectCompany('20');
-    expect(cart.isEmpty()).toBeTrue();
-    cart.setQuantity(product('2'), '3');
-
-    context.selectCompany('10');
-    expect(cart.lines().map((line) => `${line.productId}:${line.quantity}`)).toEqual(['1:2']);
-    context.selectCompany('20');
-    expect(cart.lines().map((line) => `${line.productId}:${line.quantity}`)).toEqual(['2:3']);
+    expect(context.selectCompany('20')).toBeTrue();
+    expect(context.selectedCompanyId()).toBe('20');
+    expect(context.selectedCompany()?.name).toBe('B');
   });
 
   it('rejects a stale or malformed Company selection', () => {
@@ -92,23 +76,22 @@ describe('ShopContextService', () => {
     expect(context.selectedCompanyId()).toBe('10');
   });
 
-  it('removes a stale selection on refresh without deleting its saved cart', () => {
+  it('removes a stale selection on refresh and allows it again when restored', () => {
     api.listEmployeeCompanies.and.returnValues(
       completed([company('10', 'A'), company('20', 'B')]),
       completed([company('20', 'B')]),
       completed([company('10', 'A'), company('20', 'B')]),
     );
     context.initialize();
-    context.selectCompany('10');
-    cart.setQuantity(product('1'), '2');
+    expect(context.selectCompany('10')).toBeTrue();
 
     context.refresh();
     expect(context.selectedCompanyId()).toBe('20');
-    expect(cart.isEmpty()).toBeTrue();
+    expect(context.selectedCompany()?.name).toBe('B');
 
     context.refresh();
-    context.selectCompany('10');
-    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(context.selectCompany('10')).toBeTrue();
+    expect(context.selectedCompany()?.name).toBe('A');
   });
 
   it('fails closed on a technical error and supports a later refresh', () => {
@@ -150,34 +133,21 @@ describe('ShopContextService', () => {
 
     expect(context.status()).toBe('idle');
     expect(context.selectedCompanyId()).toBeNull();
-    expect(cart.activeCompanyId()).toBeNull();
   });
 
-  it('reset clears the complete context and preserves the persisted Company cart', () => {
+  it('reset clears the complete Employee context', () => {
     api.listEmployeeCompanies.and.returnValue(
       completed([company('10', 'A'), company('20', 'B')]),
     );
     context.initialize();
     expect(context.selectCompany('10')).toBeTrue();
-    cart.setQuantity(product('1'), '2');
-    const persisted = storage.getItem('foodshop_cart:v1:42:company:10');
-    expect(persisted).not.toBeNull();
-    const detachUser = spyOn(cart, 'detachUser').and.callThrough();
 
     context.reset();
 
-    expect(detachUser).toHaveBeenCalledOnceWith();
     expect(context.companies()).toEqual([]);
     expect(context.selectedCompanyId()).toBeNull();
     expect(context.selectedCompany()).toBeNull();
     expect(context.status()).toBe('idle');
-    expect(cart.isEmpty()).toBeTrue();
-    expect(cart.activeCompanyId()).toBeNull();
-    expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
-
-    context.initialize();
-    expect(context.selectCompany('10')).toBeTrue();
-    expect(cart.lineFor('1')?.quantity).toBe('2');
   });
 
   it('reset invalidates an in-flight response while the Employee session remains authenticated', () => {
@@ -224,41 +194,4 @@ function employee(userId: string): AuthIdentity {
 
 function user(role: 'USER' | 'ADMIN', customerType: 'INDIVIDUAL' | 'COMPANY'): AuthIdentity {
   return { userId: '42', email: 'user@example.invalid', role, customerType };
-}
-
-function product(id: string): CatalogProduct {
-  return {
-    id,
-    reference: `REF-${id}`,
-    name: `Produit ${id}`,
-    detail: null,
-    categoryId: '10',
-    subcategoryId: '11',
-    price: {
-      normalNetCents: 450,
-      effectiveNetCents: 450,
-      normalGrossCents: 486,
-      effectiveGrossCents: 486,
-      vatRate: '8.10',
-      isPromotional: false,
-    },
-    unit: 'KG',
-    unitQuantity: null,
-    unitContentValue: null,
-    unitContentUnit: null,
-    weightKg: null,
-    origin: null,
-    available: true,
-    imageUrl: `/catalog/products/${id}/image`,
-  };
-}
-
-class MemoryStorage implements Storage {
-  private readonly values = new Map<string, string>();
-  get length(): number { return this.values.size; }
-  clear(): void { this.values.clear(); }
-  getItem(key: string): string | null { return this.values.get(key) ?? null; }
-  key(index: number): string | null { return [...this.values.keys()][index] ?? null; }
-  removeItem(key: string): void { this.values.delete(key); }
-  setItem(key: string, value: string): void { this.values.set(key, value); }
 }

@@ -218,10 +218,7 @@ describe('CartPage', () => {
 
   it('ignores a late response after the Employee changes Company context', () => {
     const oldResponse = new Subject<import('../../data-access/cart-validation-api.mapper').CartValidationResult>();
-    TestBed.inject(SessionState).setAuthenticated({
-      userId: '42', email: 'employee@example.invalid', role: 'EMPLOYEE', customerType: 'INDIVIDUAL',
-    });
-    cart.attachUser('42', '10');
+    selectEmployeeCompany('10', ['10', '20']);
     cart.setQuantity(product('1'), '1');
     cartValidationApi.validate.and.returnValues(
       oldResponse,
@@ -230,7 +227,8 @@ describe('CartPage', () => {
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
-    cart.attachUser('42', '20');
+    expect(shopContext.selectCompany('20')).toBeTrue();
+    TestBed.flushEffects();
     cart.setQuantity(product('2'), '1');
     fixture.componentInstance.revalidateCart();
     oldResponse.next({ products: [withPrice(product('1'), 100, 100, true)], unavailableProductIds: [] });
@@ -277,14 +275,15 @@ describe('CartPage', () => {
     { label: 'Employee', role: 'EMPLOYEE' as const, customerType: 'INDIVIDUAL' as const },
   ]) {
     it(`uses the effective HT publication price for ${identity.label}`, () => {
-      TestBed.inject(SessionState).setAuthenticated({
-        userId: '42',
-        email: 'person@example.invalid',
-        role: identity.role,
-        customerType: identity.customerType,
-      });
       if (identity.role === 'EMPLOYEE') {
-        cart.attachUser('42', '10');
+        selectEmployeeCompany('10', ['10']);
+      } else {
+        TestBed.inject(SessionState).setAuthenticated({
+          userId: '42',
+          email: 'person@example.invalid',
+          role: identity.role,
+          customerType: identity.customerType,
+        });
       }
       cart.setQuantity(product('1', { promotional: true }), '2.5');
       const fixture = TestBed.createComponent(CartPage);
@@ -360,13 +359,7 @@ describe('CartPage', () => {
   });
 
   it('submits the exact Employee Company cart context without numeric conversion', () => {
-    TestBed.inject(SessionState).setAuthenticated({
-      userId: '42',
-      email: 'employee@example.invalid',
-      role: 'EMPLOYEE',
-      customerType: 'INDIVIDUAL',
-    });
-    cart.attachUser('42', '9007199254740993');
+    selectEmployeeCompany('9007199254740993', ['9007199254740993']);
     cart.setQuantity(product('7'), '2');
     checkoutApi.checkout.and.returnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     const fixture = TestBed.createComponent(CartPage);
@@ -384,21 +377,16 @@ describe('CartPage', () => {
   });
 
   it('uses a new idempotency key when the same cart is submitted for another Company', () => {
-    TestBed.inject(SessionState).setAuthenticated({
-      userId: '42',
-      email: 'employee@example.invalid',
-      role: 'EMPLOYEE',
-      customerType: 'INDIVIDUAL',
-    });
     checkoutApi.newIdempotencyKey.and.returnValues('company-a', 'company-b');
     checkoutApi.checkout.and.returnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
-    cart.attachUser('42', '10');
+    selectEmployeeCompany('10', ['10', '20']);
     cart.setQuantity(product('7'), '2');
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
     buttonWithText(fixture.nativeElement, 'Commander').click();
 
-    cart.attachUser('42', '20');
+    expect(shopContext.selectCompany('20')).toBeTrue();
+    TestBed.flushEffects();
     cart.setQuantity(product('7'), '2');
     fixture.detectChanges();
     buttonWithText(fixture.nativeElement, 'Commander').click();
@@ -482,14 +470,15 @@ describe('CartPage', () => {
     { label: 'Employee', role: 'EMPLOYEE' as const, customerType: 'INDIVIDUAL' as const },
   ]) {
     it(`shows the controlled closed-Shop message to ${identity.label}`, () => {
-      TestBed.inject(SessionState).setAuthenticated({
-        userId: '42',
-        email: 'person@example.invalid',
-        role: identity.role,
-        customerType: identity.customerType,
-      });
       if (identity.role === 'EMPLOYEE') {
-        cart.attachUser('42', '10');
+        selectEmployeeCompany('10', ['10']);
+      } else {
+        TestBed.inject(SessionState).setAuthenticated({
+          userId: '42',
+          email: 'person@example.invalid',
+          role: identity.role,
+          customerType: identity.customerType,
+        });
       }
       cart.setQuantity(product('1'), '2');
       checkoutApi.checkout.and.returnValue(
@@ -531,6 +520,21 @@ describe('CartPage', () => {
       'attempt-1',
     ]);
   });
+
+  function selectEmployeeCompany(companyId: string, companyIds: readonly string[]): void {
+    session.setAuthenticated({
+      userId: '42',
+      email: 'employee@example.invalid',
+      role: 'EMPLOYEE',
+      customerType: 'INDIVIDUAL',
+    });
+    employeeCompaniesApi.listEmployeeCompanies.and.returnValue(
+      of(companyIds.map((id) => ({ companyId: id, name: `Company ${id}` }))),
+    );
+    shopContext.initialize();
+    expect(shopContext.selectCompany(companyId)).toBeTrue();
+    TestBed.flushEffects();
+  }
 
   it('creates a new key if the cart changes after a failed attempt', () => {
     checkoutApi.newIdempotencyKey.and.returnValues('attempt-1', 'attempt-2');

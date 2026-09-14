@@ -15,6 +15,7 @@ import { CartState } from '../../../state/cart-state';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { ClientOrderPage } from '../../models/client-orders.models';
 import { ShopContextService } from '../../../shell/shop-context';
+import { ShopSessionCoordinator } from '../../../shell/shop-session-coordinator';
 import { ShopStatusService } from '../../../shell/shop-status';
 import { ClientOrderListPage } from './client-order-list';
 
@@ -57,6 +58,7 @@ describe('ClientOrderListPage', () => {
     session = TestBed.inject(SessionState);
     shopContext = TestBed.inject(ShopContextService);
     cart = TestBed.inject(CartState);
+    TestBed.inject(ShopSessionCoordinator);
     router = TestBed.inject(Router);
     session.setAuthenticated({
       userId: '42', email: 'client@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
@@ -133,6 +135,7 @@ describe('ClientOrderListPage', () => {
     const attachUser = spyOn(cart, 'attachUser').and.callThrough();
 
     expect(shopContext.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
     expect(attachUser).toHaveBeenCalledOnceWith('42', '10');
     expect(cart.activeCompanyId()).toBe('10');
     const shopStatus = TestBed.inject(ShopStatusService);
@@ -184,6 +187,7 @@ describe('ClientOrderListPage', () => {
     fixture.detectChanges();
 
     expect(shopContext.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
     cart.setQuantity(product('7'), '3');
     const persisted = storage.getItem('foodshop_cart:v1:42:company:10');
     expect(persisted).not.toBeNull();

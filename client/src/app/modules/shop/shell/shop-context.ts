@@ -4,7 +4,6 @@ import { SessionState } from '../../../core/session/session-state';
 import { EmployeeCompaniesApiService } from '../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../data-access/employee-companies-api.models';
 import { isValidCartUserId } from '../data-access/cart-storage';
-import { CartState } from '../state/cart-state';
 
 export type ShopContextStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -12,7 +11,6 @@ export type ShopContextStatus = 'idle' | 'loading' | 'ready' | 'error';
 export class ShopContextService {
   private readonly api = inject(EmployeeCompaniesApiService);
   private readonly session = inject(SessionState);
-  private readonly cart = inject(CartState);
   private readonly companiesState = signal<readonly EmployeeCompany[]>([]);
   private readonly selectedCompanyIdState = signal<string | null>(null);
   private readonly statusState = signal<ShopContextStatus>('idle');
@@ -74,7 +72,6 @@ export class ShopContextService {
     }
     this.employeeUserId = identity.userId;
     this.selectedCompanyIdState.set(companyId);
-    this.cart.attachUser(identity.userId, companyId);
     return true;
   }
 
@@ -84,14 +81,12 @@ export class ShopContextService {
     this.companiesState.set([]);
     this.selectedCompanyIdState.set(null);
     this.statusState.set('idle');
-    this.cart.detachUser();
   }
 
   private load(userId: string): void {
     if (this.employeeUserId !== null && this.employeeUserId !== userId) {
       this.selectedCompanyIdState.set(null);
       this.companiesState.set([]);
-      this.cart.detachUser();
     }
     const generation = ++this.generation;
     this.employeeUserId = userId;
@@ -105,16 +100,10 @@ export class ShopContextService {
         this.statusState.set('ready');
         const selected = this.selectedCompanyIdState();
         if (selected !== null && companies.some((company) => company.companyId === selected)) {
-          this.cart.attachUser(userId, selected);
           return;
         }
         const next = companies.length === 1 ? companies[0].companyId : null;
         this.selectedCompanyIdState.set(next);
-        if (next === null) {
-          this.cart.detachUser();
-        } else {
-          this.cart.attachUser(userId, next);
-        }
       },
       error: () => {
         if (!this.isCurrent(generation, userId)) {
@@ -123,7 +112,6 @@ export class ShopContextService {
         this.companiesState.set([]);
         this.selectedCompanyIdState.set(null);
         this.statusState.set('error');
-        this.cart.detachUser();
       },
     });
   }

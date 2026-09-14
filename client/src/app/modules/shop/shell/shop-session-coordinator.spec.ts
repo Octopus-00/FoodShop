@@ -1,213 +1,337 @@
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../core/auth/auth-session-coordinator';
 import { AuthIdentity } from '../../../core/auth/auth.models';
 import { SessionState } from '../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../data-access/cart-storage';
+import { EmployeeCompaniesApiService } from '../data-access/employee-companies-api.service';
+import { EmployeeCompany } from '../data-access/employee-companies-api.models';
 import { CartState } from '../state/cart-state';
 import { ShopContextService } from './shop-context';
 import { ShopSessionCoordinator } from './shop-session-coordinator';
 
 describe('ShopSessionCoordinator', () => {
+  let api: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let auth: jasmine.SpyObj<AuthSessionCoordinator>;
-  let context: jasmine.SpyObj<ShopContextService>;
   let session: SessionState;
   let cart: CartState;
+  let context: ShopContextService;
   let coordinator: ShopSessionCoordinator;
+  let storage: MemoryStorage;
+  let attachUser: jasmine.Spy;
+  let detachUser: jasmine.Spy;
 
   beforeEach(() => {
+    api = jasmine.createSpyObj<EmployeeCompaniesApiService>('EmployeeCompaniesApiService', [
+      'listEmployeeCompanies',
+    ]);
     auth = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']);
-    context = jasmine.createSpyObj<ShopContextService>('ShopContextService', ['reset']);
+    storage = new MemoryStorage();
     TestBed.configureTestingModule({
       providers: [
         { provide: AuthSessionCoordinator, useValue: auth },
-        { provide: ShopContextService, useValue: context },
-        { provide: CART_LOCAL_STORAGE, useValue: new MemoryStorage() },
+        { provide: EmployeeCompaniesApiService, useValue: api },
+        { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     });
     session = TestBed.inject(SessionState);
     cart = TestBed.inject(CartState);
+    context = TestBed.inject(ShopContextService);
+    attachUser = spyOn(cart, 'attachUser').and.callThrough();
+    detachUser = spyOn(cart, 'detachUser').and.callThrough();
     coordinator = TestBed.inject(ShopSessionCoordinator);
+    TestBed.flushEffects();
+    attachUser.calls.reset();
+    detachUser.calls.reset();
   });
 
-  it('attaches the exact authenticated user ID without logging out or resetting context', () => {
+  it('attaches a USER Individual cart to the exact user ID', () => {
     session.setAuthenticated(identity('9007199254740993'));
-    coordinator.synchronizeCart();
-    cart.setQuantity(product('7'), '3');
-    cart.detachUser();
-    cart.attachUser('9007199254740993');
+    TestBed.flushEffects();
 
-    expect(cart.lineFor('7')?.quantity).toBe('3');
-    expect(auth.logout).not.toHaveBeenCalled();
-    expect(context.reset).not.toHaveBeenCalled();
+    expect(attachUser).toHaveBeenCalledOnceWith('9007199254740993');
+    expect(cart.activeCompanyId()).toBeNull();
   });
 
-  it('detaches for anonymous and unknown sessions without deleting saved carts', () => {
+  it('attaches a USER Company main account without a Company context', () => {
+    session.setAuthenticated(companyIdentity('9007199254740993'));
+    TestBed.flushEffects();
+
+    expect(attachUser).toHaveBeenCalledOnceWith('9007199254740993');
+    expect(cart.activeCompanyId()).toBeNull();
+  });
+
+  it('attaches an ADMIN to its standard user cart', () => {
+    session.setAuthenticated({
+      userId: '42', email: 'admin@example.invalid', role: 'ADMIN', customerType: 'INDIVIDUAL',
+    });
+    TestBed.flushEffects();
+
+    expect(attachUser).toHaveBeenCalledOnceWith('42');
+  });
+
+  it('detaches automatically when the session becomes anonymous', () => {
     session.setAuthenticated(identity('42'));
-    coordinator.synchronizeCart();
+    TestBed.flushEffects();
     cart.setQuantity(product('7'), '3');
+    detachUser.calls.reset();
 
     session.setAnonymous();
-    coordinator.synchronizeCart();
-    expect(cart.isEmpty()).toBeTrue();
+    TestBed.flushEffects();
 
-    session.setAuthenticated(identity('42'));
-    coordinator.synchronizeCart();
-    expect(cart.lineFor('7')?.quantity).toBe('3');
-
-    session.reset();
-    coordinator.synchronizeCart();
+    expect(detachUser).toHaveBeenCalledOnceWith();
     expect(cart.isEmpty()).toBeTrue();
   });
 
-  it('preserves an explicitly attached Employee Company cart and rejects a missing context', () => {
-    session.setAuthenticated({
-      userId: '42',
-      email: 'employee@example.invalid',
-      role: 'EMPLOYEE',
-      customerType: 'INDIVIDUAL',
-    });
-    cart.attachUser('42', '9007199254740993');
-    cart.setQuantity(product('7'), '3');
+  it('detaches when the session becomes unknown', () => {
+    session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+    detachUser.calls.reset();
 
-    coordinator.synchronizeCart();
-    expect(cart.activeCompanyId()).toBe('9007199254740993');
-    expect(cart.lineFor('7')?.quantity).toBe('3');
+    session.reset();
+    TestBed.flushEffects();
 
-    cart.detachUser();
-    coordinator.synchronizeCart();
-    expect(cart.activeCompanyId()).toBeNull();
+    expect(detachUser).toHaveBeenCalledOnceWith();
     expect(cart.isEmpty()).toBeTrue();
   });
 
   it('detaches an Employee with an unexpected Company classification', () => {
     session.setAuthenticated(identity('42'));
-    coordinator.synchronizeCart();
-    cart.setQuantity(product('7'), '3');
+    TestBed.flushEffects();
+    detachUser.calls.reset();
+
     session.setAuthenticated({
-      userId: '42',
-      email: 'employee@example.invalid',
-      role: 'EMPLOYEE',
-      customerType: 'COMPANY',
+      userId: '42', email: 'employee@example.invalid', role: 'EMPLOYEE', customerType: 'COMPANY',
     });
+    TestBed.flushEffects();
 
-    coordinator.synchronizeCart();
-
+    expect(detachUser).toHaveBeenCalledOnceWith();
     expect(cart.isEmpty()).toBeTrue();
-    expect(cart.activeCompanyId()).toBeNull();
   });
 
-  it('switches directly between authenticated users without exposing or deleting their carts', () => {
+  it('attaches an Employee cart to the selected Company', () => {
+    initializeEmployee([company('10', 'A'), company('20', 'B')]);
+    expect(context.selectCompany('20')).toBeTrue();
+    TestBed.flushEffects();
+
+    expect(attachUser).toHaveBeenCalledOnceWith('42', '20');
+    expect(cart.activeCompanyId()).toBe('20');
+  });
+
+  it('does not reattach the same USER binding', () => {
     session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+
     coordinator.synchronizeCart();
+    session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+
+    expect(attachUser).toHaveBeenCalledOnceWith('42');
+  });
+
+  it('does not reattach the same Employee Company binding', () => {
+    initializeEmployee([company('10', 'A'), company('20', 'B')]);
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
+
+    coordinator.synchronizeCart();
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
+
+    expect(attachUser).toHaveBeenCalledOnceWith('42', '10');
+  });
+
+  it('switches Employee Company carts without deleting the previous persisted cart', () => {
+    initializeEmployee([company('10', 'A'), company('20', 'B')]);
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
     cart.setQuantity(product('7'), '3');
+    const persistedA = storage.getItem('foodshop_cart:v1:42:company:10');
+
+    expect(context.selectCompany('20')).toBeTrue();
+    TestBed.flushEffects();
+
+    expect(cart.activeCompanyId()).toBe('20');
+    expect(cart.isEmpty()).toBeTrue();
+    expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persistedA);
+  });
+
+  it('detaches when the selected Company becomes null', () => {
+    api.listEmployeeCompanies.and.returnValues(
+      of([company('10', 'A'), company('20', 'B')]), of([]),
+    );
+    session.setAuthenticated(employee('42'));
+    context.initialize();
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
+    detachUser.calls.reset();
+
+    context.refresh();
+    TestBed.flushEffects();
+
+    expect(context.selectedCompanyId()).toBeNull();
+    expect(detachUser).toHaveBeenCalledOnceWith();
+    expect(cart.isEmpty()).toBeTrue();
+  });
+
+  it('does not reattach when refresh preserves the selected Company', () => {
+    api.listEmployeeCompanies.and.returnValues(
+      of([company('10', 'A'), company('20', 'B')]),
+      of([company('10', 'A'), company('20', 'B')]),
+    );
+    session.setAuthenticated(employee('42'));
+    context.initialize();
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
+
+    context.refresh();
+    TestBed.flushEffects();
+
+    expect(context.selectedCompanyId()).toBe('10');
+    expect(attachUser).toHaveBeenCalledOnceWith('42', '10');
+  });
+
+  it('attaches the replacement when the selected Company disappears', () => {
+    api.listEmployeeCompanies.and.returnValues(
+      of([company('10', 'A'), company('20', 'B')]), of([company('20', 'B')]),
+    );
+    session.setAuthenticated(employee('42'));
+    context.initialize();
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
+
+    context.refresh();
+    TestBed.flushEffects();
+
+    expect(context.selectedCompanyId()).toBe('20');
+    expect(cart.activeCompanyId()).toBe('20');
+    expect(attachUser.calls.allArgs()).toEqual([['42', '10'], ['42', '20']]);
+  });
+
+  it('detaches when the selected Company disappears without a replacement', () => {
+    api.listEmployeeCompanies.and.returnValues(
+      of([company('10', 'A'), company('20', 'B')]),
+      of([company('20', 'B'), company('30', 'C')]),
+    );
+    session.setAuthenticated(employee('42'));
+    context.initialize();
+    expect(context.selectCompany('10')).toBeTrue();
+    TestBed.flushEffects();
+    detachUser.calls.reset();
+
+    context.refresh();
+    TestBed.flushEffects();
+
+    expect(context.selectedCompanyId()).toBeNull();
+    expect(detachUser).toHaveBeenCalledOnceWith();
+    expect(cart.isEmpty()).toBeTrue();
+  });
+
+  it('switches authenticated users automatically without exposing or deleting their carts', () => {
+    session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+    cart.setQuantity(product('7'), '3');
+    const persistedA = storage.getItem('foodshop_cart:v1:42');
 
     session.setAuthenticated(identity('84'));
-    coordinator.synchronizeCart();
+    TestBed.flushEffects();
     expect(cart.isEmpty()).toBeTrue();
-    expect(cart.lineFor('7')).toBeNull();
+    expect(storage.getItem('foodshop_cart:v1:42')).toBe(persistedA);
     cart.setQuantity(product('8'), '5');
 
     session.setAuthenticated(identity('42'));
-    coordinator.synchronizeCart();
+    TestBed.flushEffects();
     expect(cart.lineFor('7')?.quantity).toBe('3');
     expect(cart.lineFor('8')).toBeNull();
-
-    session.setAuthenticated(identity('84'));
-    coordinator.synchronizeCart();
-    expect(cart.lineFor('7')).toBeNull();
-    expect(cart.lineFor('8')?.quantity).toBe('5');
   });
 
-  it('attaches a Company main account to its standard user cart without a Company context', () => {
-    const attachUser = spyOn(cart, 'attachUser').and.callThrough();
-    session.setAuthenticated({
-      userId: '9007199254740993',
-      email: 'company@example.invalid',
-      role: 'USER',
-      customerType: 'COMPANY',
-    });
+  it('detaches automatically when an authenticated session ends', () => {
+    session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+    detachUser.calls.reset();
 
-    coordinator.synchronizeCart();
-    expect(attachUser).toHaveBeenCalledOnceWith('9007199254740993');
-    expect(cart.activeCompanyId()).toBeNull();
-    cart.setQuantity(product('7'), '3');
+    session.setAnonymous();
+    TestBed.flushEffects();
 
-    cart.detachUser();
-    coordinator.synchronizeCart();
-    expect(attachUser.calls.allArgs()).toEqual([
-      ['9007199254740993'],
-      ['9007199254740993'],
-    ]);
-    expect(cart.activeCompanyId()).toBeNull();
-    expect(cart.lineFor('7')?.quantity).toBe('3');
+    expect(detachUser).toHaveBeenCalledOnceWith();
+    expect(cart.isEmpty()).toBeTrue();
   });
 
-  it('resets the Shop context exactly once after logout succeeds', () => {
+  it('resets context once and detaches once synchronously after logout succeeds', () => {
     const response = new Subject<void>();
     let succeeded = false;
     auth.logout.and.returnValue(response);
+    session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+    cart.setQuantity(product('7'), '3');
+    const reset = spyOn(context, 'reset').and.callThrough();
+    detachUser.calls.reset();
 
     coordinator.logout().subscribe(() => (succeeded = true));
-
-    expect(auth.logout).toHaveBeenCalledOnceWith();
-    expect(context.reset).not.toHaveBeenCalled();
-    expect(succeeded).toBeFalse();
-
+    session.setAnonymous();
     response.next();
 
-    expect(context.reset).toHaveBeenCalledOnceWith();
+    expect(reset).toHaveBeenCalledOnceWith();
+    expect(detachUser).toHaveBeenCalledOnceWith();
     expect(succeeded).toBeTrue();
+    TestBed.flushEffects();
+    expect(detachUser).toHaveBeenCalledTimes(1);
   });
 
-  it('does not reset the Shop context when logout fails', () => {
+  it('does not reset context or detach again when logout fails', () => {
     const response = new Subject<void>();
     const failure = new Error('logout failed');
     let receivedError: unknown;
     auth.logout.and.returnValue(response);
+    session.setAuthenticated(identity('42'));
+    TestBed.flushEffects();
+    cart.setQuantity(product('7'), '3');
+    const reset = spyOn(context, 'reset').and.callThrough();
+    detachUser.calls.reset();
 
     coordinator.logout().subscribe({ error: (error: unknown) => (receivedError = error) });
     response.error(failure);
 
-    expect(auth.logout).toHaveBeenCalledOnceWith();
     expect(receivedError).toBe(failure);
-    expect(context.reset).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(detachUser).not.toHaveBeenCalled();
+    expect(cart.isEmpty()).toBeFalse();
   });
+
+  function initializeEmployee(companies: readonly EmployeeCompany[]): void {
+    api.listEmployeeCompanies.and.returnValue(of(companies));
+    session.setAuthenticated(employee('42'));
+    context.initialize();
+  }
 });
 
 function identity(userId: string): AuthIdentity {
-  return {
-    userId,
-    email: 'user@example.invalid',
-    role: 'USER',
-    customerType: 'INDIVIDUAL',
-  };
+  return { userId, email: 'user@example.invalid', role: 'USER', customerType: 'INDIVIDUAL' };
+}
+
+function companyIdentity(userId: string): AuthIdentity {
+  return { userId, email: 'company@example.invalid', role: 'USER', customerType: 'COMPANY' };
+}
+
+function employee(userId: string): AuthIdentity {
+  return { userId, email: 'employee@example.invalid', role: 'EMPLOYEE', customerType: 'INDIVIDUAL' };
+}
+
+function company(companyId: string, name: string): EmployeeCompany {
+  return { companyId, name };
 }
 
 function product(id: string) {
   return {
-    id,
-    reference: `REF-${id}`,
-    name: `Produit ${id}`,
-    detail: null,
-    categoryId: '10',
-    subcategoryId: '11',
+    id, reference: `REF-${id}`, name: `Produit ${id}`, detail: null,
+    categoryId: '10', subcategoryId: '11',
     price: {
-      normalNetCents: 500,
-      effectiveNetCents: 450,
-      normalGrossCents: 540,
-      effectiveGrossCents: 486,
-      vatRate: '8.10',
-      isPromotional: true,
+      normalNetCents: 500, effectiveNetCents: 450, normalGrossCents: 540,
+      effectiveGrossCents: 486, vatRate: '8.10', isPromotional: true,
     },
-    unit: 'KG' as const,
-    unitQuantity: null,
-    unitContentValue: null,
-    unitContentUnit: null,
-    weightKg: null,
-    origin: null,
-    available: true,
+    unit: 'KG' as const, unitQuantity: null, unitContentValue: null,
+    unitContentUnit: null, weightKg: null, origin: null, available: true,
     imageUrl: `/catalog/products/${id}/image`,
   };
 }

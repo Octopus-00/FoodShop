@@ -67,6 +67,52 @@ describe('CartSessionCoordinator', () => {
     expect(cart.activeCompanyId()).toBeNull();
     expect(cart.isEmpty()).toBeTrue();
   });
+
+  it('switches directly between authenticated users without exposing or deleting their carts', () => {
+    session.setAuthenticated(identity('42'));
+    coordinator.synchronize();
+    cart.setQuantity(product('7'), '3');
+
+    session.setAuthenticated(identity('84'));
+    coordinator.synchronize();
+    expect(cart.isEmpty()).toBeTrue();
+    expect(cart.lineFor('7')).toBeNull();
+    cart.setQuantity(product('8'), '5');
+
+    session.setAuthenticated(identity('42'));
+    coordinator.synchronize();
+    expect(cart.lineFor('7')?.quantity).toBe('3');
+    expect(cart.lineFor('8')).toBeNull();
+
+    session.setAuthenticated(identity('84'));
+    coordinator.synchronize();
+    expect(cart.lineFor('7')).toBeNull();
+    expect(cart.lineFor('8')?.quantity).toBe('5');
+  });
+
+  it('attaches a Company main account to its standard user cart without a Company context', () => {
+    const attachUser = spyOn(cart, 'attachUser').and.callThrough();
+    session.setAuthenticated({
+      userId: '9007199254740993',
+      email: 'company@example.invalid',
+      role: 'USER',
+      customerType: 'COMPANY',
+    });
+
+    coordinator.synchronize();
+    expect(attachUser).toHaveBeenCalledOnceWith('9007199254740993');
+    expect(cart.activeCompanyId()).toBeNull();
+    cart.setQuantity(product('7'), '3');
+
+    cart.detachUser();
+    coordinator.synchronize();
+    expect(attachUser.calls.allArgs()).toEqual([
+      ['9007199254740993'],
+      ['9007199254740993'],
+    ]);
+    expect(cart.activeCompanyId()).toBeNull();
+    expect(cart.lineFor('7')?.quantity).toBe('3');
+  });
 });
 
 function identity(userId: string): AuthIdentity {

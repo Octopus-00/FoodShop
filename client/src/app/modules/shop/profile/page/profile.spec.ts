@@ -7,8 +7,8 @@ import { AuthIdentity } from '../../../../core/auth/auth.models';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 import { CatalogProduct } from '../../models/catalog.models';
 import { ProfileApiService } from '../data-access/profile-api.service';
@@ -20,7 +20,7 @@ describe('ProfilePage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let session: SessionState;
-  let cartSession: CartSessionCoordinator;
+  let shopSession: ShopSessionCoordinator;
   let shopContext: ShopContextService;
   let cart: CartState;
   let storage: MemoryStorage;
@@ -45,7 +45,7 @@ describe('ProfilePage', () => {
       ],
     }).compileComponents();
     session = TestBed.inject(SessionState);
-    cartSession = TestBed.inject(CartSessionCoordinator);
+    shopSession = TestBed.inject(ShopSessionCoordinator);
     shopContext = TestBed.inject(ShopContextService);
     cart = TestBed.inject(CartState);
     router = TestBed.inject(Router);
@@ -112,7 +112,7 @@ describe('ProfilePage', () => {
     api.getProfile.and.returnValue(of(profile()));
     const identity = individualIdentity('42');
     session.setAuthenticated(identity);
-    cartSession.synchronize();
+    shopSession.synchronizeCart();
     cart.setQuantity(cartProduct('7'), '3');
     const logoutResponse = new Subject<void>();
     authApi.logout.and.returnValue(logoutResponse);
@@ -144,7 +144,7 @@ describe('ProfilePage', () => {
     expect(navigate).toHaveBeenCalledOnceWith('/login');
 
     session.setAuthenticated(identity);
-    cartSession.synchronize();
+    shopSession.synchronizeCart();
     expect(cart.lineFor('7')?.quantity).toBe('3');
   });
 
@@ -152,7 +152,7 @@ describe('ProfilePage', () => {
     api.getProfile.and.returnValue(of(profile()));
     const identity = individualIdentity('42');
     session.setAuthenticated(identity);
-    cartSession.synchronize();
+    shopSession.synchronizeCart();
     cart.setQuantity(cartProduct('7'), '3');
     authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
     const reset = spyOn(shopContext, 'reset').and.callThrough();

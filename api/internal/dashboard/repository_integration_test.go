@@ -8,6 +8,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 )
 
@@ -25,13 +26,21 @@ func TestRepositoryMatchesPostgreSQLOperationalSnapshot(t *testing.T) {
 		t.Fatal("connexion PostgreSQL impossible")
 	}
 	defer pool.Close()
+	tx, err := pool.BeginTx(context.Background(), pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
+	if err != nil {
+		t.Fatal("transaction PostgreSQL impossible")
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
-	result, err := NewRepository(pool).Load(context.Background(), now)
+	result, err := NewRepository(tx).Load(context.Background(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var pending, activeProducts, critical, promotions, users int64
-	err = pool.QueryRow(context.Background(), summarySQL, now).Scan(&pending, &activeProducts, &critical, &promotions, &users)
+	err = tx.QueryRow(context.Background(), summarySQL, now).Scan(&pending, &activeProducts, &critical, &promotions, &users)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +65,7 @@ func TestRepositoryMatchesPostgreSQLOperationalSnapshot(t *testing.T) {
 	for _, item := range result.CriticalStock {
 		if item.Quantity != nil {
 			var critical bool
-			if err := pool.QueryRow(context.Background(), `SELECT quantity <= minimum_stock FROM stocks JOIN products ON products.id=stocks.product_id WHERE products.id=$1 AND products.active`, item.ID).Scan(&critical); err != nil || !critical {
+			if err := tx.QueryRow(context.Background(), `SELECT quantity <= minimum_stock FROM stocks JOIN products ON products.id=stocks.product_id WHERE products.id=$1 AND products.active`, item.ID).Scan(&critical); err != nil || !critical {
 				t.Fatalf("critical product=%d err=%v", item.ID, err)
 			}
 		}

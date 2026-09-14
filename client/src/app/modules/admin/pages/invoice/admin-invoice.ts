@@ -3,7 +3,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
-import { formatAdminCashRounding, formatAdminCHF } from '../../admin-formatters';
+import { formatAdminCashRounding, formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminInvoice } from '../../data-access/admin-invoices-api.models';
 import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.service';
 

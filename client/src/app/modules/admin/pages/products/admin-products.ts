@@ -6,7 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged, forkJoin } from 'rxjs';
-import { formatAdminCHF } from '../../admin-formatters';
+import { formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductPromotionStatus, AdminProductSummary, AdminTaxonomy, AdminUnpublishedProduct } from '../../data-access/admin-products-api.models';
 import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';

@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
-import { adminStatusLabel, formatAdminCHF } from '../../admin-formatters';
+import { adminStatusLabel, formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminDashboardApiService } from '../../data-access/admin-dashboard-api.service';
 import { AdminDashboard } from '../../data-access/admin-dashboard-api.models';
 

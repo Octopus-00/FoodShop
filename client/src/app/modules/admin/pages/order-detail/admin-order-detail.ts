@@ -6,7 +6,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
-import { adminPaymentLabel, adminStatusLabel, formatAdminCashRounding, formatAdminCHF } from '../../admin-formatters';
+import { adminPaymentLabel, adminStatusLabel, formatAdminCashRounding, formatAdminCHF } from '../../shared/admin-formatters';
 import {
   AdminOrderDetail,
   AdminOrderEvent,

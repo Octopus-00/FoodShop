@@ -3,7 +3,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 
-import { adminPaymentLabel, adminStatusLabel, formatAdminCHF } from '../../admin-formatters';
+import { adminPaymentLabel, adminStatusLabel, formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminOrder, AdminOrderStatusFilter } from '../../data-access/admin-orders-api.models';
 import { AdminOrdersApiService } from '../../data-access/admin-orders-api.service';
 

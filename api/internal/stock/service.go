@@ -3,22 +3,22 @@ package stock
 import (
 	"context"
 	"errors"
-	"strings"
 )
 
 var (
-	ErrProductNotFound = errors.New("stock product not found")
-	ErrStockConflict   = errors.New("stock adjustment conflict")
-	ErrInvalidReason   = errors.New("invalid stock adjustment reason")
+	ErrProductNotFound     = errors.New("stock product not found")
+	ErrStockConflict       = errors.New("stock adjustment conflict")
+	ErrInvalidMovementType = errors.New("invalid stock movement type")
+	ErrInvalidDirection    = errors.New("invalid stock movement direction")
 )
 
 type Service struct{ repository AdjustmentRepository }
 
 func NewService(repository AdjustmentRepository) *Service { return &Service{repository: repository} }
 
-func (service *Service) AdjustStock(ctx context.Context, adminUserID, productID int64, quantityText string, expectedText *string, reason string) (Item, error) {
-	if strings.TrimSpace(reason) != reason || len([]rune(reason)) < 1 || len([]rune(reason)) > 255 {
-		return Item{}, ErrInvalidReason
+func (service *Service) AdjustStock(ctx context.Context, adminUserID, productID int64, quantityText string, expectedText *string, movementType string) (Item, error) {
+	if !validManualMovementType(movementType) {
+		return Item{}, ErrInvalidMovementType
 	}
 	quantity, err := ParseQuantity(quantityText)
 	if err != nil {
@@ -32,5 +32,14 @@ func (service *Service) AdjustStock(ctx context.Context, adminUserID, productID 
 		}
 		expected = &parsed
 	}
-	return service.repository.Adjust(ctx, AdjustmentCommand{AdminUserID: adminUserID, ProductID: productID, Quantity: quantity, ExpectedQuantity: expected, Reason: reason})
+	return service.repository.Adjust(ctx, AdjustmentCommand{AdminUserID: adminUserID, ProductID: productID, Quantity: quantity, ExpectedQuantity: expected, MovementType: movementType})
+}
+
+func validManualMovementType(value string) bool {
+	switch value {
+	case MovementReceipt, MovementAdjustment, MovementLoss, MovementReturn:
+		return true
+	default:
+		return false
+	}
 }

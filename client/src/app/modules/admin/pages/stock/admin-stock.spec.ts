@@ -133,12 +133,17 @@ describe('AdminStockPageComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('12.5 kg');
+    const options = [...fixture.nativeElement.querySelectorAll('#adjust-movement-type option')].map(
+      (option: HTMLOptionElement) => option.textContent?.trim(),
+    );
+    expect(options).toEqual(['Sélectionner', 'Réception', 'Ajustement', 'Perte', 'Retour']);
+    expect(options).not.toContain('Vente');
     fixture.componentInstance.adjustment.setValue('2.500');
-    fixture.componentInstance.reason.setValue('Inventaire');
+    fixture.componentInstance.movementType.setValue('LOSS');
     expect(fixture.componentInstance.validAdjustment()).toBeTrue();
     fixture.componentInstance.submitAdjustment();
     fixture.componentInstance.submitAdjustment();
-    expect(api.adjustStock).toHaveBeenCalledOnceWith('1', '2.500', '12.500', 'Inventaire');
+    expect(api.adjustStock).toHaveBeenCalledOnceWith('1', '2.500', '12.500', 'LOSS');
     pending.next({ productId: '1', quantity: '2.500', minimumStock: '2.000', critical: false });
     pending.complete();
     fixture.detectChanges();
@@ -152,10 +157,10 @@ describe('AdminStockPageComponent', () => {
     fixture.detectChanges();
     fixture.componentInstance.openAdjustment(page().items[2]);
     fixture.componentInstance.adjustment.setValue('2');
-    fixture.componentInstance.reason.setValue('Initialisation');
+    fixture.componentInstance.movementType.setValue('RECEIPT');
     fixture.componentInstance.submitAdjustment();
     fixture.detectChanges();
-    expect(api.adjustStock).toHaveBeenCalledOnceWith('3', '2', null, 'Initialisation');
+    expect(api.adjustStock).toHaveBeenCalledOnceWith('3', '2', null, 'RECEIPT');
     expect(fixture.nativeElement.textContent).toContain('Le stock a été modifié entre-temps.');
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
     expect(api.list).toHaveBeenCalledTimes(2);
@@ -189,7 +194,7 @@ describe('AdminStockPageComponent', () => {
     anchors[0].focus();
     anchors[0].dispatchEvent(new FocusEvent('focus'));
     tick();
-    expect((document.activeElement as HTMLElement).textContent).toContain('Annuler');
+    expect((document.activeElement as HTMLElement).textContent).toContain('CONFIRMER');
     quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
     tick();
@@ -200,7 +205,7 @@ describe('AdminStockPageComponent', () => {
     fixture.detectChanges();
     tick();
     fixture.componentInstance.adjustment.setValue('2.500');
-    fixture.componentInstance.reason.setValue('Inventaire');
+    fixture.componentInstance.movementType.setValue('LOSS');
     fixture.componentInstance.submitAdjustment();
     quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
@@ -233,7 +238,7 @@ describe('AdminStockPageComponent', () => {
     fixture.detectChanges();
     tick();
     fixture.componentInstance.adjustment.setValue('2.500');
-    fixture.componentInstance.reason.setValue('Inventaire');
+    fixture.componentInstance.movementType.setValue('LOSS');
     fixture.componentInstance.submitAdjustment();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
@@ -248,6 +253,27 @@ describe('AdminStockPageComponent', () => {
     tick();
     expect(document.activeElement).toBe(fixture.nativeElement.querySelector('#stock-page-title'));
   }));
+
+  it('requires a controlled motif and validates its direction without an HTTP call', () => {
+    api.list.and.returnValue(of(page()));
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.openAdjustment(page().items[0]);
+    fixture.componentInstance.adjustment.setValue('20');
+    fixture.componentInstance.submitAdjustment();
+    fixture.detectChanges();
+    expect(api.adjustStock).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Sélectionnez un motif.');
+
+    fixture.componentInstance.movementType.setValue('LOSS');
+    fixture.componentInstance.submitAdjustment();
+    fixture.detectChanges();
+    expect(api.adjustStock).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Une perte doit diminuer le stock.');
+
+    fixture.componentInstance.movementType.setValue('RECEIPT');
+    expect(fixture.componentInstance.validAdjustment()).toBeTrue();
+  });
 });
 
 function page(): AdminStockPage {

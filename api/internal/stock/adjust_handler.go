@@ -19,7 +19,7 @@ const maxAdjustmentBody = 4 * 1024
 type adjustmentRequestDTO struct {
 	Quantity         string  `json:"quantity"`
 	ExpectedQuantity *string `json:"expected_quantity"`
-	Reason           string  `json:"reason"`
+	MovementType     string  `json:"movement_type"`
 }
 
 type adjustmentResponseDTO struct {
@@ -44,10 +44,16 @@ func (handler *Handler) Adjust(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	item, err := handler.adjuster.AdjustStock(r.Context(), identity.UserID, productID, request.Quantity, request.ExpectedQuantity, request.Reason)
+	item, err := handler.adjuster.AdjustStock(r.Context(), identity.UserID, productID, request.Quantity, request.ExpectedQuantity, request.MovementType)
 	switch {
-	case errors.Is(err, ErrInvalidQuantity), errors.Is(err, ErrInvalidReason):
+	case errors.Is(err, ErrInvalidQuantity):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_quantity", "Quantité invalide.")
+		return
+	case errors.Is(err, ErrInvalidMovementType):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_movement_type", "Motif de mouvement invalide.")
+		return
+	case errors.Is(err, ErrInvalidDirection):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_movement_direction", "Le motif ne correspond pas à la variation de stock.")
 		return
 	case errors.Is(err, ErrProductNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Produit introuvable.")
@@ -98,7 +104,7 @@ func decodeAdjustmentRequest(w http.ResponseWriter, r *http.Request) (adjustment
 	for decoder.More() {
 		keyToken, err := decoder.Token()
 		key, keyOK := keyToken.(string)
-		if err != nil || !keyOK || (key != "quantity" && key != "expected_quantity" && key != "reason") {
+		if err != nil || !keyOK || (key != "quantity" && key != "expected_quantity" && key != "movement_type") {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
 			return adjustmentRequestDTO{}, false
 		}
@@ -135,7 +141,7 @@ func decodeAdjustmentRequest(w http.ResponseWriter, r *http.Request) (adjustment
 		}
 		request.ExpectedQuantity = &expected
 	}
-	if err := json.Unmarshal(fields["reason"], &request.Reason); err != nil || request.Reason == "" {
+	if err := json.Unmarshal(fields["movement_type"], &request.MovementType); err != nil || request.MovementType == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
 		return adjustmentRequestDTO{}, false
 	}

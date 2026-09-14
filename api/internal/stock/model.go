@@ -33,7 +33,7 @@ type AdjustmentCommand struct {
 	ProductID        int64
 	Quantity         Quantity
 	ExpectedQuantity *Quantity
-	Reason           string
+	MovementType     string
 }
 
 type AdjustmentRepository interface {

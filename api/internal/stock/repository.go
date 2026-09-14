@@ -97,8 +97,8 @@ const lockStockForAdjustmentSQL = `SELECT quantity::text FROM stocks WHERE produ
 const insertAdjustmentStockSQL = `INSERT INTO stocks(product_id,quantity) VALUES($1,$2::numeric);`
 const updateAdjustmentStockSQL = `UPDATE stocks SET quantity=$2::numeric,updated_at=NOW() WHERE product_id=$1;`
 const insertAdjustmentMovementSQL = `INSERT INTO stock_movements(
- product_id,movement_type,quantity,quantity_before,quantity_after,reason,created_by,product_reference,product_name
-) VALUES($1,'ADJUSTMENT',$2::numeric,$3::numeric,$4::numeric,$5,$6,$7,$8);`
+ product_id,movement_type,quantity,quantity_before,quantity_after,created_by,product_reference,product_name
+) VALUES($1,$2::stock_movement_type,$3::numeric,$4::numeric,$5::numeric,$6,$7,$8);`
 const readAdjustedStockSQL = `SELECT p.id,p.reference,p.name,p.unit::text,s.quantity::text,p.minimum_stock::text,
  (` + ActiveCriticalPredicateSQL + `) AS critical
 FROM products p JOIN stocks s ON s.product_id=p.id WHERE p.id=$1;`
@@ -135,8 +135,11 @@ func (repository *Repository) Adjust(ctx context.Context, command AdjustmentComm
 	} else if command.ExpectedQuantity != nil {
 		return Item{}, ErrStockConflict
 	}
-	if before.Equal(command.Quantity) {
-		return Item{}, ErrStockConflict
+	validDirection := command.MovementType == MovementAdjustment && !before.Equal(command.Quantity) ||
+		(command.MovementType == MovementReceipt || command.MovementType == MovementReturn) && command.Quantity.GreaterThan(before) ||
+		command.MovementType == MovementLoss && command.Quantity.LessThan(before)
+	if !validDirection {
+		return Item{}, ErrInvalidDirection
 	}
 
 	if stockExists {
@@ -147,7 +150,7 @@ func (repository *Repository) Adjust(ctx context.Context, command AdjustmentComm
 		return Item{}, failure("adjust insert stock", err)
 	}
 	delta := command.Quantity.absoluteDifference(before)
-	if _, err = tx.Exec(ctx, insertAdjustmentMovementSQL, command.ProductID, delta.PostgreSQLString(), before.PostgreSQLString(), command.Quantity.PostgreSQLString(), command.Reason, command.AdminUserID, item.Reference, item.Name); err != nil {
+	if _, err = tx.Exec(ctx, insertAdjustmentMovementSQL, command.ProductID, command.MovementType, delta.PostgreSQLString(), before.PostgreSQLString(), command.Quantity.PostgreSQLString(), command.AdminUserID, item.Reference, item.Name); err != nil {
 		return Item{}, failure("adjust movement", err)
 	}
 	if err = tx.QueryRow(ctx, readAdjustedStockSQL, command.ProductID).Scan(&item.ProductID, &item.Reference, &item.Name, &item.Unit, &item.Quantity, &item.MinimumStock, &item.Critical); err != nil {

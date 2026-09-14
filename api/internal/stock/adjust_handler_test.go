@@ -8,21 +8,21 @@ import (
 )
 
 func TestDecodeAdjustmentRequestStrictly(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/admin/stock/7/adjust", strings.NewReader(`{"quantity":"2.500","expected_quantity":null,"reason":"Inventaire"}`))
+	request := httptest.NewRequest(http.MethodPost, "/admin/stock/7/adjust", strings.NewReader(`{"quantity":"2.500","expected_quantity":null,"movement_type":"LOSS"}`))
 	request.Header.Set("Content-Type", "application/json; charset=utf-8")
 	w := httptest.NewRecorder()
 	decoded, ok := decodeAdjustmentRequest(w, request)
-	if !ok || decoded.Quantity != "2.500" || decoded.ExpectedQuantity != nil || decoded.Reason != "Inventaire" {
+	if !ok || decoded.Quantity != "2.500" || decoded.ExpectedQuantity != nil || decoded.MovementType != MovementLoss {
 		t.Fatalf("decoded=%+v status=%d", decoded, w.Code)
 	}
 
 	for _, body := range []string{
 		`{"quantity":"1","expected_quantity":null}`,
-		`{"quantity":"1","expected_quantity":null,"reason":"x","unknown":true}`,
-		`{"quantity":"1","quantity":"2","expected_quantity":null,"reason":"x"}`,
-		`{"quantity":1,"expected_quantity":null,"reason":"x"}`,
+		`{"quantity":"1","expected_quantity":null,"movement_type":"LOSS","unknown":true}`,
+		`{"quantity":"1","quantity":"2","expected_quantity":null,"movement_type":"LOSS"}`,
+		`{"quantity":1,"expected_quantity":null,"movement_type":"LOSS"}`,
 		`[]`,
-		`{"quantity":"1","expected_quantity":null,"reason":"x"} {}`,
+		`{"quantity":"1","expected_quantity":null,"movement_type":"LOSS"} {}`,
 	} {
 		request := httptest.NewRequest(http.MethodPost, "/admin/stock/7/adjust", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")

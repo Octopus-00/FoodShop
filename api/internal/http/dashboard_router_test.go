@@ -30,9 +30,16 @@ func (reader *stockReaderStub) ListMovements(context.Context, stock.MovementQuer
 
 type stockAdjusterStub struct{ calls int }
 
-func (adjuster *stockAdjusterStub) AdjustStock(_ context.Context, adminID, productID int64, quantity string, expected *string, reason string) (stock.Item, error) {
+type stockAdjustmentRepositoryStub struct{ calls int }
+
+func (repository *stockAdjustmentRepositoryStub) Adjust(context.Context, stock.AdjustmentCommand) (stock.Item, error) {
+	repository.calls++
+	return stock.Item{}, nil
+}
+
+func (adjuster *stockAdjusterStub) AdjustStock(_ context.Context, adminID, productID int64, quantity string, expected *string, movementType string) (stock.Item, error) {
 	adjuster.calls++
-	if adminID != 1 || productID != 7 || quantity != "2.500" || expected == nil || *expected != "1.000" || reason != "Inventaire" {
+	if adminID != 1 || productID != 7 || quantity != "2.500" || expected == nil || *expected != "1.000" || movementType != stock.MovementAdjustment {
 		panic("unexpected adjustment")
 	}
 	value := "2.500"
@@ -135,7 +142,7 @@ func TestStockAdjustmentRouteRequiresAdminAndCSRF(t *testing.T) {
 			cookie := auth.CookieConfig{LocalHTTP: true}
 			handler := stock.NewHandler(&stockReaderStub{}, adjuster)
 			router := NewRouter(auth.NewHandler(nil, nil, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(&orderProcessorDouble{}), auth.RequireAuthentication(session, cookie), auth.RequireMutationAuthentication(session, cookie), AdminHandlers{Stock: handler})
-			req := httptest.NewRequest(http.MethodPost, "/admin/stock/7/adjust", strings.NewReader(`{"quantity":"2.500","expected_quantity":"1.000","reason":"Inventaire"}`))
+			req := httptest.NewRequest(http.MethodPost, "/admin/stock/7/adjust", strings.NewReader(`{"quantity":"2.500","expected_quantity":"1.000","movement_type":"ADJUSTMENT"}`))
 			req.Header.Set("Content-Type", "application/json")
 			if test.csrf != "" {
 				req.Header.Set("X-CSRF-Token", test.csrf)
@@ -147,6 +154,28 @@ func TestStockAdjustmentRouteRequiresAdminAndCSRF(t *testing.T) {
 			router.ServeHTTP(w, req)
 			if w.Code != test.status || adjuster.calls != test.calls {
 				t.Fatalf("status/calls=%d/%d", w.Code, adjuster.calls)
+			}
+		})
+	}
+}
+
+func TestStockAdjustmentRejectsManualSaleAndUnknownMovementType(t *testing.T) {
+	for _, movementType := range []string{"SALE", "anything"} {
+		t.Run(movementType, func(t *testing.T) {
+			repository := &stockAdjustmentRepositoryStub{}
+			session := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: "ADMIN"}}
+			cookie := auth.CookieConfig{LocalHTTP: true}
+			handler := stock.NewHandler(&stockReaderStub{}, stock.NewService(repository))
+			router := NewRouter(auth.NewHandler(nil, nil, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(&orderProcessorDouble{}), auth.RequireAuthentication(session, cookie), auth.RequireMutationAuthentication(session, cookie), AdminHandlers{Stock: handler})
+			body := `{"quantity":"2.500","expected_quantity":"1.000","movement_type":"` + movementType + `"}`
+			req := httptest.NewRequest(http.MethodPost, "/admin/stock/7/adjust", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-CSRF-Token", "VALID_CSRF")
+			req.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusUnprocessableEntity || repository.calls != 0 || !strings.Contains(w.Body.String(), `"code":"invalid_movement_type"`) {
+				t.Fatalf("status=%d calls=%d body=%s", w.Code, repository.calls, w.Body.String())
 			}
 		})
 	}

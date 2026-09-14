@@ -7,7 +7,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged } from 'rxjs';
 import { AdminStockApiService } from '../../data-access/admin-stock-api.service';
-import { AdminStockItem, AdminStockPage } from '../../data-access/admin-stock-api.models';
+import {
+  AdminStockAdjustmentType,
+  AdminStockItem,
+  AdminStockPage,
+} from '../../data-access/admin-stock-api.models';
 
 @Component({
   selector: 'app-admin-stock',
@@ -29,7 +33,16 @@ export class AdminStockPageComponent implements OnInit {
   readonly search = new FormControl('', { nonNullable: true });
   readonly selected = signal<AdminStockItem | null>(null);
   readonly adjustment = new FormControl('', { nonNullable: true });
-  readonly reason = new FormControl('', { nonNullable: true });
+  readonly movementType = new FormControl<AdminStockAdjustmentType | ''>('', {
+    nonNullable: true,
+  });
+  readonly adjustmentAttempted = signal(false);
+  readonly movementTypes: readonly { value: AdminStockAdjustmentType; label: string }[] = [
+    { value: 'RECEIPT', label: 'Réception' },
+    { value: 'ADJUSTMENT', label: 'Ajustement' },
+    { value: 'LOSS', label: 'Perte' },
+    { value: 'RETURN', label: 'Retour' },
+  ];
   readonly saving = signal(false);
   readonly adjustmentError = signal('');
   readonly success = signal('');
@@ -69,7 +82,8 @@ export class AdminStockPageComponent implements OnInit {
           : null;
     this.selected.set(item);
     this.adjustment.setValue(item.quantity ?? '');
-    this.reason.setValue('');
+    this.movementType.setValue('');
+    this.adjustmentAttempted.set(false);
     this.adjustmentError.set('');
     this.success.set('');
   }
@@ -84,27 +98,51 @@ export class AdminStockPageComponent implements OnInit {
   }
   validAdjustment(): boolean {
     const canonical = canonicalQuantity(this.adjustment.value);
-    const current = this.selected()?.quantity;
-    const reason = this.reason.value;
-    const changed =
-      current === null
-        ? canonical !== '0.000'
-        : current === undefined || canonical !== canonicalQuantity(current);
-    return (
-      canonical !== null &&
-      changed &&
-      reason.trim() === reason &&
-      reason.length >= 1 &&
-      reason.length <= 255
-    );
+    const current = canonicalQuantity(this.selected()?.quantity ?? '0');
+    if (canonical === null || current === null || this.movementType.value === '') return false;
+    const nextValue = quantityMilli(canonical);
+    const currentValue = quantityMilli(current);
+    switch (this.movementType.value) {
+      case 'RECEIPT':
+      case 'RETURN':
+        return nextValue > currentValue;
+      case 'LOSS':
+        return nextValue < currentValue;
+      case 'ADJUSTMENT':
+        return nextValue !== currentValue;
+    }
+  }
+  validationMessage(): string {
+    const canonical = canonicalQuantity(this.adjustment.value);
+    if (canonical === null) return 'Saisissez une quantité valide avec au maximum trois décimales.';
+    if (this.movementType.value === '') return 'Sélectionnez un motif.';
+    const current = canonicalQuantity(this.selected()?.quantity ?? '0');
+    if (current === null) return 'Impossible de comparer la quantité au stock actuel.';
+    const nextValue = quantityMilli(canonical);
+    const currentValue = quantityMilli(current);
+    if (nextValue === currentValue) return 'La nouvelle quantité doit être différente du stock actuel.';
+    if (this.movementType.value === 'RECEIPT' && nextValue < currentValue)
+      return 'Une réception doit augmenter le stock.';
+    if (this.movementType.value === 'RETURN' && nextValue < currentValue)
+      return 'Un retour doit augmenter le stock.';
+    if (this.movementType.value === 'LOSS' && nextValue > currentValue)
+      return 'Une perte doit diminuer le stock.';
+    return '';
   }
   submitAdjustment(): void {
     const item = this.selected();
-    if (item === null || this.saving() || !this.validAdjustment()) return;
+    if (item === null || this.saving()) return;
+    this.adjustmentAttempted.set(true);
+    const movementType = this.movementType.value;
+    if (!this.validAdjustment() || movementType === '') {
+      const target = this.movementType.value === '' ? 'adjust-movement-type' : 'adjust-quantity';
+      document.getElementById(target)?.focus();
+      return;
+    }
     this.saving.set(true);
     this.adjustmentError.set('');
     this.api
-      .adjustStock(item.productId, this.adjustment.value, item.quantity, this.reason.value)
+      .adjustStock(item.productId, this.adjustment.value, item.quantity, movementType)
       .subscribe({
         next: () => {
           this.saving.set(false);
@@ -206,4 +244,9 @@ function canonicalQuantity(value: string): string | null {
   const normalizedWhole = whole.replace(/^0+(?=[0-9])/, '');
   if (normalizedWhole.length > 9 || BigInt(normalizedWhole) > 999999999n) return null;
   return `${normalizedWhole}.${fraction.padEnd(3, '0')}`;
+}
+
+function quantityMilli(value: string): bigint {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0'));
 }

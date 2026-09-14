@@ -51,6 +51,12 @@ func (quantity Quantity) PostgreSQLString() string {
 
 func (quantity Quantity) Equal(other Quantity) bool { return quantity.milliUnits == other.milliUnits }
 
+func (quantity Quantity) GreaterThan(other Quantity) bool {
+	return quantity.milliUnits > other.milliUnits
+}
+
+func (quantity Quantity) LessThan(other Quantity) bool { return quantity.milliUnits < other.milliUnits }
+
 func (quantity Quantity) absoluteDifference(other Quantity) Quantity {
 	difference := quantity.milliUnits - other.milliUnits
 	if difference < 0 {

@@ -152,22 +152,30 @@
         autocomplete="off"
         cdkFocusInitial
         [formControl]="adjustment"
-        [attr.aria-invalid]="adjustment.value !== '' && !validAdjustment()"
-        aria-describedby="adjust-help"
+        [attr.aria-invalid]="adjustmentAttempted() && validationMessage() ? true : null"
+        [attr.aria-describedby]="
+          adjustmentAttempted() && validationMessage()
+            ? 'adjust-help adjust-validation'
+            : 'adjust-help'
+        "
       /><small id="adjust-help"
         >Nombre positif ou zéro, avec au maximum trois décimales et un point.</small
-      ><label for="adjust-reason">Raison</label
-      ><input
-        id="adjust-reason"
-        type="text"
-        maxlength="255"
-        autocomplete="off"
-        [formControl]="reason"
-      />
-      @if ((adjustment.value !== '' || reason.value !== '') && !validAdjustment()) {
-        <p class="field-error" role="alert">
-          Saisissez une quantité valide et différente du stock actuel, ainsi qu’une raison courte.
-        </p>
+      ><label for="adjust-movement-type">Motif</label
+      ><select
+        id="adjust-movement-type"
+        [formControl]="movementType"
+        [attr.aria-invalid]="adjustmentAttempted() && movementType.value === '' ? true : null"
+        [attr.aria-describedby]="
+          adjustmentAttempted() && validationMessage() ? 'adjust-validation' : null
+        "
+      >
+        <option value="">Sélectionner</option>
+        @for (option of movementTypes; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+      @if (adjustmentAttempted() && validationMessage()) {
+        <p id="adjust-validation" class="field-error" role="alert">{{ validationMessage() }}</p>
       }
       @if (adjustmentError()) {
         <p role="alert">{{ adjustmentError() }}</p>
@@ -178,7 +186,7 @@
         ><button
           mat-flat-button
           type="button"
-          [disabled]="!validAdjustment() || saving()"
+          [disabled]="saving()"
           (click)="submitAdjustment()"
         >
           {{ saving() ? 'ENREGISTREMENT…' : 'CONFIRMER' }}

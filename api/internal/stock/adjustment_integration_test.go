@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"sync"
 	"testing"
@@ -59,31 +60,65 @@ ORDER BY c.id,sc.id,tc.id LIMIT 1 RETURNING id`, reference, active).Scan(&id)
 
 	existing := createProduct("E2E47G9E1-EXISTING", true, true)
 	expected := "10.000"
-	result, err := service.AdjustStock(ctx, adminID, existing, "2.500", &expected, "Comptage inventaire")
+	result, err := service.AdjustStock(ctx, adminID, existing, "2.500", &expected, MovementLoss)
 	if err != nil || result.Quantity == nil || *result.Quantity != "2.500" || result.Critical != true {
 		t.Fatalf("adjust result=%+v err=%v", result, err)
 	}
-	assertMovement(t, ctx, pool, existing, adminID, "7.500", "10.000", "2.500", 1)
-	if _, err := service.AdjustStock(ctx, adminID, existing, "2.5", result.Quantity, "Comptage inventaire"); !errors.Is(err, ErrStockConflict) {
+	assertMovement(t, ctx, pool, existing, adminID, MovementLoss, "7.500", "10.000", "2.500", 1)
+	if _, err := service.AdjustStock(ctx, adminID, existing, "2.5", result.Quantity, MovementAdjustment); !errors.Is(err, ErrInvalidDirection) {
 		t.Fatalf("same quantity err=%v", err)
 	}
-	assertMovement(t, ctx, pool, existing, adminID, "7.500", "10.000", "2.500", 1)
+	assertMovement(t, ctx, pool, existing, adminID, MovementLoss, "7.500", "10.000", "2.500", 1)
 
 	missing := createProduct("E2E47G9E1-MISSING", true, false)
-	created, err := service.AdjustStock(ctx, adminID, missing, "8", nil, "Initialisation inventaire")
+	created, err := service.AdjustStock(ctx, adminID, missing, "8", nil, MovementReceipt)
 	if err != nil || created.Quantity == nil || *created.Quantity != "8.000" || created.Critical {
 		t.Fatalf("missing result=%+v err=%v", created, err)
 	}
-	assertMovement(t, ctx, pool, missing, adminID, "8.000", "0.000", "8.000", 1)
+	assertMovement(t, ctx, pool, missing, adminID, MovementReceipt, "8.000", "0.000", "8.000", 1)
 	toZero := createProduct("E2E47G9E1-ZERO", true, true)
-	zero, err := service.AdjustStock(ctx, adminID, toZero, "0", &expected, "Stock constaté vide")
+	zero, err := service.AdjustStock(ctx, adminID, toZero, "0", &expected, MovementLoss)
 	if err != nil || zero.Quantity == nil || *zero.Quantity != "0.000" || !zero.Critical {
 		t.Fatalf("zero result=%+v err=%v", zero, err)
 	}
-	assertMovement(t, ctx, pool, toZero, adminID, "10.000", "10.000", "0.000", 1)
+	assertMovement(t, ctx, pool, toZero, adminID, MovementLoss, "10.000", "10.000", "0.000", 1)
+
+	directional := createProduct("E2E47G9E1-DIRECTION", true, true)
+	for _, test := range []struct {
+		quantity, movementType string
+	}{
+		{"9", MovementReceipt},
+		{"11", MovementLoss},
+		{"9", MovementReturn},
+	} {
+		if _, err := service.AdjustStock(ctx, adminID, directional, test.quantity, &expected, test.movementType); !errors.Is(err, ErrInvalidDirection) {
+			t.Fatalf("quantity=%s type=%s err=%v", test.quantity, test.movementType, err)
+		}
+	}
+	returned, err := service.AdjustStock(ctx, adminID, directional, "10.125", &expected, MovementReturn)
+	if err != nil || returned.Quantity == nil || *returned.Quantity != "10.125" {
+		t.Fatalf("return result=%+v err=%v", returned, err)
+	}
+	assertMovement(t, ctx, pool, directional, adminID, MovementReturn, "0.125", "10.000", "10.125", 1)
+
+	rollback := createProduct("E2E47G9E1-ROLLBACK", true, true)
+	if _, err := service.AdjustStock(ctx, math.MaxInt64, rollback, "11", &expected, MovementReceipt); err == nil {
+		t.Fatal("movement insert failure expected")
+	}
+	var rollbackQuantity string
+	var rollbackMovements int64
+	if err := pool.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1`, rollback).Scan(&rollbackQuantity); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM stock_movements WHERE product_id=$1`, rollback).Scan(&rollbackMovements); err != nil {
+		t.Fatal(err)
+	}
+	if rollbackQuantity != "10.000" || rollbackMovements != 0 {
+		t.Fatalf("rollback quantity=%s movements=%d", rollbackQuantity, rollbackMovements)
+	}
 
 	inactive := createProduct("E2E47G9E1-INACTIVE", false, true)
-	if _, err := service.AdjustStock(ctx, adminID, inactive, "20", &expected, "Inventaire"); !errors.Is(err, ErrProductNotFound) {
+	if _, err := service.AdjustStock(ctx, adminID, inactive, "20", &expected, MovementReceipt); !errors.Is(err, ErrProductNotFound) {
 		t.Fatalf("inactive err=%v", err)
 	}
 
@@ -94,7 +129,7 @@ ORDER BY c.id,sc.id,tc.id LIMIT 1 RETURNING id`, reference, active).Scan(&id)
 		wait.Add(1)
 		go func(value string) {
 			defer wait.Done()
-			_, err := service.AdjustStock(context.Background(), adminID, concurrent, value, &expected, "Inventaire concurrent")
+			_, err := service.AdjustStock(context.Background(), adminID, concurrent, value, &expected, MovementAdjustment)
 			errorsFound <- err
 		}(target)
 	}
@@ -118,22 +153,27 @@ ORDER BY c.id,sc.id,tc.id LIMIT 1 RETURNING id`, reference, active).Scan(&id)
 		t.Fatal(err)
 	}
 	next := "30"
-	if _, err := service.AdjustStock(ctx, adminID, concurrent, next, &current, "Second inventaire"); err != nil {
+	if _, err := service.AdjustStock(ctx, adminID, concurrent, next, &current, MovementAdjustment); err != nil {
 		t.Fatal(err)
 	}
 	var before string
 	if err := pool.QueryRow(ctx, `SELECT quantity_before::text FROM stock_movements WHERE product_id=$1 ORDER BY id DESC LIMIT 1`, concurrent).Scan(&before); err != nil || before != current {
 		t.Fatalf("second before=%s current=%s err=%v", before, current, err)
 	}
+	down := "25.500"
+	if _, err := service.AdjustStock(ctx, adminID, concurrent, down, &next, MovementAdjustment); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func assertMovement(t *testing.T, ctx context.Context, pool *pgxpool.Pool, productID, adminID int64, quantity, before, after string, count int64) {
+func assertMovement(t *testing.T, ctx context.Context, pool *pgxpool.Pool, productID, adminID int64, movementType, quantity, before, after string, count int64) {
 	t.Helper()
 	var gotCount int64
 	var gotType, gotQuantity, gotBefore, gotAfter string
 	var gotActor int64
-	err := pool.QueryRow(ctx, `SELECT COUNT(*),MAX(movement_type::text),MAX(quantity)::text,MAX(quantity_before)::text,MAX(quantity_after)::text,MAX(created_by) FROM stock_movements WHERE product_id=$1`, productID).Scan(&gotCount, &gotType, &gotQuantity, &gotBefore, &gotAfter, &gotActor)
-	if err != nil || gotCount != count || gotType != "ADJUSTMENT" || gotQuantity != quantity || gotBefore != before || gotAfter != after || gotActor != adminID {
-		t.Fatalf("movement count=%d type=%s quantity=%s before=%s after=%s actor=%d err=%v", gotCount, gotType, gotQuantity, gotBefore, gotAfter, gotActor, err)
+	var gotReason *string
+	err := pool.QueryRow(ctx, `SELECT COUNT(*),MAX(movement_type::text),MAX(quantity)::text,MAX(quantity_before)::text,MAX(quantity_after)::text,MAX(created_by),MAX(reason) FROM stock_movements WHERE product_id=$1`, productID).Scan(&gotCount, &gotType, &gotQuantity, &gotBefore, &gotAfter, &gotActor, &gotReason)
+	if err != nil || gotCount != count || gotType != movementType || gotQuantity != quantity || gotBefore != before || gotAfter != after || gotActor != adminID || gotReason != nil {
+		t.Fatalf("movement count=%d type=%s quantity=%s before=%s after=%s actor=%d reason=%v err=%v", gotCount, gotType, gotQuantity, gotBefore, gotAfter, gotActor, gotReason, err)
 	}
 }

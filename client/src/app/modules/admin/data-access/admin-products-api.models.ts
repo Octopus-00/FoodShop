@@ -3,7 +3,7 @@ export interface AdminProductSummaryDto{id:string;reference:string;name:string;d
 export interface AdminProductSummary{id:string;reference:string;name:string;detail:string|null;categoryId:string;categoryName:string;categoryActive:boolean;subcategoryId:string;subcategoryName:string;subcategoryActive:boolean;priceCents:number;taxCategoryId:string;taxRate:string;unit:string;origin:string|null;stockQuantity:string|null;minimumStock:string;critical:boolean;active:boolean;imageAvailable:boolean;promotionExists:boolean;promotionStatus:AdminProductPromotionStatus;updatedAt:string}
 export interface AdminProductPageDto{items:AdminProductSummaryDto[];page:number;limit:number;total:string}
 export interface AdminProductPage{items:AdminProductSummary[];page:number;limit:number;total:bigint}
-import { CatalogAudience } from '../catalog-audience';
+import { CatalogAudience } from '../shared/catalog-audience';
 export interface AdminProductQuery{page:number;limit:number;search:string;active:''|'true'|'false';categoryId:string;subcategoryId:string;customerType?:CatalogAudience}
 export interface AdminTaxonomyDto{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;category_id:string;name:string;active:boolean}[]}
 export interface AdminTaxonomy{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;categoryId:string;name:string;active:boolean}[]}

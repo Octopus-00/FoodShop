@@ -7,7 +7,7 @@ import { forkJoin, switchMap } from 'rxjs';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductDetail, AdminTaxCategory, AdminTaxonomy, AdminUpdateProductRequest } from '../../data-access/admin-products-api.models';
 import { parseExactCHFCents } from '../product-create/admin-product-create';
-import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
 
 const maxImageBytes = 5 * 1024 * 1024;

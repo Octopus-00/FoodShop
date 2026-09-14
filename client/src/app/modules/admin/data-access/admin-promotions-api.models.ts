@@ -1,4 +1,4 @@
-import { CatalogAudience } from '../catalog-audience';
+import { CatalogAudience } from '../shared/catalog-audience';
 
 export type AdminPromotionStatus = 'EFFECTIVE' | 'SCHEDULED' | 'EXPIRED' | 'INACTIVE';
 export type AdminPromotionListStatus = 'NONE' | AdminPromotionStatus;

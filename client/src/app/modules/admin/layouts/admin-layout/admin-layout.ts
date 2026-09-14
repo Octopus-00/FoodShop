@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } fr
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
-import { CatalogAudience, catalogAudience as parseCatalogAudience } from '../../catalog-audience';
+import { CatalogAudience, catalogAudience as parseCatalogAudience } from '../../shared/catalog-audience';
 
 @Component({
   selector: 'app-admin-layout',

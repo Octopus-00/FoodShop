@@ -9,7 +9,7 @@ import { debounceTime, distinctUntilChanged, forkJoin } from 'rxjs';
 import { formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductPromotionStatus, AdminProductSummary, AdminTaxonomy, AdminUnpublishedProduct } from '../../data-access/admin-products-api.models';
-import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
 
 @Component({selector:'app-admin-products',imports:[CdkTrapFocus,ReactiveFormsModule,MatButtonModule,MatSelectModule,RouterLink],templateUrl:'./admin-products.html',styleUrl:'./admin-products.scss'})
 export class AdminProductsPage implements OnInit {

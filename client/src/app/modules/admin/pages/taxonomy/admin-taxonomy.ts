@@ -5,7 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 
 import { AdminTaxonomyApiService } from '../../data-access/admin-taxonomy-api.service';
-import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
 import {
   AdminCategory,
   AdminSubcategory,

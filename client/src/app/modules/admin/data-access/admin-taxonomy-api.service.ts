@@ -16,7 +16,7 @@ import {
   AdminSubcategoryInput,
   AdminSubcategoryUpdateInput,
 } from './admin-taxonomy-api.models';
-import { CatalogAudience } from '../catalog-audience';
+import { CatalogAudience } from '../shared/catalog-audience';
 
 @Injectable({ providedIn: 'root' })
 export class AdminTaxonomyApiService {

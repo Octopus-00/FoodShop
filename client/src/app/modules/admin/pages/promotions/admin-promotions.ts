@@ -19,7 +19,7 @@ import {
   AdminPromotionStatus,
   AdminPromotionWrite,
 } from '../../data-access/admin-promotions-api.models';
-import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
+import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
 @Component({
   selector: 'app-admin-promotions',
   imports: [

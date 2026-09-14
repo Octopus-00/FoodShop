@@ -6,7 +6,7 @@ import {
   AdminProductPageDto, AdminProductQuery, AdminProductSummaryDto, AdminTaxCategory,
   AdminTaxonomy, AdminTaxonomyDto, AdminUpdateProductRequest, AdminUnpublishedProduct, AdminPublishProductRequest,
 } from './admin-products-api.models';
-import { CatalogAudience } from '../catalog-audience';
+import { CatalogAudience } from '../shared/catalog-audience';
 
 interface CreatedProductEnvelopeDto { product: AdminCreatedProduct }
 interface ProductDetailEnvelopeDto { product: AdminProductDetailDto }

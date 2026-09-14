@@ -133,6 +133,7 @@ describe('AdminStockPageComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('12.5 kg');
+    expect(fixture.componentInstance.adjustment.value).toBe('12.5');
     const options = [...fixture.nativeElement.querySelectorAll('#adjust-movement-type option')].map(
       (option: HTMLOptionElement) => option.textContent?.trim(),
     );
@@ -148,6 +149,32 @@ describe('AdminStockPageComponent', () => {
     pending.complete();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Stock mis à jour.');
+  });
+
+  it('sends the exact real zero-stock receipt payload and compacts quantities for display', () => {
+    api.list.and.returnValue(of(page()));
+    api.adjustStock.and.returnValue(
+      of({ productId: '2', quantity: '1000.000', minimumStock: '0.000', critical: false }),
+    );
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    fixture.detectChanges();
+
+    fixture.componentInstance.openAdjustment(page().items[1]);
+    expect(fixture.componentInstance.adjustment.value).toBe('0');
+    fixture.componentInstance.adjustment.setValue('1000.000');
+    fixture.componentInstance.movementType.setValue('RECEIPT');
+    fixture.componentInstance.submitAdjustment();
+
+    expect(api.adjustStock).toHaveBeenCalledOnceWith('2', '1000.000', '0.000', 'RECEIPT');
+    for (const [canonical, compact] of [
+      ['0.000', '0'],
+      ['10.000', '10'],
+      ['2.500', '2.5'],
+      ['2.050', '2.05'],
+      ['2.125', '2.125'],
+    ]) {
+      expect(fixture.componentInstance.displayQuantity(canonical)).toBe(compact);
+    }
   });
 
   it('supports missing stock and reloads after an optimistic conflict', () => {

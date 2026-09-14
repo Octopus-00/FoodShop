@@ -12,6 +12,7 @@ import {
   AdminStockItem,
   AdminStockPage,
 } from '../../data-access/admin-stock-api.models';
+import { compactProductQuantity } from '../product-quantity-display';
 
 @Component({
   selector: 'app-admin-stock',
@@ -46,6 +47,7 @@ export class AdminStockPageComponent implements OnInit {
   readonly saving = signal(false);
   readonly adjustmentError = signal('');
   readonly success = signal('');
+  readonly displayQuantity = compactProductQuantity;
   private focusOrigin: HTMLElement | null = null;
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
@@ -81,7 +83,7 @@ export class AdminStockPageComponent implements OnInit {
           ? document.activeElement
           : null;
     this.selected.set(item);
-    this.adjustment.setValue(item.quantity ?? '');
+    this.adjustment.setValue(item.quantity === null ? '' : compactProductQuantity(item.quantity));
     this.movementType.setValue('');
     this.adjustmentAttempted.set(false);
     this.adjustmentError.set('');
@@ -166,9 +168,6 @@ export class AdminStockPageComponent implements OnInit {
     const result = this.result();
     return result !== null && BigInt(result.page) * BigInt(result.limit) < BigInt(result.total);
   }
-  displayQuantity(value: string): string {
-    return value.replace(/\.0+$/, '').replace(/(\.[0-9]*?)0+$/, '$1');
-  }
   unitLabel(unit: string): string {
     switch (unit) {
       case 'KG':
@@ -224,7 +223,9 @@ export class AdminStockPageComponent implements OnInit {
             const refreshed = result.items.find((item) => item.productId === selected.productId);
             if (refreshed !== undefined) {
               this.selected.set(refreshed);
-              this.adjustment.setValue(refreshed.quantity ?? '');
+              this.adjustment.setValue(
+                refreshed.quantity === null ? '' : compactProductQuantity(refreshed.quantity),
+              );
             }
           }
           this.loading.set(false);

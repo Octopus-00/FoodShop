@@ -109,7 +109,7 @@ describe('CatalogPage', () => {
   });
 
   it('renders the commercial columns and a real QuantityInput for an available product', () => {
-    state.products.set([product({})]);
+    state.products.set([product({ unit: 'PIECE' })]);
     state.total.set('1');
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
@@ -127,6 +127,8 @@ describe('CatalogPage', () => {
     expect(quantity).toBeTruthy();
     expect(quantity.value).toBe('0');
     expect(cart.isEmpty()).toBeTrue();
+    expect(fixture.nativeElement.textContent).not.toContain('Conditionnement');
+    expect(fixture.nativeElement.textContent).not.toContain('Conditionnement : 1.000 pièce');
   });
 
   it('updates CartState and the real cart indicator without counting quantities as lines', () => {

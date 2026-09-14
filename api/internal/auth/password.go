@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"foodshop/api/internal/auth/passwordpolicy"
+
 	// Bibliothèque externe : IDKey implémente la dérivation Argon2id.
 	"golang.org/x/crypto/argon2"
 )
@@ -32,6 +34,19 @@ const (
 	// pas provoquer d'allocation proportionnelle à une empreinte gigantesque.
 	maxEncodedPasswordLength = 256
 )
+
+const (
+	MinimumPasswordRunes = passwordpolicy.MinimumRunes
+	MaximumPasswordBytes = passwordpolicy.MaximumBytes
+)
+
+var ErrInvalidPassword = passwordpolicy.ErrInvalid
+
+// ValidatePassword applique l'unique politique de mot de passe FoodShop.
+// Elle ne normalise pas la valeur : espaces et caractères Unicode sont conservés.
+func ValidatePassword(password string) error {
+	return passwordpolicy.Validate(password)
+}
 
 // Ces erreurs sentinelles permettent au futur service d'utiliser errors.Is.
 // Aucun message ne contient le mot de passe, le sel ou l'empreinte reçue.

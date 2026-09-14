@@ -154,6 +154,27 @@ func TestServiceRealVerifier(t *testing.T) {
 	}
 }
 
+func TestAuthenticateRejectsAccountWithoutPasswordUsingDummyHash(t *testing.T) {
+	finder := finderFunc(func(context.Context, string) (users.User, error) {
+		return users.User{ID: 8, Email: "invited@example.invalid", Active: true, PasswordHash: ""}, nil
+	})
+	verifyCalls := 0
+	service, err := NewService(finder, func(_ string, hash string) (bool, error) {
+		verifyCalls++
+		if hash == "" {
+			t.Fatal("nullable database hash reached verifier")
+		}
+		return true, nil
+	})
+	if err != nil {
+		t.Fatal("construct auth service")
+	}
+	got, err := service.Authenticate(context.Background(), "invited@example.invalid", "arbitrary password")
+	if got != (AuthenticatedUser{}) || err != ErrInvalidCredentials || verifyCalls != 1 {
+		t.Fatal("account without password was not rejected uniformly")
+	}
+}
+
 func TestAuthenticatedUserFields(t *testing.T) {
 	// H : liste blanche des champs, plus forte que la seule exclusion JSON du hash.
 	typ := reflect.TypeOf(AuthenticatedUser{})

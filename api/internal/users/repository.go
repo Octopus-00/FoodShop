@@ -64,7 +64,7 @@ func NewRepository(db QueryRower) *Repository {
 const findByEmailSQL = `SELECT
     id,
     email,
-    password_hash,
+		COALESCE(password_hash, ''),
     first_name,
     last_name,
     customer_type,

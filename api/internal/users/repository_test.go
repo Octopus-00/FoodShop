@@ -85,7 +85,7 @@ func TestFindByEmailFound(t *testing.T) {
 				t.Fatal("un seul QueryRow attendu")
 			}
 			// D/F : vérifier les colonnes et $1, en ignorant uniquement les espaces SQL.
-			wantSQL := "SELECT id, email, password_hash, first_name, last_name, customer_type, role, active FROM users WHERE email = $1;"
+			wantSQL := "SELECT id, email, COALESCE(password_hash, ''), first_name, last_name, customer_type, role, active FROM users WHERE email = $1;"
 			if strings.Join(strings.Fields(db.sql), " ") != wantSQL {
 				t.Fatal("D/F : requête SQL inattendue")
 			}

@@ -79,7 +79,8 @@ func (s *Service) Authenticate(ctx context.Context, email, password string) (Aut
 		return AuthenticatedUser{}, serviceError("find user", err)
 	}
 	hash := user.PasswordHash
-	if missing {
+	passwordUnset := hash == ""
+	if missing || passwordUnset {
 		hash = s.dummyHash
 	}
 	// Même un utilisateur absent déclenche la vérification : cela réduit les
@@ -91,7 +92,7 @@ func (s *Service) Authenticate(ctx context.Context, email, password string) (Aut
 	}
 	// active est considéré seulement après la vérification. Même si le secret
 	// factice correspond, missing interdit absolument de renvoyer un succès.
-	if missing || !matches || !user.Active {
+	if missing || passwordUnset || !matches || !user.Active {
 		return AuthenticatedUser{}, ErrInvalidCredentials
 	}
 	return AuthenticatedUser{

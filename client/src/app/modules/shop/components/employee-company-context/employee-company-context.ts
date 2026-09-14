@@ -2,7 +2,7 @@ import { Component, inject, OnInit } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-import { ShopContextService } from '../../state/shop-context';
+import { ShopContextService } from '../../shell/shop-context';
 
 @Component({
   selector: 'app-employee-company-context',

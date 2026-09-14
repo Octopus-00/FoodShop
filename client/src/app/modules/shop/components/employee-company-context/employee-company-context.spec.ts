@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
-import { ShopContextService, ShopContextStatus } from '../../state/shop-context';
+import { ShopContextService, ShopContextStatus } from '../../shell/shop-context';
 import { EmployeeCompanyContext } from './employee-company-context';
 
 describe('EmployeeCompanyContext', () => {

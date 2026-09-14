@@ -4,7 +4,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { EmployeeCompaniesApiService } from '../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../data-access/employee-companies-api.models';
 import { isValidCartUserId } from '../data-access/cart-storage';
-import { CartState } from './cart-state';
+import { CartState } from '../state/cart-state';
 
 export type ShopContextStatus = 'idle' | 'loading' | 'ready' | 'error';
 

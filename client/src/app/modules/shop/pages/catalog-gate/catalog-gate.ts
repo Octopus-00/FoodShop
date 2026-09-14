@@ -10,7 +10,7 @@ import { EmployeeCompanyContext } from '../../components/employee-company-contex
 import { CatalogPage } from '../catalog/catalog';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
-import { ShopContextService } from '../../state/shop-context';
+import { ShopContextService } from '../../shell/shop-context';
 import { ShopStatusService } from '../../state/shop-status';
 
 @Component({

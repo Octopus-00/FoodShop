@@ -9,7 +9,7 @@ import { Subscription } from 'rxjs';
 import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../../components/employee-company-context/employee-company-context';
-import { ShopContextService } from '../../../state/shop-context';
+import { ShopContextService } from '../../../shell/shop-context';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { clientMoney, clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
 import { ClientOrderPage } from '../../models/client-orders.models';

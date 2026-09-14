@@ -7,7 +7,7 @@ import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-co
 import { SessionState } from '../../../../../core/session/session-state';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { ClientOrderPage } from '../../models/client-orders.models';
-import { ShopContextService } from '../../../state/shop-context';
+import { ShopContextService } from '../../../shell/shop-context';
 import { ClientOrderListPage } from './client-order-list';
 
 describe('ClientOrderListPage', () => {

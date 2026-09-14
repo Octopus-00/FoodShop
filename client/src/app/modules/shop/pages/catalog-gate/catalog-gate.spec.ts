@@ -8,7 +8,7 @@ import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../components/employee-company-context/employee-company-context';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
-import { ShopContextService } from '../../state/shop-context';
+import { ShopContextService } from '../../shell/shop-context';
 import { ShopStatusService, ShopStatusState } from '../../state/shop-status';
 import { CatalogPage } from '../catalog/catalog';
 import { CatalogGatePage } from './catalog-gate';

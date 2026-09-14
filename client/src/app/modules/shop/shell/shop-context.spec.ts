@@ -7,7 +7,7 @@ import { CART_LOCAL_STORAGE } from '../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../data-access/employee-companies-api.models';
 import { CatalogProduct } from '../models/catalog.models';
-import { CartState } from './cart-state';
+import { CartState } from '../state/cart-state';
 import { ShopContextService } from './shop-context';
 
 describe('ShopContextService', () => {

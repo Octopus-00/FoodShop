@@ -12,7 +12,7 @@ import {
   AdminStockItem,
   AdminStockPage,
 } from '../../data-access/admin-stock-api.models';
-import { compactProductQuantity } from '../product-quantity-display';
+import { compactProductQuantity } from '../../shared/product-quantity-display';
 
 @Component({
   selector: 'app-admin-stock',

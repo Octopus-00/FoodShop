@@ -20,7 +20,7 @@ import { AdminProductsApiService } from '../../data-access/admin-products-api.se
 import { AdminProductOption } from '../../data-access/admin-products-api.models';
 import { AdminPackagingTypesApiService } from '../../data-access/admin-packaging-types-api.service';
 import { AdminPackagingType } from '../../data-access/admin-packaging-types-api.models';
-import { compactProductQuantity } from '../product-quantity-display';
+import { compactProductQuantity } from '../../shared/product-quantity-display';
 
 interface PackagingEntry {
   readonly type: AdminPackagingType;

@@ -6,7 +6,7 @@ import { forkJoin } from 'rxjs';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminCreateProductRequest, AdminTaxonomy, AdminTaxCategory } from '../../data-access/admin-products-api.models';
 import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../catalog-audience';
-import { compactProductQuantity } from '../product-quantity-display';
+import { compactProductQuantity } from '../../shared/product-quantity-display';
 
 @Component({ selector: 'app-admin-product-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-product-create.html', styleUrl: './admin-product-create.scss' })
 export class AdminProductCreatePage implements OnInit {

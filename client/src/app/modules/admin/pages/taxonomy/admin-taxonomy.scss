@@ -47,6 +47,57 @@ h3 {
   margin-top: 1rem;
 }
 
+.audience-control {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 1rem 0 0.5rem;
+  flex-wrap: wrap;
+}
+
+.audience-control > span {
+  color: #39473f;
+  font-weight: 700;
+}
+
+.audience-switcher {
+  display: inline-flex;
+  gap: 0.25rem;
+  max-width: 100%;
+  border: 1px solid #315c45;
+  border-radius: 999px;
+  background: #edf1e9;
+  padding: 0.2rem;
+}
+
+.audience-option {
+  min-height: 2.75rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #f8faf7;
+  color: #193428;
+  padding: 0.6rem 1rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.audience-option:hover:not([aria-pressed='true']) {
+  background: #e0e8e2;
+}
+
+.audience-option[aria-pressed='true'] {
+  border-color: #315c45;
+  background: #315c45;
+  color: #fff;
+  box-shadow: 0 1px 3px #17231c40;
+}
+
+.audience-option:focus-visible {
+  outline: 3px solid #92b9a2;
+  outline-offset: 2px;
+}
+
 .category-heading {
   border-bottom: 1px solid #e4e1da;
   padding-bottom: 1rem;
@@ -158,5 +209,24 @@ h3 {
   .page-header > button,
   .dialog-actions > * {
     flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .audience-control {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .audience-switcher {
+    display: flex;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .audience-option {
+    min-width: 0;
+    flex: 1 1 50%;
+    padding-inline: 0.5rem;
   }
 }

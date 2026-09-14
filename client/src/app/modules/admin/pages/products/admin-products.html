@@ -1,5 +1,25 @@
 <section class="page" aria-labelledby="products-title"><header><div><p class="eyebrow">Administration</p><h1 #pageTitle tabindex="-1" id="products-title">Produits</h1><p>Catalogue : {{audienceLabel()}}</p></div><div><a mat-flat-button routerLink="/admin/products/new" [queryParams]="{customer_type:audience()}">Nouveau produit — {{audienceLabel()}}</a><button mat-stroked-button type="button" (click)="openPublish($event)">Ajouter un produit existant</button></div><strong>{{total()}} résultat{{plural()}}</strong></header>@if(message()){<p role="status">{{message()}}</p>}
-<nav class="audience-switcher" aria-label="Catalogue administré"><span>Catalogue :</span><button type="button" [attr.aria-current]="audience()==='INDIVIDUAL'?'page':null" (click)="selectAudience('INDIVIDUAL')">Particuliers</button><button type="button" [attr.aria-current]="audience()==='COMPANY'?'page':null" (click)="selectAudience('COMPANY')">Entreprises</button></nav>
+<div class="audience-control">
+  <span id="products-audience-label">Catalogue :</span>
+  <div class="audience-switcher" role="group" aria-labelledby="products-audience-label">
+    <button
+      class="audience-option"
+      type="button"
+      [attr.aria-pressed]="audience() === 'INDIVIDUAL'"
+      (click)="selectAudience('INDIVIDUAL')"
+    >
+      Particuliers
+    </button>
+    <button
+      class="audience-option"
+      type="button"
+      [attr.aria-pressed]="audience() === 'COMPANY'"
+      (click)="selectAudience('COMPANY')"
+    >
+      Entreprises
+    </button>
+  </div>
+</div>
 <div class="filters"><label>Rechercher<input type="search" placeholder="Nom ou référence" [formControl]="search"></label><label>État<select [formControl]="active"><option value="">Tous</option><option value="true">Actifs</option><option value="false">Inactifs</option></select></label><label>Catégorie<select [formControl]="category"><option value="">Toutes</option>@for(x of taxonomy().categories;track x.id){<option [value]="x.id">{{x.name}}{{x.active?'':' — inactive'}}</option>}</select></label><label>Sous-catégorie<select [formControl]="subcategory"><option value="">Toutes</option>@for(x of subcategories();track x.id){<option [value]="x.id">{{x.name}}{{x.active?'':' — inactive'}}</option>}</select></label></div>
 @if(loading()){<p role="status">Chargement des produits…</p>}@else if(error()){<div role="alert"><p>Impossible de charger les produits.</p><button mat-stroked-button type="button" (click)="load(true)">Réessayer</button></div>}@else if(items().length===0){<p>{{hasFilters()?'Aucun produit correspondant.':'Aucun produit.'}}</p>}@else{
 <div class="desktop"><table><thead><tr><th>Référence</th><th>Produit</th><th>Catégorie</th><th>Sous-catégorie</th><th>Prix HT</th><th>TVA</th><th>Unité</th><th>Stock global</th><th>Seuil</th><th>Promotion {{audienceLabel()}}</th><th>État Catalogue</th><th>Action</th></tr></thead><tbody>@for(x of items();track x.id){<tr><td>{{x.reference}}</td><td><strong>{{x.name}}</strong>@if(x.origin){<small>Origine : {{x.origin}}</small>}</td><td>{{x.categoryName}} @if(!x.categoryActive){<small>Catégorie inactive</small>}</td><td>{{x.subcategoryName}} @if(!x.subcategoryActive){<small>Sous-catégorie inactive</small>}</td><td>{{formatCHF(x.priceCents)}}</td><td>{{x.taxRate}} %</td><td>{{unit(x.unit)}}</td><td>{{quantity(x.stockQuantity)}} @if(x.stockQuantity!==null){ {{unit(x.unit)}} }</td><td>{{quantity(x.minimumStock)}} {{unit(x.unit)}}</td><td>{{promotion(x.promotionStatus)}}</td><td>{{x.active?'Actif':'Inactif'}} @if(x.critical){<small>Stock critique</small>}</td><td><a [routerLink]="['/admin/products',x.id,'edit']" [queryParams]="{customer_type:audience()}" [attr.aria-label]="'Modifier '+x.name">Modifier</a> <button type="button" [attr.aria-label]="(x.active?'Désactiver ':'Réactiver ')+x.name" (click)="requestState(x,$event)">{{x.active?'Désactiver':'Réactiver'}}</button></td></tr>}</tbody></table></div>

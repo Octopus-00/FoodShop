@@ -1,6 +1,6 @@
-import { TestBed } from '@angular/core/testing';
-import { of, Subject, throwError } from 'rxjs';
-import { provideRouter } from '@angular/router';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
 import { AdminTaxonomyApiService } from '../../data-access/admin-taxonomy-api.service';
 import {
@@ -11,6 +11,7 @@ import { AdminTaxonomyPage } from './admin-taxonomy';
 
 describe('AdminTaxonomyPage', () => {
   let api: jasmine.SpyObj<AdminTaxonomyApiService>;
+  let queryParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
   beforeEach(() => {
     api = jasmine.createSpyObj<AdminTaxonomyApiService>('AdminTaxonomyApiService', [
@@ -25,11 +26,67 @@ describe('AdminTaxonomyPage', () => {
     ]);
     api.listCategories.and.returnValue(of([]));
     api.listSubcategories.and.returnValue(of([]));
+    queryParams = new BehaviorSubject(convertToParamMap({}));
     TestBed.configureTestingModule({
       imports: [AdminTaxonomyPage],
-      providers: [provideRouter([]), { provide: AdminTaxonomyApiService, useValue: api }],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { queryParamMap: queryParams } },
+        { provide: AdminTaxonomyApiService, useValue: api },
+      ],
     });
   });
+
+  it('exposes and switches the selected Catalogue audience through the existing URL state', fakeAsync(() => {
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    const options = () =>
+      [...fixture.nativeElement.querySelectorAll('.audience-option')] as HTMLButtonElement[];
+    expect(options().map((option) => option.textContent?.trim())).toEqual([
+      'Particuliers',
+      'Entreprises',
+    ]);
+    expect(options()[0].getAttribute('aria-pressed')).toBe('true');
+    expect(options()[1].getAttribute('aria-pressed')).toBe('false');
+    expect(options()[0].parentElement?.getAttribute('role')).toBe('group');
+    expect(getComputedStyle(options()[0]).backgroundColor).toBe('rgb(49, 92, 69)');
+    expect(getComputedStyle(options()[0]).color).toBe('rgb(255, 255, 255)');
+    expect(getComputedStyle(options()[1]).backgroundColor).toBe('rgb(248, 250, 247)');
+    options()[1].focus();
+    expect(document.activeElement).toBe(options()[1]);
+
+    options()[1].click();
+    expect(navigate).toHaveBeenCalledWith([], {
+      relativeTo: TestBed.inject(ActivatedRoute),
+      queryParams: { customer_type: 'COMPANY' },
+      queryParamsHandling: 'merge',
+    });
+    queryParams.next(convertToParamMap({ customer_type: 'COMPANY' }));
+    tick();
+    fixture.detectChanges();
+    expect(options()[0].getAttribute('aria-pressed')).toBe('false');
+    expect(options()[1].getAttribute('aria-pressed')).toBe('true');
+    expect(getComputedStyle(options()[1]).backgroundColor).toBe('rgb(49, 92, 69)');
+    expect(getComputedStyle(options()[1]).color).toBe('rgb(255, 255, 255)');
+    expect(api.listCategories).toHaveBeenCalledWith('COMPANY');
+    expect(api.listSubcategories).toHaveBeenCalledWith('COMPANY');
+
+    navigate.calls.reset();
+    options()[0].click();
+    expect(navigate).toHaveBeenCalledWith([], {
+      relativeTo: TestBed.inject(ActivatedRoute),
+      queryParams: { customer_type: 'INDIVIDUAL' },
+      queryParamsHandling: 'merge',
+    });
+    queryParams.next(convertToParamMap({ customer_type: 'INDIVIDUAL' }));
+    tick();
+    fixture.detectChanges();
+    expect(options()[0].getAttribute('aria-pressed')).toBe('true');
+    expect(options()[1].getAttribute('aria-pressed')).toBe('false');
+  }));
 
   it('waits for both resources before replacing loading with the empty state', () => {
     const categories = new Subject<AdminCategory[]>();

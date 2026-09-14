@@ -10,11 +10,27 @@
     </button>
   </header>
 
-  <nav class="audience-switcher" aria-label="Catalogue administré">
-    <span>Catalogue :</span>
-    <button type="button" [attr.aria-current]="audience() === 'INDIVIDUAL' ? 'page' : null" (click)="selectAudience('INDIVIDUAL')">Particuliers</button>
-    <button type="button" [attr.aria-current]="audience() === 'COMPANY' ? 'page' : null" (click)="selectAudience('COMPANY')">Entreprises</button>
-  </nav>
+  <div class="audience-control">
+    <span id="taxonomy-audience-label">Catalogue :</span>
+    <div class="audience-switcher" role="group" aria-labelledby="taxonomy-audience-label">
+      <button
+        class="audience-option"
+        type="button"
+        [attr.aria-pressed]="audience() === 'INDIVIDUAL'"
+        (click)="selectAudience('INDIVIDUAL')"
+      >
+        Particuliers
+      </button>
+      <button
+        class="audience-option"
+        type="button"
+        [attr.aria-pressed]="audience() === 'COMPANY'"
+        (click)="selectAudience('COMPANY')"
+      >
+        Entreprises
+      </button>
+    </div>
+  </div>
   <p class="audience-context" role="status">Catalogue : {{ audienceLabel() }}</p>
 
   @if (loading()) {

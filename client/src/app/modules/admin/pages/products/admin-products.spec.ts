@@ -1,12 +1,17 @@
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductsPage } from './admin-products';
 
 describe('AdminProductsPage', () => {
   let api: jasmine.SpyObj<AdminProductsApiService>;
+  let queryParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+  let route: {
+    queryParamMap: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+    snapshot: { queryParamMap: ReturnType<typeof convertToParamMap> };
+  };
 
   afterEach(() => document.querySelectorAll('app-admin-products').forEach((element) => element.remove()));
 
@@ -21,7 +26,88 @@ describe('AdminProductsPage', () => {
     ]);
     api.taxonomy.and.returnValue(of({ categories: [{ id: '1', name: 'Inactive Cat', active: false }], subcategories: [{ id: '2', categoryId: '1', name: 'Inactive Sub', active: false }] }));
     api.list.and.returnValue(of({ items: [product(null), product('0.000')], page: 1, limit: 40, total: 41n }));
-    await TestBed.configureTestingModule({ imports: [AdminProductsPage], providers: [provideRouter([]), { provide: AdminProductsApiService, useValue: api }] }).compileComponents();
+    queryParams = new BehaviorSubject(convertToParamMap({}));
+    route = { queryParamMap: queryParams, snapshot: { queryParamMap: convertToParamMap({}) } };
+    await TestBed.configureTestingModule({ imports: [AdminProductsPage], providers: [provideRouter([]), { provide: ActivatedRoute, useValue: route }, { provide: AdminProductsApiService, useValue: api }] }).compileComponents();
+  });
+
+  it('exposes and switches the selected Catalogue audience through the existing URL state', fakeAsync(() => {
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(AdminProductsPage);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+
+    const options = () =>
+      [...fixture.nativeElement.querySelectorAll('.audience-option')] as HTMLButtonElement[];
+    expect(options().map((option) => option.textContent?.trim())).toEqual([
+      'Particuliers',
+      'Entreprises',
+    ]);
+    expect(options()[0].getAttribute('aria-pressed')).toBe('true');
+    expect(options()[1].getAttribute('aria-pressed')).toBe('false');
+    expect(options()[0].parentElement?.getAttribute('role')).toBe('group');
+    expect(options()[0].parentElement?.getAttribute('aria-labelledby')).toBe(
+      'products-audience-label',
+    );
+    expect(getComputedStyle(options()[0]).backgroundColor).toBe('rgb(49, 92, 69)');
+    expect(getComputedStyle(options()[0]).color).toBe('rgb(255, 255, 255)');
+    expect(getComputedStyle(options()[1]).backgroundColor).toBe('rgb(248, 250, 247)');
+    options()[1].focus();
+    expect(document.activeElement).toBe(options()[1]);
+
+    options()[1].click();
+    expect(navigate).toHaveBeenCalledWith([], {
+      relativeTo: TestBed.inject(ActivatedRoute),
+      queryParams: {
+        customer_type: 'COMPANY',
+        page: null,
+        category_id: null,
+        subcategory_id: null,
+      },
+      queryParamsHandling: 'merge',
+    });
+    queryParams.next(convertToParamMap({ customer_type: 'COMPANY' }));
+    tick();
+    fixture.detectChanges();
+    expect(options()[0].getAttribute('aria-pressed')).toBe('false');
+    expect(options()[1].getAttribute('aria-pressed')).toBe('true');
+    expect(getComputedStyle(options()[1]).backgroundColor).toBe('rgb(49, 92, 69)');
+    expect(api.list.calls.mostRecent().args[0].customerType).toBe('COMPANY');
+    expect(api.taxonomy.calls.mostRecent().args[0]).toBe('COMPANY');
+
+    navigate.calls.reset();
+    options()[0].click();
+    expect(navigate).toHaveBeenCalledWith([], {
+      relativeTo: TestBed.inject(ActivatedRoute),
+      queryParams: {
+        customer_type: 'INDIVIDUAL',
+        page: null,
+        category_id: null,
+        subcategory_id: null,
+      },
+      queryParamsHandling: 'merge',
+    });
+    queryParams.next(convertToParamMap({ customer_type: 'INDIVIDUAL' }));
+    tick();
+    fixture.detectChanges();
+    expect(options()[0].getAttribute('aria-pressed')).toBe('true');
+    expect(options()[1].getAttribute('aria-pressed')).toBe('false');
+    expect(api.list.calls.mostRecent().args[0].customerType).toBe('INDIVIDUAL');
+  }));
+
+  it('restores the Company audience from the customer_type query parameter on refresh', () => {
+    const companyParams = convertToParamMap({ customer_type: 'COMPANY' });
+    route.snapshot.queryParamMap = companyParams;
+    queryParams.next(companyParams);
+    const fixture = TestBed.createComponent(AdminProductsPage);
+    fixture.detectChanges();
+
+    const options = [...fixture.nativeElement.querySelectorAll('.audience-option')] as HTMLButtonElement[];
+    expect(options[0].getAttribute('aria-pressed')).toBe('false');
+    expect(options[1].getAttribute('aria-pressed')).toBe('true');
+    expect(api.list.calls.mostRecent().args[0].customerType).toBe('COMPANY');
+    expect(api.taxonomy.calls.mostRecent().args[0]).toBe('COMPANY');
   });
 
   it('renders exact states, null and zero stock, inactive taxonomy and pagination', () => {

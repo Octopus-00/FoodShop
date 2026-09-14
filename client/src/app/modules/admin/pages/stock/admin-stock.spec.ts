@@ -183,9 +183,11 @@ describe('AdminStockPageComponent', () => {
       '.cdk-focus-trap-anchor',
     ) as NodeListOf<HTMLElement>;
     anchors[1].focus();
+    anchors[1].dispatchEvent(new FocusEvent('focus'));
     tick();
     expect(document.activeElement).toBe(quantity);
     anchors[0].focus();
+    anchors[0].dispatchEvent(new FocusEvent('focus'));
     tick();
     expect((document.activeElement as HTMLElement).textContent).toContain('Annuler');
     quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

@@ -24,13 +24,22 @@ type CatalogImageProcessor interface {
 	GetImage(context.Context, catalogaudience.Audience, int64) (products.ProductImage, error)
 }
 
+type CartValidationProcessor interface {
+	ValidateCart(context.Context, catalogaudience.Audience, []CartValidationItem) (CartValidationResult, error)
+}
+
 type Handler struct {
-	service CatalogProcessor
-	images  CatalogImageProcessor
+	service        CatalogProcessor
+	images         CatalogImageProcessor
+	cartValidation CartValidationProcessor
 }
 
 func NewHandler(service CatalogProcessor, images CatalogImageProcessor) *Handler {
-	return &Handler{service: service, images: images}
+	handler := &Handler{service: service, images: images}
+	if validator, ok := service.(CartValidationProcessor); ok {
+		handler.cartValidation = validator
+	}
+	return handler
 }
 
 type categoryDTO struct {

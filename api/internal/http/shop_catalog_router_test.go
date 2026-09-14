@@ -53,19 +53,35 @@ func TestAuthoritativeShopStatusRoute(t *testing.T) {
 }
 
 func TestAuthoritativeShopBlocksEveryCatalogSurfaceWithoutDataLeak(t *testing.T) {
-	for _, path := range []string{"/catalog/categories", "/catalog/products", "/catalog/products/1/image"} {
+	for _, path := range []string{"/catalog/categories", "/catalog/products", "/catalog/products/1/image", "/catalog/cart/validate"} {
 		t.Run(path, func(t *testing.T) {
 			catalogService := &catalogRouterService{}
 			access := &shopAccessRouterDouble{err: orders.ErrCompanyShopClosed}
 			router := newAuthoritativeCatalogRouter(catalogService, access, sessions.Identity{UserID: 8, Role: "USER", CustomerType: "COMPANY"})
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, catalogRouterRequest(http.MethodGet, path))
+			request := catalogRouterRequest(http.MethodGet, path)
+			if path == "/catalog/cart/validate" {
+				request = cartValidationRouterRequest(path, "VALID_CSRF")
+			}
+			router.ServeHTTP(response, request)
 			body := response.Body.String()
-			if response.Code != 409 || catalogService.categoriesCalls+catalogService.productsCalls+catalogService.imageCalls != 0 ||
+			if response.Code != 409 || catalogService.categoriesCalls+catalogService.productsCalls+catalogService.imageCalls+catalogService.validationCalls != 0 ||
 				!strings.Contains(body, "company_shop_closed") || strings.Contains(body, "product") || strings.Contains(body, "price") || strings.Contains(body, "promotion") {
 				t.Fatalf("status=%d calls=%d body=%s", response.Code, catalogService.categoriesCalls+catalogService.productsCalls+catalogService.imageCalls, body)
 			}
 		})
+	}
+}
+
+func TestAuthoritativeEmployeeCartValidationUsesCompanyContext(t *testing.T) {
+	identity := sessions.Identity{UserID: 7, Role: "EMPLOYEE", CustomerType: "INDIVIDUAL"}
+	service := &catalogRouterService{}
+	access := &shopAccessRouterDouble{}
+	response := httptest.NewRecorder()
+	newAuthoritativeCatalogRouter(service, access, identity).ServeHTTP(response,
+		cartValidationRouterRequest("/catalog/cart/validate?company_id=9007199254740993", "VALID_CSRF"))
+	if response.Code != 200 || service.validationCalls != 1 || access.companyID == nil || *access.companyID != 9007199254740993 {
+		t.Fatalf("status/calls/company=%d/%d/%v", response.Code, service.validationCalls, access.companyID)
 	}
 }
 

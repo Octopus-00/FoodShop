@@ -8,6 +8,7 @@ import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CheckoutResult } from '../../data-access/checkout-api.models';
+import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
 import { CatalogProduct } from '../../models/catalog.models';
 import { CartState } from '../../state/cart-state';
 import { CartPage } from './cart';
@@ -16,6 +17,7 @@ describe('CartPage', () => {
   let authSession: jasmine.SpyObj<AuthSessionCoordinator>;
   let cart: CartState;
   let checkoutApi: jasmine.SpyObj<CheckoutApiService>;
+  let cartValidationApi: jasmine.SpyObj<CartValidationApiService>;
   let router: Router;
   let storage: MemoryStorage;
 
@@ -28,6 +30,12 @@ describe('CartPage', () => {
       'newIdempotencyKey',
     ]);
     checkoutApi.newIdempotencyKey.and.returnValue('attempt-1');
+    cartValidationApi = jasmine.createSpyObj<CartValidationApiService>('CartValidationApiService', [
+      'validate',
+    ]);
+    cartValidationApi.validate.and.callFake((lines) =>
+      of({ products: lines.map(productFromLine), unavailableProductIds: [] }),
+    );
     storage = new MemoryStorage();
     await TestBed.configureTestingModule({
       imports: [CartPage],
@@ -35,6 +43,7 @@ describe('CartPage', () => {
         provideRouter([]),
         { provide: AuthSessionCoordinator, useValue: authSession },
         { provide: CheckoutApiService, useValue: checkoutApi },
+        { provide: CartValidationApiService, useValue: cartValidationApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
@@ -95,6 +104,126 @@ describe('CartPage', () => {
     const checkout = buttonWithText(fixture.nativeElement, 'Commander');
     expect(checkout.disabled).toBeFalse();
     expect(checkout.getAttribute('aria-describedby')).toBe('checkout-preparation');
+  });
+
+  it('replaces a stored price with the current promotional price on entry', () => {
+    cart.setQuantity(product('1'), '2');
+    cartValidationApi.validate.and.returnValue(
+      of({ products: [withPrice(product('1'), 1000, 800, true)], unavailableProductIds: [] }),
+    );
+
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')?.effectiveNetCents).toBe(800);
+    expect(cart.lineFor('1')?.isPromotional).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('CHF 8.00 HT');
+    expect(fixture.nativeElement.textContent).toContain('CHF 16.00');
+    expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].effectiveNetCents).toBe(800);
+  });
+
+  it('removes a stale promotion and adopts the current publication price', () => {
+    cart.setQuantity(product('1', { promotional: true }), '1');
+    cartValidationApi.validate.and.returnValue(
+      of({ products: [withPrice(product('1'), 1155, 1155, false)], unavailableProductIds: [] }),
+    );
+
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')?.effectiveNetCents).toBe(1155);
+    expect(cart.lineFor('1')?.isPromotional).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain('CHF 11.55 HT');
+    expect(fixture.nativeElement.textContent).not.toContain('Promo');
+  });
+
+  for (const test of [
+    { label: 'a modified promotion', cents: 750, displayed: 'CHF 7.50 HT' },
+    { label: 'the real 11.55 to 9.95 scenario', cents: 995, displayed: 'CHF 9.95 HT' },
+  ]) {
+    it(`adopts ${test.label} without removing and re-adding the product`, () => {
+      cart.setQuantity(product('1', { promotional: true }), '1');
+      cartValidationApi.validate.and.returnValue(
+        of({ products: [withPrice(product('1'), 1000, test.cents, true)], unavailableProductIds: [] }),
+      );
+
+      const fixture = TestBed.createComponent(CartPage);
+      fixture.detectChanges();
+
+      expect(cart.lineCount()).toBe(1);
+      expect(cart.lineFor('1')?.effectiveNetCents).toBe(test.cents);
+      expect(fixture.nativeElement.textContent).toContain(test.displayed);
+    });
+  }
+
+  it('hides stale amounts, blocks Checkout, and offers a successful retry', () => {
+    cart.setQuantity(product('1'), '1');
+    cartValidationApi.validate.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+      of({ products: [withPrice(product('1'), 700, 700, false)], unavailableProductIds: [] }),
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Impossible de vérifier les prix');
+    expect(fixture.nativeElement.textContent).not.toContain('CHF 4.50 HT');
+    expect(buttonWithText(fixture.nativeElement, 'Commander').disabled).toBeTrue();
+
+    buttonWithText(fixture.nativeElement, 'Réessayer').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('CHF 7.00 HT');
+    expect(buttonWithText(fixture.nativeElement, 'Commander').disabled).toBeFalse();
+  });
+
+  it('marks an invisible or insufficient-stock product unavailable without leaking metadata', () => {
+    cart.setQuantity(product('1'), '2');
+    cartValidationApi.validate.and.returnValue(
+      of({ products: [], unavailableProductIds: ['1'] }),
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Produit indisponible');
+    expect(fixture.nativeElement.textContent).not.toContain('CHF 4.50 HT');
+    expect(buttonWithText(fixture.nativeElement, 'Commander').disabled).toBeTrue();
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+  });
+
+  it('blocks Checkout when the current stock is below the requested quantity', () => {
+    cart.setQuantity(product('1'), '2');
+    cartValidationApi.validate.and.returnValue(
+      of({ products: [{ ...product('1'), available: false }], unavailableProductIds: [] }),
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('stock insuffisant');
+    expect(buttonWithText(fixture.nativeElement, 'Commander').disabled).toBeTrue();
+  });
+
+  it('ignores a late response after the Employee changes Company context', () => {
+    const oldResponse = new Subject<import('../../data-access/cart-validation-api.mapper').CartValidationResult>();
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42', email: 'employee@example.invalid', role: 'EMPLOYEE', customerType: 'INDIVIDUAL',
+    });
+    cart.attachUser('42', '10');
+    cart.setQuantity(product('1'), '1');
+    cartValidationApi.validate.and.returnValues(
+      oldResponse,
+      of({ products: [withPrice(product('2'), 900, 900, false)], unavailableProductIds: [] }),
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    cart.attachUser('42', '20');
+    cart.setQuantity(product('2'), '1');
+    fixture.componentInstance.revalidateCart();
+    oldResponse.next({ products: [withPrice(product('1'), 100, 100, true)], unavailableProductIds: [] });
+    fixture.detectChanges();
+
+    expect(cart.activeCompanyId()).toBe('20');
+    expect(cart.lineFor('2')?.effectiveNetCents).toBe(900);
+    expect(cart.lineFor('1')).toBeNull();
   });
 
   it('updates a quantity through the shared QuantityInput and persists it', () => {
@@ -477,6 +606,50 @@ function product(
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
+  };
+}
+
+function productFromLine(line: import('../../models/cart.models').CartLine): CatalogProduct {
+  return {
+    id: line.productId,
+    reference: line.reference,
+    name: line.name,
+    detail: null,
+    categoryId: '10',
+    subcategoryId: '11',
+    price: {
+      normalNetCents: line.effectiveNetCents,
+      effectiveNetCents: line.effectiveNetCents,
+      normalGrossCents: line.effectiveGrossCents,
+      effectiveGrossCents: line.effectiveGrossCents,
+      vatRate: '8.10',
+      isPromotional: line.isPromotional,
+    },
+    unit: line.unit,
+    unitQuantity: null,
+    unitContentValue: null,
+    unitContentUnit: null,
+    weightKg: null,
+    origin: null,
+    available: true,
+    imageUrl: line.imageUrl,
+  };
+}
+
+function withPrice(
+  source: CatalogProduct,
+  normalNetCents: number,
+  effectiveNetCents: number,
+  promotional: boolean,
+): CatalogProduct {
+  return {
+    ...source,
+    price: {
+      ...source.price,
+      normalNetCents,
+      effectiveNetCents,
+      isPromotional: promotional,
+    },
   };
 }
 

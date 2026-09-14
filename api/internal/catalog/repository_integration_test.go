@@ -13,6 +13,7 @@ import (
 	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/orders"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -216,6 +217,30 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		catalogExec(t, fixture.pool, `UPDATE catalog_product_publications SET active=TRUE WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, fixture.visible[0])
 		if err := fixture.pool.QueryRow(ctx, `SELECT quantity::text FROM stocks WHERE product_id=$1`, fixture.visible[0]).Scan(&stockAfter); err != nil || stockAfter != stockBefore {
 			t.Fatalf("global stock changed: %s/%s err=%v", stockBefore, stockAfter, err)
+		}
+	})
+
+	t.Run("cart batch uses exact requested stock and audience visibility", func(t *testing.T) {
+		one, _ := orders.ParseQuantity("1")
+		exactStock, _ := orders.ParseQuantity("9.875")
+		products, err := repository.FindCartProducts(ctx, catalogaudience.Individual, []CartValidationItem{
+			{ProductID: fixture.visible[1], Quantity: one},
+			{ProductID: fixture.hiddenCategoryProduct, Quantity: one},
+			{ProductID: fixture.companyOnly, Quantity: one},
+			{ProductID: fixture.visible[0], Quantity: exactStock},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(products) != 2 || products[0].ID != fixture.visible[1] || products[0].HasPositiveStock ||
+			products[1].ID != fixture.visible[0] || !products[1].HasPositiveStock {
+			t.Fatalf("cart products=%+v", products)
+		}
+		tooMuch, _ := orders.ParseQuantity("9.876")
+		products, err = repository.FindCartProducts(ctx, catalogaudience.Individual,
+			[]CartValidationItem{{ProductID: fixture.visible[0], Quantity: tooMuch}})
+		if err != nil || len(products) != 1 || products[0].HasPositiveStock {
+			t.Fatalf("insufficient stock=%+v error=%v", products, err)
 		}
 	})
 

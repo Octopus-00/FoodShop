@@ -120,6 +120,33 @@ export class CartState {
     return this.linesState().find((line) => line.productId === productId) ?? null;
   }
 
+  validationFingerprint(): string {
+    return JSON.stringify({
+      companyId: this.activeCompanyIdState(),
+      lines: this.linesState().map((line) => [line.productId, line.quantity]),
+    });
+  }
+
+  applyValidation(products: readonly CatalogProduct[], expectedFingerprint: string): boolean {
+    if (this.validationFingerprint() !== expectedFingerprint) {
+      return false;
+    }
+    const byID = new Map(products.map((product) => [product.id, product]));
+    if (byID.size !== products.length || products.some((product) => this.lineFor(product.id) === null)) {
+      return false;
+    }
+    this.linesState.update((current) =>
+      Object.freeze(
+        current.map((line) => {
+          const product = byID.get(line.productId);
+          return product === undefined ? line : snapshotLine(product, line.quantity);
+        }),
+      ),
+    );
+    this.persist();
+    return true;
+  }
+
   private persist(): void {
     if (this.activeUserId !== null) {
       this.storage.save(this.activeUserId, this.activeCompanyIdState(), this.linesState());

@@ -23,6 +23,7 @@ type catalogRouterService struct {
 	categoriesCalls int
 	productsCalls   int
 	imageCalls      int
+	validationCalls int
 }
 
 func (s *catalogRouterService) ListCategories(context.Context, catalogaudience.Audience) ([]catalog.Category, error) {
@@ -39,6 +40,49 @@ func (s *catalogRouterService) GetImage(context.Context, catalogaudience.Audienc
 	s.imageCalls++
 	return products.ProductImage{ContentType: "image/png", Content: bytes.NewReader([]byte("png")), Size: 3,
 		ETag: `"etag"`, Close: func() error { return nil }}, nil
+}
+
+func (s *catalogRouterService) ValidateCart(context.Context, catalogaudience.Audience, []catalog.CartValidationItem) (catalog.CartValidationResult, error) {
+	s.validationCalls++
+	return catalog.CartValidationResult{Items: []catalog.CatalogProduct{}, UnavailableProductIDs: []int64{}}, nil
+}
+
+func cartValidationRouterRequest(target, csrf string) *http.Request {
+	request := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"items":[{"product_id":"1","quantity":"1"}]}`))
+	request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	request.Header.Set("Content-Type", "application/json")
+	if csrf != "" {
+		request.Header.Set("X-CSRF-Token", csrf)
+	}
+	return request
+}
+
+func TestCatalogCartValidationRequiresAuthenticationAndCSRF(t *testing.T) {
+	for _, test := range []struct {
+		name, role, customerType, csrf string
+		cookie                         bool
+		status, calls                  int
+	}{
+		{"individual", "USER", "INDIVIDUAL", "VALID_CSRF", true, 200, 1},
+		{"company", "USER", "COMPANY", "VALID_CSRF", true, 200, 1},
+		{"missing csrf", "USER", "INDIVIDUAL", "", true, 403, 0},
+		{"admin", "ADMIN", "INDIVIDUAL", "VALID_CSRF", true, 403, 0},
+		{"anonymous", "USER", "INDIVIDUAL", "VALID_CSRF", false, 401, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &catalogRouterService{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role, CustomerType: test.customerType}}
+			request := cartValidationRouterRequest("/catalog/cart/validate", test.csrf)
+			if !test.cookie {
+				request.Header.Del("Cookie")
+			}
+			response := httptest.NewRecorder()
+			newCatalogRouter(service, validator).ServeHTTP(response, request)
+			if response.Code != test.status || service.validationCalls != test.calls {
+				t.Fatalf("status/calls=%d/%d body=%s", response.Code, service.validationCalls, response.Body.String())
+			}
+		})
+	}
 }
 
 func newCatalogRouter(service *catalogRouterService, validator *categorySessionDouble) *http.ServeMux {

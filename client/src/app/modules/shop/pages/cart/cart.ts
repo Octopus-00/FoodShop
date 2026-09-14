@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
@@ -7,6 +8,7 @@ import { finalize } from 'rxjs';
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../components/quantity-input/quantity-input';
+import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
 import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
 import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
@@ -26,24 +28,39 @@ export class CartPage implements OnInit {
   private readonly cartSession = inject(CartSessionCoordinator);
   private readonly authSession = inject(AuthSessionCoordinator);
   private readonly checkoutApi = inject(CheckoutApiService);
+  private readonly cartValidationApi = inject(CartValidationApiService);
   private readonly router = inject(Router);
   private readonly session = inject(SessionState);
+  private readonly destroyRef = inject(DestroyRef);
   private retryAttempt: CheckoutAttempt | null = null;
+  private validationGeneration = 0;
 
   readonly logoutPending = signal(false);
   readonly logoutError = signal<string | null>(null);
   readonly checkoutPending = signal(false);
   readonly checkoutError = signal<string | null>(null);
+  readonly validationStatus = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  readonly validationError = signal<string | null>(null);
+  readonly unavailableProductIds = signal<ReadonlySet<string>>(new Set());
   readonly isIndividual = computed(
     () =>
       this.session.identity()?.role === 'USER' &&
       this.session.identity()?.customerType === 'INDIVIDUAL',
   );
   readonly formattedTotalNet = computed(() => formatBigIntCHF(this.cart.totalNetCents()));
+  readonly pricesReady = computed(() => this.validationStatus() === 'ready');
+  readonly canCheckout = computed(
+    () => this.pricesReady() && this.unavailableProductIds().size === 0 && !this.cart.isEmpty(),
+  );
   readonly lineViews = computed(() =>
     this.cart.lines().map((line) => ({
       line,
-      target: quantityTarget(line, !this.checkoutPending()),
+      target: quantityTarget(
+        line,
+        this.pricesReady() &&
+          !this.unavailableProductIds().has(line.productId) &&
+          !this.checkoutPending(),
+      ),
       unit: unitLabel(line.unit),
       netPrice: formatBigIntCHF(BigInt(line.effectiveNetCents)),
       netSubtotal: formatBigIntCHF(this.cart.lineNetCents(line)),
@@ -52,6 +69,77 @@ export class CartPage implements OnInit {
 
   ngOnInit(): void {
     this.cartSession.synchronize();
+    this.revalidateCart();
+  }
+
+  revalidateCart(): void {
+    const generation = ++this.validationGeneration;
+    this.validationError.set(null);
+    this.unavailableProductIds.set(new Set());
+    if (this.cart.isEmpty()) {
+      this.validationStatus.set('ready');
+      return;
+    }
+    const lines = this.cart.lines();
+    const companyId = this.cart.activeCompanyId();
+    const fingerprint = this.cart.validationFingerprint();
+    this.validationStatus.set('loading');
+    this.cartValidationApi
+      .validate(lines, companyId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (
+            generation !== this.validationGeneration ||
+            this.cart.validationFingerprint() !== fingerprint
+          ) {
+            return;
+          }
+          const returned = new Set([
+            ...result.products.map((product) => product.id),
+            ...result.unavailableProductIds,
+          ]);
+          if (
+            returned.size !== lines.length ||
+            lines.some((line) => !returned.has(line.productId))
+          ) {
+            this.validationStatus.set('error');
+            this.validationError.set('Impossible de vérifier les prix du panier. Réessayez.');
+            return;
+          }
+          if (!this.cart.applyValidation(result.products, fingerprint)) {
+            return;
+          }
+          this.unavailableProductIds.set(
+            new Set([
+              ...result.unavailableProductIds,
+              ...result.products
+                .filter((product) => !product.available)
+                .map((product) => product.id),
+            ]),
+          );
+          this.validationStatus.set('ready');
+        },
+        error: () => {
+          if (generation !== this.validationGeneration) {
+            return;
+          }
+          this.validationStatus.set('error');
+          this.validationError.set('Impossible de vérifier les prix du panier. Réessayez.');
+        },
+      });
+  }
+
+  updateQuantity(productId: string, quantity: string): void {
+    const result = this.cart.setExistingQuantity(productId, quantity);
+    if (result.ok) {
+      this.revalidateCart();
+    }
+  }
+
+  removeLine(productId: string): void {
+    this.cart.remove(productId);
+    this.revalidateCart();
   }
 
   hideBrokenImage(event: Event): void {
@@ -59,7 +147,7 @@ export class CartPage implements OnInit {
   }
 
   checkout(): void {
-    if (this.checkoutPending() || this.cart.isEmpty()) {
+    if (this.checkoutPending() || !this.canCheckout()) {
       return;
     }
 
@@ -102,6 +190,7 @@ export class CartPage implements OnInit {
     this.logoutError.set(null);
     this.authSession.logout().subscribe({
       next: () => {
+        this.validationGeneration += 1;
         this.cartSession.detachUser();
         void this.router.navigateByUrl('/login').then((navigated) => {
           if (!navigated) {

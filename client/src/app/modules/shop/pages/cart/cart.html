@@ -37,6 +37,14 @@
         <a mat-flat-button routerLink="/shop">Retour au catalogue</a>
       </div>
     } @else {
+      @if (validationStatus() === 'loading') {
+        <p class="validation-status" role="status">Vérification des prix et disponibilités…</p>
+      } @else if (validationStatus() === 'error') {
+        <div class="validation-error" role="alert">
+          <p>{{ validationError() }}</p>
+          <button mat-stroked-button type="button" (click)="revalidateCart()">Réessayer</button>
+        </div>
+      }
       <div class="cart-table">
         <div class="cart-header" aria-hidden="true">
           <span>Article</span><span>Quantité</span><span>Prix unitaire HT</span
@@ -60,8 +68,15 @@
                   <h2>{{ view.line.name }}</h2>
                   <p class="reference">{{ view.line.reference }}</p>
                   <p class="unit">Unité : {{ view.unit }}</p>
-                  @if (view.line.isPromotional) {
+                  @if (
+                    pricesReady() &&
+                    !unavailableProductIds().has(view.line.productId) &&
+                    view.line.isPromotional
+                  ) {
                     <span class="promotion">Promo</span>
+                  }
+                  @if (unavailableProductIds().has(view.line.productId)) {
+                    <p class="unavailable" role="status">Produit indisponible dans votre catalogue ou stock insuffisant.</p>
                   }
                 </div>
               </div>
@@ -70,20 +85,24 @@
                 <app-quantity-input
                   [target]="view.target"
                   [quantity]="view.line.quantity"
-                  (quantityChange)="cart.setExistingQuantity(view.line.productId, $event)"
+                  (quantityChange)="updateQuantity(view.line.productId, $event)"
                 />
               </div>
               <div class="price-cell">
                 <span class="mobile-label">Prix HT</span>
-                <strong [attr.aria-label]="'Prix unitaire HT ' + view.netPrice">
-                  {{ view.netPrice }} HT
-                </strong>
+                @if (pricesReady() && !unavailableProductIds().has(view.line.productId)) {
+                  <strong [attr.aria-label]="'Prix unitaire HT ' + view.netPrice">
+                    {{ view.netPrice }} HT
+                  </strong>
+                } @else { <span>—</span> }
               </div>
               <div class="subtotal-cell">
                 <span class="mobile-label">Sous-total HT</span>
-                <strong [attr.aria-label]="'Sous-total HT ' + view.netSubtotal">
-                  {{ view.netSubtotal }} HT
-                </strong>
+                @if (pricesReady() && !unavailableProductIds().has(view.line.productId)) {
+                  <strong [attr.aria-label]="'Sous-total HT ' + view.netSubtotal">
+                    {{ view.netSubtotal }} HT
+                  </strong>
+                } @else { <span>—</span> }
               </div>
               <div class="remove-cell">
                 <button
@@ -91,7 +110,7 @@
                   type="button"
                   [disabled]="checkoutPending()"
                   [attr.aria-label]="'Supprimer ' + view.line.name + ' du panier'"
-                  (click)="cart.remove(view.line.productId)"
+                  (click)="removeLine(view.line.productId)"
                 >
                   Supprimer
                 </button>
@@ -106,7 +125,7 @@
         </p>
         <div class="summary-total">
           <span id="cart-total-label">Total HT</span>
-          <strong>{{ formattedTotalNet() }}</strong>
+          <strong>{{ pricesReady() && unavailableProductIds().size === 0 ? formattedTotalNet() : '—' }}</strong>
           <small>Arrondi au CHF 0.05</small>
         </div>
         <p id="checkout-preparation" class="checkout-note">
@@ -124,7 +143,7 @@
           <button
             mat-flat-button
             type="button"
-            [disabled]="checkoutPending()"
+            [disabled]="checkoutPending() || !canCheckout()"
             aria-describedby="checkout-preparation"
             (click)="checkout()"
           >

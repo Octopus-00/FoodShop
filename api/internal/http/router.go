@@ -240,6 +240,8 @@ func NewRouter(
 		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.ListProducts))))
 	mux.Handle("GET /catalog/products/{id}/image",
 		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.GetProductImage))))
+	mux.Handle("POST /catalog/cart/validate",
+		requireMutationAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.ValidateCart))))
 
 	// Le Router reçoit le handler métier déjà assemblé : il ne connaît ni pool,
 	// ni repository, ni service. GET valide la session sans exiger de preuve CSRF.

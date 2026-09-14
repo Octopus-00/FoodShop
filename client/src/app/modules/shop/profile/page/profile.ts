@@ -4,7 +4,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router, RouterLink } from '@angular/router';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
-import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
+import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ProfileApiService } from '../data-access/profile-api.service';
 import { IndividualProfile } from '../models/profile.models';
 

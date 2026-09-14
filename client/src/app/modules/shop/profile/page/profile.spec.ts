@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
-import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
+import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ProfileApiService } from '../data-access/profile-api.service';
 import { IndividualProfile } from '../models/profile.models';
 import { ProfilePage } from './profile';

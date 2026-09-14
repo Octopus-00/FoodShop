@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 
 import { SessionState } from '../../../core/session/session-state';
-import { CartState } from './cart-state';
+import { CartState } from '../state/cart-state';
 
 @Injectable({ providedIn: 'root' })
 export class CartSessionCoordinator {

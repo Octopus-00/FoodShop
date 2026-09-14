@@ -4,7 +4,7 @@ import { AuthIdentity } from '../../../core/auth/auth.models';
 import { SessionState } from '../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../data-access/cart-storage';
 import { CartSessionCoordinator } from './cart-session-coordinator';
-import { CartState } from './cart-state';
+import { CartState } from '../state/cart-state';
 
 describe('CartSessionCoordinator', () => {
   let session: SessionState;

@@ -5,7 +5,6 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../../core/auth/auth.models';
-import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../../data-access/employee-companies-api.service';
@@ -159,7 +158,7 @@ describe('ClientOrderListPage', () => {
 
     expect(session.status()).toBe('anonymous');
     expect(session.identity()).toBeNull();
-    expect(reset).toHaveBeenCalled();
+    expect(reset).toHaveBeenCalledOnceWith();
     expect(shopContext.companies()).toEqual([]);
     expect(shopContext.selectedCompanyId()).toBeNull();
     expect(shopContext.selectedCompany()).toBeNull();

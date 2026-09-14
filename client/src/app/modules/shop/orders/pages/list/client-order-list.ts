@@ -6,10 +6,9 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
-import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../../shell/employee-company-context/employee-company-context';
-import { ShopContextService } from '../../../shell/shop-context';
+import { ShopSessionCoordinator } from '../../../shell/shop-session-coordinator';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { clientMoney, clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
 import { ClientOrderPage } from '../../models/client-orders.models';
@@ -24,9 +23,8 @@ export class ClientOrderListPage implements OnDestroy {
   private readonly api = inject(ClientOrdersApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly auth = inject(AuthSessionCoordinator);
+  private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly session = inject(SessionState);
-  private readonly shopContext = inject(ShopContextService);
   private readonly subscription = new Subscription();
   readonly page = signal(1);
   readonly limit = 40;
@@ -66,9 +64,8 @@ export class ClientOrderListPage implements OnDestroy {
     if (this.logoutPending()) return;
     this.logoutPending.set(true);
     this.logoutError.set(false);
-    this.auth.logout().subscribe({
+    this.shopSession.logout().subscribe({
       next: () => {
-        this.shopContext.reset();
         void this.router.navigateByUrl('/login');
       },
       error: () => { this.logoutPending.set(false); this.logoutError.set(true); },

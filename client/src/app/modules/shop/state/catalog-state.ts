@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, distinctUntilChanged, Subject } from 'rxjs';
 
 import { CatalogApiService } from '../data-access/catalog-api.service';
-import { ShopStatusService } from './shop-status';
+import { ShopStatusService } from '../shell/shop-status';
 import {
   CatalogCategory,
   CatalogProduct,

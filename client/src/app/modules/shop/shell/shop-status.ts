@@ -2,7 +2,7 @@ import { effect, inject, Injectable, signal } from '@angular/core';
 
 import { SessionState } from '../../../core/session/session-state';
 import { ShopStatusApiService } from '../data-access/shop-status-api.service';
-import { ShopContextService } from '../shell/shop-context';
+import { ShopContextService } from './shop-context';
 
 export type ShopStatusState = 'idle' | 'loading' | 'open' | 'closed' | 'error' | 'context-required';
 

@@ -9,7 +9,7 @@ import {
   CatalogProductQuery,
 } from '../models/catalog.models';
 import { CatalogState } from './catalog-state';
-import { ShopStatusService } from './shop-status';
+import { ShopStatusService } from '../shell/shop-status';
 
 class CatalogApiDouble {
   readonly categoryRequests: Subject<readonly CatalogCategory[]>[] = [];

@@ -5,7 +5,7 @@ import { Subject } from 'rxjs';
 import { SessionState } from '../../../core/session/session-state';
 import { ShopStatus } from '../data-access/shop-status-api.models';
 import { ShopStatusApiService } from '../data-access/shop-status-api.service';
-import { ShopContextService } from '../shell/shop-context';
+import { ShopContextService } from './shop-context';
 import { ShopStatusService } from './shop-status';
 
 describe('ShopStatusService', () => {

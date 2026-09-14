@@ -9,7 +9,7 @@ import { EmployeeCompanyContext } from '../../components/employee-company-contex
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
 import { ShopContextService } from '../../shell/shop-context';
-import { ShopStatusService, ShopStatusState } from '../../state/shop-status';
+import { ShopStatusService, ShopStatusState } from '../../shell/shop-status';
 import { CatalogPage } from '../catalog/catalog';
 import { CatalogGatePage } from './catalog-gate';
 

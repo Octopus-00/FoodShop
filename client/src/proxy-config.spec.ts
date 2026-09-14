@@ -1,4 +1,4 @@
-import proxyConfig from '../proxy.conf.json';
+import proxyConfig, { shouldServeAngular } from '../proxy.conf.mjs';
 
 describe('development proxy', () => {
   it('forwards the read-only Shop profile API to Go', () => {
@@ -18,5 +18,19 @@ describe('development proxy', () => {
     expect(proxyConfig['/shop/company-status']).toEqual(target);
     expect(proxyConfig['/shop/employee-companies']).toEqual(target);
     expect(Object.prototype.hasOwnProperty.call(proxyConfig, '/shop')).toBeFalse();
+  });
+
+  it('serves Admin document navigations through Angular without bypassing Admin API calls', () => {
+    expect(shouldServeAngular({ method: 'GET', url: '/admin/inconnu', headers: { accept: 'text/html' } })).toBeTrue();
+    expect(shouldServeAngular({ method: 'GET', url: '/admin/users', headers: { accept: 'application/json, text/plain, */*' } })).toBeFalse();
+    expect(shouldServeAngular({ method: 'POST', url: '/admin/users', headers: { accept: 'text/html' } })).toBeFalse();
+  });
+
+  it('keeps direct Invoice PDF downloads proxied to Go', () => {
+    expect(shouldServeAngular({
+      method: 'GET',
+      url: '/admin/orders/9007199254740993/invoice/pdf',
+      headers: { accept: 'text/html,application/xhtml+xml,*/*' },
+    })).toBeFalse();
   });
 });

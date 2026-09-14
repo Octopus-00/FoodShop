@@ -23,6 +23,7 @@ import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days
 import { AdminDeliveryExceptionsPage } from './pages/delivery-exceptions/admin-delivery-exceptions';
 import { AdminCompanyShopDateExceptionsPage } from './pages/company-shop-date-exceptions/admin-company-shop-date-exceptions';
 import { AdminTaxonomyPage } from './pages/taxonomy/admin-taxonomy';
+import { NotFoundPage } from '../../core/pages/not-found/not-found';
 
 export const ADMIN_ROUTES: Routes = [
   {
@@ -51,6 +52,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'settings/delivery-days', component: AdminDeliveryDaysPage },
       { path: 'settings/delivery-exceptions', component: AdminDeliveryExceptionsPage },
       { path: 'settings/company-shop-date-exceptions', component: AdminCompanyShopDateExceptionsPage },
+      { path: '**', component: NotFoundPage },
     ],
   },
 ];

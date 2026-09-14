@@ -9,6 +9,8 @@ import { AuthApiService } from './core/auth/auth-api.service';
 import { AuthIdentity } from './core/auth/auth.models';
 import { SessionState } from './core/session/session-state';
 import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
+import { ADMIN_ROUTES } from './modules/admin/admin.routes';
+import { SHOP_ROUTES } from './modules/shop/shop.routes';
 
 describe('application routes', () => {
   it('should keep home public for an unknown session', async () => {
@@ -104,6 +106,36 @@ describe('application routes', () => {
       expect(result.router.url).toBe('/');
       expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
     }
+  });
+
+  it('renders the global not-found page for an unknown public route', async () => {
+    const { fixture, router } = await navigate('/route-inconnue', (session) => session.setAnonymous());
+
+    expect(router.url).toBe('/route-inconnue');
+    expect(fixture.nativeElement.querySelector('app-not-found')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('Page introuvable');
+  });
+
+  it('keeps nested unknown Shop and Admin routes behind their existing guards', async () => {
+    let result = await navigate('/shop/inconnu', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/login');
+
+    result = await navigate('/admin/inconnu', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/login');
+
+    result = await navigate('/shop/inconnu', authenticated('USER', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/shop/inconnu');
+    expect(result.fixture.nativeElement.querySelector('app-not-found')).toBeTruthy();
+
+    result = await navigate('/admin/inconnu', authenticated('ADMIN', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/admin/inconnu');
+    expect(result.fixture.nativeElement.querySelector('app-admin-layout app-not-found')).toBeTruthy();
+  });
+
+  it('keeps every wildcard last', () => {
+    expect(routes.at(-1)?.path).toBe('**');
+    expect(ADMIN_ROUTES[0].children?.at(-1)?.path).toBe('**');
+    expect(SHOP_ROUTES.at(-1)?.path).toBe('**');
   });
 
   for (const scenario of [

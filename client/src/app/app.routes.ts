@@ -4,6 +4,7 @@ import { adminGuard } from './core/guards/admin.guard';
 import { guestGuard } from './core/guards/guest.guard';
 import { shopGuard } from './core/guards/shop.guard';
 import { customerOrdersGuard } from './core/guards/customer-orders.guard';
+import { NotFoundPage } from './core/pages/not-found/not-found';
 
 export const routes: Routes = [
   {
@@ -50,4 +51,5 @@ export const routes: Routes = [
     loadChildren: () =>
       import('./modules/public/public.routes').then(({ PUBLIC_ROUTES }) => PUBLIC_ROUTES),
   },
+  { path: '**', component: NotFoundPage },
 ];

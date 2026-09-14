@@ -20,6 +20,7 @@ import { AdminProductsApiService } from '../../data-access/admin-products-api.se
 import { AdminProductOption } from '../../data-access/admin-products-api.models';
 import { AdminPackagingTypesApiService } from '../../data-access/admin-packaging-types-api.service';
 import { AdminPackagingType } from '../../data-access/admin-packaging-types-api.models';
+import { compactProductQuantity } from '../product-quantity-display';
 
 interface PackagingEntry {
   readonly type: AdminPackagingType;
@@ -94,6 +95,7 @@ export class AdminOrderDetailPage implements OnInit {
   readonly quantity = new FormControl('', { nonNullable: true });
   readonly formatCHF = formatAdminCHF;
   readonly formatCashRounding = formatAdminCashRounding;
+  readonly formatQuantity = compactProductQuantity;
   readonly statusLabel = adminStatusLabel;
 
   ngOnInit(): void {
@@ -476,7 +478,7 @@ export class AdminOrderDetailPage implements OnInit {
     if (this.order()?.status !== 'PENDING') return;
     this.prepareDialog('update', event);
     this.selectedItem.set(item);
-    this.quantity.setValue(displayOrderQuantity(item.quantity));
+    this.quantity.setValue(compactProductQuantity(item.quantity));
   }
   openRemove(item: AdminOrderItemDto, event: Event): void {
     if (this.order()?.status !== 'PENDING') return;
@@ -723,11 +725,5 @@ export function adminOrderEventLabel(event: AdminOrderEventType): string {
 }
 
 export function formatOrderEventQuantity(value: string): string {
-  const [whole, fraction] = value.split('.');
-  const significantFraction = fraction.replace(/0+$/, '');
-  return significantFraction === '' ? whole : `${whole}.${significantFraction}`;
-}
-
-function displayOrderQuantity(value: string): string {
-  return value.replace(/\.000$/, '');
+  return compactProductQuantity(value);
 }

@@ -68,13 +68,51 @@ describe('AdminOrderDetailPage', () => {
     expect(text).toContain('Client Individual Dev');
     expect(text).toContain('Rue Exemple 1');
     expect(text).toContain('Produit A');
-    expect(text).toContain('5.000 KG');
+    expect(text).toContain('5 KG');
+    expect(text).not.toContain('5.000 KG');
     expect(text).toContain('65.51 CHF');
     expect(text).toContain('Commande créée');
     expect(text).toContain('VALIDER LA COMMANDE');
     expect(text).toContain('Ajouter un produit');
     expect(text).toContain('Annuler la commande');
     expect(text).not.toContain('Refuser');
+  });
+  it('renders order 41469 quantities compactly without changing their units', () => {
+    const current = detail();
+    const quantities = [
+      ['10.000', 'PIECE'],
+      ['10.000', 'PIECE'],
+      ['5.000', 'PIECE'],
+      ['1.500', 'KG'],
+      ['2.050', 'KG'],
+      ['2.125', 'KG'],
+      ['0.125', 'L'],
+    ] as const;
+    api.getOrder.and.returnValue(
+      of({
+        ...current,
+        id: '41469',
+        items: quantities.map(([quantity, unit], index) => ({
+          ...current.items[0],
+          id: `${index + 1}`,
+          product_name: `Produit ${index + 1}`,
+          quantity,
+          product_unit: unit,
+        })),
+      }),
+    );
+
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+
+    expect(text).toContain('10 PIECE');
+    expect(text).toContain('5 PIECE');
+    expect(text).toContain('1.5 KG');
+    expect(text).toContain('2.05 KG');
+    expect(text).toContain('2.125 KG');
+    expect(text).toContain('0.125 L');
+    expect(text).not.toContain('10.000 PIECE');
   });
   it('shows only non-zero cash rounding, with its persisted sign', () => {
     for (const [policy, delta, label] of [
@@ -859,6 +897,9 @@ describe('AdminOrderDetailPage', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]').textContent).toContain(
       'Quantité actuelle',
+    );
+    expect(fixture.nativeElement.querySelector('[role="dialog"]').textContent).toContain(
+      'Quantité actuelle : 5',
     );
     fixture.nativeElement
       .querySelector('[role="dialog"]')

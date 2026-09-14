@@ -3,7 +3,10 @@ import { compactProductQuantity } from './product-quantity-display';
 describe('compactProductQuantity', () => {
   it('removes only unnecessary decimal zeroes', () => {
     expect(compactProductQuantity('0.000')).toBe('0');
+    expect(compactProductQuantity('1.000')).toBe('1');
     expect(compactProductQuantity('5.000')).toBe('5');
+    expect(compactProductQuantity('10.000')).toBe('10');
+    expect(compactProductQuantity('1000.000')).toBe('1000');
     expect(compactProductQuantity('2.500')).toBe('2.5');
     expect(compactProductQuantity('2.050')).toBe('2.05');
     expect(compactProductQuantity('2.125')).toBe('2.125');

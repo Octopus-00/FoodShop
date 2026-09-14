@@ -13,7 +13,7 @@ import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
 import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
-import { formatBigIntCHF, unitLabel } from '../../models/shop-formatters';
+import { formatBigIntCHF, unitLabel } from '../../shared/shop-formatters';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CartState } from '../../state/cart-state';
 

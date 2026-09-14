@@ -21,7 +21,7 @@ import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../components/quantity-input/quantity-input';
 import { QuantityTarget } from '../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
-import { formatCHF, unitLabel } from '../../models/shop-formatters';
+import { formatCHF, unitLabel } from '../../shared/shop-formatters';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';

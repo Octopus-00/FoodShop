@@ -1,4 +1,4 @@
-import { CatalogProductUnit } from './catalog.models';
+import { CatalogProductUnit } from '../models/catalog.models';
 
 const currencyFormatter = new Intl.NumberFormat('fr-CH', {
   style: 'currency',

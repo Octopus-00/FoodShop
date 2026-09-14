@@ -3,7 +3,7 @@ import { Component, inject } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
-import { formatBigIntCHF } from '../../models/shop-formatters';
+import { formatBigIntCHF } from '../../shared/shop-formatters';
 
 @Component({
   selector: 'app-order-success',

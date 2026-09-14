@@ -4,7 +4,7 @@ import {
   ClientPaymentStatus,
   PublicOrderEventType,
 } from './client-orders.models';
-import { formatBigIntCHF } from '../../models/shop-formatters';
+import { formatBigIntCHF } from '../../shared/shop-formatters';
 
 export function clientOrderStatusLabel(status: ClientOrderStatus): string {
   return {

@@ -7,11 +7,27 @@
     </div>
     <button mat-flat-button type="button" (click)="openCreate($event)">Nouvelle promotion</button>
   </header>
-  <nav class="audience-switcher" aria-label="Catalogue administré">
-    <span>Catalogue :</span>
-    <button type="button" [attr.aria-current]="audience() === 'INDIVIDUAL' ? 'page' : null" (click)="selectAudience('INDIVIDUAL')">Particuliers</button>
-    <button type="button" [attr.aria-current]="audience() === 'COMPANY' ? 'page' : null" (click)="selectAudience('COMPANY')">Entreprises</button>
-  </nav>
+  <div class="audience-control">
+    <span id="promotions-audience-label">Catalogue :</span>
+    <div class="audience-switcher" role="group" aria-labelledby="promotions-audience-label">
+      <button
+        class="audience-option"
+        type="button"
+        [attr.aria-pressed]="audience() === 'INDIVIDUAL'"
+        (click)="selectAudience('INDIVIDUAL')"
+      >
+        Particuliers
+      </button>
+      <button
+        class="audience-option"
+        type="button"
+        [attr.aria-pressed]="audience() === 'COMPANY'"
+        (click)="selectAudience('COMPANY')"
+      >
+        Entreprises
+      </button>
+    </div>
+  </div>
   <div class="filters">
     <mat-form-field
       ><mat-label>Rechercher un produit</mat-label
@@ -62,23 +78,45 @@
           @for (x of items(); track x.productId) {
             <tr>
               <td>
-                <strong>{{ x.productName }}</strong
-                ><small>{{ x.reference }}</small>
+                <div class="cell-stack product-cell">
+                  <strong>{{ x.productName }}</strong>
+                  <small>{{ x.reference }}</small>
+                </div>
               </td>
               <td>{{ chf(x.normalPriceCents) }}</td>
               <td>{{ x.categoryName }}</td>
               <td>{{ x.subcategoryName }}</td>
               <td>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</td>
               <td>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</td>
-              <td>{{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
-              <td>{{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</td>
               <td>
-                @if (x.promotion) {
-                  <button mat-button (click)="openEdit(x.promotion, $event)">Modifier</button
-                  ><button mat-button [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
+                @if (x.promotion?.startsAt; as startsAt) {
+                  <div class="cell-stack date-cell">
+                    <span>{{ startsAt | date: 'dd.MM.yyyy' }}</span>
+                    <span>{{ startsAt | date: 'HH:mm' }}</span>
+                  </div>
                 } @else {
-                  <button mat-button (click)="openCreate($event, x)">Créer une promotion</button>
+                  —
                 }
+              </td>
+              <td>
+                @if (x.promotion?.endsAt; as endsAt) {
+                  <div class="cell-stack date-cell">
+                    <span>{{ endsAt | date: 'dd.MM.yyyy' }}</span>
+                    <span>{{ endsAt | date: 'HH:mm' }}</span>
+                  </div>
+                } @else {
+                  —
+                }
+              </td>
+              <td>
+                <div class="row-actions">
+                  @if (x.promotion) {
+                    <button mat-button (click)="openEdit(x.promotion, $event)">Modifier</button>
+                    <button mat-button [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
+                  } @else {
+                    <button mat-button (click)="openCreate($event, x)">Créer une promotion</button>
+                  }
+                </div>
               </td>
             </tr>
           }

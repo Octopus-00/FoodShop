@@ -37,6 +37,133 @@ describe('AdminPromotionsPage', () => {
     expect(text).toContain('Nouvelle promotion');
   });
 
+  it('matches the compact accessible audience selector used by Taxonomy and Products', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', [
+      'list',
+      'create',
+      'update',
+      'disable',
+    ]);
+    api.list.and.returnValue(of({ items: [], page: 1, limit: 40, total: 0n }));
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [
+        provideRouter([]),
+        { provide: AdminPromotionsApiService, useValue: api },
+        {
+          provide: AdminProductsApiService,
+          useValue: jasmine.createSpyObj('AdminProductsApiService', ['search']),
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPromotionsPage);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+
+    const group = fixture.nativeElement.querySelector('.audience-switcher') as HTMLElement;
+    const options = [...group.querySelectorAll('button')] as HTMLButtonElement[];
+    expect(group.getAttribute('role')).toBe('group');
+    expect(group.getAttribute('aria-labelledby')).toBe('promotions-audience-label');
+    expect(options.map((option) => option.textContent?.trim())).toEqual([
+      'Particuliers',
+      'Entreprises',
+    ]);
+    expect(options[0].getAttribute('aria-pressed')).toBe('true');
+    expect(options[1].getAttribute('aria-pressed')).toBe('false');
+
+    const active = getComputedStyle(options[0]);
+    const inactive = getComputedStyle(options[1]);
+    expect(active.backgroundColor).toBe('rgb(49, 92, 69)');
+    expect(active.color).toBe('rgb(255, 255, 255)');
+    expect(inactive.backgroundColor).toBe('rgb(248, 250, 247)');
+    expect(inactive.color).toBe('rgb(25, 52, 40)');
+    expect(active.borderRadius).toBe(inactive.borderRadius);
+    expect(active.minHeight).toBe(inactive.minHeight);
+    expect(active.paddingLeft).toBe(inactive.paddingLeft);
+    expect(active.paddingRight).toBe(inactive.paddingRight);
+
+    options[1].focus();
+    expect(document.activeElement).toBe(options[1]);
+    fixture.componentInstance.audience.set('COMPANY');
+    fixture.detectChanges();
+    expect(options[0].getAttribute('aria-pressed')).toBe('false');
+    expect(options[1].getAttribute('aria-pressed')).toBe('true');
+    fixture.nativeElement.remove();
+  });
+
+  it('aligns a multiline promotion row uniformly without fixing its height', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', [
+      'list',
+      'create',
+      'update',
+      'disable',
+    ]);
+    api.list.and.returnValue(
+      of({
+        items: [
+          {
+            ...promotionRow(),
+            productName: 'CHTAURA BABAGHANNOUJ AUBERGINE ET PÂTE DE SÉSAME 370G',
+            reference: 'P123079',
+            subcategoryName: 'Conserves végétales',
+            promotion: {
+              ...promotion(),
+              startsAt: new Date('2026-09-14T14:04:00Z'),
+              endsAt: new Date('2026-09-21T14:04:00Z'),
+            },
+          },
+        ],
+        page: 1,
+        limit: 40,
+        total: 1n,
+      }),
+    );
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [
+        provideRouter([]),
+        { provide: AdminPromotionsApiService, useValue: api },
+        {
+          provide: AdminProductsApiService,
+          useValue: jasmine.createSpyObj('AdminProductsApiService', ['search']),
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPromotionsPage);
+    fixture.detectChanges();
+
+    const headers = [...fixture.nativeElement.querySelectorAll('thead th')] as HTMLElement[];
+    const row = fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement;
+    const cells = [...row.querySelectorAll('td')] as HTMLTableCellElement[];
+    expect(headers.map((header) => header.textContent?.trim())).toEqual([
+      'Produit',
+      'Prix normal HT',
+      'Catégorie',
+      'Sous-catégorie',
+      'Prix promo HT',
+      'État',
+      'Début',
+      'Fin',
+      'Actions',
+    ]);
+    expect(cells.length).toBe(headers.length);
+    const lineHeight = getComputedStyle(headers[0]).lineHeight;
+    expect(lineHeight).not.toBe('normal');
+    for (const cell of [...headers, ...cells]) {
+      expect(getComputedStyle(cell).verticalAlign).toBe('middle');
+      expect(getComputedStyle(cell).lineHeight).toBe(lineHeight);
+    }
+    expect(getComputedStyle(cells[0]).display).toBe('table-cell');
+    expect(cells[0].querySelector('.product-cell')?.textContent).toContain('P123079');
+    expect(cells[3].textContent).toContain('Conserves végétales');
+    expect(cells[6].querySelectorAll('.date-cell span').length).toBe(2);
+    expect(cells[7].querySelectorAll('.date-cell span').length).toBe(2);
+    expect(
+      [...cells[8].querySelectorAll('button')].map((button) => button.textContent?.trim()),
+    ).toEqual(['Modifier', 'Désactiver']);
+    expect(row.style.height).toBe('');
+  });
+
   it('shows a published product without promotion and preselects it for creation', async () => {
     const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', ['list', 'create', 'update', 'disable']);
     api.list.and.returnValue(of({

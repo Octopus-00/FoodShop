@@ -10,17 +10,20 @@ import { SessionState } from '../../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../../../data-access/employee-companies-api.models';
+import { ShopStatusApiService } from '../../../data-access/shop-status-api.service';
 import { CatalogProduct } from '../../../models/catalog.models';
 import { CartState } from '../../../state/cart-state';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { ClientOrderPage } from '../../models/client-orders.models';
 import { ShopContextService } from '../../../shell/shop-context';
+import { ShopStatusService } from '../../../shell/shop-status';
 import { ClientOrderListPage } from './client-order-list';
 
 describe('ClientOrderListPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
+  let shopStatusApi: jasmine.SpyObj<ShopStatusApiService>;
   let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let session: SessionState;
   let shopContext: ShopContextService;
@@ -35,6 +38,9 @@ describe('ClientOrderListPage', () => {
       'EmployeeCompaniesApiService',
       ['listEmployeeCompanies'],
     );
+    shopStatusApi = jasmine.createSpyObj<ShopStatusApiService>('ShopStatusApiService', [
+      'getStatus',
+    ]);
     query = new BehaviorSubject(convertToParamMap({}));
     storage = new MemoryStorage();
     await TestBed.configureTestingModule({
@@ -45,6 +51,7 @@ describe('ClientOrderListPage', () => {
         { provide: ActivatedRoute, useValue: { queryParamMap: query, snapshot: {} } },
         { provide: AuthApiService, useValue: authApi },
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
+        { provide: ShopStatusApiService, useValue: shopStatusApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
@@ -129,6 +136,11 @@ describe('ClientOrderListPage', () => {
     expect(shopContext.selectCompany('10')).toBeTrue();
     expect(attachUser).toHaveBeenCalledOnceWith('42', '10');
     expect(cart.activeCompanyId()).toBe('10');
+    const shopStatus = TestBed.inject(ShopStatusService);
+    TestBed.flushEffects();
+    expect(shopStatus.state()).toBe('open');
+    expect(shopStatus.timezone()).toBeNull();
+    expect(shopStatusApi.getStatus).not.toHaveBeenCalled();
     cart.setQuantity(product('7'), '3');
     const persisted = storage.getItem('foodshop_cart:v1:42:company:10');
     expect(persisted).not.toBeNull();
@@ -141,6 +153,7 @@ describe('ClientOrderListPage', () => {
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
     logoutResponse.next();
+    TestBed.flushEffects();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -153,6 +166,9 @@ describe('ClientOrderListPage', () => {
     expect(shopContext.status()).toBe('idle');
     expect(cart.isEmpty()).toBeTrue();
     expect(cart.activeCompanyId()).toBeNull();
+    expect(shopStatus.state()).toBe('idle');
+    expect(shopStatus.timezone()).toBeNull();
+    expect(shopStatusApi.getStatus).not.toHaveBeenCalled();
     expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
     expect(navigate).toHaveBeenCalledOnceWith('/login');
   });

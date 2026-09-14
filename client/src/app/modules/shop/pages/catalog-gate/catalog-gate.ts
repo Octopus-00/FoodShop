@@ -6,7 +6,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
-import { EmployeeCompanyContext } from '../../components/employee-company-context/employee-company-context';
+import { EmployeeCompanyContext } from '../../shell/employee-company-context/employee-company-context';
 import { CatalogPage } from '../catalog/catalog';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';

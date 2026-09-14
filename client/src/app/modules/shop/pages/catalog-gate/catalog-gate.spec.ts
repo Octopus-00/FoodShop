@@ -5,7 +5,7 @@ import { of, Subject, throwError } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
-import { EmployeeCompanyContext } from '../../components/employee-company-context/employee-company-context';
+import { EmployeeCompanyContext } from '../../shell/employee-company-context/employee-company-context';
 import { CartSessionCoordinator } from '../../state/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
 import { ShopContextService } from '../../shell/shop-context';

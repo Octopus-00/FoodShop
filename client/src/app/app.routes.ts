@@ -19,6 +19,21 @@ export const routes: Routes = [
       import('./modules/auth/auth.routes').then(({ AUTH_ROUTES }) => AUTH_ROUTES),
   },
   {
+    path: 'forgot-password',
+    loadChildren: () =>
+      import('./modules/auth/auth.routes').then(({ FORGOT_PASSWORD_ROUTES }) => FORGOT_PASSWORD_ROUTES),
+  },
+  {
+    path: 'set-password',
+    loadChildren: () =>
+      import('./modules/auth/auth.routes').then(({ SET_PASSWORD_ROUTES }) => SET_PASSWORD_ROUTES),
+  },
+  {
+    path: 'reset-password',
+    loadChildren: () =>
+      import('./modules/auth/auth.routes').then(({ RESET_PASSWORD_ROUTES }) => RESET_PASSWORD_ROUTES),
+  },
+  {
     path: 'shop/orders',
     canActivate: [customerOrdersGuard],
     loadChildren: () =>

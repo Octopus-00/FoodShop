@@ -11,6 +11,25 @@
       <div><dt>Type client</dt><dd>{{ typeLabel() }}</dd></div>
       <div><dt>État</dt><dd>{{ user()!.active ? 'Actif' : 'Inactif' }}</dd></div>
     </dl>
+    <section class="credentials" aria-labelledby="credentials-title">
+      <h2 id="credentials-title">Accès au compte</h2>
+      <dl>
+        <div><dt>Mot de passe</dt><dd>{{ user()!.passwordSet ? 'Défini' : 'Non défini' }}</dd></div>
+        @if (!user()!.passwordSet) {
+          <div><dt>Invitation</dt><dd>{{ user()!.invitationStatus === 'PENDING' ? 'En attente' : user()!.invitationStatus === 'EXPIRED' ? 'Expirée' : 'Non envoyée' }}</dd></div>
+        }
+      </dl>
+      @if (user()!.role !== 'ADMIN') {
+        @if (!user()!.active) {
+          <p>Réactivez d'abord ce compte pour envoyer un lien sécurisé.</p>
+        } @else {
+          <button mat-stroked-button type="button" (click)="sendPasswordLink()" [disabled]="sendingPasswordLink()">
+            {{ user()!.passwordSet ? 'Envoyer une réinitialisation' : "Renvoyer l'invitation" }}
+          </button>
+          @if (sendingPasswordLink()) { <p role="status">Envoi du lien sécurisé…</p> }
+        }
+      }
+    </section>
     @if (message()) { <p class="success" role="status">{{ message() }}</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
     <section class="activation" aria-labelledby="account-state-title">

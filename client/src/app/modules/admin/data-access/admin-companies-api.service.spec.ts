@@ -72,6 +72,7 @@ describe('AdminCompaniesApiService', () => {
     api.createCompany(input).subscribe((company) => {
       expect(company.id).toBe('9223372036854775807');
       expect(company.mainAccount.id).toBe('9007199254740993');
+      expect(company.passwordSetupStatus).toBe('INVITATION_SENT');
     });
     const request = http.expectOne('/admin/companies');
     expect(request.request.method).toBe('POST');
@@ -126,10 +127,10 @@ function associationDto(id: string) {
 }
 
 function createRequest(): AdminCreateCompanyRequest {
-  return { main_account: { customer_number: 'CLIENT-1', email: 'Login@Example.INVALID', password: 'fictitious password', first_name: 'Alice', last_name: 'Example', phone: null }, company: { name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse' } };
+  return { main_account: { customer_number: 'CLIENT-1', email: 'Login@Example.INVALID', first_name: 'Alice', last_name: 'Example', phone: null }, company: { name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse' } };
 }
 function createdEnvelope() {
-  return { company: { id: '9223372036854775807', name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true, created_at: '2026-09-09T12:00:00Z', updated_at: '2026-09-09T12:00:00Z', main_account: { id: '9007199254740993', customer_number: 'CLIENT-1', email: 'login@example.invalid', first_name: 'Alice', last_name: 'Example', phone: null, active: true } } };
+  return { company: { id: '9223372036854775807', name: 'Company', email: null, phone: null, address: 'Rue', postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true, created_at: '2026-09-09T12:00:00Z', updated_at: '2026-09-09T12:00:00Z', main_account: { id: '9007199254740993', customer_number: 'CLIENT-1', email: 'login@example.invalid', first_name: 'Alice', last_name: 'Example', phone: null, active: true }, password_setup_status: 'INVITATION_SENT' as const } };
 }
 function detailEnvelope() {
   const envelope = createdEnvelope();

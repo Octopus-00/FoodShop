@@ -7,6 +7,12 @@ import { readCookieValue } from './cookie.util';
 const CSRF_HEADER_NAME = 'X-CSRF-Token';
 const CSRF_COOKIE_NAMES = ['__Host-foodshop_csrf', 'foodshop_csrf'] as const;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const PUBLIC_AUTH_MUTATIONS = new Set([
+  '/auth/login',
+  '/auth/forgot-password',
+  '/auth/set-password',
+  '/auth/reset-password',
+]);
 
 export const csrfInterceptor: HttpInterceptorFn = (request, next) => {
   const document = inject(DOCUMENT);
@@ -15,7 +21,7 @@ export const csrfInterceptor: HttpInterceptorFn = (request, next) => {
   if (
     SAFE_METHODS.has(request.method.toUpperCase()) ||
     url.origin !== document.location.origin ||
-    url.pathname === '/auth/login'
+    PUBLIC_AUTH_MUTATIONS.has(url.pathname)
   ) {
     return next(request);
   }

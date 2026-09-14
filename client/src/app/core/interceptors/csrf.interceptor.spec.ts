@@ -50,6 +50,16 @@ describe('csrfInterceptor', () => {
     pending.flush(null);
   });
 
+  it('should exempt public password mutations from CSRF', () => {
+    setLocalCsrfCookie('OLD-TOKEN');
+    for (const url of ['/auth/forgot-password', '/auth/set-password', '/auth/reset-password']) {
+      client.post(url, {}).subscribe();
+      const pending = http.expectOne(url);
+      expect(pending.request.headers.has('X-CSRF-Token')).toBeFalse();
+      pending.flush(null);
+    }
+  });
+
   it('should add the current CSRF token to logout', () => {
     setLocalCsrfCookie('LOGOUT-TOKEN');
 

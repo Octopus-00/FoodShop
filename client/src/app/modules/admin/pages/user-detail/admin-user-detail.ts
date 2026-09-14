@@ -23,6 +23,7 @@ export class AdminUserDetailPage implements OnInit {
   readonly loadError = signal('');
   readonly saving = signal(false);
   readonly changingActive = signal(false);
+  readonly sendingPasswordLink = signal(false);
   readonly confirmingDeactivation = signal(false);
   readonly error = signal('');
   readonly message = signal('');
@@ -142,6 +143,34 @@ export class AdminUserDetailPage implements OnInit {
   }
 
   typeLabel(): string { return this.user()?.customerType === 'COMPANY' ? 'Entreprise' : 'Particulier'; }
+
+  sendPasswordLink(): void {
+    const user = this.user();
+    if (!user || !user.active || user.role === 'ADMIN' || this.sendingPasswordLink()) return;
+    this.error.set('');
+    this.message.set('');
+    this.sendingPasswordLink.set(true);
+    const request = user.passwordSet
+      ? this.api.sendPasswordReset(user.id)
+      : this.api.resendPasswordInvitation(user.id);
+    request.subscribe({
+      next: () => {
+        this.sendingPasswordLink.set(false);
+        const message = user.passwordSet ? 'Lien de réinitialisation envoyé.' : 'Invitation envoyée.';
+        if (user.passwordSet) this.message.set(message);
+        else this.load(message);
+      },
+      error: (failure: unknown) => {
+        this.sendingPasswordLink.set(false);
+        const code = publicErrorCode(failure);
+        this.error.set(code === 'mail_delivery_failed'
+          ? "Invitation créée mais l'email n'a pas pu être envoyé."
+          : code === 'invalid_credential_state'
+            ? "L'état du compte ne permet pas cette action. Rechargez la page."
+            : "Impossible d'envoyer le lien sécurisé.");
+      },
+    });
+  }
 
   private resetForm(user: AdminUserDetail): void {
     this.form.reset({

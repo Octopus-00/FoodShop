@@ -5,6 +5,21 @@ export interface LoginRequestDto {
   readonly password: string;
 }
 
+export interface ForgotPasswordRequestDto {
+  readonly email: string;
+}
+
+export interface ForgotPasswordResponseDto {
+  readonly message: string;
+}
+
+export interface SetPasswordRequestDto {
+  readonly token: string;
+  readonly password: string;
+}
+
+export type ResetPasswordRequestDto = SetPasswordRequestDto;
+
 export interface AuthIdentityDto {
   readonly id: ApiId;
   readonly email: string;

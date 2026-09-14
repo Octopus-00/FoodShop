@@ -9,7 +9,7 @@ describe('AdminUserDetailPage', () => {
   let api: jasmine.SpyObj<AdminUsersApiService>;
 
   beforeEach(async () => {
-    api = jasmine.createSpyObj('AdminUsersApiService', ['getUser', 'updateUser', 'activateUser', 'deactivateUser']);
+    api = jasmine.createSpyObj('AdminUsersApiService', ['getUser', 'updateUser', 'activateUser', 'deactivateUser', 'resendPasswordInvitation', 'sendPasswordReset']);
     await TestBed.configureTestingModule({
       imports: [AdminUserDetailPage],
       providers: [provideRouter([]), { provide: AdminUsersApiService, useValue: api }, {
@@ -168,11 +168,55 @@ describe('AdminUserDetailPage', () => {
       expect(fixture.componentInstance.error()).toContain(test.message);
     }
   });
+
+  it('shows credential state and resends an invitation once', () => {
+    api.getUser.and.returnValues(of(user()), of({ ...user(), invitationStatus: 'PENDING' }));
+    const pending = new Subject<void>();
+    api.resendPasswordInvitation.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminUserDetailPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Non défini');
+    expect(fixture.nativeElement.textContent).toContain('En attente');
+    fixture.componentInstance.sendPasswordLink();
+    fixture.componentInstance.sendPasswordLink();
+    expect(api.resendPasswordInvitation).toHaveBeenCalledOnceWith('9007199254740993');
+    pending.next(); pending.complete(); fixture.detectChanges();
+    expect(fixture.componentInstance.message()).toBe('Invitation envoyée.');
+  });
+
+  it('sends reset for a password-set user and hides assisted actions for Admin or inactive targets', () => {
+    api.getUser.and.returnValue(of({ ...user(), passwordSet: true, invitationStatus: 'NONE' }));
+    api.sendPasswordReset.and.returnValue(of(undefined));
+    const fixture = TestBed.createComponent(AdminUserDetailPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Défini');
+    fixture.componentInstance.sendPasswordLink();
+    expect(api.sendPasswordReset).toHaveBeenCalledOnceWith('9007199254740993');
+    expect(fixture.componentInstance.message()).toBe('Lien de réinitialisation envoyé.');
+
+    for (const restricted of [{ ...user(), role: 'ADMIN' as const }, { ...user(), active: false }]) {
+      api.getUser.and.returnValue(of(restricted));
+      const restrictedFixture = TestBed.createComponent(AdminUserDetailPage);
+      restrictedFixture.detectChanges();
+      expect(restrictedFixture.nativeElement.textContent).not.toContain("Renvoyer l'invitation");
+      expect(restrictedFixture.nativeElement.textContent).not.toContain('Envoyer une réinitialisation');
+    }
+  });
+
+  it('maps password mail delivery failure without exposing internals', () => {
+    api.getUser.and.returnValue(of(user()));
+    api.resendPasswordInvitation.and.returnValue(throwError(() => ({ error: { error: { code: 'mail_delivery_failed' } } })));
+    const fixture = TestBed.createComponent(AdminUserDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.sendPasswordLink();
+    expect(fixture.componentInstance.error()).toContain("l'email n'a pas pu être envoyé");
+  });
 });
 
 function user(): AdminUserDetail {
   return { id: '9007199254740993', customerNumber: null, email: 'user@example.invalid', firstName: 'Alice',
     lastName: 'Exemple', phone: null, customerType: 'INDIVIDUAL', role: 'USER', address: 'Rue Exemple 1',
     postalCode: '1000', locality: 'Lausanne', country: 'Suisse', active: true,
-    createdAt: '2026-09-08T12:00:00Z', updatedAt: '2026-09-09T10:00:00.123456Z' };
+    createdAt: '2026-09-08T12:00:00Z', updatedAt: '2026-09-09T10:00:00.123456Z',
+    passwordSet: false, invitationStatus: 'PENDING' };
 }

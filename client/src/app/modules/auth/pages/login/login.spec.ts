@@ -42,6 +42,14 @@ describe('LoginPage', () => {
     fixture.detectChanges();
   });
 
+  it('offers the public forgot-password route', () => {
+    const fixture = TestBed.createComponent(LoginPage);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('a.forgot-link') as HTMLAnchorElement;
+    expect(link.textContent).toContain('Mot de passe oublié');
+    expect(link.getAttribute('href')).toBe('/forgot-password');
+  });
+
   it('should create with an invalid empty form', () => {
     expect(page).toBeTruthy();
     expect(page.loginForm.getRawValue()).toEqual({ email: '', password: '' });

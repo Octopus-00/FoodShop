@@ -39,7 +39,7 @@ describe('AdminUserCreatePage', () => {
     expect(page.form.valid).toBeTrue();
   });
 
-  it('validates names, email and exact password length rules', () => {
+  it('validates names and email without asking the Admin for a password', () => {
     const page = TestBed.createComponent(AdminUserCreatePage).componentInstance;
     fillValid(page);
     page.form.controls.firstName.setValue('   ');
@@ -48,10 +48,7 @@ describe('AdminUserCreatePage', () => {
     page.form.controls.email.setValue(' user@example.invalid ');
     expect(page.form.controls.email.invalid).toBeTrue();
     page.form.controls.email.setValue('user@example.invalid');
-    page.form.controls.password.setValue('123456789');
-    expect(page.form.controls.password.invalid).toBeTrue();
-    page.form.controls.password.setValue('éééééééééé');
-    expect(page.form.controls.password.valid).toBeTrue();
+	expect('password' in page.form.controls).toBeFalse();
   });
 
   it('submits an exact body once and uses the canonical server email on success', () => {
@@ -71,11 +68,11 @@ describe('AdminUserCreatePage', () => {
     expect(Object.keys(body)).not.toContain('active');
     expect(Object.keys(body)).not.toContain('company_id');
     pending.next(createdUser());
-    expect(page.form.controls.password.value).toBe('');
-    expect(navigate).toHaveBeenCalledWith('/admin/users', { state: { userCreated: true, createdEmail: 'user@example.invalid' } });
+	expect(Object.keys(body)).not.toContain('password');
+    expect(navigate).toHaveBeenCalledWith('/admin/users', { state: { userCreated: true, passwordSetupStatus: 'INVITATION_SENT' } });
   });
 
-  it('clears only the password after controlled and generic server failures', () => {
+  it('preserves form values after controlled and generic server failures', () => {
     for (const test of [
       { code: 'email_already_exists', message: 'Cet email est déjà utilisé.' },
       { code: 'customer_number_already_exists', message: 'Ce numéro client est déjà utilisé.' },
@@ -86,7 +83,6 @@ describe('AdminUserCreatePage', () => {
       fillValid(page);
       page.submit();
       expect(page.error()).toBe(test.message);
-      expect(page.form.controls.password.value).toBe('');
       expect(page.form.controls.email.value).toBe('user@example.invalid');
       expect(page.saving()).toBeFalse();
     }
@@ -103,7 +99,7 @@ describe('AdminUserCreatePage', () => {
 });
 
 function fillIdentity(page: AdminUserCreatePage): void {
-  page.form.patchValue({ firstName: 'Alice', lastName: 'Exemple', email: 'user@example.invalid', password: '1234567890' });
+  page.form.patchValue({ firstName: 'Alice', lastName: 'Exemple', email: 'user@example.invalid' });
 }
 
 function fillAddress(page: AdminUserCreatePage): void {
@@ -113,5 +109,5 @@ function fillAddress(page: AdminUserCreatePage): void {
 function fillValid(page: AdminUserCreatePage): void { fillIdentity(page); fillAddress(page); }
 
 function createdUser(): AdminCreatedUser {
-  return { id: '9007199254740993', customerNumber: null, email: 'user@example.invalid', firstName: 'Alice', lastName: 'Exemple', phone: null, customerType: 'INDIVIDUAL', role: 'USER', address: 'Rue Exemple 1', postalCode: '1000', locality: 'Lausanne', country: 'Suisse', active: true, createdAt: new Date(), updatedAt: new Date() };
+  return { id: '9007199254740993', customerNumber: null, email: 'user@example.invalid', firstName: 'Alice', lastName: 'Exemple', phone: null, customerType: 'INDIVIDUAL', role: 'USER', address: 'Rue Exemple 1', postalCode: '1000', locality: 'Lausanne', country: 'Suisse', active: true, createdAt: new Date(), updatedAt: new Date(), passwordSetupStatus: 'INVITATION_SENT' };
 }

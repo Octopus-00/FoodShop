@@ -2,8 +2,15 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
-import { authIdentityFromDto } from './auth-api.mapper';
-import { LoginRequestDto, LoginResponseDto, MeResponseDto } from './auth-api.models';
+import { authIdentityFromDto, forgotPasswordMessageFromDto } from './auth-api.mapper';
+import {
+  ForgotPasswordRequestDto,
+  LoginRequestDto,
+  LoginResponseDto,
+  MeResponseDto,
+  ResetPasswordRequestDto,
+  SetPasswordRequestDto,
+} from './auth-api.models';
 import { AuthIdentity } from './auth.models';
 
 @Injectable({ providedIn: 'root' })
@@ -24,5 +31,19 @@ export class AuthApiService {
 
   logout(): Observable<void> {
     return this.http.post<void>('/auth/logout', null);
+  }
+
+  forgotPassword(request: ForgotPasswordRequestDto): Observable<string> {
+    return this.http
+      .post<unknown>('/auth/forgot-password', request)
+      .pipe(map(forgotPasswordMessageFromDto));
+  }
+
+  setPassword(request: SetPasswordRequestDto): Observable<void> {
+    return this.http.post<void>('/auth/set-password', request);
+  }
+
+  resetPassword(request: ResetPasswordRequestDto): Observable<void> {
+    return this.http.post<void>('/auth/reset-password', request);
   }
 }

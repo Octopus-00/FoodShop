@@ -15,7 +15,7 @@ export interface AdminCompanyPage { items: AdminCompany[]; page: number; limit: 
 export interface AdminCompanyQuery { page: number; limit: number; search: string; active: '' | 'true' | 'false' }
 
 export interface AdminCreateCompanyRequest {
-  main_account: { customer_number: string | null; email: string; password: string; first_name: string; last_name: string; phone: string | null };
+  main_account: { customer_number: string | null; email: string; first_name: string; last_name: string; phone: string | null };
   company: { name: string; email: string | null; phone: string | null; address: string; postal_code: string; locality: string; country: string };
 }
 export interface AdminCreatedCompanyDto {
@@ -23,12 +23,14 @@ export interface AdminCreatedCompanyDto {
     id: string; name: string; email: string | null; phone: string | null; address: string; postal_code: string;
     locality: string; country: string; active: boolean; created_at: string; updated_at: string;
     main_account: { id: string; customer_number: string | null; email: string; first_name: string; last_name: string; phone: string | null; active: boolean };
+    password_setup_status?: 'INVITATION_SENT' | 'DELIVERY_FAILED';
   };
 }
 export interface AdminCreatedCompany {
   id: string; name: string; email: string | null; phone: string | null; address: string; postalCode: string;
   locality: string; country: string; active: boolean; createdAt: Date; updatedAt: Date;
   mainAccount: { id: string; customerNumber: string | null; email: string; firstName: string; lastName: string; phone: string | null; active: boolean };
+  passwordSetupStatus?: 'INVITATION_SENT' | 'DELIVERY_FAILED';
 }
 
 export type AdminCompanyDetailDto = AdminCreatedCompanyDto;

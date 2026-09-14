@@ -9,3 +9,14 @@ export function authIdentityFromDto(dto: AuthIdentityDto): AuthIdentity {
     customerType: dto.customer_type,
   };
 }
+
+export function forgotPasswordMessageFromDto(value: unknown): string {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Invalid forgot password response');
+  }
+  const response = value as Record<string, unknown>;
+  if (Object.keys(response).length !== 1 || typeof response['message'] !== 'string') {
+    throw new Error('Invalid forgot password response');
+  }
+  return response['message'];
+}

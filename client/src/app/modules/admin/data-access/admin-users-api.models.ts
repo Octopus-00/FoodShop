@@ -1,6 +1,8 @@
 export type AdminUserRole = 'ADMIN' | 'USER' | 'EMPLOYEE';
 export type AdminCustomerType = 'INDIVIDUAL' | 'COMPANY';
 export type AdminCreatableUserRole = 'USER' | 'EMPLOYEE' | 'ADMIN';
+export type PasswordSetupStatus = 'INVITATION_SENT' | 'DELIVERY_FAILED';
+export type InvitationStatus = 'NONE' | 'PENDING' | 'EXPIRED';
 
 export interface AdminUserDto {
   id: string;
@@ -44,7 +46,6 @@ export interface AdminCreateUserRequest {
   customer_type: 'INDIVIDUAL';
   customer_number: string | null;
   email: string;
-  password: string;
   first_name: string;
   last_name: string;
   phone: string | null;
@@ -70,6 +71,7 @@ export interface AdminCreatedUserDto {
   active: boolean;
   created_at: string;
   updated_at: string;
+  password_setup_status?: PasswordSetupStatus;
 }
 
 export interface AdminCreatedUser {
@@ -88,6 +90,7 @@ export interface AdminCreatedUser {
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
+  passwordSetupStatus?: PasswordSetupStatus;
 }
 
 export interface AdminUserDetailDto {
@@ -106,6 +109,8 @@ export interface AdminUserDetailDto {
   active: boolean;
   created_at: string;
   updated_at: string;
+  password_set: boolean;
+  invitation_status: InvitationStatus;
 }
 
 export interface AdminUserDetail {
@@ -124,6 +129,8 @@ export interface AdminUserDetail {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+  passwordSet: boolean;
+  invitationStatus: InvitationStatus;
 }
 
 export interface AdminUpdateUserRequest {

@@ -21,16 +21,15 @@ describe('AdminCompanyCreatePage', () => {
     for (const field of ['role', 'customerType', 'active', 'companyNumber', 'mainAccountUserId']) expect(fixture.nativeElement.querySelector(`[formcontrolname="${field}"]`)).toBeNull();
   });
 
-  it('validates exact password, required address and email whitespace', () => {
+  it('validates required address and email whitespace without an Admin password field', () => {
     const page = TestBed.createComponent(AdminCompanyCreatePage).componentInstance; fillValid(page);
     expect(page.form.valid).toBeTrue();
-    page.form.controls.password.setValue('123456789'); expect(page.form.controls.password.invalid).toBeTrue();
-    page.form.controls.password.setValue('éééééééééé'); expect(page.form.controls.password.valid).toBeTrue();
+	expect('password' in page.form.controls).toBeFalse();
     page.form.controls.address.setValue(' '); expect(page.form.controls.address.invalid).toBeTrue();
     page.form.controls.address.setValue('Rue'); page.form.controls.companyEmail.setValue(' sales@example.invalid '); expect(page.form.controls.companyEmail.invalid).toBeTrue();
   });
 
-  it('submits once, omits forbidden fields and clears password on success', () => {
+  it('submits once and omits forbidden fields', () => {
     const pending = new Subject<AdminCreatedCompany>(); api.createCompany.and.returnValue(pending);
     const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const page = TestBed.createComponent(AdminCompanyCreatePage).componentInstance; fillValid(page);
@@ -39,15 +38,15 @@ describe('AdminCompanyCreatePage', () => {
     expect(Object.keys(body.main_account)).not.toContain('address'); expect(Object.keys(body.main_account)).not.toContain('role');
     expect(Object.keys(body.company)).not.toContain('active'); expect(Object.keys(body.company)).not.toContain('company_number');
     pending.next(createdCompany());
-    expect(page.form.controls.password.value).toBe('');
-    expect(navigate).toHaveBeenCalledWith('/admin/companies', { state: { companyCreated: true, createdName: 'Company' } });
+	expect(Object.keys(body.main_account)).not.toContain('password');
+    expect(navigate).toHaveBeenCalledWith('/admin/companies', { state: { companyCreated: true, passwordSetupStatus: 'INVITATION_SENT' } });
   });
 
-  it('reports controlled conflicts and clears only the password', () => {
+  it('reports controlled conflicts and preserves the form', () => {
     for (const test of [{ code: 'email_already_exists', message: 'Cet email de connexion est déjà utilisé.' }, { code: 'customer_number_already_exists', message: 'Ce numéro client est déjà utilisé.' }, { code: 'internal_error', message: 'Impossible de créer la société.' }]) {
       api.createCompany.and.returnValue(throwError(() => ({ error: { error: { code: test.code } } })));
       const page = TestBed.createComponent(AdminCompanyCreatePage).componentInstance; fillValid(page); page.submit();
-      expect(page.error()).toBe(test.message); expect(page.form.controls.password.value).toBe(''); expect(page.form.controls.name.value).toBe('Company');
+      expect(page.error()).toBe(test.message); expect(page.form.controls.name.value).toBe('Company');
     }
   });
 
@@ -57,5 +56,5 @@ describe('AdminCompanyCreatePage', () => {
   }));
 });
 
-function fillValid(page: AdminCompanyCreatePage): void { page.form.patchValue({ firstName: 'Alice', lastName: 'Example', loginEmail: 'login@example.invalid', password: '1234567890', name: 'Company', address: 'Rue', postalCode: '1000', locality: 'Lausanne', country: 'Suisse' }); }
-function createdCompany(): AdminCreatedCompany { return { id: '9223372036854775807', name: 'Company', email: null, phone: null, address: 'Rue', postalCode: '1000', locality: 'Lausanne', country: 'Suisse', active: true, createdAt: new Date(), updatedAt: new Date(), mainAccount: { id: '9007199254740993', customerNumber: null, email: 'login@example.invalid', firstName: 'Alice', lastName: 'Example', phone: null, active: true } }; }
+function fillValid(page: AdminCompanyCreatePage): void { page.form.patchValue({ firstName: 'Alice', lastName: 'Example', loginEmail: 'login@example.invalid', name: 'Company', address: 'Rue', postalCode: '1000', locality: 'Lausanne', country: 'Suisse' }); }
+function createdCompany(): AdminCreatedCompany { return { id: '9223372036854775807', name: 'Company', email: null, phone: null, address: 'Rue', postalCode: '1000', locality: 'Lausanne', country: 'Suisse', active: true, createdAt: new Date(), updatedAt: new Date(), mainAccount: { id: '9007199254740993', customerNumber: null, email: 'login@example.invalid', firstName: 'Alice', lastName: 'Example', phone: null, active: true }, passwordSetupStatus: 'INVITATION_SENT' }; }

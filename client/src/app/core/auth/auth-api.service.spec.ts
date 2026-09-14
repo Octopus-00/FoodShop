@@ -91,6 +91,32 @@ describe('AuthApiService', () => {
     expect(completed).toBeTrue();
   });
 
+  it('posts strict forgot, set, and reset password contracts', () => {
+    let forgotMessage = '';
+    service.forgotPassword({ email: 'user@example.invalid' }).subscribe((message) => forgotMessage = message);
+    const forgot = http.expectOne('/auth/forgot-password');
+    expect(forgot.request.body).toEqual({ email: 'user@example.invalid' });
+    forgot.flush({ message: 'Réponse opaque.' });
+    expect(forgotMessage).toBe('Réponse opaque.');
+
+    service.setPassword({ token: 'invitation', password: '12345678' }).subscribe();
+    const set = http.expectOne('/auth/set-password');
+    expect(set.request.body).toEqual({ token: 'invitation', password: '12345678' });
+    set.flush(null, { status: 204, statusText: 'No Content' });
+
+    service.resetPassword({ token: 'reset', password: 'abcdefgh' }).subscribe();
+    const reset = http.expectOne('/auth/reset-password');
+    expect(reset.request.body).toEqual({ token: 'reset', password: 'abcdefgh' });
+    reset.flush(null, { status: 204, statusText: 'No Content' });
+  });
+
+  it('rejects malformed forgot-password responses', () => {
+    let failed = false;
+    service.forgotPassword({ email: 'user@example.invalid' }).subscribe({ error: () => failed = true });
+    http.expectOne('/auth/forgot-password').flush({ message: 12 });
+    expect(failed).toBeTrue();
+  });
+
   it('should propagate an authentication HTTP error unchanged', () => {
     let result: HttpErrorResponse | undefined;
 

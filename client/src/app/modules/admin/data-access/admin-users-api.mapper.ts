@@ -31,11 +31,13 @@ export function mapAdminCreatedUserEnvelope(value: unknown): AdminCreatedUser {
   const envelope = record(value);
   exactKeys(envelope, ['user']);
   const user = record(envelope['user']);
-  exactKeys(user, [
+  const fields = [
     'id', 'customer_number', 'email', 'first_name', 'last_name', 'phone',
     'customer_type', 'role', 'address', 'postal_code', 'locality', 'country',
     'active', 'created_at', 'updated_at',
-  ]);
+  ];
+  if ('password_setup_status' in user) fields.push('password_setup_status');
+  exactKeys(user, fields);
   const role = requiredString(user, 'role');
   if (!isCreatableRole(role) || requiredString(user, 'customer_type') !== 'INDIVIDUAL') {
     throw new Error('Invalid created user role');
@@ -48,6 +50,7 @@ export function mapAdminCreatedUserEnvelope(value: unknown): AdminCreatedUser {
   if (typeof active !== 'boolean') {
     throw new Error('Invalid created user active state');
   }
+  const passwordSetupStatus = optionalPasswordSetupStatus(user['password_setup_status']);
   return {
     id,
     customerNumber: nullableString(user, 'customer_number'),
@@ -64,6 +67,7 @@ export function mapAdminCreatedUserEnvelope(value: unknown): AdminCreatedUser {
     active,
     createdAt: requiredDate(user, 'created_at'),
     updatedAt: requiredDate(user, 'updated_at'),
+    ...(passwordSetupStatus === undefined ? {} : { passwordSetupStatus }),
   };
 }
 
@@ -74,7 +78,7 @@ export function mapAdminUserDetailEnvelope(value: unknown): AdminUserDetail {
   exactKeys(user, [
     'id', 'customer_number', 'email', 'first_name', 'last_name', 'phone',
     'customer_type', 'role', 'address', 'postal_code', 'locality', 'country',
-    'active', 'created_at', 'updated_at',
+    'active', 'created_at', 'updated_at', 'password_set', 'invitation_status',
   ]);
   const id = requiredString(user, 'id');
   if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid admin user id');
@@ -83,6 +87,11 @@ export function mapAdminUserDetailEnvelope(value: unknown): AdminUserDetail {
   if (!isAdminRole(role) || !isCustomerType(customerType)) throw new Error('Invalid admin user identity');
   const active = user['active'];
   if (typeof active !== 'boolean') throw new Error('Invalid admin user active state');
+  const passwordSet = user['password_set'];
+  const invitationStatus = user['invitation_status'];
+  if (typeof passwordSet !== 'boolean' || !isInvitationStatus(invitationStatus)) {
+    throw new Error('Invalid admin user credential state');
+  }
   const createdAt = requiredString(user, 'created_at');
   const updatedAt = requiredString(user, 'updated_at');
   if (Number.isNaN(Date.parse(createdAt)) || Number.isNaN(Date.parse(updatedAt))) {
@@ -104,6 +113,8 @@ export function mapAdminUserDetailEnvelope(value: unknown): AdminUserDetail {
     active,
     createdAt,
     updatedAt,
+    passwordSet,
+    invitationStatus,
   };
 }
 
@@ -156,4 +167,14 @@ function isAdminRole(value: string): value is 'USER' | 'EMPLOYEE' | 'ADMIN' {
 
 function isCustomerType(value: string): value is 'INDIVIDUAL' | 'COMPANY' {
   return value === 'INDIVIDUAL' || value === 'COMPANY';
+}
+
+function optionalPasswordSetupStatus(value: unknown): 'INVITATION_SENT' | 'DELIVERY_FAILED' | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'INVITATION_SENT' || value === 'DELIVERY_FAILED') return value;
+  throw new Error('Invalid password setup status');
+}
+
+function isInvitationStatus(value: unknown): value is 'NONE' | 'PENDING' | 'EXPIRED' {
+  return value === 'NONE' || value === 'PENDING' || value === 'EXPIRED';
 }

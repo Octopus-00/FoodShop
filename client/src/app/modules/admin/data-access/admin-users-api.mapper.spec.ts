@@ -6,10 +6,13 @@ describe('mapAdminCreatedUserEnvelope', () => {
     first_name: 'Alice', last_name: 'Exemple', phone: null, customer_type: 'INDIVIDUAL', role: 'ADMIN',
     address: null, postal_code: null, locality: null, country: null, active: true,
     created_at: '2026-09-08T12:00:00Z', updated_at: '2026-09-08T12:00:00Z',
+    password_setup_status: 'INVITATION_SENT',
   } });
 
   it('preserves an identifier above 2^53 as a string', () => {
-    expect(mapAdminCreatedUserEnvelope(valid()).id).toBe('9007199254740993');
+    const result = mapAdminCreatedUserEnvelope(valid());
+    expect(result.id).toBe('9007199254740993');
+    expect(result.passwordSetupStatus).toBe('INVITATION_SENT');
   });
 
   it('rejects malformed, unknown and company responses', () => {
@@ -31,6 +34,7 @@ describe('mapAdminUserDetailEnvelope', () => {
     last_name: 'Exemple', phone: null, customer_type: 'COMPANY', role: 'USER', address: null,
     postal_code: null, locality: null, country: null, active: false,
     created_at: '2026-09-08T12:00:00Z', updated_at: '2026-09-09T10:00:00.123456Z',
+    password_set: false, invitation_status: 'PENDING',
   } });
 
   it('accepts a company main-account projection and preserves exact strings', () => {
@@ -38,6 +42,8 @@ describe('mapAdminUserDetailEnvelope', () => {
     expect(result.id).toBe('9007199254740993');
     expect(result.customerType).toBe('COMPANY');
     expect(result.updatedAt).toBe('2026-09-09T10:00:00.123456Z');
+    expect(result.passwordSet).toBeFalse();
+    expect(result.invitationStatus).toBe('PENDING');
   });
 
   it('rejects unknown fields, noncanonical IDs and unknown identities', () => {

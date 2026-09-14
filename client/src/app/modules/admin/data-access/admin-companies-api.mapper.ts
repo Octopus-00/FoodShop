@@ -14,7 +14,9 @@ export function mapAdminCreatedCompany(envelope: AdminCreatedCompanyDto): AdminC
   requireBoolean(x.active); requireBoolean(x.main_account.active);
   const createdAt = new Date(x.created_at), updatedAt = new Date(x.updated_at);
   if (Number.isNaN(createdAt.getTime()) || Number.isNaN(updatedAt.getTime())) throw new Error('Invalid company timestamp');
-  return { id: x.id, name: x.name, email: x.email, phone: x.phone, address: x.address, postalCode: x.postal_code, locality: x.locality, country: x.country, active: x.active, createdAt, updatedAt, mainAccount: { id: x.main_account.id, customerNumber: x.main_account.customer_number, email: x.main_account.email, firstName: x.main_account.first_name, lastName: x.main_account.last_name, phone: x.main_account.phone, active: x.main_account.active } };
+  const passwordSetupStatus = x.password_setup_status;
+  if (passwordSetupStatus !== undefined && passwordSetupStatus !== 'INVITATION_SENT' && passwordSetupStatus !== 'DELIVERY_FAILED') throw new Error('Invalid password setup status');
+  return { id: x.id, name: x.name, email: x.email, phone: x.phone, address: x.address, postalCode: x.postal_code, locality: x.locality, country: x.country, active: x.active, createdAt, updatedAt, mainAccount: { id: x.main_account.id, customerNumber: x.main_account.customer_number, email: x.main_account.email, firstName: x.main_account.first_name, lastName: x.main_account.last_name, phone: x.main_account.phone, active: x.main_account.active }, ...(passwordSetupStatus === undefined ? {} : { passwordSetupStatus }) };
 }
 
 export function mapAdminCompanyDetail(envelope: AdminCompanyDetailDto): AdminCompanyDetail {

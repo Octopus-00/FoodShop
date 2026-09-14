@@ -44,4 +44,12 @@ export class AdminUsersApiService {
   activateUser(id: string, expectedUpdatedAt: string): Observable<void> {
     return this.http.post<void>(`/admin/users/${id}/activate`, { expected_updated_at: expectedUpdatedAt });
   }
+
+  resendPasswordInvitation(id: string): Observable<void> {
+    return this.http.post<void>(`/admin/users/${id}/password-invitation`, null);
+  }
+
+  sendPasswordReset(id: string): Observable<void> {
+    return this.http.post<void>(`/admin/users/${id}/password-reset`, null);
+  }
 }

@@ -38,6 +38,7 @@ describe('AdminUsersApiService', () => {
       expect(user.email).toBe('user@example.invalid');
       expect(user.customerNumber).toBeNull();
       expect(user.active).toBeTrue();
+      expect(user.passwordSetupStatus).toBe('INVITATION_SENT');
     });
     const request = http.expectOne('/admin/users');
     expect(request.request.method).toBe('POST');
@@ -61,6 +62,8 @@ describe('AdminUsersApiService', () => {
     api.getUser('9007199254740993').subscribe((user) => {
       expect(user.id).toBe('9007199254740993');
       expect(user.updatedAt).toBe('2026-09-09T10:00:00.123456Z');
+      expect(user.passwordSet).toBeFalse();
+      expect(user.invitationStatus).toBe('PENDING');
     });
     const request = http.expectOne('/admin/users/9007199254740993');
     expect(request.request.method).toBe('GET');
@@ -94,12 +97,26 @@ describe('AdminUsersApiService', () => {
     expect(activate.request.body).toEqual({ expected_updated_at: expected });
     activate.flush(null);
   });
+
+  it('posts password invitation and reset actions without a password or token', () => {
+    api.resendPasswordInvitation('9007199254740993').subscribe();
+    const invitation = http.expectOne('/admin/users/9007199254740993/password-invitation');
+    expect(invitation.request.method).toBe('POST');
+    expect(invitation.request.body).toBeNull();
+    invitation.flush(null, { status: 202, statusText: 'Accepted' });
+
+    api.sendPasswordReset('9007199254740993').subscribe();
+    const reset = http.expectOne('/admin/users/9007199254740993/password-reset');
+    expect(reset.request.method).toBe('POST');
+    expect(reset.request.body).toBeNull();
+    reset.flush(null, { status: 202, statusText: 'Accepted' });
+  });
 });
 
 function createRequest(): AdminCreateUserRequest {
   return {
     role: 'USER', customer_type: 'INDIVIDUAL', customer_number: null,
-    email: 'User@Example.INVALID', password: 'fictitious initial password',
+    email: 'User@Example.INVALID',
     first_name: 'Alice', last_name: 'Exemple', phone: null,
     address: 'Rue Exemple 1', postal_code: '1000', locality: 'Lausanne', country: 'Suisse',
   };
@@ -111,6 +128,7 @@ function detailEnvelope(): object {
     last_name: 'Exemple', phone: null, customer_type: 'INDIVIDUAL', role: 'USER', address: 'Rue Exemple 1',
     postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true,
     created_at: '2026-09-08T12:00:00Z', updated_at: '2026-09-09T10:00:00.123456Z',
+    password_set: false, invitation_status: 'PENDING',
   } };
 }
 
@@ -120,5 +138,6 @@ function createdEnvelope(): object {
     first_name: 'Alice', last_name: 'Exemple', phone: null, customer_type: 'INDIVIDUAL', role: 'USER',
     address: 'Rue Exemple 1', postal_code: '1000', locality: 'Lausanne', country: 'Suisse', active: true,
     created_at: '2026-09-08T12:00:00Z', updated_at: '2026-09-08T12:00:00Z',
+    password_setup_status: 'INVITATION_SENT',
   } };
 }

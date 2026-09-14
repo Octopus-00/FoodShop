@@ -9,6 +9,11 @@ form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1re
 button[type='submit'] { justify-self: start; }
 .success { color: var(--mat-sys-primary); }
 .activation { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--mat-sys-outline-variant); border-radius: .75rem; }
+.credentials { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--mat-sys-outline-variant); border-radius: .75rem; background: var(--mat-sys-surface-container-low); }
+.credentials h2 { margin-top: 0; }
+.credentials dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
+.credentials dl div { display: grid; gap: .15rem; }
+.credentials dt { color: var(--mat-sys-on-surface-variant); font-size: .8rem; }
 .activation h2, .confirmation h3 { margin-top: 0; }
 .dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 48%); }
 .confirmation { width: min(100%, 32rem); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; background: var(--mat-sys-surface); border-radius: .5rem; }

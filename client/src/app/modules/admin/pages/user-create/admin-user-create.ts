@@ -27,7 +27,6 @@ export class AdminUserCreatePage {
     role: new FormControl<AdminCreatableUserRole>('USER', { nonNullable: true, validators: Validators.required }),
     customerNumber: new FormControl('', { nonNullable: true, validators: optionalTrimmedText(50) }),
     email: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email, Validators.maxLength(255), noOuterWhitespace] }),
-    password: new FormControl('', { nonNullable: true, validators: passwordLength }),
     firstName: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(100) }),
     lastName: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(100) }),
     phone: new FormControl('', { nonNullable: true, validators: optionalTrimmedText(50) }),
@@ -68,7 +67,6 @@ export class AdminUserCreatePage {
       customer_type: 'INDIVIDUAL',
       customer_number: nullable(value.customerNumber),
       email: value.email,
-      password: value.password,
       first_name: value.firstName.trim(),
       last_name: value.lastName.trim(),
       phone: nullable(value.phone),
@@ -80,12 +78,12 @@ export class AdminUserCreatePage {
     this.saving.set(true);
     this.api.createUser(input).subscribe({
       next: (created) => {
-        this.form.controls.password.setValue('');
-        void this.router.navigateByUrl('/admin/users', { state: { userCreated: true, createdEmail: created.email } });
+        void this.router.navigateByUrl('/admin/users', {
+          state: { userCreated: true, passwordSetupStatus: created.passwordSetupStatus },
+        });
       },
       error: (failure: unknown) => {
         this.saving.set(false);
-        this.form.controls.password.setValue('');
         const code = publicErrorCode(failure);
         this.error.set(code === 'email_already_exists'
           ? 'Cet email est déjà utilisé.'
@@ -135,10 +133,6 @@ function noOuterWhitespace(control: AbstractControl<string>): ValidationErrors |
   return control.value === control.value.trim() ? null : { outerWhitespace: true };
 }
 
-function passwordLength(control: AbstractControl<string>): ValidationErrors | null {
-  const value = control.value;
-  return runeLength(value) >= 10 && new TextEncoder().encode(value).length <= 1024 ? null : { passwordLength: true };
-}
 
 function publicErrorCode(value: unknown): string | null {
   if (typeof value !== 'object' || value === null) return null;

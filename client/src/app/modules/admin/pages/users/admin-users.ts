@@ -26,7 +26,7 @@ export class AdminUsersPage implements OnInit {
   readonly page = signal(1);
   readonly loading = signal(true);
   readonly error = signal(false);
-  readonly message = signal(this.router.getCurrentNavigation()?.extras.state?.['userCreated'] ? 'Utilisateur créé.' : '');
+  readonly message = signal(createMessage(this.router.getCurrentNavigation()?.extras.state));
   readonly search = new FormControl('', { nonNullable: true });
   readonly role = new FormControl<'' | AdminUserRole>('', { nonNullable: true });
   readonly customerType = new FormControl<'' | AdminCustomerType>('', { nonNullable: true });
@@ -66,4 +66,11 @@ export class AdminUsersPage implements OnInit {
   roleLabel(role: AdminUserRole): string { return { ADMIN: 'Admin', USER: 'Client', EMPLOYEE: 'Employé' }[role]; }
   typeLabel(type: AdminCustomerType): string { return { INDIVIDUAL: 'Particulier', COMPANY: 'Entreprise' }[type]; }
   hasFilters(): boolean { return Boolean(this.search.value || this.role.value || this.customerType.value || this.active.value); }
+}
+
+function createMessage(state: Record<string, unknown> | undefined): string {
+  if (!state?.['userCreated']) return '';
+  return state['passwordSetupStatus'] === 'DELIVERY_FAILED'
+    ? 'Compte créé, invitation non livrée.'
+    : 'Utilisateur créé. Invitation envoyée.';
 }

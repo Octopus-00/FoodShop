@@ -18,7 +18,6 @@ export class AdminCompanyCreatePage {
     lastName: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(100) }),
     loginEmail: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email, Validators.maxLength(255), noOuterWhitespace] }),
     accountPhone: new FormControl('', { nonNullable: true, validators: optionalTrimmedText(50, false) }),
-    password: new FormControl('', { nonNullable: true, validators: passwordLength }),
     name: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(255) }),
     companyEmail: new FormControl('', { nonNullable: true, validators: optionalEmail }),
     companyPhone: new FormControl('', { nonNullable: true, validators: optionalTrimmedText(50, false) }),
@@ -38,18 +37,18 @@ export class AdminCompanyCreatePage {
     }
     const value = this.form.getRawValue();
     const request: AdminCreateCompanyRequest = {
-      main_account: { customer_number: nullable(value.customerNumber), email: value.loginEmail, password: value.password, first_name: value.firstName.trim(), last_name: value.lastName.trim(), phone: nullable(value.accountPhone) },
+      main_account: { customer_number: nullable(value.customerNumber), email: value.loginEmail, first_name: value.firstName.trim(), last_name: value.lastName.trim(), phone: nullable(value.accountPhone) },
       company: { name: value.name.trim(), email: nullable(value.companyEmail), phone: nullable(value.companyPhone), address: value.address.trim(), postal_code: value.postalCode.trim(), locality: value.locality.trim(), country: value.country.trim() },
     };
     this.saving.set(true);
     this.api.createCompany(request).subscribe({
       next: (created) => {
-        this.form.controls.password.setValue('');
-        void this.router.navigateByUrl('/admin/companies', { state: { companyCreated: true, createdName: created.name } });
+        void this.router.navigateByUrl('/admin/companies', {
+          state: { companyCreated: true, passwordSetupStatus: created.passwordSetupStatus },
+        });
       },
       error: (failure: unknown) => {
         this.saving.set(false);
-        this.form.controls.password.setValue('');
         const code = publicErrorCode(failure);
         this.error.set(code === 'email_already_exists' ? 'Cet email de connexion est déjà utilisé.' : code === 'customer_number_already_exists' ? 'Ce numéro client est déjà utilisé.' : 'Impossible de créer la société.');
       },
@@ -75,10 +74,6 @@ function optionalEmail(control: AbstractControl<string>): ValidationErrors | nul
   if (trimmed === '') return null;
   if (value !== trimmed || runeLength(trimmed) > 255) return { email: true };
   return Validators.email(control);
-}
-function passwordLength(control: AbstractControl<string>): ValidationErrors | null {
-  const value = control.value;
-  return runeLength(value) >= 10 && new TextEncoder().encode(value).length <= 1024 ? null : { passwordLength: true };
 }
 function publicErrorCode(value: unknown): string | null {
   if (typeof value !== 'object' || value === null) return null;

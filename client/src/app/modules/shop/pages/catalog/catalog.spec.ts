@@ -8,8 +8,8 @@ import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CatalogCategory, CatalogProduct } from '../../models/catalog.models';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
 import { CatalogPage } from './catalog';
@@ -20,7 +20,7 @@ describe('CatalogPage', () => {
   let router: Router;
   let state: FakeCatalogState;
   let cart: CartState;
-  let cartSession: CartSessionCoordinator;
+  let shopSession: ShopSessionCoordinator;
   let shopContext: ShopContextService;
   let session: SessionState;
   let browserStorage: MemoryStorage;
@@ -50,7 +50,7 @@ describe('CatalogPage', () => {
     }).compileComponents();
     router = TestBed.inject(Router);
     cart = TestBed.inject(CartState);
-    cartSession = TestBed.inject(CartSessionCoordinator);
+    shopSession = TestBed.inject(ShopSessionCoordinator);
     shopContext = TestBed.inject(ShopContextService);
     session = TestBed.inject(SessionState);
     session.setAuthenticated({
@@ -67,7 +67,7 @@ describe('CatalogPage', () => {
   });
 
   it('initializes the state once and presents the catalog landmarks', () => {
-    const synchronize = spyOn(cartSession, 'synchronize').and.callThrough();
+    const synchronize = spyOn(shopSession, 'synchronizeCart').and.callThrough();
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
     expect(synchronize).toHaveBeenCalledOnceWith();
@@ -406,7 +406,7 @@ describe('CatalogPage', () => {
       return;
     }
     session.setAuthenticated(identity);
-    cartSession.synchronize();
+    shopSession.synchronizeCart();
     expect(cart.lineFor('1')?.quantity).toBe('1');
   });
 

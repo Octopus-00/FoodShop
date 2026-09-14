@@ -21,7 +21,6 @@ import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { QuantityTarget } from '../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
 import { formatCHF, unitLabel } from '../../shared/shop-formatters';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
@@ -51,7 +50,6 @@ interface CatalogProductView {
 export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly state = inject(CatalogState);
   readonly cart = inject(CartState);
-  private readonly cartSession = inject(CartSessionCoordinator);
   private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly session = inject(SessionState);
   private readonly router = inject(Router);
@@ -81,7 +79,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   );
 
   ngOnInit(): void {
-    this.cartSession.synchronize();
+    this.shopSession.synchronizeCart();
     this.searchInput.set(this.state.searchQuery());
     this.expandedCategoryId.set(this.state.selectedCategoryId());
     this.state.initialize();

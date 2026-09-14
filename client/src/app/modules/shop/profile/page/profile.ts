@@ -3,8 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router, RouterLink } from '@angular/router';
 
-import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
+import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { ProfileApiService } from '../data-access/profile-api.service';
 import { IndividualProfile } from '../models/profile.models';
 
@@ -16,8 +15,7 @@ import { IndividualProfile } from '../models/profile.models';
 })
 export class ProfilePage implements OnInit {
   private readonly api = inject(ProfileApiService);
-  private readonly auth = inject(AuthSessionCoordinator);
-  private readonly cartSession = inject(CartSessionCoordinator);
+  private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly router = inject(Router);
 
   readonly profile = signal<IndividualProfile | null>(null);
@@ -42,9 +40,8 @@ export class ProfilePage implements OnInit {
     if (this.logoutPending()) return;
     this.logoutPending.set(true);
     this.logoutError.set(false);
-    this.auth.logout().subscribe({
+    this.shopSession.logout().subscribe({
       next: () => {
-        this.cartSession.detachUser();
         void this.router.navigateByUrl('/login');
       },
       error: () => {

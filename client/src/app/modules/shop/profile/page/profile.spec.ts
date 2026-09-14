@@ -4,10 +4,11 @@ import { of, Subject, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../core/auth/auth.models';
-import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
+import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
+import { ShopContextService } from '../../shell/shop-context';
 import { CartState } from '../../state/cart-state';
 import { CatalogProduct } from '../../models/catalog.models';
 import { ProfileApiService } from '../data-access/profile-api.service';
@@ -17,8 +18,10 @@ import { ProfilePage } from './profile';
 describe('ProfilePage', () => {
   let api: jasmine.SpyObj<ProfileApiService>;
   let authApi: jasmine.SpyObj<AuthApiService>;
+  let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let session: SessionState;
   let cartSession: CartSessionCoordinator;
+  let shopContext: ShopContextService;
   let cart: CartState;
   let storage: MemoryStorage;
   let router: Router;
@@ -26,6 +29,10 @@ describe('ProfilePage', () => {
   beforeEach(async () => {
     api = jasmine.createSpyObj<ProfileApiService>('ProfileApiService', ['getProfile']);
     authApi = jasmine.createSpyObj<AuthApiService>('AuthApiService', ['logout']);
+    employeeCompaniesApi = jasmine.createSpyObj<EmployeeCompaniesApiService>(
+      'EmployeeCompaniesApiService',
+      ['listEmployeeCompanies'],
+    );
     storage = new MemoryStorage();
     await TestBed.configureTestingModule({
       imports: [ProfilePage],
@@ -33,11 +40,13 @@ describe('ProfilePage', () => {
         provideRouter([]),
         { provide: ProfileApiService, useValue: api },
         { provide: AuthApiService, useValue: authApi },
+        { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
     session = TestBed.inject(SessionState);
     cartSession = TestBed.inject(CartSessionCoordinator);
+    shopContext = TestBed.inject(ShopContextService);
     cart = TestBed.inject(CartState);
     router = TestBed.inject(Router);
   });
@@ -107,6 +116,7 @@ describe('ProfilePage', () => {
     cart.setQuantity(cartProduct('7'), '3');
     const logoutResponse = new Subject<void>();
     authApi.logout.and.returnValue(logoutResponse);
+    const reset = spyOn(shopContext, 'reset').and.callThrough();
     const detachUser = spyOn(cart, 'detachUser').and.callThrough();
     const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(ProfilePage);
@@ -126,6 +136,7 @@ describe('ProfilePage', () => {
 
     expect(session.status()).toBe('anonymous');
     expect(session.identity()).toBeNull();
+    expect(reset).toHaveBeenCalledOnceWith();
     expect(detachUser).toHaveBeenCalledTimes(1);
     expect(cart.isEmpty()).toBeTrue();
     expect(cart.activeCompanyId()).toBeNull();
@@ -144,6 +155,7 @@ describe('ProfilePage', () => {
     cartSession.synchronize();
     cart.setQuantity(cartProduct('7'), '3');
     authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
+    const reset = spyOn(shopContext, 'reset').and.callThrough();
     const detachUser = spyOn(cart, 'detachUser').and.callThrough();
     const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(ProfilePage);
@@ -155,6 +167,7 @@ describe('ProfilePage', () => {
     expect(authApi.logout).toHaveBeenCalledTimes(1);
     expect(session.status()).toBe('authenticated');
     expect(session.identity()).toEqual(identity);
+    expect(reset).not.toHaveBeenCalled();
     expect(detachUser).not.toHaveBeenCalled();
     expect(cart.lineFor('7')?.quantity).toBe('3');
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();

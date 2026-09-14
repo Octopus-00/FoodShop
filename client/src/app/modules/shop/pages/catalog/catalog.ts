@@ -18,7 +18,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
-import { QuantityInput } from '../../components/quantity-input/quantity-input';
+import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { QuantityTarget } from '../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
 import { formatCHF, unitLabel } from '../../shared/shop-formatters';

@@ -7,7 +7,7 @@ import { finalize } from 'rxjs';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
-import { QuantityInput } from '../../components/quantity-input/quantity-input';
+import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
 import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
 import { CheckoutRequestDto } from '../../data-access/checkout-api.models';

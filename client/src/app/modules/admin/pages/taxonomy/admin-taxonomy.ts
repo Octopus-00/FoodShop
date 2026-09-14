@@ -57,18 +57,18 @@ export class AdminTaxonomyPage implements OnInit {
   readonly audienceLabel = computed(() => catalogAudienceLabel(this.audience()));
 
   readonly hierarchy = computed<CategoryGroup[]>(() =>
-    this.sortedCategories(this.categories()).map((category) => ({
+    this.categories().map((category) => ({
       category,
-      subcategories: this.sortedSubcategories(
-        this.subcategories().filter((subcategory) => subcategory.categoryId === category.id),
+      subcategories: this.subcategories().filter(
+        (subcategory) => subcategory.categoryId === category.id,
       ),
     })),
   );
 
   readonly availableParents = computed(() => {
     const currentParentID = this.selectedSubcategory()?.categoryId;
-    return this.sortedCategories(
-      this.categories().filter((category) => category.active || category.id === currentParentID),
+    return this.categories().filter(
+      (category) => category.active || category.id === currentParentID,
     );
   });
 
@@ -427,22 +427,6 @@ export class AdminTaxonomyPage implements OnInit {
     this.validation.set('');
     this.trigger = null;
     if (restoreFocus && trigger?.isConnected) queueMicrotask(() => trigger.focus());
-  }
-
-  private sortedCategories(items: AdminCategory[]): AdminCategory[] {
-    return [...items].sort((left, right) =>
-      left.name.localeCompare(right.name, 'fr', { sensitivity: 'base' }) ||
-      left.id.length - right.id.length ||
-      left.id.localeCompare(right.id),
-    );
-  }
-
-  private sortedSubcategories(items: AdminSubcategory[]): AdminSubcategory[] {
-    return [...items].sort((left, right) =>
-      left.name.localeCompare(right.name, 'fr', { sensitivity: 'base' }) ||
-      left.id.length - right.id.length ||
-      left.id.localeCompare(right.id),
-    );
   }
 }
 

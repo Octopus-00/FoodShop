@@ -196,6 +196,70 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 	}
 }
 
+func TestSubcategoryRepositoryPreservesCreationOrderPostgreSQL(t *testing.T) {
+	pool, marker, individualParent, _, _ := subcategoryPool(t)
+	ctx := context.Background()
+	repo := subcategories.NewRepository(pool)
+	var companyParent int64
+	if err := pool.QueryRow(ctx, `INSERT INTO categories(customer_type,name,active) VALUES('COMPANY',$1,TRUE) RETURNING id`, marker+" company parent").Scan(&companyParent); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := repo.Create(ctx, catalogaudience.Individual, individualParent, marker+" B-Test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := repo.Create(ctx, catalogaudience.Individual, individualParent, marker+" A-Test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	company, err := repo.Create(ctx, catalogaudience.Company, companyParent, marker+" Company", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertSubcategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
+	assertSubcategoryOrder(t, repo, catalogaudience.Company, []int64{company.ID})
+
+	first, err = repo.Update(ctx, catalogaudience.Individual, first.ID, individualParent, marker+" Z-Test", false, first.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSubcategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
+
+	first, err = repo.Update(ctx, catalogaudience.Individual, first.ID, individualParent, first.Name, true, first.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSubcategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
+
+	if err = repo.Delete(ctx, catalogaudience.Individual, first.ID, first.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	assertSubcategoryOrder(t, repo, catalogaudience.Individual, []int64{second.ID})
+}
+
+func assertSubcategoryOrder(t *testing.T, repo *subcategories.Repository, audience catalogaudience.Audience, expected []int64) {
+	t.Helper()
+	values, err := repo.List(context.Background(), audience)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wanted := make(map[int64]struct{}, len(expected))
+	for _, id := range expected {
+		wanted[id] = struct{}{}
+	}
+	actual := make([]int64, 0, len(expected))
+	for _, value := range values {
+		if _, ok := wanted[value.ID]; ok {
+			actual = append(actual, value.ID)
+		}
+	}
+	if fmt.Sprint(actual) != fmt.Sprint(expected) {
+		t.Fatalf("creation order=%v, want %v", actual, expected)
+	}
+}
+
 func subcategoryPool(t *testing.T) (*pgxpool.Pool, string, int64, int64, int64) {
 	t.Helper()
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {

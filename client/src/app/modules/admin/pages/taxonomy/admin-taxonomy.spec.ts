@@ -49,21 +49,132 @@ describe('AdminTaxonomyPage', () => {
     expect(fixture.nativeElement.textContent).toContain('Aucune catégorie.');
   });
 
-  it('renders a sorted hierarchy with explicit active and inactive states', () => {
-    api.listCategories.and.returnValue(of([category('2', 'zeste', false), category('1', 'Agrumes', true)]));
+  it('preserves the API creation order for Categories and Subcategories', () => {
+    api.listCategories.and.returnValue(of([category('1', 'B-Test', false), category('2', 'A-Test', true)]));
     api.listSubcategories.and.returnValue(
       of([
-        subcategory('4', '1', 'Orange', false),
-        subcategory('3', '1', 'Citron', true),
+        subcategory('3', '1', 'B-Enfant', false),
+        subcategory('4', '1', 'A-Enfant', true),
       ]),
     );
     const fixture = TestBed.createComponent(AdminTaxonomyPage);
     fixture.detectChanges();
     const headings = [...fixture.nativeElement.querySelectorAll('.category-card h2')] as HTMLElement[];
-    expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Agrumes', 'zeste']);
+    expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['B-Test', 'A-Test']);
+    const subcategoryHeadings = [
+      ...fixture.nativeElement.querySelectorAll('.subcategory-list h3'),
+    ] as HTMLElement[];
+    expect(subcategoryHeadings.map((heading) => heading.textContent?.trim())).toEqual([
+      'B-Enfant',
+      'A-Enfant',
+    ]);
     expect(fixture.nativeElement.textContent).toContain('Active');
     expect(fixture.nativeElement.textContent).toContain('Inactive');
     expect(fixture.nativeElement.textContent).toContain('2 sous-catégorie(s)');
+
+    fixture.componentInstance.load();
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.name)).toEqual([
+      'B-Test',
+      'A-Test',
+    ]);
+  });
+
+  it('keeps Category positions after create, rename, toggle and delete reloads', () => {
+    const first = category('1', 'B-Test', true);
+    const second = category('2', 'A-Test', true);
+    const third = category('3', 'C-Test', true);
+    api.listCategories.and.returnValue(of([first, second]));
+    api.createCategory.and.returnValue(of(third));
+    api.updateCategory.and.returnValue(of(first));
+    api.deleteCategory.and.returnValue(of(undefined));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    api.listCategories.and.returnValue(of([first, second, third]));
+    fixture.componentInstance.openCreateCategory();
+    fixture.componentInstance.name.set(third.name);
+    fixture.componentInstance.saveCategory();
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+
+    const renamed = { ...first, name: 'Z-Test', updatedAt: 'renamed-version' };
+    api.listCategories.and.returnValue(of([renamed, second, third]));
+    fixture.componentInstance.openEditCategory(first);
+    fixture.componentInstance.name.set(renamed.name);
+    fixture.componentInstance.saveCategory();
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+
+    api.listCategories.and.returnValue(of([{ ...renamed, active: false }, second, third]));
+    fixture.componentInstance.toggleCategory(renamed);
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+
+    api.listCategories.and.returnValue(of([renamed, third]));
+    fixture.componentInstance.openDeleteCategory(second);
+    fixture.componentInstance.deleteCategory();
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.id)).toEqual([
+      first.id,
+      third.id,
+    ]);
+  });
+
+  it('keeps Subcategory positions after create and edit reloads', () => {
+    const parent = category('1', 'Parent', true);
+    const first = subcategory('2', parent.id, 'B-Enfant', true);
+    const second = subcategory('3', parent.id, 'A-Enfant', true);
+    const third = subcategory('4', parent.id, 'C-Enfant', true);
+    api.listCategories.and.returnValue(of([parent]));
+    api.listSubcategories.and.returnValue(of([first, second]));
+    api.createSubcategory.and.returnValue(of(third));
+    api.updateSubcategory.and.returnValue(of(first));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    api.listSubcategories.and.returnValue(of([first, second, third]));
+    fixture.componentInstance.openCreateSubcategory(parent);
+    fixture.componentInstance.name.set(third.name);
+    fixture.componentInstance.saveSubcategory();
+    expect(fixture.componentInstance.hierarchy()[0].subcategories.map((item) => item.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+
+    const renamed = { ...first, name: 'Z-Enfant', updatedAt: 'renamed-version' };
+    api.listSubcategories.and.returnValue(of([renamed, second, third]));
+    fixture.componentInstance.openEditSubcategory(first);
+    fixture.componentInstance.name.set(renamed.name);
+    fixture.componentInstance.saveSubcategory();
+    expect(fixture.componentInstance.hierarchy()[0].subcategories.map((item) => item.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+  });
+
+  it('keeps Individual and Company Category orders isolated', () => {
+    const individual = [category('1', 'B Individual', true), category('2', 'A Individual', true)];
+    const company = [category('3', 'B Company', true), category('4', 'A Company', true)];
+    api.listCategories.and.returnValue(of(individual));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.id)).toEqual(['1', '2']);
+
+    api.listCategories.and.returnValue(of(company));
+    fixture.componentInstance.audience.set('COMPANY');
+    fixture.componentInstance.load();
+    expect(api.listCategories).toHaveBeenCalledWith('COMPANY');
+    expect(fixture.componentInstance.hierarchy().map((group) => group.category.id)).toEqual(['3', '4']);
   });
 
   it('creates a trimmed active Category once and reports success', () => {

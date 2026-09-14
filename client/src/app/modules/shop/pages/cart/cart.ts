@@ -5,7 +5,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
-import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
@@ -15,6 +14,7 @@ import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
 import { formatBigIntCHF, unitLabel } from '../../shared/shop-formatters';
 import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
+import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 
 @Component({
@@ -26,7 +26,7 @@ import { CartState } from '../../state/cart-state';
 export class CartPage implements OnInit {
   readonly cart = inject(CartState);
   private readonly cartSession = inject(CartSessionCoordinator);
-  private readonly authSession = inject(AuthSessionCoordinator);
+  private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly checkoutApi = inject(CheckoutApiService);
   private readonly cartValidationApi = inject(CartValidationApiService);
   private readonly router = inject(Router);
@@ -188,10 +188,9 @@ export class CartPage implements OnInit {
     }
     this.logoutPending.set(true);
     this.logoutError.set(null);
-    this.authSession.logout().subscribe({
+    this.shopSession.logout().subscribe({
       next: () => {
         this.validationGeneration += 1;
-        this.cartSession.detachUser();
         void this.router.navigateByUrl('/login').then((navigated) => {
           if (!navigated) {
             this.logoutError.set(

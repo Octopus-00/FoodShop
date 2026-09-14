@@ -3,28 +3,37 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
-import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CheckoutResult } from '../../data-access/checkout-api.models';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
+import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CatalogProduct } from '../../models/catalog.models';
+import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
+import { ShopContextService } from '../../shell/shop-context';
 import { CartState } from '../../state/cart-state';
 import { CartPage } from './cart';
 
 describe('CartPage', () => {
-  let authSession: jasmine.SpyObj<AuthSessionCoordinator>;
+  let authApi: jasmine.SpyObj<AuthApiService>;
+  let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let cart: CartState;
+  let cartSession: CartSessionCoordinator;
+  let shopContext: ShopContextService;
+  let session: SessionState;
   let checkoutApi: jasmine.SpyObj<CheckoutApiService>;
   let cartValidationApi: jasmine.SpyObj<CartValidationApiService>;
   let router: Router;
   let storage: MemoryStorage;
 
   beforeEach(async () => {
-    authSession = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', [
-      'logout',
-    ]);
+    authApi = jasmine.createSpyObj<AuthApiService>('AuthApiService', ['logout']);
+    employeeCompaniesApi = jasmine.createSpyObj<EmployeeCompaniesApiService>(
+      'EmployeeCompaniesApiService',
+      ['listEmployeeCompanies'],
+    );
     checkoutApi = jasmine.createSpyObj<CheckoutApiService>('CheckoutApiService', [
       'checkout',
       'newIdempotencyKey',
@@ -41,27 +50,33 @@ describe('CartPage', () => {
       imports: [CartPage],
       providers: [
         provideRouter([]),
-        { provide: AuthSessionCoordinator, useValue: authSession },
+        { provide: AuthApiService, useValue: authApi },
         { provide: CheckoutApiService, useValue: checkoutApi },
         { provide: CartValidationApiService, useValue: cartValidationApi },
+        { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
-    TestBed.inject(SessionState).setAuthenticated({
+    session = TestBed.inject(SessionState);
+    session.setAuthenticated({
       userId: '42',
       email: 'person@example.invalid',
       role: 'USER',
       customerType: 'INDIVIDUAL',
     });
     cart = TestBed.inject(CartState);
+    cartSession = TestBed.inject(CartSessionCoordinator);
+    shopContext = TestBed.inject(ShopContextService);
     cart.attachUser('42');
     router = TestBed.inject(Router);
   });
 
   it('shows the empty state and a catalogue return action', () => {
+    const synchronize = spyOn(cartSession, 'synchronize').and.callThrough();
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
+    expect(synchronize).toHaveBeenCalledOnceWith();
     expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
     expect(fixture.nativeElement.textContent).toContain('Total HT');
     expect(fixture.nativeElement.textContent).toContain('CHF 0.00');
@@ -549,33 +564,80 @@ describe('CartPage', () => {
     expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
   });
 
-  it('detaches after successful logout while preserving persistent lines', async () => {
+  it('logs out once, resets the Shop context and preserves persistent lines', async () => {
     cart.setQuantity(product('1'), '3');
-    authSession.logout.and.returnValue(of(undefined));
-    spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const validationResponse = new Subject<
+      import('../../data-access/cart-validation-api.mapper').CartValidationResult
+    >();
+    cartValidationApi.validate.and.returnValue(validationResponse);
+    const logoutResponse = new Subject<void>();
+    authApi.logout.and.returnValue(logoutResponse);
+    const reset = spyOn(shopContext, 'reset').and.callThrough();
+    const applyValidation = spyOn(cart, 'applyValidation').and.callThrough();
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
-    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
+    logout.click();
+    logout.click();
+
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.logoutPending()).toBeTrue();
+
+    logoutResponse.next();
+    fixture.detectChanges();
     await fixture.whenStable();
 
+    expect(session.status()).toBe('anonymous');
+    expect(session.identity()).toBeNull();
+    expect(reset).toHaveBeenCalledOnceWith();
     expect(cart.isEmpty()).toBeTrue();
+    expect(cart.activeCompanyId()).toBeNull();
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/login');
+    expect(navigate).toHaveBeenCalledOnceWith('/login');
+
+    validationResponse.next({ products: [product('1')], unavailableProductIds: [] });
+    fixture.detectChanges();
+    expect(applyValidation).not.toHaveBeenCalled();
+    expect(cart.isEmpty()).toBeTrue();
+
+    session.setAuthenticated({
+      userId: '42',
+      email: 'person@example.invalid',
+      role: 'USER',
+      customerType: 'INDIVIDUAL',
+    });
+    cartSession.synchronize();
+    expect(cart.lineFor('1')?.quantity).toBe('3');
   });
 
   it('keeps the visible and persistent cart when logout fails', () => {
+    const identity = session.identity();
     cart.setQuantity(product('1'), '3');
-    authSession.logout.and.returnValue(throwError(() => new Error('server unavailable')));
+    authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
+    const reset = spyOn(shopContext, 'reset').and.callThrough();
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
     buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
     fixture.detectChanges();
 
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    expect(reset).not.toHaveBeenCalled();
+    expect(session.status()).toBe('authenticated');
+    expect(session.identity()).toEqual(identity);
+    expect(cart.activeCompanyId()).toBeNull();
     expect(cart.lineCount()).toBe(1);
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.logoutPending()).toBeFalse();
+    expect(fixture.componentInstance.logoutError()).toBe(
+      'Impossible de vous déconnecter. Réessayez.',
+    );
     expect(fixture.nativeElement.textContent).toContain('Impossible de vous déconnecter');
+    expect(fixture.nativeElement.textContent).not.toContain('SENSITIVE_DETAIL');
   });
 });
 

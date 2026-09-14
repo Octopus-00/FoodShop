@@ -79,7 +79,6 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   );
 
   ngOnInit(): void {
-    this.shopSession.synchronizeCart();
     this.searchInput.set(this.state.searchQuery());
     this.expandedCategoryId.set(this.state.selectedCategoryId());
     this.state.initialize();

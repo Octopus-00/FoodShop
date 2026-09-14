@@ -112,7 +112,7 @@ describe('ProfilePage', () => {
     api.getProfile.and.returnValue(of(profile()));
     const identity = individualIdentity('42');
     session.setAuthenticated(identity);
-    shopSession.synchronizeCart();
+    TestBed.flushEffects();
     cart.setQuantity(cartProduct('7'), '3');
     const logoutResponse = new Subject<void>();
     authApi.logout.and.returnValue(logoutResponse);
@@ -144,7 +144,7 @@ describe('ProfilePage', () => {
     expect(navigate).toHaveBeenCalledOnceWith('/login');
 
     session.setAuthenticated(identity);
-    shopSession.synchronizeCart();
+    TestBed.flushEffects();
     expect(cart.lineFor('7')?.quantity).toBe('3');
   });
 
@@ -152,7 +152,7 @@ describe('ProfilePage', () => {
     api.getProfile.and.returnValue(of(profile()));
     const identity = individualIdentity('42');
     session.setAuthenticated(identity);
-    shopSession.synchronizeCart();
+    TestBed.flushEffects();
     cart.setQuantity(cartProduct('7'), '3');
     authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
     const reset = spyOn(shopContext, 'reset').and.callThrough();

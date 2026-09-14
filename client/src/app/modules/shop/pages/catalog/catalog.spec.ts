@@ -67,10 +67,12 @@ describe('CatalogPage', () => {
   });
 
   it('initializes the state once and presents the catalog landmarks', () => {
-    const synchronize = spyOn(shopSession, 'synchronizeCart').and.callThrough();
+    cart.detachUser();
+    const attachUser = spyOn(cart, 'attachUser').and.callThrough();
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
-    expect(synchronize).toHaveBeenCalledOnceWith();
+    TestBed.flushEffects();
+    expect(attachUser).toHaveBeenCalledOnceWith('42');
     expect(state.initialize).toHaveBeenCalledTimes(1);
     expect(fixture.nativeElement.querySelectorAll('h1').length).toBe(1);
     expect(
@@ -406,7 +408,7 @@ describe('CatalogPage', () => {
       return;
     }
     session.setAuthenticated(identity);
-    shopSession.synchronizeCart();
+    TestBed.flushEffects();
     expect(cart.lineFor('1')?.quantity).toBe('1');
   });
 

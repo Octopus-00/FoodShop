@@ -85,6 +85,22 @@ describe('CartPage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Commander');
   });
 
+  it('restores the persisted cart before the initial revalidation', () => {
+    cart.setQuantity(product('1'), '3');
+    cart.detachUser();
+    cartValidationApi.validate.calls.reset();
+    expect(cart.isEmpty()).toBeTrue();
+
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')?.quantity).toBe('3');
+    expect(cartValidationApi.validate).toHaveBeenCalledTimes(1);
+    const [lines, companyId] = cartValidationApi.validate.calls.mostRecent().args;
+    expect(lines.map((line) => [line.productId, line.quantity])).toEqual([['1', '3']]);
+    expect(companyId).toBeNull();
+  });
+
   it('renders stored lines in order with their exact snapshot fields', () => {
     cart.setQuantity(product('1', { promotional: true }), '2');
     cart.setQuantity(product('2', { unit: 'PIECE' }), '5');

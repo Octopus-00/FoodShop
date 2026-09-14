@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
+import { SessionState } from '../../../../../core/session/session-state';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { clientCashRounding, clientMoney, clientOrderStatusLabel, clientPaymentLabel, clientQuantity, publicOrderEventLabel } from '../../models/client-order-formatters';
 import { ClientOrderDetail } from '../../models/client-orders.models';
@@ -12,7 +13,9 @@ import { ClientOrderDetail } from '../../models/client-orders.models';
 @Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
 export class ClientOrderDetailPage {
   private readonly api=inject(ClientOrdersApiService);
+  private readonly session=inject(SessionState);
   private readonly id=inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
+  private requestVersion=0;
   readonly order=signal<ClientOrderDetail|null>(null);
   readonly loading=signal(true);
   readonly notFound=signal(false);
@@ -28,7 +31,10 @@ export class ClientOrderDetailPage {
   constructor(){this.load();}
   refresh():void{if(!this.loading())this.load();}
   private load():void{
-    this.loading.set(true);this.notFound.set(false);this.error.set(false);
-    this.api.getOrder(this.id).subscribe({next:order=>{this.order.set(order);this.loading.set(false);},error:(failure:HttpErrorResponse)=>{this.loading.set(false);if(failure.status===404)this.notFound.set(true);else this.error.set(true);}});
+    const requestVersion=++this.requestVersion;
+    const userId=this.session.identity()?.userId ?? null;
+    this.order.set(null);this.loading.set(true);this.notFound.set(false);this.error.set(false);
+    this.api.getOrder(this.id).subscribe({next:order=>{if(!this.isCurrent(requestVersion,userId))return;this.order.set(order);this.loading.set(false);},error:(failure:HttpErrorResponse)=>{if(!this.isCurrent(requestVersion,userId))return;this.loading.set(false);if(failure.status===404)this.notFound.set(true);else this.error.set(true);}});
   }
+  private isCurrent(requestVersion:number,userId:string|null):boolean{return requestVersion===this.requestVersion&&this.session.identity()?.userId===userId;}
 }

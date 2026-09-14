@@ -16,7 +16,7 @@ export interface ClientOrderPageDto {
   readonly total: string;
 }
 
-export interface ClientOrderDetailDto extends ClientOrderSummaryDto {
+export interface ClientOrderDetailDto extends Omit<ClientOrderSummaryDto, 'total_ttc_cents'> {
   readonly customer: {
     readonly number: string | null;
     readonly name: string | null;

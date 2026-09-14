@@ -4,6 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { of, Subject, throwError } from 'rxjs';
 
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
+import { SessionState } from '../../../../../core/session/session-state';
 import { ClientOrderDetail } from '../../models/client-orders.models';
 import { ClientOrderDetailPage } from './client-order-detail';
 
@@ -20,6 +21,9 @@ describe('ClientOrderDetailPage', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } },
       ],
     }).compileComponents();
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42', email: 'client@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
+    });
   });
 
   it('shows loading then renders historical snapshots, totals and public timeline', () => {
@@ -67,6 +71,39 @@ describe('ClientOrderDetailPage', () => {
 
     buttonWithText(fixture.nativeElement, 'Actualiser').click();
     expect(api.getOrder).toHaveBeenCalledTimes(3);
+  });
+
+  it('blocks duplicate retries while a request is pending', () => {
+    const pending = new Subject<ClientOrderDetail>();
+    api.getOrder.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+      pending,
+    );
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+
+    const retry = buttonWithText(fixture.nativeElement, 'Réessayer');
+    retry.click();
+    retry.click();
+
+    expect(api.getOrder).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.loading()).toBeTrue();
+  });
+
+  it('does not expose a late response after the authenticated user changes', () => {
+    const pending = new Subject<ClientOrderDetail>();
+    api.getOrder.and.returnValue(pending);
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '84', email: 'other@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
+    });
+    pending.next(detail());
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.order()).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('FS-48B-DETAIL');
   });
 
   it('shows only non-zero cash rounding, with its persisted sign', () => {

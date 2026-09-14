@@ -24,7 +24,12 @@
     "secure": false,
     "changeOrigin": false
   },
-  "/shop": {
+  "/shop/company-status": {
+    "target": "http://localhost:8080",
+    "secure": false,
+    "changeOrigin": false
+  },
+  "/shop/employee-companies": {
     "target": "http://localhost:8080",
     "secure": false,
     "changeOrigin": false

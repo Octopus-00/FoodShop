@@ -36,7 +36,6 @@ export function mapClientOrderPage(value: unknown): ClientOrderPage {
 
 export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
   const dto = record(value, 'order detail');
-  const summary = mapClientOrderSummary(dto);
   const customer = record(dto['customer'], 'customer');
   const address = record(dto['delivery_address'], 'delivery address');
   const totals = record(dto['totals'], 'totals');
@@ -45,6 +44,8 @@ export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
   }
   const cashRounding = decimal(totals['cash_rounding_cents'], CASH_ROUNDING, 'totals.cash_rounding_cents');
   const ttcPolicy = enumValue(totals['total_ttc_rounding_policy'], TTC_POLICIES, 'totals.total_ttc_rounding_policy');
+  const totalTtcCents = decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents');
+  const summary = mapClientOrderSummary({ ...dto, total_ttc_cents: totalTtcCents });
   if (ttcPolicy === 'CENT' && cashRounding !== '0') throw new TypeError('totals cash rounding is invalid');
   return {
     ...summary,
@@ -66,7 +67,7 @@ export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
       totalHtCents: decimal(totals['total_ht_cents'], CENTS, 'totals.total_ht_cents'),
       totalVatCents: decimal(totals['total_vat_cents'], CENTS, 'totals.total_vat_cents'),
       cashRoundingCents: cashRounding,
-      totalTtcCents: decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents'),
+      totalTtcCents,
       totalTtcRoundingPolicy: ttcPolicy,
     },
     timeline: dto['timeline'].map(mapPublicOrderEvent),

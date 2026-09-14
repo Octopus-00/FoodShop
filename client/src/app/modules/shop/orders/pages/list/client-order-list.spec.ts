@@ -3,8 +3,15 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
+import { AuthApiService } from '../../../../../core/auth/auth-api.service';
+import { AuthIdentity } from '../../../../../core/auth/auth.models';
 import { AuthSessionCoordinator } from '../../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../../core/session/session-state';
+import { CART_LOCAL_STORAGE } from '../../../data-access/cart-storage';
+import { EmployeeCompaniesApiService } from '../../../data-access/employee-companies-api.service';
+import { EmployeeCompany } from '../../../data-access/employee-companies-api.models';
+import { CatalogProduct } from '../../../models/catalog.models';
+import { CartState } from '../../../state/cart-state';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { ClientOrderPage } from '../../models/client-orders.models';
 import { ShopContextService } from '../../../shell/shop-context';
@@ -12,27 +19,40 @@ import { ClientOrderListPage } from './client-order-list';
 
 describe('ClientOrderListPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
+  let authApi: jasmine.SpyObj<AuthApiService>;
+  let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
-  let shopContext: jasmine.SpyObj<ShopContextService>;
+  let session: SessionState;
+  let shopContext: ShopContextService;
+  let cart: CartState;
+  let storage: MemoryStorage;
+  let router: Router;
 
   beforeEach(async () => {
     api = jasmine.createSpyObj<ClientOrdersApiService>('ClientOrdersApiService', ['listOrders']);
+    authApi = jasmine.createSpyObj<AuthApiService>('AuthApiService', ['logout']);
+    employeeCompaniesApi = jasmine.createSpyObj<EmployeeCompaniesApiService>(
+      'EmployeeCompaniesApiService',
+      ['listEmployeeCompanies'],
+    );
     query = new BehaviorSubject(convertToParamMap({}));
-    shopContext = jasmine.createSpyObj<ShopContextService>('ShopContextService', ['reset']);
+    storage = new MemoryStorage();
     await TestBed.configureTestingModule({
       imports: [ClientOrderListPage],
       providers: [
         provideRouter([]),
         { provide: ClientOrdersApiService, useValue: api },
         { provide: ActivatedRoute, useValue: { queryParamMap: query, snapshot: {} } },
-        { provide: ShopContextService, useValue: shopContext },
-        {
-          provide: AuthSessionCoordinator,
-          useValue: jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']),
-        },
+        { provide: AuthApiService, useValue: authApi },
+        { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
+        { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
-    TestBed.inject(SessionState).setAuthenticated({
+    session = TestBed.inject(SessionState);
+    shopContext = TestBed.inject(ShopContextService);
+    cart = TestBed.inject(CartState);
+    router = TestBed.inject(Router);
+    session.setAuthenticated({
       userId: '42', email: 'client@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
     });
   });
@@ -91,6 +111,91 @@ describe('ClientOrderListPage', () => {
     await fixture.whenStable();
     expect(router.navigate).toHaveBeenCalledWith([], jasmine.objectContaining({ queryParams: { page: 2 } }));
   });
+
+  it('logs out once, resets the Shop context, preserves the Company cart and navigates to login', async () => {
+    const identity = employee('42');
+    session.setAuthenticated(identity);
+    api.listOrders.and.returnValue(of(page([])));
+    employeeCompaniesApi.listEmployeeCompanies.and.returnValue(
+      of([company('10', 'A'), company('20', 'B')]),
+    );
+    const logoutResponse = new Subject<void>();
+    authApi.logout.and.returnValue(logoutResponse);
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const fixture = TestBed.createComponent(ClientOrderListPage);
+    fixture.detectChanges();
+    const attachUser = spyOn(cart, 'attachUser').and.callThrough();
+
+    expect(shopContext.selectCompany('10')).toBeTrue();
+    expect(attachUser).toHaveBeenCalledOnceWith('42', '10');
+    expect(cart.activeCompanyId()).toBe('10');
+    cart.setQuantity(product('7'), '3');
+    const persisted = storage.getItem('foodshop_cart:v1:42:company:10');
+    expect(persisted).not.toBeNull();
+    const reset = spyOn(shopContext, 'reset').and.callThrough();
+
+    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
+    logout.click();
+    fixture.detectChanges();
+    logout.click();
+
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    logoutResponse.next();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(session.status()).toBe('anonymous');
+    expect(session.identity()).toBeNull();
+    expect(reset).toHaveBeenCalled();
+    expect(shopContext.companies()).toEqual([]);
+    expect(shopContext.selectedCompanyId()).toBeNull();
+    expect(shopContext.selectedCompany()).toBeNull();
+    expect(shopContext.status()).toBe('idle');
+    expect(cart.isEmpty()).toBeTrue();
+    expect(cart.activeCompanyId()).toBeNull();
+    expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
+    expect(navigate).toHaveBeenCalledOnceWith('/login');
+  });
+
+  it('keeps the authenticated Employee context and cart when logout fails', () => {
+    const identity = employee('42');
+    session.setAuthenticated(identity);
+    api.listOrders.and.returnValue(of(page([])));
+    const companies = [company('10', 'A'), company('20', 'B')];
+    employeeCompaniesApi.listEmployeeCompanies.and.returnValue(of(companies));
+    authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const fixture = TestBed.createComponent(ClientOrderListPage);
+    fixture.detectChanges();
+
+    expect(shopContext.selectCompany('10')).toBeTrue();
+    cart.setQuantity(product('7'), '3');
+    const persisted = storage.getItem('foodshop_cart:v1:42:company:10');
+    expect(persisted).not.toBeNull();
+    const reset = spyOn(shopContext, 'reset').and.callThrough();
+
+    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    fixture.detectChanges();
+
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    expect(session.status()).toBe('authenticated');
+    expect(session.identity()).toEqual(identity);
+    expect(reset).not.toHaveBeenCalled();
+    expect(shopContext.companies()).toEqual(companies);
+    expect(shopContext.selectedCompanyId()).toBe('10');
+    expect(shopContext.selectedCompany()).toEqual(company('10', 'A'));
+    expect(shopContext.status()).toBe('ready');
+    expect(cart.activeCompanyId()).toBe('10');
+    expect(cart.lineFor('7')?.quantity).toBe('3');
+    expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.logoutPending()).toBeFalse();
+    expect(fixture.componentInstance.logoutError()).toBeTrue();
+    const alert = fixture.nativeElement.querySelector('[role="alert"]');
+    expect(alert.textContent).toContain('Impossible de vous déconnecter. Réessayez.');
+    expect(alert.textContent).not.toContain('SENSITIVE_DETAIL');
+    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter').disabled).toBeFalse();
+  });
 });
 
 function summary(id: string, status: 'PENDING' | 'CANCELLED') {
@@ -101,6 +206,46 @@ function page(items: ReturnType<typeof summary>[]): ClientOrderPage {
   return { items, page: 1, limit: 40, total: String(items.length) };
 }
 
+function employee(userId: string): AuthIdentity {
+  return {
+    userId,
+    email: 'employee@example.invalid',
+    role: 'EMPLOYEE',
+    customerType: 'INDIVIDUAL',
+  };
+}
+
+function company(companyId: string, name: string): EmployeeCompany {
+  return { companyId, name };
+}
+
+function product(id: string): CatalogProduct {
+  return {
+    id,
+    reference: `REF-${id}`,
+    name: `Produit ${id}`,
+    detail: null,
+    categoryId: '10',
+    subcategoryId: '11',
+    price: {
+      normalNetCents: 450,
+      effectiveNetCents: 450,
+      normalGrossCents: 486,
+      effectiveGrossCents: 486,
+      vatRate: '8.10',
+      isPromotional: false,
+    },
+    unit: 'KG',
+    unitQuantity: null,
+    unitContentValue: null,
+    unitContentUnit: null,
+    weightKg: null,
+    origin: null,
+    available: true,
+    imageUrl: `/catalog/products/${id}/image`,
+  };
+}
+
 function linkTo(root: HTMLElement, href: string): HTMLAnchorElement | undefined {
   return [...root.querySelectorAll('a')].find((link) => link.getAttribute('href') === href);
 }
@@ -109,4 +254,14 @@ function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
   const button = [...root.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes(text));
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
+}
+
+class MemoryStorage implements Storage {
+  private readonly values = new Map<string, string>();
+  get length(): number { return this.values.size; }
+  clear(): void { this.values.clear(); }
+  getItem(key: string): string | null { return this.values.get(key) ?? null; }
+  key(index: number): string | null { return [...this.values.keys()][index] ?? null; }
+  removeItem(key: string): void { this.values.delete(key); }
+  setItem(key: string, value: string): void { this.values.set(key, value); }
 }

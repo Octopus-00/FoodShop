@@ -15,15 +15,17 @@ describe('ShopContextService', () => {
   let session: SessionState;
   let cart: CartState;
   let context: ShopContextService;
+  let storage: MemoryStorage;
 
   beforeEach(() => {
     api = jasmine.createSpyObj<EmployeeCompaniesApiService>('EmployeeCompaniesApiService', [
       'listEmployeeCompanies',
     ]);
+    storage = new MemoryStorage();
     TestBed.configureTestingModule({
       providers: [
         { provide: EmployeeCompaniesApiService, useValue: api },
-        { provide: CART_LOCAL_STORAGE, useValue: new MemoryStorage() },
+        { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     });
     session = TestBed.inject(SessionState);
@@ -149,6 +151,50 @@ describe('ShopContextService', () => {
     expect(context.status()).toBe('idle');
     expect(context.selectedCompanyId()).toBeNull();
     expect(cart.activeCompanyId()).toBeNull();
+  });
+
+  it('reset clears the complete context and preserves the persisted Company cart', () => {
+    api.listEmployeeCompanies.and.returnValue(
+      completed([company('10', 'A'), company('20', 'B')]),
+    );
+    context.initialize();
+    expect(context.selectCompany('10')).toBeTrue();
+    cart.setQuantity(product('1'), '2');
+    const persisted = storage.getItem('foodshop_cart:v1:42:company:10');
+    expect(persisted).not.toBeNull();
+    const detachUser = spyOn(cart, 'detachUser').and.callThrough();
+
+    context.reset();
+
+    expect(detachUser).toHaveBeenCalledOnceWith();
+    expect(context.companies()).toEqual([]);
+    expect(context.selectedCompanyId()).toBeNull();
+    expect(context.selectedCompany()).toBeNull();
+    expect(context.status()).toBe('idle');
+    expect(cart.isEmpty()).toBeTrue();
+    expect(cart.activeCompanyId()).toBeNull();
+    expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
+
+    context.initialize();
+    expect(context.selectCompany('10')).toBeTrue();
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+  });
+
+  it('reset invalidates an in-flight response while the Employee session remains authenticated', () => {
+    const pending = new Subject<readonly EmployeeCompany[]>();
+    api.listEmployeeCompanies.and.returnValue(pending);
+    context.initialize();
+    expect(context.status()).toBe('loading');
+
+    context.reset();
+    pending.next([company('10', 'A')]);
+
+    expect(session.status()).toBe('authenticated');
+    expect(session.identity()).toEqual(employee('42'));
+    expect(context.status()).toBe('idle');
+    expect(context.companies()).toEqual([]);
+    expect(context.selectedCompanyId()).toBeNull();
+    expect(context.selectedCompany()).toBeNull();
   });
 
   it('does not call the Employee API for other identities', () => {

@@ -11,8 +11,8 @@ import { CheckoutResult } from '../../data-access/checkout-api.models';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CatalogProduct } from '../../models/catalog.models';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 import { CartPage } from './cart';
 
@@ -20,7 +20,7 @@ describe('CartPage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let cart: CartState;
-  let cartSession: CartSessionCoordinator;
+  let shopSession: ShopSessionCoordinator;
   let shopContext: ShopContextService;
   let session: SessionState;
   let checkoutApi: jasmine.SpyObj<CheckoutApiService>;
@@ -65,14 +65,14 @@ describe('CartPage', () => {
       customerType: 'INDIVIDUAL',
     });
     cart = TestBed.inject(CartState);
-    cartSession = TestBed.inject(CartSessionCoordinator);
+    shopSession = TestBed.inject(ShopSessionCoordinator);
     shopContext = TestBed.inject(ShopContextService);
     cart.attachUser('42');
     router = TestBed.inject(Router);
   });
 
   it('shows the empty state and a catalogue return action', () => {
-    const synchronize = spyOn(cartSession, 'synchronize').and.callThrough();
+    const synchronize = spyOn(shopSession, 'synchronizeCart').and.callThrough();
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
@@ -608,7 +608,7 @@ describe('CartPage', () => {
       role: 'USER',
       customerType: 'INDIVIDUAL',
     });
-    cartSession.synchronize();
+    shopSession.synchronizeCart();
     expect(cart.lineFor('1')?.quantity).toBe('3');
   });
 

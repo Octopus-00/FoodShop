@@ -13,7 +13,6 @@ import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
 import { formatBigIntCHF, unitLabel } from '../../shared/shop-formatters';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 
@@ -25,7 +24,6 @@ import { CartState } from '../../state/cart-state';
 })
 export class CartPage implements OnInit {
   readonly cart = inject(CartState);
-  private readonly cartSession = inject(CartSessionCoordinator);
   private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly checkoutApi = inject(CheckoutApiService);
   private readonly cartValidationApi = inject(CartValidationApiService);
@@ -68,7 +66,7 @@ export class CartPage implements OnInit {
   );
 
   ngOnInit(): void {
-    this.cartSession.synchronize();
+    this.shopSession.synchronizeCart();
     this.revalidateCart();
   }
 

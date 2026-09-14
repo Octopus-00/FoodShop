@@ -39,7 +39,7 @@ func TestAdminUserCreateSafeResponse(t *testing.T) {
 	if response.Code != http.StatusCreated || response.Header().Get("Cache-Control") != "no-store" || creator.calls != 1 {
 		t.Fatal("create response")
 	}
-	if creator.actor.UserID != 9 || creator.input.Password == "" || creator.input.Email != "Client@Example.INVALID" {
+	if creator.actor.UserID != 9 || creator.input.Password != "" || creator.input.Email != "Client@Example.INVALID" {
 		t.Fatal("create input mapping")
 	}
 	var body map[string]interface{}
@@ -113,5 +113,5 @@ func TestAdminUserCreateMapsServiceErrors(t *testing.T) {
 }
 
 func validAdminCreateJSON() string {
-	return `{"role":"USER","customer_type":"INDIVIDUAL","customer_number":null,"email":"Client@Example.INVALID","password":"fictitious initial password","first_name":"Alice","last_name":"Exemple","phone":null,"address":"Rue Exemple 1","postal_code":"1000","locality":"Lausanne","country":"Suisse"}`
+	return `{"role":"USER","customer_type":"INDIVIDUAL","customer_number":null,"email":"Client@Example.INVALID","first_name":"Alice","last_name":"Exemple","phone":null,"address":"Rue Exemple 1","postal_code":"1000","locality":"Lausanne","country":"Suisse"}`
 }

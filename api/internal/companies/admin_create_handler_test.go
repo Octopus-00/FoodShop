@@ -96,5 +96,5 @@ func TestCompanyCreateStrictJSONAndErrors(t *testing.T) {
 }
 
 func validCompanyJSON() string {
-	return `{"main_account":{"customer_number":null,"email":"Login@Example.INVALID","password":"fictitious password","first_name":"Alice","last_name":"Example","phone":null},"company":{"name":"Company","email":null,"phone":null,"address":"Rue","postal_code":"1000","locality":"Lausanne","country":"Suisse"}}`
+	return `{"main_account":{"customer_number":null,"email":"Login@Example.INVALID","first_name":"Alice","last_name":"Example","phone":null},"company":{"name":"Company","email":null,"phone":null,"address":"Rue","postal_code":"1000","locality":"Lausanne","country":"Suisse"}}`
 }

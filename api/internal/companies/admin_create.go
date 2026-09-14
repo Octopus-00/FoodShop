@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"foodshop/api/internal/auth/passwordpolicy"
+	"foodshop/api/internal/mailer"
 	"foodshop/api/internal/users"
 )
 
@@ -68,8 +70,10 @@ type CreateCompanyParams struct {
 }
 
 type AtomicCreateParams struct {
-	MainAccount CreateMainAccountParams
-	Company     CreateCompanyParams
+	MainAccount         CreateMainAccountParams
+	Company             CreateCompanyParams
+	InvitationTokenHash []byte
+	InvitationActorID   int64
 }
 
 type CreatedMainAccount struct {
@@ -94,6 +98,9 @@ type CreatedCompany struct {
 	Active               bool
 	CreatedAt, UpdatedAt time.Time
 	MainAccount          CreatedMainAccount
+	PasswordSetupStatus  string
+	InvitationTokenID    int64
+	InvitationExpiresAt  time.Time
 }
 
 type AtomicCreator interface {
@@ -103,12 +110,24 @@ type AtomicCreator interface {
 type PasswordHasher func(string) (string, error)
 
 type CreateService struct {
-	repository   AtomicCreator
-	hashPassword PasswordHasher
+	repository     AtomicCreator
+	hashPassword   PasswordHasher
+	generateSecret func() (string, []byte, error)
+	mailer         mailer.PasswordMailer
+	publicURL      string
+	revoke         func(context.Context, int64) error
 }
 
 func NewCreateService(repository AtomicCreator, hashPassword PasswordHasher) *CreateService {
 	return &CreateService{repository: repository, hashPassword: hashPassword}
+}
+
+func (s *CreateService) WithInvitation(generate func() (string, []byte, error), sender mailer.PasswordMailer, publicURL string, revoke func(context.Context, int64) error) *CreateService {
+	s.generateSecret = generate
+	s.mailer = sender
+	s.publicURL = publicURL
+	s.revoke = revoke
+	return s
 }
 
 func (s *CreateService) Create(ctx context.Context, actor AdminActor, input CreateInput) (CreatedCompany, error) {
@@ -119,12 +138,27 @@ func (s *CreateService) Create(ctx context.Context, actor AdminActor, input Crea
 	if err != nil {
 		return CreatedCompany{}, err
 	}
-	if s.repository == nil || s.hashPassword == nil {
+	if s.repository == nil {
 		return CreatedCompany{}, errors.New("companies: create dependencies unavailable")
 	}
-	params.MainAccount.PasswordHash, err = s.hashPassword(password)
-	if err != nil {
-		return CreatedCompany{}, errors.New("companies: hash password failed")
+	raw := ""
+	if s.generateSecret != nil {
+		raw, params.InvitationTokenHash, err = s.generateSecret()
+		params.InvitationActorID = actor.UserID
+		if err != nil {
+			return CreatedCompany{}, errors.New("companies: generate invitation failed")
+		}
+	} else {
+		if s.hashPassword == nil {
+			return CreatedCompany{}, errors.New("companies: create dependencies unavailable")
+		}
+		if passwordpolicy.Validate(password) != nil {
+			return CreatedCompany{}, ErrInvalidCompany
+		}
+		params.MainAccount.PasswordHash, err = s.hashPassword(password)
+		if err != nil {
+			return CreatedCompany{}, errors.New("companies: hash password failed")
+		}
 	}
 	created, err := s.repository.CreateCompanyWithMainAccount(ctx, params)
 	if err != nil {
@@ -133,12 +167,22 @@ func (s *CreateService) Create(ctx context.Context, actor AdminActor, input Crea
 		}
 		return CreatedCompany{}, fmt.Errorf("companies: create failed: %w", err)
 	}
+	if raw != "" {
+		created.PasswordSetupStatus = "INVITATION_SENT"
+		link, linkErr := mailer.BuildPasswordLink(s.publicURL, "/set-password", raw)
+		if linkErr != nil || s.mailer.SendPasswordInvitation(ctx, mailer.PasswordLinkMail{RecipientEmail: created.MainAccount.Email, RecipientName: created.MainAccount.FirstName + " " + created.MainAccount.LastName, Link: link, ExpiresAt: created.InvitationExpiresAt}) != nil {
+			if s.revoke != nil {
+				_ = s.revoke(context.Background(), created.InvitationTokenID)
+			}
+			created.PasswordSetupStatus = "DELIVERY_FAILED"
+		}
+	}
 	return created, nil
 }
 
 func validateCreate(input CreateInput) (AtomicCreateParams, string, error) {
 	email, err := users.CanonicalizeEmail(input.MainAccount.Email)
-	if err != nil || !validCompanyPassword(input.MainAccount.Password) {
+	if err != nil {
 		return AtomicCreateParams{}, "", ErrInvalidCompany
 	}
 	firstName, ok := requiredCompanyText(input.MainAccount.FirstName, 100)
@@ -189,10 +233,6 @@ func validateCreate(input CreateInput) (AtomicCreateParams, string, error) {
 		MainAccount: CreateMainAccountParams{CustomerNumber: customerNumber, Email: email, FirstName: firstName, LastName: lastName, Phone: accountPhone},
 		Company:     CreateCompanyParams{Name: name, Email: companyEmail, Phone: companyPhone, Address: address, PostalCode: postalCode, Locality: locality, Country: country},
 	}, input.MainAccount.Password, nil
-}
-
-func validCompanyPassword(value string) bool {
-	return utf8.ValidString(value) && utf8.RuneCountInString(value) >= 10 && len(value) <= 1024
 }
 
 func requiredCompanyText(value string, maximum int) (string, bool) {

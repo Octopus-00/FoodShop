@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"foodshop/api/internal/mailer"
 )
 
 type adminCreateRepositoryStub struct {
@@ -12,6 +15,37 @@ type adminCreateRepositoryStub struct {
 	result AdminCreatedUser
 	err    error
 	calls  int
+}
+type adminCreateMailerStub struct {
+	err   error
+	calls int
+}
+
+func (m *adminCreateMailerStub) SendPasswordInvitation(context.Context, mailer.PasswordLinkMail) error {
+	m.calls++
+	return m.err
+}
+func (m *adminCreateMailerStub) SendPasswordReset(context.Context, mailer.PasswordLinkMail) error {
+	return m.err
+}
+
+func TestAdminCreateInvitationDeliveryStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		sendErr      error
+		revoked      bool
+	}{{"sent", "INVITATION_SENT", nil, false}, {"failure", "DELIVERY_FAILED", errors.New("smtp"), true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &adminCreateRepositoryStub{result: AdminCreatedUser{ID: 7, Email: "user@example.invalid", FirstName: "Alice", LastName: "Example", InvitationTokenID: 9, InvitationExpiresAt: time.Now().Add(time.Hour)}}
+			sender := &adminCreateMailerStub{err: tc.sendErr}
+			revoked := false
+			service := NewAdminCreateService(repo, nil).WithInvitation(func() (string, []byte, error) { return "raw", make([]byte, 32), nil }, sender, "http://localhost:4200", func(context.Context, int64) error { revoked = true; return nil })
+			created, err := service.Create(context.Background(), AdminCreateActor{UserID: 1, Role: RoleAdmin}, AdminCreateInput{Role: RoleEmployee, CustomerType: CustomerIndividual, Email: "user@example.invalid", FirstName: "Alice", LastName: "Example"})
+			if err != nil || created.PasswordSetupStatus != tc.status || sender.calls != 1 || revoked != tc.revoked || repo.params.PasswordHash != "" || len(repo.params.InvitationTokenHash) != 32 {
+				t.Fatal("invitation delivery contract")
+			}
+		})
+	}
 }
 
 func (s *adminCreateRepositoryStub) CreateAdminUser(_ context.Context, params AdminCreateParams) (AdminCreatedUser, error) {
@@ -144,7 +178,7 @@ func TestAdminCreateServiceTextValidation(t *testing.T) {
 
 func TestAdminCreateServicePasswordBoundariesAndFailures(t *testing.T) {
 	base := validAdminCreateInput()
-	for _, password := range []string{strings.Repeat("x", 9), strings.Repeat("é", 513), string([]byte{0xff, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'})} {
+	for _, password := range []string{strings.Repeat("x", 7), strings.Repeat("é", 513), string([]byte{0xff, 'a', 'b', 'c', 'd', 'e', 'f', 'g'})} {
 		input := base
 		input.Password = password
 		repository := &adminCreateRepositoryStub{}
@@ -153,7 +187,7 @@ func TestAdminCreateServicePasswordBoundariesAndFailures(t *testing.T) {
 			t.Fatal("invalid password accepted")
 		}
 	}
-	for _, password := range []string{strings.Repeat("x", 10), strings.Repeat("é", 10)} {
+	for _, password := range []string{strings.Repeat("x", 8), strings.Repeat("é", 8)} {
 		input := base
 		input.Password = password
 		repository := &adminCreateRepositoryStub{result: AdminCreatedUser{ID: 1}}

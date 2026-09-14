@@ -50,7 +50,10 @@ func TestAdminUserDetailCanonicalIDsAndSafeResponse(t *testing.T) {
 	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" || service.requestedID != 9223372036854775807 {
 		t.Fatal("valid detail response failed")
 	}
-	for _, forbidden := range []string{"password", "session", "token", "cookie", "secret"} {
+	if !strings.Contains(text, `"password_set":false`) || !strings.Contains(text, `"invitation_status":"none"`) {
+		t.Fatal("credential status missing")
+	}
+	for _, forbidden := range []string{"password_hash", "session", "token_hash", "cookie", "secret"} {
 		if strings.Contains(text, forbidden) {
 			t.Fatal("sensitive detail response")
 		}
@@ -114,7 +117,7 @@ func testAdminIdentity(context.Context) (AdminCreateActor, bool) {
 
 func adminDetailTestUser() AdminCreatedUser {
 	now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
-	return AdminCreatedUser{ID: 9223372036854775807, Email: "user@example.invalid", FirstName: "Alice", LastName: "Exemple", CustomerType: CustomerIndividual, Role: RoleUser, Active: true, CreatedAt: now, UpdatedAt: now}
+	return AdminCreatedUser{ID: 9223372036854775807, Email: "user@example.invalid", FirstName: "Alice", LastName: "Exemple", CustomerType: CustomerIndividual, Role: RoleUser, Active: true, CreatedAt: now, UpdatedAt: now, InvitationStatus: "NONE"}
 }
 
 func validAdminUpdateJSON() string {

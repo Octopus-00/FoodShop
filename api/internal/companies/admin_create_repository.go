@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -40,14 +41,17 @@ func (r *Repository) CreateCompanyWithMainAccount(ctx context.Context, params At
 	}()
 
 	account := params.MainAccount
+	var passwordHash any = account.PasswordHash
+	if len(params.InvitationTokenHash) == 32 {
+		passwordHash = nil
+	}
 	err = tx.QueryRow(ctx, insertCompanyMainAccountSQL,
-		account.CustomerNumber, account.Email, account.PasswordHash, account.FirstName, account.LastName, account.Phone,
+		account.CustomerNumber, account.Email, passwordHash, account.FirstName, account.LastName, account.Phone,
 	).Scan(&result.MainAccount.ID, &result.MainAccount.CustomerNumber, &result.MainAccount.Email,
 		&result.MainAccount.FirstName, &result.MainAccount.LastName, &result.MainAccount.Phone, &result.MainAccount.Active)
 	if err != nil {
 		return CreatedCompany{}, mapCreateConstraint(err, "insert main account")
 	}
-
 	company := params.Company
 	err = tx.QueryRow(ctx, insertCompanySQL,
 		company.Name, company.Email, company.Phone, company.Address, company.PostalCode,
@@ -56,6 +60,19 @@ func (r *Repository) CreateCompanyWithMainAccount(ctx context.Context, params At
 		&result.PostalCode, &result.Locality, &result.Country, &result.Active, &result.CreatedAt, &result.UpdatedAt)
 	if err != nil {
 		return CreatedCompany{}, mapCreateConstraint(err, "insert company")
+	}
+	if len(params.InvitationTokenHash) == 32 {
+		var now time.Time
+		if err = tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return CreatedCompany{}, fmt.Errorf("companies: invitation time failed")
+		}
+		result.InvitationExpiresAt = now.Add(48 * time.Hour)
+		if err = tx.QueryRow(ctx, `INSERT INTO user_password_tokens(user_id,purpose,token_hash,email_at_issue,created_at,expires_at,initiated_by_user_id) VALUES($1,'INVITATION',$2,$3,$4,$5,$6) RETURNING id`, result.MainAccount.ID, params.InvitationTokenHash, result.MainAccount.Email, now, result.InvitationExpiresAt, params.InvitationActorID).Scan(&result.InvitationTokenID); err != nil {
+			return CreatedCompany{}, fmt.Errorf("companies: invitation insert failed")
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO security_events(event_type,target_user_id,actor_user_id,created_at) VALUES ('USER_CREATED',$1,$2,$3),('PASSWORD_INVITATION_CREATED',$1,$2,$3)`, result.MainAccount.ID, params.InvitationActorID, now); err != nil {
+			return CreatedCompany{}, fmt.Errorf("companies: security events failed")
+		}
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return CreatedCompany{}, errors.New("companies: commit transaction failed")

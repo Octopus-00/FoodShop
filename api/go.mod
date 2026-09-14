@@ -16,18 +16,18 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	// Pilote PostgreSQL ; /v5 distingue cette version majeure du module.
 	// Le code FoodShop l’importe directement, malgré l’annotation indirect actuelle, conservée.
-	github.com/jackc/pgx/v5 v5.10.0 // indirect
+	github.com/jackc/pgx/v5 v5.10.0
 	// Charge .env ; import direct dans les deux main.go, annotation indirect conservée ici aussi.
-	github.com/joho/godotenv v1.5.1 // indirect
+	github.com/joho/godotenv v1.5.1
 	// Traitement de texte utilisé indirectement ; bibliothèque extérieure au module FoodShop.
-	golang.org/x/text v0.29.0 // indirect
+	golang.org/x/text v0.40.0 // indirect
 )
 
 require (
 	// Dépendance directe : Argon2id pour le hachage des mots de passe.
-	golang.org/x/crypto v0.42.0
+	golang.org/x/crypto v0.54.0
 	// Dépendance transitive de x/crypto pour les capacités du système.
-	golang.org/x/sys v0.36.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
 )
 
 require (
@@ -35,5 +35,7 @@ require (
 	github.com/phpdave11/gofpdi v1.0.14-0.20211212211723-1f10f9844311 // indirect
 	github.com/pkg/errors v0.8.1 // indirect
 	github.com/signintech/gopdf v0.38.0
-	golang.org/x/sync v0.17.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
 )
+
+require github.com/wneessen/go-mail v0.8.1

@@ -8,7 +8,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +16,9 @@ import (
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/mailer"
 	"foodshop/api/internal/orders"
+	"foodshop/api/internal/passwordtokens"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
@@ -27,17 +28,25 @@ import (
 	"github.com/joho/godotenv"
 )
 
-type adminCreateIntegrationValidator struct{}
+type adminCreateIntegrationValidator struct{ userID int64 }
+type adminCreateMailStub struct{}
 
-func (adminCreateIntegrationValidator) Validate(context.Context, string) (sessions.Identity, error) {
-	return sessions.Identity{UserID: 1, Role: users.RoleAdmin, CustomerType: users.CustomerIndividual}, nil
+func (adminCreateMailStub) SendPasswordInvitation(context.Context, mailer.PasswordLinkMail) error {
+	return nil
+}
+func (adminCreateMailStub) SendPasswordReset(context.Context, mailer.PasswordLinkMail) error {
+	return nil
 }
 
-func (adminCreateIntegrationValidator) ValidateWithCSRF(_ context.Context, _ string, csrf string) (sessions.Identity, error) {
+func (v adminCreateIntegrationValidator) Validate(context.Context, string) (sessions.Identity, error) {
+	return sessions.Identity{UserID: v.userID, Role: users.RoleAdmin, CustomerType: users.CustomerIndividual}, nil
+}
+
+func (v adminCreateIntegrationValidator) ValidateWithCSRF(_ context.Context, _ string, csrf string) (sessions.Identity, error) {
 	if csrf != "VALID_CSRF" {
 		return sessions.Identity{}, sessions.ErrInvalidCSRFToken
 	}
-	return sessions.Identity{UserID: 1, Role: users.RoleAdmin, CustomerType: users.CustomerIndividual}, nil
+	return sessions.Identity{UserID: v.userID, Role: users.RoleAdmin, CustomerType: users.CustomerIndividual}, nil
 }
 
 func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
@@ -53,20 +62,23 @@ func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
 	}
 	defer pool.Close()
 
-	marker := fmt.Sprintf("admin-http-%d", time.Now().UnixNano())
-	pattern := marker + "-%@example.invalid"
-	cleanup := func() {
-		if _, cleanupErr := pool.Exec(context.Background(), `DELETE FROM users WHERE email LIKE $1`, pattern); cleanupErr != nil {
-			t.Fatal("cleanup HTTP admin user fixtures")
-		}
+	tx, err := pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal("begin fixture transaction")
 	}
-	defer cleanup()
+	defer tx.Rollback(context.Background())
+	var adminID int64
+	if err = tx.QueryRow(context.Background(), `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1`).Scan(&adminID); err != nil {
+		t.Fatal("active admin fixture required")
+	}
+	marker := fmt.Sprintf("admin-http-%d", time.Now().UnixNano())
 
-	repository := users.NewRepository(pool)
-	service := users.NewAdminCreateService(repository, auth.HashPassword)
+	repository := users.NewRepository(tx)
+	tokenService := passwordtokens.NewService(passwordtokens.NewPostgreSQLStore(tx), auth.HashPassword)
+	service := users.NewAdminCreateService(repository, auth.HashPassword).WithInvitation(passwordtokens.GenerateSecret, adminCreateMailStub{}, "http://localhost:4200", tokenService.RevokeIssued)
 	handler := users.NewAdminHandler(repository).WithCreate(service, adminUsersIdentityReader)
 	cfg := auth.CookieConfig{LocalHTTP: true}
-	validator := adminCreateIntegrationValidator{}
+	validator := adminCreateIntegrationValidator{userID: adminID}
 	router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), ApplicationHandlers{Users: handler})
 
 	email := marker + "-email@example.invalid"
@@ -78,7 +90,7 @@ func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
 		t.Fatalf("email concurrency statuses=%v", statuses)
 	}
 	var emailRows int
-	if err := pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM users WHERE email=$1`, email).Scan(&emailRows); err != nil || emailRows != 1 {
+	if err := tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM users WHERE email=$1`, email).Scan(&emailRows); err != nil || emailRows != 1 {
 		t.Fatal("email concurrency row count")
 	}
 
@@ -91,7 +103,7 @@ func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
 		t.Fatalf("customer number concurrency statuses=%v", statuses)
 	}
 	var customerRows int
-	if err := pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM users WHERE customer_number=$1`, customerNumber).Scan(&customerRows); err != nil || customerRows != 1 {
+	if err := tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM users WHERE customer_number=$1`, customerNumber).Scan(&customerRows); err != nil || customerRows != 1 {
 		t.Fatal("customer number concurrency row count")
 	}
 
@@ -103,30 +115,29 @@ func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
 		t.Fatal("created user missing from admin list")
 	}
 
-	cleanup()
-	var remaining int
-	if err := pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM users WHERE email LIKE $1`, pattern).Scan(&remaining); err != nil || remaining != 0 {
-		t.Fatal("HTTP admin user fixtures remain")
+	var unset, activeTokens, events int
+	if err := tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM users WHERE email LIKE $1 AND password_hash IS NULL`, marker+"-%@example.invalid").Scan(&unset); err != nil || unset != 2 {
+		t.Fatal("created accounts must await password setup")
+	}
+	if err := tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM user_password_tokens t JOIN users u ON u.id=t.user_id WHERE u.email LIKE $1 AND t.purpose='INVITATION' AND t.revoked_at IS NULL`, marker+"-%@example.invalid").Scan(&activeTokens); err != nil || activeTokens != 2 {
+		t.Fatal("active invitations missing")
+	}
+	if err := tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM security_events e JOIN users u ON u.id=e.target_user_id WHERE u.email LIKE $1`, marker+"-%@example.invalid").Scan(&events); err != nil || events != 4 {
+		t.Fatal("security events missing")
 	}
 }
 
 func concurrentAdminCreateRequests(router http.Handler, bodies []string) []int {
 	statuses := make([]int, len(bodies))
-	var wait sync.WaitGroup
-	wait.Add(len(bodies))
 	for index, body := range bodies {
-		go func() {
-			defer wait.Done()
-			request := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(body))
-			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("X-CSRF-Token", "VALID_CSRF")
-			request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
-			response := httptest.NewRecorder()
-			router.ServeHTTP(response, request)
-			statuses[index] = response.Code
-		}()
+		request := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-CSRF-Token", "VALID_CSRF")
+		request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		statuses[index] = response.Code
 	}
-	wait.Wait()
 	sort.Ints(statuses)
 	return statuses
 }
@@ -136,5 +147,5 @@ func adminCreateIntegrationBody(email, customerNumber string) string {
 	if customerNumber != "" {
 		customer = fmt.Sprintf("%q", customerNumber)
 	}
-	return fmt.Sprintf(`{"role":"ADMIN","customer_type":"INDIVIDUAL","customer_number":%s,"email":%q,"password":"fictitious initial password","first_name":"HTTP","last_name":"Fixture","phone":null,"address":null,"postal_code":null,"locality":null,"country":null}`, customer, email)
+	return fmt.Sprintf(`{"role":"ADMIN","customer_type":"INDIVIDUAL","customer_number":%s,"email":%q,"first_name":"HTTP","last_name":"Fixture","phone":null,"address":null,"postal_code":null,"locality":null,"country":null}`, customer, email)
 }

@@ -59,7 +59,7 @@ func TestAdminUserDetailUpdatePostgreSQL(t *testing.T) {
 	input.CustomerNumber = &customerNumber
 	input.Phone = &blankPhone
 	updated, updateErr := service.Update(ctx, actor, individual.ID, input)
-	if updateErr != nil || updated.Email != marker+"-updated@example.invalid" || updated.FirstName != "Alice" || updated.Phone != nil || !updated.UpdatedAt.After(individual.UpdatedAt) {
+	if updateErr != nil || updated.Email != marker+"-updated@example.invalid" || updated.FirstName != "Alice" || updated.Phone != nil || !updated.UpdatedAt.After(individual.UpdatedAt) || !updated.PasswordSet || updated.InvitationStatus != "NONE" {
 		t.Fatal("normalization or monotonic timestamp failed")
 	}
 	keepOwnValues := validAdminDetailInput(updated.UpdatedAt, updated.Email)

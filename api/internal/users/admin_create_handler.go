@@ -19,7 +19,6 @@ type adminCreateUserRequest struct {
 	CustomerType   string  `json:"customer_type"`
 	CustomerNumber *string `json:"customer_number"`
 	Email          string  `json:"email"`
-	Password       string  `json:"password"`
 	FirstName      string  `json:"first_name"`
 	LastName       string  `json:"last_name"`
 	Phone          *string `json:"phone"`
@@ -30,21 +29,22 @@ type adminCreateUserRequest struct {
 }
 
 type adminCreatedUserDTO struct {
-	ID             string  `json:"id"`
-	CustomerNumber *string `json:"customer_number"`
-	Email          string  `json:"email"`
-	FirstName      string  `json:"first_name"`
-	LastName       string  `json:"last_name"`
-	Phone          *string `json:"phone"`
-	CustomerType   string  `json:"customer_type"`
-	Role           string  `json:"role"`
-	Address        *string `json:"address"`
-	PostalCode     *string `json:"postal_code"`
-	Locality       *string `json:"locality"`
-	Country        *string `json:"country"`
-	Active         bool    `json:"active"`
-	CreatedAt      string  `json:"created_at"`
-	UpdatedAt      string  `json:"updated_at"`
+	ID                  string  `json:"id"`
+	CustomerNumber      *string `json:"customer_number"`
+	Email               string  `json:"email"`
+	FirstName           string  `json:"first_name"`
+	LastName            string  `json:"last_name"`
+	Phone               *string `json:"phone"`
+	CustomerType        string  `json:"customer_type"`
+	Role                string  `json:"role"`
+	Address             *string `json:"address"`
+	PostalCode          *string `json:"postal_code"`
+	Locality            *string `json:"locality"`
+	Country             *string `json:"country"`
+	Active              bool    `json:"active"`
+	CreatedAt           string  `json:"created_at"`
+	UpdatedAt           string  `json:"updated_at"`
+	PasswordSetupStatus string  `json:"password_setup_status,omitempty"`
 }
 
 func (h *AdminHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +69,7 @@ func (h *AdminHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := h.creator.Create(r.Context(), actor, AdminCreateInput{
 		Role: request.Role, CustomerType: request.CustomerType, CustomerNumber: request.CustomerNumber,
-		Email: request.Email, Password: request.Password, FirstName: request.FirstName,
+		Email: request.Email, FirstName: request.FirstName,
 		LastName: request.LastName, Phone: request.Phone, Address: request.Address,
 		PostalCode: request.PostalCode, Locality: request.Locality, Country: request.Country,
 	})
@@ -103,8 +103,9 @@ func toAdminCreatedUserDTO(user AdminCreatedUser) adminCreatedUserDTO {
 		Phone: user.Phone, CustomerType: user.CustomerType, Role: user.Role,
 		Address: user.Address, PostalCode: user.PostalCode, Locality: user.Locality,
 		Country: user.Country, Active: user.Active,
-		CreatedAt: user.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
-		UpdatedAt: user.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+		CreatedAt:           user.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+		UpdatedAt:           user.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+		PasswordSetupStatus: user.PasswordSetupStatus,
 	}
 }
 

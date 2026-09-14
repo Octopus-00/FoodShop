@@ -6,7 +6,12 @@ package config
 // Il donne ici accès aux variables d’environnement du processus.
 import (
 	"errors"
+	"fmt"
+	"net"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 )
 
 // Config est un type exporté (majuscule initiale).
@@ -25,6 +30,63 @@ type Config struct {
 	// StorageRoot est un chemin propre à l'hébergement. Seules des clés portables,
 	// jamais cette racine, seront conservées dans PostgreSQL.
 	StorageRoot string
+}
+
+type MailerConfig struct {
+	Environment, Host, Username, Password, FromAddress, FromName, PublicURL string
+	Port                                                                    int
+	StartTLS, Auth                                                          bool
+}
+
+func LoadMailer() (MailerConfig, error) {
+	c := MailerConfig{Environment: os.Getenv("FOODSHOP_ENV"), Host: os.Getenv("SMTP_HOST"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), FromAddress: os.Getenv("SMTP_FROM_ADDRESS"), FromName: os.Getenv("SMTP_FROM_NAME"), PublicURL: os.Getenv("APP_PUBLIC_URL")}
+	var err error
+	if c.Port, err = strconv.Atoi(os.Getenv("SMTP_PORT")); err != nil || c.Port < 1 || c.Port > 65535 {
+		return MailerConfig{}, errors.New("SMTP_PORT invalide")
+	}
+	if c.StartTLS, err = strictBool("SMTP_STARTTLS"); err != nil {
+		return MailerConfig{}, err
+	}
+	if c.Auth, err = strictBool("SMTP_AUTH"); err != nil {
+		return MailerConfig{}, err
+	}
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return MailerConfig{}, errors.New("APP_PUBLIC_URL invalide")
+	}
+	if c.Environment != "development" && c.Environment != "production" {
+		return MailerConfig{}, errors.New("FOODSHOP_ENV doit valoir development ou production")
+	}
+	if c.Host == "" || c.FromAddress == "" {
+		return MailerConfig{}, errors.New("configuration SMTP incomplète")
+	}
+	if c.Environment == "production" {
+		if c.Username == "" || c.Password == "" || !c.StartTLS || !c.Auth || u.Scheme != "https" || isLoopbackHost(c.Host) {
+			return MailerConfig{}, errors.New("configuration SMTP production non sûre")
+		}
+	} else if u.Scheme != "http" && u.Scheme != "https" {
+		return MailerConfig{}, errors.New("APP_PUBLIC_URL invalide")
+	}
+	return c, nil
+}
+
+func strictBool(name string) (bool, error) {
+	switch os.Getenv(name) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s doit valoir true ou false", name)
+	}
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.Trim(strings.ToLower(host), "[]")
+	if h == "localhost" || strings.Contains(h, "mailpit") {
+		return true
+	}
+	return net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback()
 }
 
 // Load est appelée depuis api/cmd/server/main.go et api/cmd/migration-check/main.go.

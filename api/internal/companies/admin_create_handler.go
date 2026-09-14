@@ -17,7 +17,6 @@ const maxCompanyCreateBody = 16 * 1024
 type createMainAccountRequest struct {
 	CustomerNumber *string `json:"customer_number"`
 	Email          string  `json:"email"`
-	Password       string  `json:"password"`
 	FirstName      string  `json:"first_name"`
 	LastName       string  `json:"last_name"`
 	Phone          *string `json:"phone"`
@@ -49,18 +48,19 @@ type createdMainAccountDTO struct {
 }
 
 type createdCompanyDTO struct {
-	ID          string                `json:"id"`
-	Name        string                `json:"name"`
-	Email       *string               `json:"email"`
-	Phone       *string               `json:"phone"`
-	Address     string                `json:"address"`
-	PostalCode  string                `json:"postal_code"`
-	Locality    string                `json:"locality"`
-	Country     string                `json:"country"`
-	Active      bool                  `json:"active"`
-	CreatedAt   string                `json:"created_at"`
-	UpdatedAt   string                `json:"updated_at"`
-	MainAccount createdMainAccountDTO `json:"main_account"`
+	ID                  string                `json:"id"`
+	Name                string                `json:"name"`
+	Email               *string               `json:"email"`
+	Phone               *string               `json:"phone"`
+	Address             string                `json:"address"`
+	PostalCode          string                `json:"postal_code"`
+	Locality            string                `json:"locality"`
+	Country             string                `json:"country"`
+	Active              bool                  `json:"active"`
+	CreatedAt           string                `json:"created_at"`
+	UpdatedAt           string                `json:"updated_at"`
+	MainAccount         createdMainAccountDTO `json:"main_account"`
+	PasswordSetupStatus string                `json:"password_setup_status,omitempty"`
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := h.creator.Create(r.Context(), actor, CreateInput{
 		MainAccount: CreateMainAccountInput{CustomerNumber: request.MainAccount.CustomerNumber, Email: request.MainAccount.Email,
-			Password: request.MainAccount.Password, FirstName: request.MainAccount.FirstName, LastName: request.MainAccount.LastName, Phone: request.MainAccount.Phone},
+			FirstName: request.MainAccount.FirstName, LastName: request.MainAccount.LastName, Phone: request.MainAccount.Phone},
 		Company: CreateCompanyInput{Name: request.Company.Name, Email: request.Company.Email, Phone: request.Company.Phone,
 			Address: request.Company.Address, PostalCode: request.Company.PostalCode, Locality: request.Company.Locality, Country: request.Company.Country},
 	})
@@ -116,7 +116,8 @@ func toCreatedCompanyDTO(company CreatedCompany) createdCompanyDTO {
 	return createdCompanyDTO{ID: strconv.FormatInt(company.ID, 10), Name: company.Name, Email: company.Email, Phone: company.Phone,
 		Address: company.Address, PostalCode: company.PostalCode, Locality: company.Locality, Country: company.Country,
 		Active: company.Active, CreatedAt: company.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
-		UpdatedAt: company.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+		UpdatedAt:           company.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+		PasswordSetupStatus: company.PasswordSetupStatus,
 		MainAccount: createdMainAccountDTO{ID: strconv.FormatInt(company.MainAccount.ID, 10), CustomerNumber: company.MainAccount.CustomerNumber,
 			Email: company.MainAccount.Email, FirstName: company.MainAccount.FirstName, LastName: company.MainAccount.LastName,
 			Phone: company.MainAccount.Phone, Active: company.MainAccount.Active}}

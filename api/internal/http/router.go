@@ -16,6 +16,7 @@ import (
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/packaging"
+	"foodshop/api/internal/passwordtokens"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
@@ -47,6 +48,7 @@ type ApplicationHandlers struct {
 	Profile        *profile.Handler
 	Shop           *orders.ShopStatusHandler
 	Packaging      *packaging.Handler
+	Passwords      *passwordtokens.Handler
 }
 
 // AdminHandlers conserve la compatibilité des appels existants.
@@ -85,6 +87,12 @@ func NewRouter(
 	// Logout révoque directement : une session expirée doit aussi pouvoir
 	// nettoyer son cookie. Aucun RequireAuthentication sur cette route POST.
 	mux.HandleFunc("POST /auth/logout", authHandler.Logout)
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Passwords != nil {
+		passwords := applicationHandlers[0].Passwords
+		mux.HandleFunc("POST /auth/forgot-password", passwords.Forgot)
+		mux.HandleFunc("POST /auth/set-password", passwords.Set)
+		mux.HandleFunc("POST /auth/reset-password", passwords.Reset)
+	}
 
 	// Seule l'identité courante exige une session validée avant le handler Me.
 	// Le motif GET inclut HEAD : cette méthode traverse aussi le middleware.
@@ -182,6 +190,11 @@ func NewRouter(
 		mux.Handle("PUT /admin/users/{id}", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Users.Update))))
 		mux.Handle("POST /admin/users/{id}/deactivate", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Users.Deactivate))))
 		mux.Handle("POST /admin/users/{id}/activate", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Users.Activate))))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Passwords != nil {
+		passwords := applicationHandlers[0].Passwords
+		mux.Handle("POST /admin/users/{id}/password-invitation", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(passwords.AdminInvitation))))
+		mux.Handle("POST /admin/users/{id}/password-reset", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(passwords.AdminReset))))
 	}
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Companies != nil {
 		mux.Handle("GET /admin/companies", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Companies.List))))

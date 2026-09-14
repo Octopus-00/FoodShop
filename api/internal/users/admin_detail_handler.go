@@ -101,8 +101,39 @@ func writeAdminUserDetailResult(w http.ResponseWriter, user AdminCreatedUser, er
 	default:
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(struct {
-			User adminCreatedUserDTO `json:"user"`
-		}{User: toAdminCreatedUserDTO(user)})
+			User adminUserDetailDTO `json:"user"`
+		}{User: toAdminUserDetailDTO(user)})
+	}
+}
+
+type adminUserDetailDTO struct {
+	ID               string  `json:"id"`
+	CustomerNumber   *string `json:"customer_number"`
+	Email            string  `json:"email"`
+	FirstName        string  `json:"first_name"`
+	LastName         string  `json:"last_name"`
+	Phone            *string `json:"phone"`
+	CustomerType     string  `json:"customer_type"`
+	Role             string  `json:"role"`
+	Address          *string `json:"address"`
+	PostalCode       *string `json:"postal_code"`
+	Locality         *string `json:"locality"`
+	Country          *string `json:"country"`
+	Active           bool    `json:"active"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
+	PasswordSet      bool    `json:"password_set"`
+	InvitationStatus string  `json:"invitation_status"`
+}
+
+func toAdminUserDetailDTO(user AdminCreatedUser) adminUserDetailDTO {
+	return adminUserDetailDTO{
+		ID: strconv.FormatInt(user.ID, 10), CustomerNumber: user.CustomerNumber,
+		Email: user.Email, FirstName: user.FirstName, LastName: user.LastName, Phone: user.Phone,
+		CustomerType: user.CustomerType, Role: user.Role, Address: user.Address,
+		PostalCode: user.PostalCode, Locality: user.Locality, Country: user.Country, Active: user.Active,
+		CreatedAt: user.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: user.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		PasswordSet: user.PasswordSet, InvitationStatus: user.InvitationStatus,
 	}
 }
 

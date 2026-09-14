@@ -105,7 +105,7 @@ func TestAdminUsersCreateAuthorizationAndCSRF(t *testing.T) {
 			router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), AdminHandlers{Users: handler})
 			body, _ := json.Marshal(map[string]interface{}{
 				"role": "ADMIN", "customer_type": "INDIVIDUAL", "customer_number": nil,
-				"email": "created@example.invalid", "password": "fictitious initial password",
+				"email":      "created@example.invalid",
 				"first_name": "Created", "last_name": "User", "phone": nil,
 				"address": nil, "postal_code": nil, "locality": nil, "country": nil,
 			})

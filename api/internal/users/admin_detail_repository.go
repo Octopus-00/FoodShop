@@ -8,17 +8,32 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const adminUserDetailColumns = `id,customer_number,email,first_name,last_name,phone,
-customer_type::text,role::text,address,postal_code,locality,country,active,created_at,updated_at`
+const adminUserDetailColumns = `u.id,u.customer_number,u.email,u.first_name,u.last_name,u.phone,
+u.customer_type::text,u.role::text,u.address,u.postal_code,u.locality,u.country,u.active,u.created_at,u.updated_at,
+u.password_hash IS NOT NULL,
+CASE
+  WHEN EXISTS (
+    SELECT 1 FROM user_password_tokens t
+    WHERE t.user_id=u.id AND t.purpose='INVITATION'
+      AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp()
+  ) THEN 'PENDING'
+  WHEN u.password_hash IS NULL AND EXISTS (
+    SELECT 1 FROM user_password_tokens t WHERE t.user_id=u.id AND t.purpose='INVITATION'
+  ) THEN 'EXPIRED'
+  ELSE 'NONE'
+END`
 
-const getAdminUserByIDSQL = `SELECT ` + adminUserDetailColumns + ` FROM users WHERE id=$1;`
+const getAdminUserByIDSQL = `SELECT ` + adminUserDetailColumns + ` FROM users u WHERE u.id=$1;`
 
-const updateAdminUserSQL = `UPDATE users SET
+const updateAdminUserSQL = `WITH updated AS (
+UPDATE users SET
 customer_number=$2,email=$3,first_name=$4,last_name=$5,phone=$6,
 address=$7,postal_code=$8,locality=$9,country=$10,
 updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond')
 WHERE id=$1 AND updated_at=$11
-RETURNING ` + adminUserDetailColumns + `;`
+RETURNING *
+)
+SELECT ` + adminUserDetailColumns + ` FROM updated u;`
 
 func (r *Repository) GetAdminUserByID(ctx context.Context, id int64) (AdminCreatedUser, error) {
 	return scanAdminUserDetail(r.db.QueryRow(ctx, getAdminUserByIDSQL, id))
@@ -56,7 +71,7 @@ func scanAdminUserDetail(row pgx.Row) (AdminCreatedUser, error) {
 	err := row.Scan(
 		&user.ID, &user.CustomerNumber, &user.Email, &user.FirstName, &user.LastName, &user.Phone,
 		&user.CustomerType, &user.Role, &user.Address, &user.PostalCode, &user.Locality, &user.Country,
-		&user.Active, &user.CreatedAt, &user.UpdatedAt,
+		&user.Active, &user.CreatedAt, &user.UpdatedAt, &user.PasswordSet, &user.InvitationStatus,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AdminCreatedUser{}, ErrAdminUserNotFound

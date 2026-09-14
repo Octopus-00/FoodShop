@@ -14,9 +14,61 @@ import (
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/mailer"
+	"foodshop/api/internal/passwordtokens"
 
 	"github.com/joho/godotenv"
 )
+
+type companyInvitationMailer struct{ err error }
+
+func (m companyInvitationMailer) SendPasswordInvitation(context.Context, mailer.PasswordLinkMail) error {
+	return m.err
+}
+func (m companyInvitationMailer) SendPasswordReset(context.Context, mailer.PasswordLinkMail) error {
+	return m.err
+}
+
+func TestAtomicCompanyInvitationPostgreSQL(t *testing.T) {
+	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
+		t.Skip("set FOODSHOP_RUN_DB_TESTS=1")
+	}
+	if err := godotenv.Load("../../.env"); err != nil && !os.IsNotExist(err) {
+		t.Fatal("load environment")
+	}
+	pool, err := database.ConnectPool(context.Background(), config.Load())
+	if err != nil {
+		t.Fatal("connect database")
+	}
+	defer pool.Close()
+	tx, err := pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	var adminID int64
+	if err = tx.QueryRow(context.Background(), `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1`).Scan(&adminID); err != nil {
+		t.Fatal("active admin fixture required")
+	}
+	repo := companies.NewRepository(tx)
+	tokens := passwordtokens.NewService(passwordtokens.NewPostgreSQLStore(tx), auth.HashPassword)
+	service := companies.NewCreateService(repo, auth.HashPassword).WithInvitation(passwordtokens.GenerateSecret, companyInvitationMailer{}, "http://localhost:4200", tokens.RevokeIssued)
+	marker := fmt.Sprintf("company-invite-%d", time.Now().UnixNano())
+	created, err := service.Create(context.Background(), companies.AdminActor{UserID: adminID, Role: "ADMIN"}, companies.CreateInput{MainAccount: companies.CreateMainAccountInput{Email: marker + "@example.invalid", FirstName: "Alice", LastName: "Example"}, Company: companies.CreateCompanyInput{Name: "Invitation Company", Address: "Rue", PostalCode: "1000", Locality: "Lausanne", Country: "Suisse"}})
+	if err != nil || created.PasswordSetupStatus != "INVITATION_SENT" {
+		t.Fatal("company invitation creation")
+	}
+	var password *string
+	var tokensCount, events int
+	if err = tx.QueryRow(context.Background(), `SELECT password_hash FROM users WHERE id=$1`, created.MainAccount.ID).Scan(&password); err != nil || password != nil {
+		t.Fatal("main account password must be unset")
+	}
+	_ = tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM user_password_tokens WHERE user_id=$1 AND purpose='INVITATION' AND revoked_at IS NULL`, created.MainAccount.ID).Scan(&tokensCount)
+	_ = tx.QueryRow(context.Background(), `SELECT COUNT(*) FROM security_events WHERE target_user_id=$1`, created.MainAccount.ID).Scan(&events)
+	if tokensCount != 1 || events != 2 {
+		t.Fatalf("tokens=%d events=%d", tokensCount, events)
+	}
+}
 
 func TestAtomicCompanyCreationPostgreSQL(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {

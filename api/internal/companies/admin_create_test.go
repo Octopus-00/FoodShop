@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"foodshop/api/internal/mailer"
 )
 
 type atomicCreatorStub struct {
@@ -12,6 +15,24 @@ type atomicCreatorStub struct {
 	result CreatedCompany
 	err    error
 	calls  int
+}
+type companyCreateMailerStub struct{ err error }
+
+func (m companyCreateMailerStub) SendPasswordInvitation(context.Context, mailer.PasswordLinkMail) error {
+	return m.err
+}
+func (m companyCreateMailerStub) SendPasswordReset(context.Context, mailer.PasswordLinkMail) error {
+	return m.err
+}
+
+func TestCompanyCreateInvitationFailurePreservesAccountAndRevokesToken(t *testing.T) {
+	repo := &atomicCreatorStub{result: CreatedCompany{ID: 8, MainAccount: CreatedMainAccount{Email: "login@example.invalid", FirstName: "Alice", LastName: "Example"}, InvitationTokenID: 11, InvitationExpiresAt: time.Now().Add(time.Hour)}}
+	revoked := int64(0)
+	service := NewCreateService(repo, nil).WithInvitation(func() (string, []byte, error) { return "raw", make([]byte, 32), nil }, companyCreateMailerStub{err: errors.New("smtp")}, "http://localhost:4200", func(_ context.Context, id int64) error { revoked = id; return nil })
+	created, err := service.Create(context.Background(), AdminActor{UserID: 1, Role: "ADMIN"}, CreateInput{MainAccount: CreateMainAccountInput{Email: "login@example.invalid", FirstName: "Alice", LastName: "Example"}, Company: CreateCompanyInput{Name: "Company", Address: "Rue", PostalCode: "1000", Locality: "Lausanne", Country: "Suisse"}})
+	if err != nil || created.PasswordSetupStatus != "DELIVERY_FAILED" || revoked != 11 || len(repo.params.InvitationTokenHash) != 32 || repo.params.MainAccount.PasswordHash != "" {
+		t.Fatal("delivery compensation contract")
+	}
 }
 
 func (s *atomicCreatorStub) CreateCompanyWithMainAccount(_ context.Context, params AtomicCreateParams) (CreatedCompany, error) {
@@ -58,7 +79,7 @@ func TestCreateServiceRejectsInvalidInputs(t *testing.T) {
 		{"non_admin", AdminActor{UserID: 1, Role: "USER"}, nil},
 		{"missing_actor", AdminActor{Role: "ADMIN"}, nil},
 		{"email_space", AdminActor{UserID: 1, Role: "ADMIN"}, func(x *CreateInput) { x.MainAccount.Email = " user@example.invalid" }},
-		{"short_password", AdminActor{UserID: 1, Role: "ADMIN"}, func(x *CreateInput) { x.MainAccount.Password = "123456789" }},
+		{"short_password", AdminActor{UserID: 1, Role: "ADMIN"}, func(x *CreateInput) { x.MainAccount.Password = "1234567" }},
 		{"long_password", AdminActor{UserID: 1, Role: "ADMIN"}, func(x *CreateInput) { x.MainAccount.Password = strings.Repeat("x", 1025) }},
 		{"blank_first_name", AdminActor{UserID: 1, Role: "ADMIN"}, func(x *CreateInput) { x.MainAccount.FirstName = "  " }},
 		{"blank_number", AdminActor{UserID: 1, Role: "ADMIN"}, func(x *CreateInput) { v := "  "; x.MainAccount.CustomerNumber = &v }},

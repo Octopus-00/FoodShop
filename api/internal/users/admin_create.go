@@ -7,6 +7,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"foodshop/api/internal/auth/passwordpolicy"
+	"foodshop/api/internal/mailer"
 )
 
 var (
@@ -29,6 +32,8 @@ type AdminCreateInput struct {
 type AdminCreateParams struct {
 	Role, CustomerType, Email, PasswordHash, FirstName, LastName  string
 	CustomerNumber, Phone, Address, PostalCode, Locality, Country *string
+	InvitationTokenHash                                           []byte
+	InvitationActorID                                             int64
 }
 
 type AdminCreatedUser struct {
@@ -37,6 +42,11 @@ type AdminCreatedUser struct {
 	CustomerNumber, Phone, Address, PostalCode, Locality, Country *string
 	Active                                                        bool
 	CreatedAt, UpdatedAt                                          time.Time
+	PasswordSetupStatus                                           string
+	InvitationTokenID                                             int64
+	InvitationExpiresAt                                           time.Time
+	PasswordSet                                                   bool
+	InvitationStatus                                              string
 }
 
 type AdminCreateRepository interface {
@@ -46,12 +56,24 @@ type AdminCreateRepository interface {
 type PasswordHasher func(string) (string, error)
 
 type AdminCreateService struct {
-	repository   AdminCreateRepository
-	hashPassword PasswordHasher
+	repository     AdminCreateRepository
+	hashPassword   PasswordHasher
+	generateSecret func() (string, []byte, error)
+	mailer         mailer.PasswordMailer
+	publicURL      string
+	revoke         func(context.Context, int64) error
 }
 
 func NewAdminCreateService(repository AdminCreateRepository, hashPassword PasswordHasher) *AdminCreateService {
 	return &AdminCreateService{repository: repository, hashPassword: hashPassword}
+}
+
+func (s *AdminCreateService) WithInvitation(generate func() (string, []byte, error), sender mailer.PasswordMailer, publicURL string, revoke func(context.Context, int64) error) *AdminCreateService {
+	s.generateSecret = generate
+	s.mailer = sender
+	s.publicURL = publicURL
+	s.revoke = revoke
+	return s
 }
 
 func (s *AdminCreateService) Create(ctx context.Context, actor AdminCreateActor, input AdminCreateInput) (AdminCreatedUser, error) {
@@ -62,12 +84,27 @@ func (s *AdminCreateService) Create(ctx context.Context, actor AdminCreateActor,
 	if err != nil {
 		return AdminCreatedUser{}, err
 	}
-	if s.repository == nil || s.hashPassword == nil {
+	if s.repository == nil {
 		return AdminCreatedUser{}, fmt.Errorf("users: create dependencies unavailable")
 	}
-	params.PasswordHash, err = s.hashPassword(password)
-	if err != nil {
-		return AdminCreatedUser{}, fmt.Errorf("users: hash password failed")
+	raw := ""
+	if s.generateSecret != nil {
+		raw, params.InvitationTokenHash, err = s.generateSecret()
+		params.InvitationActorID = actor.UserID
+		if err != nil {
+			return AdminCreatedUser{}, fmt.Errorf("users: generate invitation failed")
+		}
+	} else {
+		if s.hashPassword == nil {
+			return AdminCreatedUser{}, fmt.Errorf("users: create dependencies unavailable")
+		}
+		if passwordpolicy.Validate(password) != nil {
+			return AdminCreatedUser{}, ErrInvalidAdminUser
+		}
+		params.PasswordHash, err = s.hashPassword(password)
+		if err != nil {
+			return AdminCreatedUser{}, fmt.Errorf("users: hash password failed")
+		}
 	}
 	created, err := s.repository.CreateAdminUser(ctx, params)
 	if err != nil {
@@ -75,6 +112,16 @@ func (s *AdminCreateService) Create(ctx context.Context, actor AdminCreateActor,
 			return AdminCreatedUser{}, err
 		}
 		return AdminCreatedUser{}, fmt.Errorf("users: create failed: %w", err)
+	}
+	if raw != "" {
+		created.PasswordSetupStatus = "INVITATION_SENT"
+		link, linkErr := mailer.BuildPasswordLink(s.publicURL, "/set-password", raw)
+		if linkErr != nil || s.mailer.SendPasswordInvitation(ctx, mailer.PasswordLinkMail{RecipientEmail: created.Email, RecipientName: created.FirstName + " " + created.LastName, Link: link, ExpiresAt: created.InvitationExpiresAt}) != nil {
+			if s.revoke != nil {
+				_ = s.revoke(context.Background(), created.InvitationTokenID)
+			}
+			created.PasswordSetupStatus = "DELIVERY_FAILED"
+		}
 	}
 	return created, nil
 }
@@ -85,7 +132,7 @@ func validateAdminCreate(input AdminCreateInput) (AdminCreateParams, string, err
 		return AdminCreateParams{}, "", ErrInvalidAdminUser
 	}
 	email, err := CanonicalizeEmail(input.Email)
-	if err != nil || !validPassword(input.Password) {
+	if err != nil {
 		return AdminCreateParams{}, "", ErrInvalidAdminUser
 	}
 	firstName, ok := requiredAdminText(input.FirstName, 100)
@@ -128,10 +175,6 @@ func validateAdminCreate(input AdminCreateInput) (AdminCreateParams, string, err
 		FirstName: firstName, LastName: lastName, CustomerNumber: customerNumber,
 		Phone: phone, Address: address, PostalCode: postalCode, Locality: locality, Country: country,
 	}, input.Password, nil
-}
-
-func validPassword(password string) bool {
-	return utf8.ValidString(password) && utf8.RuneCountInString(password) >= 10 && len(password) <= 1024
 }
 
 func requiredAdminText(value string, max int) (string, bool) {

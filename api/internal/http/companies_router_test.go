@@ -123,7 +123,7 @@ func TestAdminCompaniesCreateAuthorizationAndCSRF(t *testing.T) {
 				return companies.AdminActor{UserID: identity.UserID, Role: identity.Role}, ok
 			})
 			router := NewRouter(auth.NewHandler(nil, nil, cfg), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil), auth.RequireAuthentication(validator, cfg), auth.RequireMutationAuthentication(validator, cfg), AdminHandlers{Companies: handler})
-			request := httptest.NewRequest(http.MethodPost, "/admin/companies", strings.NewReader(`{"main_account":{"email":"a@example.invalid","password":"1234567890","first_name":"A","last_name":"B"},"company":{"name":"Company","address":"Rue","postal_code":"1000","locality":"Lausanne","country":"Suisse"}}`))
+			request := httptest.NewRequest(http.MethodPost, "/admin/companies", strings.NewReader(`{"main_account":{"email":"a@example.invalid","first_name":"A","last_name":"B"},"company":{"name":"Company","address":"Rue","postal_code":"1000","locality":"Lausanne","country":"Suisse"}}`))
 			request.Header.Set("Content-Type", "application/json")
 			if test.cookie {
 				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})

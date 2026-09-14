@@ -1,0 +1,90 @@
+package mailer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html"
+	"net/url"
+	"strings"
+	"time"
+
+	"foodshop/api/internal/config"
+	mail "github.com/wneessen/go-mail"
+)
+
+type PasswordLinkMail struct {
+	RecipientEmail, RecipientName, Link string
+	ExpiresAt                           time.Time
+}
+type PasswordMailer interface {
+	SendPasswordInvitation(context.Context, PasswordLinkMail) error
+	SendPasswordReset(context.Context, PasswordLinkMail) error
+}
+
+type SMTPMailer struct {
+	client                *mail.Client
+	fromAddress, fromName string
+}
+
+func NewSMTP(cfg config.MailerConfig) (*SMTPMailer, error) {
+	opts := []mail.Option{mail.WithPort(cfg.Port), mail.WithTimeout(10 * time.Second)}
+	if cfg.StartTLS {
+		opts = append(opts, mail.WithTLSPolicy(mail.TLSMandatory))
+	} else {
+		opts = append(opts, mail.WithTLSPolicy(mail.NoTLS))
+	}
+	if cfg.Auth {
+		opts = append(opts, mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover), mail.WithUsername(cfg.Username), mail.WithPassword(cfg.Password))
+	}
+	c, err := mail.NewClient(cfg.Host, opts...)
+	if err != nil {
+		return nil, errors.New("mailer: configuration SMTP invalide")
+	}
+	return &SMTPMailer{client: c, fromAddress: cfg.FromAddress, fromName: cfg.FromName}, nil
+}
+
+func BuildPasswordLink(publicURL, path, rawToken string) (string, error) {
+	u, err := url.Parse(publicURL)
+	if err != nil || u.Host == "" || rawToken == "" {
+		return "", errors.New("mailer: lien invalide")
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + path
+	u.RawQuery = ""
+	u.Fragment = "token=" + url.QueryEscape(rawToken)
+	return u.String(), nil
+}
+
+func (s *SMTPMailer) SendPasswordInvitation(ctx context.Context, p PasswordLinkMail) error {
+	return s.send(ctx, p, "Définissez votre mot de passe FoodShop", 48)
+}
+func (s *SMTPMailer) SendPasswordReset(ctx context.Context, p PasswordLinkMail) error {
+	return s.send(ctx, p, "Réinitialisez votre mot de passe FoodShop", 0)
+}
+func (s *SMTPMailer) send(ctx context.Context, p PasswordLinkMail, subject string, invitation int) error {
+	if s == nil || s.client == nil || p.RecipientEmail == "" || p.Link == "" {
+		return errors.New("mailer: envoi impossible")
+	}
+	verb := "réinitialiser"
+	duration := "30 minutes"
+	if invitation > 0 {
+		verb = "définir"
+		duration = "48 heures"
+	}
+	plain := fmt.Sprintf("Bonjour %s,\n\nUtilisez ce lien pour %s votre mot de passe FoodShop :\n%s\n\nCe lien expire dans %s. Si vous n’attendiez pas ce message, ignorez-le.\n", p.RecipientName, verb, p.Link, duration)
+	htmlBody := fmt.Sprintf("<p>Bonjour %s,</p><p><a href=\"%s\">Utilisez ce lien</a> pour %s votre mot de passe FoodShop.</p><p>Ce lien expire dans %s. Si vous n’attendiez pas ce message, ignorez-le.</p>", html.EscapeString(p.RecipientName), html.EscapeString(p.Link), verb, duration)
+	m := mail.NewMsg()
+	if err := m.FromFormat(s.fromName, s.fromAddress); err != nil {
+		return errors.New("mailer: expéditeur invalide")
+	}
+	if err := m.To(p.RecipientEmail); err != nil {
+		return errors.New("mailer: destinataire invalide")
+	}
+	m.Subject(subject)
+	m.SetBodyString(mail.TypeTextPlain, plain)
+	m.AddAlternativeString(mail.TypeTextHTML, htmlBody)
+	if err := s.client.DialAndSendWithContext(ctx, m); err != nil {
+		return errors.New("mailer: livraison échouée")
+	}
+	return nil
+}

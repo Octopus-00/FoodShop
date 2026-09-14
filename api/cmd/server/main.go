@@ -26,9 +26,11 @@ import (
 	"foodshop/api/internal/filedeletion"
 	apihttp "foodshop/api/internal/http"
 	"foodshop/api/internal/invoices"
+	"foodshop/api/internal/mailer"
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/packaging"
+	"foodshop/api/internal/passwordtokens"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/profile"
 	"foodshop/api/internal/promotions"
@@ -55,6 +57,14 @@ func run() error {
 		return fmt.Errorf("chargement .env : %w", err)
 	}
 	cfg := config.Load()
+	mailerConfig, err := config.LoadMailer()
+	if err != nil {
+		return fmt.Errorf("configuration mailer : %w", err)
+	}
+	passwordMailer, err := mailer.NewSMTP(mailerConfig)
+	if err != nil {
+		return fmt.Errorf("initialisation mailer : %w", err)
+	}
 	secure, err := config.LoadCookieSecure()
 	if err != nil {
 		return err
@@ -85,7 +95,13 @@ func run() error {
 	defer pool.Close()
 	log.Println("Pool PostgreSQL HTTP : OK")
 	userRepository := users.NewRepository(pool)
-	adminUserCreateService := users.NewAdminCreateService(userRepository, auth.HashPassword)
+	passwordTokenService := passwordtokens.NewService(passwordtokens.NewPostgreSQLStore(pool), auth.HashPassword)
+	passwordDeliveryService := passwordtokens.NewDeliveryService(passwordTokenService, userRepository, passwordMailer, mailerConfig.PublicURL)
+	passwordHandler := passwordtokens.NewHandler(passwordTokenService, passwordDeliveryService, func(ctx context.Context) (passwordtokens.Actor, bool) {
+		identity, ok := auth.IdentityFromContext(ctx)
+		return passwordtokens.Actor{UserID: identity.UserID, Role: identity.Role}, ok
+	})
+	adminUserCreateService := users.NewAdminCreateService(userRepository, auth.HashPassword).WithInvitation(passwordtokens.GenerateSecret, passwordMailer, mailerConfig.PublicURL, passwordTokenService.RevokeIssued)
 	adminUserDetailService := users.NewAdminDetailService(userRepository)
 	adminUserActivationService := users.NewAdminActivationService(users.NewPostgreSQLAdminActivationRepository(pool))
 	adminUsersHandler := users.NewAdminHandler(userRepository).WithCreate(adminUserCreateService,
@@ -101,7 +117,7 @@ func run() error {
 	profileService := profile.NewService(profileRepository)
 	profileHandler := profile.NewHandler(profileService)
 	companyRepository := companies.NewRepository(pool)
-	companyCreateService := companies.NewCreateService(companyRepository, auth.HashPassword)
+	companyCreateService := companies.NewCreateService(companyRepository, auth.HashPassword).WithInvitation(passwordtokens.GenerateSecret, passwordMailer, mailerConfig.PublicURL, passwordTokenService.RevokeIssued)
 	companyDetailService := companies.NewDetailService(companyRepository)
 	companyActivationService := companies.NewActivationService(companyRepository)
 	companyEmployeeService := companies.NewEmployeeAssociationService(companyRepository)
@@ -230,7 +246,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler, Packaging: packagingHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler, Packaging: packagingHandler, Passwords: passwordHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

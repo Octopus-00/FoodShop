@@ -15,8 +15,9 @@ func TestAdminUserUpdateSQLIsScopedAndMonotonic(t *testing.T) {
 			t.Fatalf("missing update guarantee %q", required)
 		}
 	}
+	mutation := strings.Split(sql, "\nreturning *")[0]
 	for _, forbidden := range []string{"password_hash", " role=", "customer_type=", "active=", "companies", "company_employee_permissions", "sessions", "orders", "invoices"} {
-		if strings.Contains(sql, forbidden) {
+		if strings.Contains(mutation, forbidden) {
 			t.Fatalf("admin user update touches forbidden state %q", forbidden)
 		}
 	}

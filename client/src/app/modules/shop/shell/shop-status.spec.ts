@@ -46,6 +46,52 @@ describe('ShopStatusService', () => {
     expect(service.state()).toBe('closed');
   });
 
+  it('recovers from a technical error after an explicit refresh', () => {
+    const initial = new Subject<ShopStatus>();
+    const retry = new Subject<ShopStatus>();
+    api.getStatus.and.returnValues(initial, retry);
+    session.setAuthenticated({ userId: '2', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
+    TestBed.flushEffects();
+
+    expect(api.getStatus).toHaveBeenCalledOnceWith(undefined);
+    expect(service.state()).toBe('loading');
+    expect(service.timezone()).toBeNull();
+
+    initial.error(new Error('technical failure'));
+    expect(service.state()).toBe('error');
+    expect(service.timezone()).toBeNull();
+
+    service.refresh();
+    expect(api.getStatus).toHaveBeenCalledTimes(2);
+    expect(api.getStatus.calls.argsFor(1)).toEqual([undefined]);
+    expect(service.state()).toBe('loading');
+    expect(service.timezone()).toBeNull();
+
+    retry.next({ open: true, timezone: 'Europe/Zurich' });
+    expect(service.state()).toBe('open');
+    expect(service.timezone()).toBe('Europe/Zurich');
+  });
+
+  it('ignores a stale response after refresh', () => {
+    const initial = new Subject<ShopStatus>();
+    const retry = new Subject<ShopStatus>();
+    api.getStatus.and.returnValues(initial, retry);
+    session.setAuthenticated({ userId: '2', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
+    TestBed.flushEffects();
+
+    expect(api.getStatus).toHaveBeenCalledOnceWith(undefined);
+    service.refresh();
+    expect(api.getStatus).toHaveBeenCalledTimes(2);
+
+    retry.next({ open: false, timezone: 'Europe/Zurich' });
+    expect(service.state()).toBe('closed');
+    expect(service.timezone()).toBe('Europe/Zurich');
+
+    initial.next({ open: true, timezone: 'UTC' });
+    expect(service.state()).toBe('closed');
+    expect(service.timezone()).toBe('Europe/Zurich');
+  });
+
   it('requires Employee context then opens without calling the temporal status API', () => {
     session.setAuthenticated({ userId: '3', email: 'e@example.invalid', role: 'EMPLOYEE', customerType: 'INDIVIDUAL' });
     TestBed.flushEffects();

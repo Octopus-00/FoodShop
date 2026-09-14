@@ -1,33 +1,45 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
+import { AuthApiService } from '../../../../core/auth/auth-api.service';
+import { AuthIdentity } from '../../../../core/auth/auth.models';
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { SessionState } from '../../../../core/session/session-state';
+import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
+import { CartState } from '../../state/cart-state';
+import { CatalogProduct } from '../../models/catalog.models';
 import { ProfileApiService } from '../data-access/profile-api.service';
 import { IndividualProfile } from '../models/profile.models';
 import { ProfilePage } from './profile';
 
 describe('ProfilePage', () => {
   let api: jasmine.SpyObj<ProfileApiService>;
+  let authApi: jasmine.SpyObj<AuthApiService>;
+  let session: SessionState;
+  let cartSession: CartSessionCoordinator;
+  let cart: CartState;
+  let storage: MemoryStorage;
+  let router: Router;
 
   beforeEach(async () => {
     api = jasmine.createSpyObj<ProfileApiService>('ProfileApiService', ['getProfile']);
+    authApi = jasmine.createSpyObj<AuthApiService>('AuthApiService', ['logout']);
+    storage = new MemoryStorage();
     await TestBed.configureTestingModule({
       imports: [ProfilePage],
       providers: [
         provideRouter([]),
         { provide: ProfileApiService, useValue: api },
-        {
-          provide: AuthSessionCoordinator,
-          useValue: jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']),
-        },
-        {
-          provide: CartSessionCoordinator,
-          useValue: jasmine.createSpyObj<CartSessionCoordinator>('CartSessionCoordinator', ['detachUser']),
-        },
+        { provide: AuthApiService, useValue: authApi },
+        { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
+    session = TestBed.inject(SessionState);
+    cartSession = TestBed.inject(CartSessionCoordinator);
+    cart = TestBed.inject(CartState);
+    router = TestBed.inject(Router);
   });
 
   it('shows an accessible loading state then the read-only semantic profile', () => {
@@ -87,6 +99,73 @@ describe('ProfilePage', () => {
     expect(fixture.nativeElement.textContent).toContain('Se déconnecter');
   });
 
+  it('logs out, detaches the in-memory cart, preserves its persisted value and navigates to login', async () => {
+    api.getProfile.and.returnValue(of(profile()));
+    const identity = individualIdentity('42');
+    session.setAuthenticated(identity);
+    cartSession.synchronize();
+    cart.setQuantity(cartProduct('7'), '3');
+    const logoutResponse = new Subject<void>();
+    authApi.logout.and.returnValue(logoutResponse);
+    const detachUser = spyOn(cart, 'detachUser').and.callThrough();
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const fixture = TestBed.createComponent(ProfilePage);
+    fixture.detectChanges();
+
+    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
+    logout.click();
+    fixture.detectChanges();
+    logout.click();
+
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.logoutPending()).toBeTrue();
+
+    logoutResponse.next();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(session.status()).toBe('anonymous');
+    expect(session.identity()).toBeNull();
+    expect(detachUser).toHaveBeenCalledTimes(1);
+    expect(cart.isEmpty()).toBeTrue();
+    expect(cart.activeCompanyId()).toBeNull();
+    expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+    expect(navigate).toHaveBeenCalledOnceWith('/login');
+
+    session.setAuthenticated(identity);
+    cartSession.synchronize();
+    expect(cart.lineFor('7')?.quantity).toBe('3');
+  });
+
+  it('keeps the authenticated session and attached cart when logout fails', () => {
+    api.getProfile.and.returnValue(of(profile()));
+    const identity = individualIdentity('42');
+    session.setAuthenticated(identity);
+    cartSession.synchronize();
+    cart.setQuantity(cartProduct('7'), '3');
+    authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
+    const detachUser = spyOn(cart, 'detachUser').and.callThrough();
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
+    const fixture = TestBed.createComponent(ProfilePage);
+    fixture.detectChanges();
+
+    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    fixture.detectChanges();
+
+    expect(authApi.logout).toHaveBeenCalledTimes(1);
+    expect(session.status()).toBe('authenticated');
+    expect(session.identity()).toEqual(identity);
+    expect(detachUser).not.toHaveBeenCalled();
+    expect(cart.lineFor('7')?.quantity).toBe('3');
+    expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.logoutPending()).toBeFalse();
+    expect(fixture.componentInstance.logoutError()).toBeTrue();
+    const alert = fixture.nativeElement.querySelector('[role="alert"]');
+    expect(alert.textContent).toContain('Impossible de vous déconnecter. Réessayez.');
+    expect(alert.textContent).not.toContain('SENSITIVE_DETAIL');
+  });
+
   it('keeps the profile structure within common mobile and desktop widths', () => {
     api.getProfile.and.returnValue(of(profile()));
     const originalWidth = window.innerWidth;
@@ -115,4 +194,58 @@ function profile(): IndividualProfile {
     locality: 'Lausanne',
     country: 'CH',
   };
+}
+
+function individualIdentity(userId: string): AuthIdentity {
+  return {
+    userId,
+    email: 'client@example.invalid',
+    role: 'USER',
+    customerType: 'INDIVIDUAL',
+  };
+}
+
+function cartProduct(id: string): CatalogProduct {
+  return {
+    id,
+    reference: `REF-${id}`,
+    name: `Produit ${id}`,
+    detail: null,
+    categoryId: '10',
+    subcategoryId: '11',
+    price: {
+      normalNetCents: 500,
+      effectiveNetCents: 450,
+      normalGrossCents: 540,
+      effectiveGrossCents: 486,
+      vatRate: '8.10',
+      isPromotional: true,
+    },
+    unit: 'KG',
+    unitQuantity: null,
+    unitContentValue: null,
+    unitContentUnit: null,
+    weightKg: null,
+    origin: null,
+    available: true,
+    imageUrl: `/catalog/products/${id}/image`,
+  };
+}
+
+function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
+  const button = [...root.querySelectorAll('button')].find((candidate) =>
+    candidate.textContent?.includes(text),
+  );
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`Button not found: ${text}`);
+  return button;
+}
+
+class MemoryStorage implements Storage {
+  private readonly values = new Map<string, string>();
+  get length(): number { return this.values.size; }
+  clear(): void { this.values.clear(); }
+  getItem(key: string): string | null { return this.values.get(key) ?? null; }
+  key(index: number): string | null { return [...this.values.keys()][index] ?? null; }
+  removeItem(key: string): void { this.values.delete(key); }
+  setItem(key: string, value: string): void { this.values.set(key, value); }
 }

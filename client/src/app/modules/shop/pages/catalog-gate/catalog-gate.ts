@@ -4,13 +4,12 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router, RouterLink } from '@angular/router';
 
-import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../shell/employee-company-context/employee-company-context';
 import { CatalogPage } from '../catalog/catalog';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { ShopStatusService } from '../../shell/shop-status';
 
 @Component({
@@ -30,8 +29,7 @@ export class CatalogGatePage implements OnInit {
   readonly session = inject(SessionState);
   readonly context = inject(ShopContextService);
   readonly shopStatus = inject(ShopStatusService);
-  private readonly authSession = inject(AuthSessionCoordinator);
-  private readonly cartSession = inject(CartSessionCoordinator);
+  private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly catalog = inject(CatalogState);
   private readonly router = inject(Router);
   readonly logoutPending = signal(false);
@@ -73,9 +71,8 @@ export class CatalogGatePage implements OnInit {
     }
     this.logoutPending.set(true);
     this.logoutError.set(null);
-    this.authSession.logout().subscribe({
+    this.shopSession.logout().subscribe({
       next: () => {
-        this.cartSession.detachUser();
         void this.router.navigateByUrl('/login').then((navigated) => {
           if (!navigated) {
             this.logoutError.set(

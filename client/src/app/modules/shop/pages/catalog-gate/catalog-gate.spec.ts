@@ -8,7 +8,6 @@ import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
 import { EmployeeCompanyContext } from '../../shell/employee-company-context/employee-company-context';
-import { CartSessionCoordinator } from '../../shell/cart-session-coordinator';
 import { CatalogState } from '../../state/catalog-state';
 import { CartState } from '../../state/cart-state';
 import { ShopContextService } from '../../shell/shop-context';
@@ -25,21 +24,24 @@ class EmployeeCompanyContextStub {}
 describe('CatalogGatePage', () => {
   const status = signal<ShopStatusState>('closed');
   const selectedCompanyId = signal<string | null>(null);
-  const context = { selectedCompanyId, initialize: jasmine.createSpy('initialize') };
+  const context = {
+    selectedCompanyId,
+    initialize: jasmine.createSpy('initialize'),
+    reset: jasmine.createSpy('reset'),
+  };
   const shopStatus = { state: status, refresh: jasmine.createSpy('refresh') };
   const catalog = { setSessionContext: jasmine.createSpy('setSessionContext') };
   const authSession = jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']);
-  const cartSession = jasmine.createSpyObj<CartSessionCoordinator>('CartSessionCoordinator', ['detachUser']);
 
   beforeEach(async () => {
     status.set('closed');
     selectedCompanyId.set(null);
     context.initialize.calls.reset();
+    context.reset.calls.reset();
     shopStatus.refresh.calls.reset();
     catalog.setSessionContext.calls.reset();
     authSession.logout.calls.reset();
     authSession.logout.and.returnValue(of(undefined));
-    cartSession.detachUser.calls.reset();
     await TestBed.configureTestingModule({
       imports: [CatalogGatePage],
       providers: [
@@ -48,7 +50,6 @@ describe('CatalogGatePage', () => {
         { provide: ShopStatusService, useValue: shopStatus },
         { provide: CatalogState, useValue: catalog },
         { provide: AuthSessionCoordinator, useValue: authSession },
-        { provide: CartSessionCoordinator, useValue: cartSession },
       ],
     })
       .overrideComponent(CatalogGatePage, {
@@ -91,7 +92,7 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Se déconnecter');
   });
 
-  it('logs out once, detaches the cart and navigates to login', async () => {
+  it('logs out once, resets the Shop context and navigates to login', async () => {
     TestBed.inject(SessionState).setAuthenticated({ userId: '1', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
     const pending = new Subject<void>();
     authSession.logout.and.returnValue(pending);
@@ -107,13 +108,15 @@ describe('CatalogGatePage', () => {
     expect(buttonWithText(fixture.nativeElement, 'Déconnexion…').disabled).toBeTrue();
     pending.next();
     await fixture.whenStable();
-    expect(cartSession.detachUser).toHaveBeenCalledTimes(1);
+    expect(context.reset).toHaveBeenCalledOnceWith();
     expect(navigate).toHaveBeenCalledOnceWith('/login');
   });
 
   it('keeps the session visible and permits retry after logout failure', () => {
     TestBed.inject(SessionState).setAuthenticated({ userId: '1', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
     authSession.logout.and.returnValue(throwError(() => new Error('offline')));
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(CatalogGatePage);
     fixture.detectChanges();
     buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
@@ -121,6 +124,9 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
       'Impossible de vous déconnecter. Réessayez.',
     );
+    expect(context.reset).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.logoutPending()).toBeFalse();
     buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
     expect(authSession.logout).toHaveBeenCalledTimes(2);
   });
@@ -191,10 +197,6 @@ describe('CatalogGatePage Employee context composition', () => {
         {
           provide: AuthSessionCoordinator,
           useValue: jasmine.createSpyObj<AuthSessionCoordinator>('AuthSessionCoordinator', ['logout']),
-        },
-        {
-          provide: CartSessionCoordinator,
-          useValue: jasmine.createSpyObj<CartSessionCoordinator>('CartSessionCoordinator', ['detachUser']),
         },
       ],
     })

@@ -222,9 +222,9 @@ func TestClaimsRepositoryAllowsDifferentItemsAndListsStableProjectionsPostgreSQL
 	}
 }
 
-func TestClaimsRepositoryResolvesClaimsAndKeepsSpecializedTablesEmptyPostgreSQL(t *testing.T) {
+func TestClaimsRepositoryResolvesClaimsAndMaterializesOnlyCreditNotesPostgreSQL(t *testing.T) {
 	fixture := newClaimsPostgreSQLFixture(t)
-	orderID, itemID := fixture.createOrder(t, "decisions", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	orderID, itemID := fixture.createOrder(t, "decisions", fixture.userID, nil, fixture.userID, "DELIVERED", "PIECE", "10.000")
 
 	creditClaim := fixture.createClaim(t, orderID, itemID, "1.000")
 	comment := "  avoir accordé  "
@@ -236,6 +236,12 @@ func TestClaimsRepositoryResolvesClaimsAndKeepsSpecializedTablesEmptyPostgreSQL(
 		t.Fatal(err)
 	}
 	assertResolvedClaim(t, creditDetail, ClaimStatusAccepted, ClaimOutcomeCreditNote, &comment)
+	if creditDetail.CreditNote == nil || creditDetail.CreditNote.ClaimOutcomeID != creditDetail.Outcome.ID ||
+		creditDetail.CreditNote.InitialAmount.PostgreSQLString() != "135" ||
+		creditDetail.CreditNote.RemainingAmount.PostgreSQLString() != "135" ||
+		creditDetail.CreditNote.OwnerUserID == nil || *creditDetail.CreditNote.OwnerUserID != fixture.userID {
+		t.Fatalf("Credit Note detail=%+v", creditDetail.CreditNote)
+	}
 
 	replacementClaim := fixture.createClaim(t, orderID, itemID, "1.000")
 	replacementDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
@@ -257,15 +263,179 @@ func TestClaimsRepositoryResolvesClaimsAndKeepsSpecializedTablesEmptyPostgreSQL(
 	assertResolvedClaim(t, refusedDetail, ClaimStatusRefused, "", &blank)
 
 	var creditNotes, replacements int
-	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes WHERE claim_id=$1`, creditClaim.ID).Scan(&creditNotes); err != nil {
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes AS note
+		JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id WHERE outcome.claim_id=$1`, creditClaim.ID).Scan(&creditNotes); err != nil {
 		t.Fatal(err)
 	}
 	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM replacements WHERE claim_id=$1`, replacementClaim.ID).Scan(&replacements); err != nil {
 		t.Fatal(err)
 	}
-	if creditNotes != 0 || replacements != 0 {
+	if creditNotes != 1 || replacements != 0 || replacementDetail.CreditNote != nil || refusedDetail.CreditNote != nil {
 		t.Fatalf("specialized credit notes/replacements=%d/%d", creditNotes, replacements)
 	}
+}
+
+func TestClaimsRepositoryCreditNoteMarginalSplitAndCompanyOwnershipPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	companyID := fixture.createCompany(t)
+	principalOrderID, principalItemID := fixture.createOrder(t, "credit-company-principal", fixture.mainUserID, &companyID,
+		fixture.mainUserID, "DELIVERED", "PIECE", "1.000")
+	principalClaim := fixture.createClaim(t, principalOrderID, principalItemID, "1.000")
+	principalDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: principalClaim.ID, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if principalDetail.CreditNote == nil || principalDetail.CreditNote.OwnerCompanyID == nil ||
+		*principalDetail.CreditNote.OwnerCompanyID != companyID || principalDetail.CreditNote.OwnerUserID != nil {
+		t.Fatalf("principal Company Credit Note=%+v", principalDetail.CreditNote)
+	}
+
+	orderID, itemID := fixture.createOrder(t, "credit-split", fixture.mainUserID, &companyID,
+		fixture.employeeID, "DELIVERED", "KG", "1.000")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE order_items
+		SET unit_price_cents=199,vat_rate=8.10,line_ht_exact_cents=199.000,line_total_cents=199
+		WHERE id=$1`, itemID); err != nil {
+		t.Fatal(err)
+	}
+
+	first := fixture.createClaim(t, orderID, itemID, "0.500")
+	second := fixture.createClaim(t, orderID, itemID, "0.500")
+	firstDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: first.ID, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: second.ID, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstDetail.CreditNote == nil || secondDetail.CreditNote == nil ||
+		firstDetail.CreditNote.InitialAmount.PostgreSQLString() != "108" ||
+		secondDetail.CreditNote.InitialAmount.PostgreSQLString() != "107" ||
+		firstDetail.CreditNote.OwnerCompanyID == nil || *firstDetail.CreditNote.OwnerCompanyID != companyID ||
+		firstDetail.CreditNote.OwnerUserID != nil {
+		t.Fatalf("split Credit Notes=%+v/%+v", firstDetail.CreditNote, secondDetail.CreditNote)
+	}
+	var total string
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT SUM(note.initial_amount_cents)::text
+		FROM credit_notes AS note JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id
+		JOIN claims AS claim ON claim.id=outcome.claim_id WHERE claim.order_item_id=$1`, itemID).Scan(&total); err != nil || total != "215" {
+		t.Fatalf("split total=%s err=%v", total, err)
+	}
+}
+
+func TestClaimsRepositorySerializesConcurrentCreditNoteMarginalsPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "credit-race", fixture.userID, nil, fixture.userID,
+		"DELIVERED", "KG", "1.000")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE order_items
+		SET unit_price_cents=199,vat_rate=8.10,line_ht_exact_cents=199.000,line_total_cents=199
+		WHERE id=$1`, itemID); err != nil {
+		t.Fatal(err)
+	}
+	claims := []Claim{fixture.createClaim(t, orderID, itemID, "0.500"), fixture.createClaim(t, orderID, itemID, "0.500")}
+	services, closeConnections := fixture.concurrentServices(t, 2)
+	defer closeConnections()
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wait sync.WaitGroup
+	for index, service := range services {
+		wait.Add(1)
+		go func(service *Service, claimID int64) {
+			defer wait.Done()
+			<-start
+			_, err := service.AcceptClaim(context.Background(), AcceptClaimCommand{
+				AdminUserID: fixture.adminID, ClaimID: claimID, OutcomeType: ClaimOutcomeCreditNote,
+			})
+			errs <- err
+		}(service, claims[index].ID)
+	}
+	close(start)
+	wait.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent Credit Note: %v", err)
+		}
+	}
+	var amount107, amount108 int
+	var total string
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT
+		COUNT(*) FILTER (WHERE note.initial_amount_cents=107),
+		COUNT(*) FILTER (WHERE note.initial_amount_cents=108),
+		SUM(note.initial_amount_cents)::text
+		FROM credit_notes AS note JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id
+		JOIN claims AS claim ON claim.id=outcome.claim_id WHERE claim.order_item_id=$1`, itemID).
+		Scan(&amount107, &amount108, &total); err != nil || amount107 != 1 || amount108 != 1 || total != "215" {
+		t.Fatalf("concurrent split=107:%d 108:%d total:%s err=%v", amount107, amount108, total, err)
+	}
+}
+
+func TestClaimsRepositoryDifferentCreditNoteQuantitiesPreserveTheCumulativeTotalPostgreSQL(t *testing.T) {
+	tests := []struct {
+		name            string
+		quantities      []string
+		expectedAmounts []string
+	}{
+		{name: "small quantity first", quantities: []string{"0.003", "0.030"}, expectedAmounts: []string{"1", "7"}},
+		{name: "large quantity first", quantities: []string{"0.030", "0.003"}, expectedAmounts: []string{"6", "2"}},
+	}
+	for index, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newClaimsPostgreSQLFixture(t)
+			orderID, itemID := fixture.createOrder(t, fmt.Sprintf("credit-order-%d", index), fixture.userID, nil,
+				fixture.userID, "DELIVERED", "KG", "0.033")
+			if _, err := fixture.conn.Exec(context.Background(), `UPDATE order_items
+				SET unit_price_cents=199,vat_rate=8.10,line_ht_exact_cents=6.567,line_total_cents=7
+				WHERE id=$1`, itemID); err != nil {
+				t.Fatal(err)
+			}
+
+			amounts := make([]string, 0, len(test.quantities))
+			for _, quantity := range test.quantities {
+				claim := fixture.createClaim(t, orderID, itemID, quantity)
+				detail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+					AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeCreditNote,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				amounts = append(amounts, detail.CreditNote.InitialAmount.PostgreSQLString())
+			}
+			if amounts[0] != test.expectedAmounts[0] || amounts[1] != test.expectedAmounts[1] {
+				t.Fatalf("ordered marginal amounts=%v, want %v", amounts, test.expectedAmounts)
+			}
+			var total string
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT SUM(note.initial_amount_cents)::text
+				FROM credit_notes AS note JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id
+				JOIN claims AS claim ON claim.id=outcome.claim_id WHERE claim.order_item_id=$1`, itemID).Scan(&total); err != nil || total != "8" {
+				t.Fatalf("cumulative Credit Note total=%s err=%v", total, err)
+			}
+		})
+	}
+}
+
+func TestClaimsRepositoryCreditNoteAmountTooSmallRollsBackPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "credit-zero", fixture.userID, nil, fixture.userID,
+		"DELIVERED", "KG", "0.001")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE order_items
+		SET unit_price_cents=1,vat_rate=0,line_ht_exact_cents=0.001,line_total_cents=0 WHERE id=$1`, itemID); err != nil {
+		t.Fatal(err)
+	}
+	claim := fixture.createClaim(t, orderID, itemID, "0.001")
+	_, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if !errors.Is(err, ErrCreditNoteAmountTooSmall) {
+		t.Fatalf("zero Credit Note error=%v", err)
+	}
+	assertClaimTransactionRolledBack(t, fixture, claim.ID, 0)
 }
 
 func TestClaimsRepositoryDecisionConcurrencyPostgreSQL(t *testing.T) {
@@ -441,6 +611,14 @@ func assertClaimTransactionRolledBack(t *testing.T, fixture *claimsPostgreSQLFix
 	if status != "OPEN" || outcomes != wantOutcomes || terminalEvents != 0 {
 		t.Fatalf("rolled back status/outcomes/events=%s/%d/%d", status, outcomes, terminalEvents)
 	}
+	var creditNotes int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes AS note
+		JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id WHERE outcome.claim_id=$1`, claimID).Scan(&creditNotes); err != nil {
+		t.Fatal(err)
+	}
+	if creditNotes != 0 {
+		t.Fatalf("rolled back Credit Notes=%d", creditNotes)
+	}
 }
 
 func assertResolvedClaim(t *testing.T, detail ClaimDetail, status ClaimStatus, outcomeType ClaimOutcomeType, comment *string) {
@@ -571,6 +749,16 @@ func (fixture *claimsPostgreSQLFixture) createOrderHeader(
 	if err != nil {
 		t.Fatalf("create Order %s: %v", suffix, err)
 	}
+	if _, err := fixture.conn.Exec(context.Background(), `INSERT INTO invoices
+		(invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
+		 total_ht_cents,total_vat_cents,total_ttc_cents,total_ttc_rounding_policy,cash_rounding_cents,
+		 seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,
+		 document_policy)
+		SELECT $1,$2,'Claims Customer','Street','1000','City','CH',1250,101,1351,'CENT',0,
+		       legal_name,address,postal_code,locality,country,email,phone,'STANDARD_V1'
+		FROM seller_settings WHERE id=1`, fmt.Sprintf("INV-20990101-%06d", fixture.orderSequence), orderID); err != nil {
+		t.Fatalf("create Invoice %s: %v", suffix, err)
+	}
 	return orderID
 }
 
@@ -580,7 +768,7 @@ func (fixture *claimsPostgreSQLFixture) createOrderItem(t *testing.T, orderID in
 	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO order_items
         (order_id,product_reference,product_name,product_detail,product_origin,quantity,
          unit_price_cents,line_total_cents,product_unit,vat_rate,line_ht_exact_cents)
-		VALUES($1,$2,$3,'Historical detail','CH',$4,125,1250,$5,8.10,1250.000)
+		VALUES($1,$2,$3,'Historical detail','CH',$4,125,ROUND($4::NUMERIC * 125, 0),$5,8.10,$4::NUMERIC * 125)
         RETURNING id`, orderID, fmt.Sprintf("SNAP-%d-%s", fixture.stamp, suffix), "Snapshot "+suffix, quantity, unit).Scan(&itemID)
 	if err != nil {
 		t.Fatalf("create OrderItem %s: %v", suffix, err)
@@ -641,7 +829,7 @@ func isolatedClaimsDatabase(t *testing.T) (*pgx.Conn, config.Config) {
 		_ = conn.Close(context.Background())
 		_, _ = adminConn.Exec(context.Background(), "DROP DATABASE "+identifier+" WITH (FORCE)")
 		_ = adminConn.Close(context.Background())
-		t.Fatalf("migrate isolated database through 066: %v", err)
+		t.Fatalf("migrate isolated database through 067: %v", err)
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

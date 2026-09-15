@@ -78,28 +78,41 @@ func (store *postgresTransactionStore) LockAdmin(ctx context.Context, adminUserI
 	return nil
 }
 
-const lockOrderSQL = `SELECT status::text FROM orders WHERE id=$1 FOR SHARE;`
+const lockOrderSQL = `SELECT status::text,customer_user_id,company_id
+FROM orders WHERE id=$1 FOR SHARE;`
 
-func (store *postgresTransactionStore) LockOrder(ctx context.Context, orderID int64) (orders.OrderStatus, error) {
+func (store *postgresTransactionStore) LockOrder(ctx context.Context, orderID int64) (LockedOrder, error) {
+	var order LockedOrder
 	var status string
-	if err := store.db.QueryRow(ctx, lockOrderSQL, orderID).Scan(&status); err != nil {
+	var customerUserID int64
+	var companyID *int64
+	if err := store.db.QueryRow(ctx, lockOrderSQL, orderID).Scan(&status, &customerUserID, &companyID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrOrderNotFound
+			return LockedOrder{}, ErrOrderNotFound
 		}
-		return "", newRepositoryFailure("lock Order", err)
+		return LockedOrder{}, newRepositoryFailure("lock Order", err)
 	}
-	return orders.OrderStatus(status), nil
+	order.Status = orders.OrderStatus(status)
+	if companyID == nil {
+		order.OwnerUserID = &customerUserID
+	} else {
+		order.OwnerCompanyID = companyID
+	}
+	return order, nil
 }
 
-const lockOrderItemSQL = `SELECT quantity::text,product_unit
+const lockOrderItemSQL = `SELECT quantity::text,product_unit,unit_price_cents,vat_rate::text
 FROM order_items
 WHERE order_id=$1 AND id=$2
 FOR UPDATE;`
 
 func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderID, orderItemID int64) (LockedOrderItem, error) {
-	var quantityText string
+	var quantityText, vatRateText string
+	var unitPrice int32
 	var item LockedOrderItem
-	if err := store.db.QueryRow(ctx, lockOrderItemSQL, orderID, orderItemID).Scan(&quantityText, &item.ProductUnit); err != nil {
+	if err := store.db.QueryRow(ctx, lockOrderItemSQL, orderID, orderItemID).Scan(
+		&quantityText, &item.ProductUnit, &unitPrice, &vatRateText,
+	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return LockedOrderItem{}, ErrOrderItemNotFound
 		}
@@ -110,6 +123,14 @@ func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderI
 		return LockedOrderItem{}, newRepositoryFailure("parse OrderItem quantity", err)
 	}
 	item.Quantity = quantity
+	item.UnitPrice, err = orders.NewUnitPriceCents(unitPrice)
+	if err != nil {
+		return LockedOrderItem{}, newRepositoryFailure("parse OrderItem unit price", err)
+	}
+	item.VATRate, err = orders.ParseVATRate(vatRateText)
+	if err != nil {
+		return LockedOrderItem{}, newRepositoryFailure("parse OrderItem VAT rate", err)
+	}
 	return item, nil
 }
 
@@ -184,6 +205,54 @@ func (store *postgresTransactionStore) LockClaim(ctx context.Context, claimID in
 	return claim, nil
 }
 
+const lockSourceInvoiceSQL = `SELECT id
+FROM invoices
+WHERE order_id=$1
+FOR KEY SHARE;`
+
+func (store *postgresTransactionStore) LockSourceInvoice(ctx context.Context, orderID int64) (int64, error) {
+	var invoiceID int64
+	if err := store.db.QueryRow(ctx, lockSourceInvoiceSQL, orderID).Scan(&invoiceID); err != nil {
+		return 0, newRepositoryFailure("lock source Invoice", err)
+	}
+	return invoiceID, nil
+}
+
+const loadAcceptedCreditQuantityRangeSQL = `SELECT
+    CASE WHEN COUNT(*)=0 THEN NULL ELSE SUM(claim.claimed_quantity)::text END,
+    (COALESCE(SUM(claim.claimed_quantity),0)+$2::numeric)::text
+FROM claims AS claim
+JOIN claim_outcomes AS outcome
+  ON outcome.claim_id=claim.id AND outcome.outcome_type='CREDIT_NOTE'
+WHERE claim.order_item_id=$1 AND claim.status='ACCEPTED';`
+
+func (store *postgresTransactionStore) LoadAcceptedCreditQuantityRange(
+	ctx context.Context,
+	orderItemID int64,
+	currentClaimQuantity orders.Quantity,
+) (CreditQuantityRange, error) {
+	var beforeText *string
+	var afterText string
+	if err := store.db.QueryRow(ctx, loadAcceptedCreditQuantityRangeSQL, orderItemID,
+		currentClaimQuantity.PostgreSQLString()).Scan(&beforeText, &afterText); err != nil {
+		return CreditQuantityRange{}, newRepositoryFailure("load accepted Credit Note quantity range", err)
+	}
+	var result CreditQuantityRange
+	var err error
+	if beforeText != nil {
+		before, parseErr := orders.ParseQuantity(*beforeText)
+		if parseErr != nil {
+			return CreditQuantityRange{}, newRepositoryFailure("parse previous Credit Note quantity", parseErr)
+		}
+		result.Before = &before
+	}
+	result.After, err = orders.ParseQuantity(afterText)
+	if err != nil {
+		return CreditQuantityRange{}, newRepositoryFailure("parse cumulative Credit Note quantity", err)
+	}
+	return result, nil
+}
+
 const resolveClaimSQL = `UPDATE claims
 SET status=$2,resolved_at=NOW(),updated_at=NOW(),resolved_by_admin_user_id=$3,decision_comment=$4
 WHERE id=$1 AND status='OPEN'
@@ -215,6 +284,23 @@ func (store *postgresTransactionStore) InsertClaimOutcome(ctx context.Context, r
 		return ClaimOutcome{}, newRepositoryFailure("insert Claim outcome", err)
 	}
 	return outcome, nil
+}
+
+const insertCreditNoteSQL = `INSERT INTO credit_notes
+    (claim_outcome_id,outcome_type,source_invoice_id,owner_user_id,owner_company_id,
+     initial_amount_cents,remaining_amount_cents,created_by_admin_user_id,created_at)
+VALUES($1,'CREDIT_NOTE',$2,$3,$4,$5,$5,$6,$7)
+RETURNING id,claim_outcome_id,source_invoice_id,owner_user_id,owner_company_id,
+          initial_amount_cents::text,remaining_amount_cents::text,created_by_admin_user_id,created_at;`
+
+func (store *postgresTransactionStore) InsertCreditNote(ctx context.Context, record CreateCreditNoteRecord) (CreditNote, error) {
+	creditNote, err := scanCreditNote(store.db.QueryRow(ctx, insertCreditNoteSQL,
+		record.ClaimOutcomeID, record.SourceInvoiceID, record.OwnerUserID, record.OwnerCompanyID,
+		record.InitialAmount.PostgreSQLString(), record.CreatedByAdminUserID, record.CreatedAt))
+	if err != nil {
+		return CreditNote{}, newRepositoryFailure("insert Credit Note", err)
+	}
+	return creditNote, nil
 }
 
 func (store *postgresTransactionStore) LoadClaimDetail(ctx context.Context, claimID int64) (ClaimDetail, error) {
@@ -385,6 +471,26 @@ func (repository *PostgreSQLRepository) GetClaimOutcome(ctx context.Context, cla
 	return getClaimOutcome(ctx, repository.db, claimID)
 }
 
+const getCreditNoteSQL = `SELECT id,claim_outcome_id,source_invoice_id,owner_user_id,owner_company_id,
+       initial_amount_cents::text,remaining_amount_cents::text,created_by_admin_user_id,created_at
+FROM credit_notes
+WHERE claim_outcome_id=$1;`
+
+func (repository *PostgreSQLRepository) GetCreditNote(ctx context.Context, claimOutcomeID int64) (*CreditNote, error) {
+	return getCreditNote(ctx, repository.db, claimOutcomeID)
+}
+
+func getCreditNote(ctx context.Context, db claimDB, claimOutcomeID int64) (*CreditNote, error) {
+	creditNote, err := scanCreditNote(db.QueryRow(ctx, getCreditNoteSQL, claimOutcomeID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, newRepositoryFailure("get Credit Note", err)
+	}
+	return &creditNote, nil
+}
+
 func getClaimOutcome(ctx context.Context, db claimDB, claimID int64) (*ClaimOutcome, error) {
 	outcome, err := scanClaimOutcome(db.QueryRow(ctx, getClaimOutcomeSQL, claimID))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -408,6 +514,12 @@ func loadClaimDetail(ctx context.Context, db claimDB, claimID int64) (ClaimDetai
 	detail.Outcome, err = getClaimOutcome(ctx, db, claimID)
 	if err != nil {
 		return ClaimDetail{}, err
+	}
+	if detail.Outcome != nil {
+		detail.CreditNote, err = getCreditNote(ctx, db, detail.Outcome.ID)
+		if err != nil {
+			return ClaimDetail{}, err
+		}
 	}
 	if err := validateClaimDetail(detail); err != nil {
 		return ClaimDetail{}, newRepositoryFailure("validate Claim detail", err)
@@ -444,6 +556,26 @@ func scanClaimOutcome(scanner rowScanner) (ClaimOutcome, error) {
 	}
 	outcome.OutcomeType = ClaimOutcomeType(outcomeType)
 	return outcome, nil
+}
+
+func scanCreditNote(scanner rowScanner) (CreditNote, error) {
+	var creditNote CreditNote
+	var initialAmount, remainingAmount string
+	if err := scanner.Scan(&creditNote.ID, &creditNote.ClaimOutcomeID, &creditNote.SourceInvoiceID,
+		&creditNote.OwnerUserID, &creditNote.OwnerCompanyID, &initialAmount, &remainingAmount,
+		&creditNote.CreatedByAdminUserID, &creditNote.CreatedAt); err != nil {
+		return CreditNote{}, err
+	}
+	var err error
+	creditNote.InitialAmount, err = orders.ParseCents(initialAmount)
+	if err != nil {
+		return CreditNote{}, err
+	}
+	creditNote.RemainingAmount, err = orders.ParseCents(remainingAmount)
+	if err != nil {
+		return CreditNote{}, err
+	}
+	return creditNote, nil
 }
 
 func scanClaimSummary(scanner rowScanner) (ClaimSummary, error) {

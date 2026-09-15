@@ -119,7 +119,7 @@ func TestCreateClaimMapsUnitAndCapacityFailures(t *testing.T) {
 		{"admin", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.adminErr = ErrAdminNotAllowed }, ErrAdminNotAllowed},
 		{"order absent", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.orderErr = ErrOrderNotFound }, ErrOrderNotFound},
 		{"not delivered", func(store *creationStoreDouble, _ *CreateClaimCommand) {
-			store.orderStatus = orders.OrderStatusDelivery
+			store.order.Status = orders.OrderStatusDelivery
 		}, ErrOrderNotDelivered},
 		{"item absent", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.itemErr = ErrOrderItemNotFound }, ErrOrderItemNotFound},
 	}
@@ -232,7 +232,11 @@ func TestAcceptClaimRunsAtomicWorkflowForBothOutcomes(t *testing.T) {
 			if err != nil || !tx.committed || tx.rolledBack || detail.Outcome == nil || detail.Outcome.OutcomeType != outcomeType {
 				t.Fatalf("detail/error/transaction=%+v/%v/%t/%t", detail, err, tx.committed, tx.rolledBack)
 			}
-			if got := strings.Join(store.operations, ","); got != "admin,lock-claim,resolve,outcome,event,detail" {
+			wantOperations := "admin,lock-claim,resolve,outcome,event,detail"
+			if outcomeType == ClaimOutcomeCreditNote {
+				wantOperations = "admin,lock-claim,order,item,invoice,credit-quantity,resolve,outcome,credit-note,event,detail"
+			}
+			if got := strings.Join(store.operations, ","); got != wantOperations {
 				t.Fatalf("operations=%s", got)
 			}
 			stamp := *store.resolved.ResolvedAt
@@ -242,7 +246,60 @@ func TestAcceptClaimRunsAtomicWorkflowForBothOutcomes(t *testing.T) {
 				!store.event.CreatedAt.Equal(stamp) {
 				t.Fatalf("resolve/outcome/event=%+v/%+v/%+v", store.resolveRecord, store.outcomeRecord, store.event)
 			}
+			if outcomeType == ClaimOutcomeCreditNote &&
+				(store.creditNoteRecord.ClaimOutcomeID != store.outcome.ID ||
+					store.creditNoteRecord.SourceInvoiceID != store.sourceInvoiceID ||
+					store.creditNoteRecord.OwnerUserID == nil ||
+					store.creditNoteRecord.InitialAmount.PostgreSQLString() != "269" ||
+					!store.creditNoteRecord.CreatedAt.Equal(stamp)) {
+				t.Fatalf("Credit Note record=%+v", store.creditNoteRecord)
+			}
 		})
+	}
+}
+
+func TestAcceptCreditNoteCalculatesTheCumulativeMarginalAmount(t *testing.T) {
+	store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+	current := mustClaimQuantity(t, "0.500")
+	before := mustClaimQuantity(t, "0.500")
+	after := mustClaimQuantity(t, "1.000")
+	store.lockedClaim.ClaimedQuantity = current
+	store.resolved.ClaimedQuantity = current
+	store.detail.Summary.Claim.ClaimedQuantity = current
+	store.creditQuantityRange = CreditQuantityRange{Before: &before, After: after}
+	amount := mustClaimCents(t, "107")
+	store.creditNote.InitialAmount = amount
+	store.creditNote.RemainingAmount = amount
+	store.detail.CreditNote.InitialAmount = amount
+	store.detail.CreditNote.RemainingAmount = amount
+
+	if _, err := NewService(&transactionDouble{store: store}, &readerDouble{}).AcceptClaim(
+		context.Background(), AcceptClaimCommand{AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if store.creditNoteRecord.InitialAmount.PostgreSQLString() != "107" {
+		t.Fatalf("marginal Credit Note=%s", store.creditNoteRecord.InitialAmount.PostgreSQLString())
+	}
+}
+
+func TestAcceptCreditNoteRejectsAnAmountBelowOneCentBeforeResolution(t *testing.T) {
+	store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+	quantity := mustClaimQuantity(t, "0.001")
+	store.lockedClaim.ClaimedQuantity = quantity
+	store.item.UnitPrice = mustClaimPrice(t, 1)
+	store.item.VATRate = mustClaimVATRate(t, "0")
+	store.creditQuantityRange = CreditQuantityRange{After: quantity}
+	tx := &transactionDouble{store: store}
+
+	_, err := NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if !errors.Is(err, ErrCreditNoteAmountTooSmall) || tx.committed || !tx.rolledBack {
+		t.Fatalf("error/transaction=%v/%t/%t", err, tx.committed, tx.rolledBack)
+	}
+	if got := strings.Join(store.operations, ","); got != "admin,lock-claim,order,item,invoice,credit-quantity" {
+		t.Fatalf("operations=%s", got)
 	}
 }
 
@@ -303,6 +360,7 @@ func TestResolveClaimRollsBackEveryAtomicWriteFailure(t *testing.T) {
 		configure func(*creationStoreDouble)
 	}{
 		{"accept outcome", ClaimStatusAccepted, func(store *creationStoreDouble) { store.outcomeErr = errors.New("outcome unavailable") }},
+		{"accept Credit Note", ClaimStatusAccepted, func(store *creationStoreDouble) { store.creditNoteErr = errors.New("Credit Note unavailable") }},
 		{"accept event", ClaimStatusAccepted, func(store *creationStoreDouble) { store.eventErr = errors.New("event unavailable") }},
 		{"accept detail", ClaimStatusAccepted, func(store *creationStoreDouble) { store.detailErr = errors.New("detail unavailable") }},
 		{"refuse event", ClaimStatusRefused, func(store *creationStoreDouble) { store.eventErr = errors.New("event unavailable") }},
@@ -332,17 +390,45 @@ func TestResolveClaimRollsBackEveryAtomicWriteFailure(t *testing.T) {
 
 func TestGetClaimLoadsAndValidatesOutcome(t *testing.T) {
 	outcome := &ClaimOutcome{ID: 2, ClaimID: 9, OutcomeType: ClaimOutcomeCreditNote}
+	amount, err := orders.ParseCents("135")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerID := int64(7)
+	creditNote := &CreditNote{ID: 3, ClaimOutcomeID: outcome.ID, SourceInvoiceID: 4, OwnerUserID: &ownerID,
+		InitialAmount: amount, RemainingAmount: amount, CreatedByAdminUserID: outcome.CreatedByAdminUserID,
+		CreatedAt: outcome.CreatedAt}
 	reader := &readerDouble{
 		detail: ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 9, Status: ClaimStatusAccepted}}},
-		events: []ClaimEvent{}, outcome: outcome,
+		events: []ClaimEvent{}, outcome: outcome, creditNote: creditNote,
 	}
 	detail, err := NewService(&transactionDouble{}, reader).GetClaim(context.Background(), 9)
-	if err != nil || detail.Outcome != outcome || reader.outcomeCalls != 1 {
+	if err != nil || detail.Outcome != outcome || detail.CreditNote != creditNote ||
+		reader.outcomeCalls != 1 || reader.creditNoteCalls != 1 {
 		t.Fatalf("detail/error/calls=%+v/%v/%d", detail, err, reader.outcomeCalls)
 	}
 	reader.outcome = nil
 	if _, err := NewService(&transactionDouble{}, reader).GetClaim(context.Background(), 9); err == nil {
 		t.Fatal("accepted Claim without outcome must fail")
+	}
+}
+
+func TestClaimDetailRejectsInconsistentCreditNotes(t *testing.T) {
+	open := ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 1, Status: ClaimStatusOpen}}}
+	refused := ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 1, Status: ClaimStatusRefused}}}
+	replacement := ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 1, Status: ClaimStatusAccepted}},
+		Outcome: &ClaimOutcome{ID: 2, ClaimID: 1, OutcomeType: ClaimOutcomeReplacement}}
+	credit := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil).detail
+
+	invalid := []ClaimDetail{open, refused, replacement, credit}
+	invalid[0].CreditNote = credit.CreditNote
+	invalid[1].CreditNote = credit.CreditNote
+	invalid[2].CreditNote = credit.CreditNote
+	invalid[3].CreditNote = nil
+	for index, detail := range invalid {
+		if err := validateClaimDetail(detail); err == nil {
+			t.Fatalf("incohérence %d acceptée", index)
+		}
 	}
 }
 
@@ -358,7 +444,7 @@ func validResolutionStore(t *testing.T, status ClaimStatus, outcomeType ClaimOut
 		Status: status, ClaimedQuantity: claimed, CreatedByAdminUserID: adminID, CreatedAt: now.Add(-time.Hour),
 		UpdatedAt: now, ResolvedAt: &now, ResolvedByAdminUserID: &adminID, DecisionComment: comment}
 	store := &creationStoreDouble{
-		lockedClaim: Claim{ID: 4, Status: ClaimStatusOpen}, resolved: resolved,
+		lockedClaim: Claim{ID: 4, OrderID: 2, OrderItemID: 3, Status: ClaimStatusOpen, ClaimedQuantity: claimed}, resolved: resolved,
 		detail: ClaimDetail{Summary: ClaimSummary{Claim: resolved}, Events: []ClaimEvent{{
 			ID: 7, ClaimID: 4, CreatedByAdminUserID: adminID, CreatedAt: now,
 		}}},
@@ -368,6 +454,23 @@ func validResolutionStore(t *testing.T, status ClaimStatus, outcomeType ClaimOut
 		store.outcome = outcome
 		store.detail.Outcome = &outcome
 		store.detail.Events[0].EventType = ClaimEventAccepted
+		if outcomeType == ClaimOutcomeCreditNote {
+			ownerID := int64(8)
+			store.order = LockedOrder{Status: orders.OrderStatusDelivered, OwnerUserID: &ownerID}
+			store.item = LockedOrderItem{Quantity: mustClaimQuantity(t, "10.000"), ProductUnit: "KG",
+				UnitPrice: mustClaimPrice(t, 199), VATRate: mustClaimVATRate(t, "8.10")}
+			store.sourceInvoiceID = 9
+			store.creditQuantityRange = CreditQuantityRange{After: claimed}
+			amount, amountErr := orders.LineTTCCents(claimed, store.item.UnitPrice, store.item.VATRate)
+			if amountErr != nil {
+				t.Fatal(amountErr)
+			}
+			creditNote := CreditNote{ID: 10, ClaimOutcomeID: outcome.ID, SourceInvoiceID: store.sourceInvoiceID,
+				OwnerUserID: &ownerID, InitialAmount: amount, RemainingAmount: amount,
+				CreatedByAdminUserID: adminID, CreatedAt: now}
+			store.creditNote = creditNote
+			store.detail.CreditNote = &creditNote
+		}
 	} else {
 		store.detail.Events[0].EventType = ClaimEventRefused
 	}
@@ -390,9 +493,9 @@ func validCreationStore(t *testing.T) *creationStoreDouble {
 	}
 	now := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
 	return &creationStoreDouble{
-		orderStatus: orders.OrderStatusDelivered,
-		item:        LockedOrderItem{Quantity: ordered, ProductUnit: "KG"},
-		available:   true,
+		order:     LockedOrder{Status: orders.OrderStatusDelivered},
+		item:      LockedOrderItem{Quantity: ordered, ProductUnit: "KG"},
+		available: true,
 		inserted: Claim{ID: 4, OrderID: 2, OrderItemID: 3, Reason: ClaimReasonQualityProblem,
 			Status: ClaimStatusOpen, ClaimedQuantity: claimed, CreatedByAdminUserID: 1, CreatedAt: now, UpdatedAt: now},
 	}
@@ -417,39 +520,46 @@ func (tx *transactionDouble) WithinTransaction(ctx context.Context, fn func(Tran
 }
 
 type creationStoreDouble struct {
-	operations    []string
-	adminErr      error
-	orderStatus   orders.OrderStatus
-	orderErr      error
-	item          LockedOrderItem
-	itemErr       error
-	available     bool
-	capacityErr   error
-	record        CreateClaimRecord
-	inserted      Claim
-	insertErr     error
-	event         CreateClaimEventRecord
-	eventCalls    int
-	eventErr      error
-	lockedClaim   Claim
-	lockClaimErr  error
-	resolved      Claim
-	resolveRecord ResolveClaimRecord
-	resolveErr    error
-	outcome       ClaimOutcome
-	outcomeRecord CreateClaimOutcomeRecord
-	outcomeErr    error
-	detail        ClaimDetail
-	detailErr     error
+	operations          []string
+	adminErr            error
+	order               LockedOrder
+	orderErr            error
+	item                LockedOrderItem
+	itemErr             error
+	available           bool
+	capacityErr         error
+	record              CreateClaimRecord
+	inserted            Claim
+	insertErr           error
+	event               CreateClaimEventRecord
+	eventCalls          int
+	eventErr            error
+	lockedClaim         Claim
+	lockClaimErr        error
+	resolved            Claim
+	resolveRecord       ResolveClaimRecord
+	resolveErr          error
+	outcome             ClaimOutcome
+	outcomeRecord       CreateClaimOutcomeRecord
+	outcomeErr          error
+	sourceInvoiceID     int64
+	sourceInvoiceErr    error
+	creditQuantityRange CreditQuantityRange
+	creditQuantityErr   error
+	creditNote          CreditNote
+	creditNoteRecord    CreateCreditNoteRecord
+	creditNoteErr       error
+	detail              ClaimDetail
+	detailErr           error
 }
 
 func (store *creationStoreDouble) LockAdmin(context.Context, int64) error {
 	store.operations = append(store.operations, "admin")
 	return store.adminErr
 }
-func (store *creationStoreDouble) LockOrder(context.Context, int64) (orders.OrderStatus, error) {
+func (store *creationStoreDouble) LockOrder(context.Context, int64) (LockedOrder, error) {
 	store.operations = append(store.operations, "order")
-	return store.orderStatus, store.orderErr
+	return store.order, store.orderErr
 }
 func (store *creationStoreDouble) LockOrderItem(context.Context, int64, int64) (LockedOrderItem, error) {
 	store.operations = append(store.operations, "item")
@@ -473,6 +583,14 @@ func (store *creationStoreDouble) LockClaim(context.Context, int64) (Claim, erro
 	store.operations = append(store.operations, "lock-claim")
 	return store.lockedClaim, store.lockClaimErr
 }
+func (store *creationStoreDouble) LockSourceInvoice(context.Context, int64) (int64, error) {
+	store.operations = append(store.operations, "invoice")
+	return store.sourceInvoiceID, store.sourceInvoiceErr
+}
+func (store *creationStoreDouble) LoadAcceptedCreditQuantityRange(context.Context, int64, orders.Quantity) (CreditQuantityRange, error) {
+	store.operations = append(store.operations, "credit-quantity")
+	return store.creditQuantityRange, store.creditQuantityErr
+}
 func (store *creationStoreDouble) ResolveClaim(_ context.Context, record ResolveClaimRecord) (Claim, error) {
 	store.operations = append(store.operations, "resolve")
 	store.resolveRecord = record
@@ -483,24 +601,32 @@ func (store *creationStoreDouble) InsertClaimOutcome(_ context.Context, record C
 	store.outcomeRecord = record
 	return store.outcome, store.outcomeErr
 }
+func (store *creationStoreDouble) InsertCreditNote(_ context.Context, record CreateCreditNoteRecord) (CreditNote, error) {
+	store.operations = append(store.operations, "credit-note")
+	store.creditNoteRecord = record
+	return store.creditNote, store.creditNoteErr
+}
 func (store *creationStoreDouble) LoadClaimDetail(context.Context, int64) (ClaimDetail, error) {
 	store.operations = append(store.operations, "detail")
 	return store.detail, store.detailErr
 }
 
 type readerDouble struct {
-	page         ClaimPage
-	listErr      error
-	listCalls    int
-	detail       ClaimDetail
-	getErr       error
-	getCalls     int
-	events       []ClaimEvent
-	eventsErr    error
-	eventCalls   int
-	outcome      *ClaimOutcome
-	outcomeErr   error
-	outcomeCalls int
+	page            ClaimPage
+	listErr         error
+	listCalls       int
+	detail          ClaimDetail
+	getErr          error
+	getCalls        int
+	events          []ClaimEvent
+	eventsErr       error
+	eventCalls      int
+	outcome         *ClaimOutcome
+	outcomeErr      error
+	outcomeCalls    int
+	creditNote      *CreditNote
+	creditNoteErr   error
+	creditNoteCalls int
 }
 
 func (reader *readerDouble) ListClaims(context.Context, ClaimFilter) (ClaimPage, error) {
@@ -518,4 +644,44 @@ func (reader *readerDouble) ListClaimEvents(context.Context, int64) ([]ClaimEven
 func (reader *readerDouble) GetClaimOutcome(context.Context, int64) (*ClaimOutcome, error) {
 	reader.outcomeCalls++
 	return reader.outcome, reader.outcomeErr
+}
+func (reader *readerDouble) GetCreditNote(context.Context, int64) (*CreditNote, error) {
+	reader.creditNoteCalls++
+	return reader.creditNote, reader.creditNoteErr
+}
+
+func mustClaimQuantity(t *testing.T, value string) orders.Quantity {
+	t.Helper()
+	quantity, err := orders.ParseQuantity(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return quantity
+}
+
+func mustClaimPrice(t *testing.T, value int32) orders.UnitPriceCents {
+	t.Helper()
+	price, err := orders.NewUnitPriceCents(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return price
+}
+
+func mustClaimVATRate(t *testing.T, value string) orders.VATRate {
+	t.Helper()
+	rate, err := orders.ParseVATRate(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rate
+}
+
+func mustClaimCents(t *testing.T, value string) orders.Cents {
+	t.Helper()
+	amount, err := orders.ParseCents(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return amount
 }

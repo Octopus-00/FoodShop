@@ -100,6 +100,18 @@ type ClaimOutcome struct {
 	CreatedByAdminUserID int64
 }
 
+type CreditNote struct {
+	ID                   int64
+	ClaimOutcomeID       int64
+	SourceInvoiceID      int64
+	OwnerUserID          *int64
+	OwnerCompanyID       *int64
+	InitialAmount        orders.Cents
+	RemainingAmount      orders.Cents
+	CreatedByAdminUserID int64
+	CreatedAt            time.Time
+}
+
 type ClaimSummary struct {
 	Claim            Claim
 	OrderNumber      string
@@ -130,10 +142,11 @@ type ClaimOrderItemSnapshot struct {
 }
 
 type ClaimDetail struct {
-	Summary ClaimSummary
-	Item    ClaimOrderItemSnapshot
-	Events  []ClaimEvent
-	Outcome *ClaimOutcome
+	Summary    ClaimSummary
+	Item       ClaimOrderItemSnapshot
+	Events     []ClaimEvent
+	Outcome    *ClaimOutcome
+	CreditNote *CreditNote
 }
 
 type CreateClaimCommand struct {

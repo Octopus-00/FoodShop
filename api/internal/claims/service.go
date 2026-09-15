@@ -13,7 +13,7 @@ import (
 
 type CreationStore interface {
 	LockAdmin(context.Context, int64) error
-	LockOrder(context.Context, int64) (orders.OrderStatus, error)
+	LockOrder(context.Context, int64) (LockedOrder, error)
 	LockOrderItem(context.Context, int64, int64) (LockedOrderItem, error)
 	CheckClaimCapacity(context.Context, int64, orders.Quantity, orders.Quantity) (bool, error)
 	InsertClaim(context.Context, CreateClaimRecord) (Claim, error)
@@ -22,8 +22,11 @@ type CreationStore interface {
 
 type ResolutionStore interface {
 	LockClaim(context.Context, int64) (Claim, error)
+	LockSourceInvoice(context.Context, int64) (int64, error)
+	LoadAcceptedCreditQuantityRange(context.Context, int64, orders.Quantity) (CreditQuantityRange, error)
 	ResolveClaim(context.Context, ResolveClaimRecord) (Claim, error)
 	InsertClaimOutcome(context.Context, CreateClaimOutcomeRecord) (ClaimOutcome, error)
+	InsertCreditNote(context.Context, CreateCreditNoteRecord) (CreditNote, error)
 	LoadClaimDetail(context.Context, int64) (ClaimDetail, error)
 }
 
@@ -41,11 +44,25 @@ type Reader interface {
 	GetClaim(context.Context, int64) (ClaimDetail, error)
 	ListClaimEvents(context.Context, int64) ([]ClaimEvent, error)
 	GetClaimOutcome(context.Context, int64) (*ClaimOutcome, error)
+	GetCreditNote(context.Context, int64) (*CreditNote, error)
+}
+
+type LockedOrder struct {
+	Status         orders.OrderStatus
+	OwnerUserID    *int64
+	OwnerCompanyID *int64
 }
 
 type LockedOrderItem struct {
 	Quantity    orders.Quantity
 	ProductUnit string
+	UnitPrice   orders.UnitPriceCents
+	VATRate     orders.VATRate
+}
+
+type CreditQuantityRange struct {
+	Before *orders.Quantity
+	After  orders.Quantity
 }
 
 type CreateClaimRecord struct {
@@ -78,6 +95,16 @@ type CreateClaimOutcomeRecord struct {
 	CreatedAt            time.Time
 }
 
+type CreateCreditNoteRecord struct {
+	ClaimOutcomeID       int64
+	SourceInvoiceID      int64
+	OwnerUserID          *int64
+	OwnerCompanyID       *int64
+	InitialAmount        orders.Cents
+	CreatedByAdminUserID int64
+	CreatedAt            time.Time
+}
+
 type Service struct {
 	transactions Transactor
 	reader       Reader
@@ -98,11 +125,11 @@ func (service *Service) CreateClaim(ctx context.Context, command CreateClaimComm
 		if err := store.LockAdmin(ctx, command.AdminUserID); err != nil {
 			return err
 		}
-		status, err := store.LockOrder(ctx, command.OrderID)
+		order, err := store.LockOrder(ctx, command.OrderID)
 		if err != nil {
 			return err
 		}
-		if status != orders.OrderStatusDelivered {
+		if order.Status != orders.OrderStatusDelivered {
 			return ErrOrderNotDelivered
 		}
 		item, err := store.LockOrderItem(ctx, command.OrderID, command.OrderItemID)
@@ -173,6 +200,51 @@ func (service *Service) resolveClaim(
 		if claim.Status != ClaimStatusOpen {
 			return ErrClaimAlreadyResolved
 		}
+		var creditNoteRecord *CreateCreditNoteRecord
+		if status == ClaimStatusAccepted && outcomeType == ClaimOutcomeCreditNote {
+			order, err := store.LockOrder(ctx, claim.OrderID)
+			if err != nil {
+				return err
+			}
+			if order.Status != orders.OrderStatusDelivered {
+				return errors.New("claims service: Credit Note Order is not delivered")
+			}
+			item, err := store.LockOrderItem(ctx, claim.OrderID, claim.OrderItemID)
+			if err != nil {
+				return err
+			}
+			sourceInvoiceID, err := store.LockSourceInvoice(ctx, claim.OrderID)
+			if err != nil {
+				return err
+			}
+			quantities, err := store.LoadAcceptedCreditQuantityRange(ctx, claim.OrderItemID, claim.ClaimedQuantity)
+			if err != nil {
+				return err
+			}
+			after, err := orders.LineTTCCents(quantities.After, item.UnitPrice, item.VATRate)
+			if err != nil {
+				return errors.New("claims service: calculate Credit Note total")
+			}
+			amount := after
+			if quantities.Before != nil {
+				before, err := orders.LineTTCCents(*quantities.Before, item.UnitPrice, item.VATRate)
+				if err != nil {
+					return errors.New("claims service: calculate previous Credit Note total")
+				}
+				amount, err = after.Subtract(before)
+				if err != nil {
+					return errors.New("claims service: calculate marginal Credit Note amount")
+				}
+			}
+			if !amount.AtLeastInt64(1) {
+				return ErrCreditNoteAmountTooSmall
+			}
+			creditNoteRecord = &CreateCreditNoteRecord{
+				SourceInvoiceID: sourceInvoiceID, OwnerUserID: order.OwnerUserID,
+				OwnerCompanyID: order.OwnerCompanyID, InitialAmount: amount,
+				CreatedByAdminUserID: adminUserID,
+			}
+		}
 		resolved, err := store.ResolveClaim(ctx, ResolveClaimRecord{
 			ClaimID: claimID, Status: status, ResolvedByAdminUserID: adminUserID,
 			DecisionComment: decisionComment,
@@ -184,11 +256,19 @@ func (service *Service) resolveClaim(
 			return errors.New("claims service: resolved Claim has no resolution timestamp")
 		}
 		if status == ClaimStatusAccepted {
-			if _, err := store.InsertClaimOutcome(ctx, CreateClaimOutcomeRecord{
+			outcome, err := store.InsertClaimOutcome(ctx, CreateClaimOutcomeRecord{
 				ClaimID: claimID, OutcomeType: outcomeType, CreatedByAdminUserID: adminUserID,
 				CreatedAt: *resolved.ResolvedAt,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
+			}
+			if creditNoteRecord != nil {
+				creditNoteRecord.ClaimOutcomeID = outcome.ID
+				creditNoteRecord.CreatedAt = *resolved.ResolvedAt
+				if _, err := store.InsertCreditNote(ctx, *creditNoteRecord); err != nil {
+					return err
+				}
 			}
 		}
 		eventType := ClaimEventRefused
@@ -244,6 +324,12 @@ func (service *Service) GetClaim(ctx context.Context, claimID int64) (ClaimDetai
 	if err != nil {
 		return ClaimDetail{}, err
 	}
+	if detail.Outcome != nil {
+		detail.CreditNote, err = service.reader.GetCreditNote(ctx, detail.Outcome.ID)
+		if err != nil {
+			return ClaimDetail{}, err
+		}
+	}
 	if err := validateClaimDetail(detail); err != nil {
 		return ClaimDetail{}, err
 	}
@@ -284,12 +370,25 @@ func validateClaimDetail(detail ClaimDetail) error {
 	claim := detail.Summary.Claim
 	switch claim.Status {
 	case ClaimStatusOpen, ClaimStatusRefused:
-		if detail.Outcome != nil {
-			return errors.New("claims service: non-accepted Claim has an outcome")
+		if detail.Outcome != nil || detail.CreditNote != nil {
+			return errors.New("claims service: non-accepted Claim has an outcome or Credit Note")
 		}
 	case ClaimStatusAccepted:
 		if detail.Outcome == nil || detail.Outcome.ClaimID != claim.ID || !detail.Outcome.OutcomeType.Valid() {
 			return errors.New("claims service: accepted Claim outcome is inconsistent")
+		}
+		if detail.Outcome.OutcomeType == ClaimOutcomeReplacement {
+			if detail.CreditNote != nil {
+				return errors.New("claims service: Replacement Claim has a Credit Note")
+			}
+		} else if detail.CreditNote == nil || detail.CreditNote.ClaimOutcomeID != detail.Outcome.ID ||
+			detail.CreditNote.SourceInvoiceID <= 0 || detail.CreditNote.CreatedByAdminUserID != detail.Outcome.CreatedByAdminUserID ||
+			!detail.CreditNote.CreatedAt.Equal(detail.Outcome.CreatedAt) ||
+			(detail.CreditNote.OwnerUserID == nil) == (detail.CreditNote.OwnerCompanyID == nil) ||
+			!detail.CreditNote.InitialAmount.AtLeastInt64(1) {
+			return errors.New("claims service: accepted Credit Note is inconsistent")
+		} else if _, err := detail.CreditNote.InitialAmount.Subtract(detail.CreditNote.RemainingAmount); err != nil {
+			return errors.New("claims service: Credit Note balance is inconsistent")
 		}
 	default:
 		return errors.New("claims service: Claim status is inconsistent")

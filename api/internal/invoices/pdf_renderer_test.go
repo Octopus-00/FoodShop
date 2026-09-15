@@ -105,7 +105,7 @@ func TestPDFRendererCompanyPackagingV2SupportsManyLongSnapshotNamesAndPagination
 	}
 }
 
-func TestPDFRendererV3CashRoundingVariantsAreDeterministic(t *testing.T) {
+func TestPDFRendererCashRoundingVariantsAreDeterministic(t *testing.T) {
 	for _, policy := range []string{DocumentPolicyStandardV1, DocumentPolicyCompanyPackagingV2} {
 		for _, delta := range []string{"2", "-2", "0"} {
 			t.Run(policy+"/"+delta, func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestPDFRendererV3CashRoundingVariantsAreDeterministic(t *testing.T) {
 				}
 				second, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
 				if err != nil || !bytes.Equal(first, second) || pdfPageCount(first) < 2 {
-					t.Fatalf("invoice-v3 invalide, non déterministe ou non paginée: err=%v pages=%d", err, pdfPageCount(first))
+					t.Fatalf("PDF invalide, non déterministe ou non paginé: err=%v pages=%d", err, pdfPageCount(first))
 				}
 				if showCashRounding(invoice) != (delta != "0") {
 					t.Fatalf("visibilité delta=%s", delta)
@@ -210,6 +210,110 @@ func TestPDFFormattersStayExact(t *testing.T) {
 	}
 }
 
+func TestInvoiceTotalLinesExposeAuthoritativeSettlementAmounts(t *testing.T) {
+	tests := []struct {
+		name                  string
+		credit, due           string
+		cashPolicy, cashDelta string
+		expected              []invoiceTotalLine
+	}{
+		{name: "without Credit Note", credit: "0", due: "1000", expected: []invoiceTotalLine{
+			{label: "Total HT", value: "CHF 9.00"},
+			{label: "Total TVA", value: "CHF 1.00"},
+			{label: "TOTAL TTC", value: "CHF 10.00", boxed: true},
+			{label: "NET À PAYER", value: "CHF 10.00", boxed: true},
+		}},
+		{name: "partial Credit Note", credit: "103", due: "897", expected: []invoiceTotalLine{
+			{label: "Total HT", value: "CHF 9.00"},
+			{label: "Total TVA", value: "CHF 1.00"},
+			{label: "TOTAL TTC", value: "CHF 10.00", boxed: true},
+			{label: "Avoir appliqué", value: "-CHF 1.03"},
+			{label: "NET À PAYER", value: "CHF 8.97", boxed: true},
+		}},
+		{name: "fully covered", credit: "1000", due: "0", expected: []invoiceTotalLine{
+			{label: "Total HT", value: "CHF 9.00"},
+			{label: "Total TVA", value: "CHF 1.00"},
+			{label: "TOTAL TTC", value: "CHF 10.00", boxed: true},
+			{label: "Avoir appliqué", value: "-CHF 10.00"},
+			{label: "NET À PAYER", value: "CHF 0.00", boxed: true},
+		}},
+		{name: "large NUMERIC 21 digits", credit: "123456789012345678901", due: "876543210987654321098", expected: []invoiceTotalLine{
+			{label: "Total HT", value: "CHF 9.00"},
+			{label: "Total TVA", value: "CHF 1.00"},
+			{label: "TOTAL TTC", value: "CHF 10.00", boxed: true},
+			{label: "Avoir appliqué", value: "-CHF 1234567890123456789.01"},
+			{label: "NET À PAYER", value: "CHF 8765432109876543210.98", boxed: true},
+		}},
+		{name: "cash rounding stays before settlement", credit: "103", due: "897", cashPolicy: "CASH_0_05", cashDelta: "2", expected: []invoiceTotalLine{
+			{label: "Total HT", value: "CHF 9.00"},
+			{label: "Total TVA", value: "CHF 1.00"},
+			{label: "Arrondi", value: "+0.02 CHF"},
+			{label: "TOTAL TTC", value: "CHF 10.00", boxed: true},
+			{label: "Avoir appliqué", value: "-CHF 1.03"},
+			{label: "NET À PAYER", value: "CHF 8.97", boxed: true},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			invoice := Invoice{TotalHTCents: "900", TotalVATCents: "100", TotalTTCCents: "1000",
+				CreditAppliedCents: test.credit, AmountDueCents: test.due, TTCRoundingPolicy: "CENT",
+				CashRoundingCents: "0"}
+			if test.cashPolicy != "" {
+				invoice.TTCRoundingPolicy, invoice.CashRoundingCents = test.cashPolicy, test.cashDelta
+			}
+			if lines := invoiceTotalLines(invoice); !reflect.DeepEqual(lines, test.expected) {
+				t.Fatalf("lines=%#v expected=%#v", lines, test.expected)
+			}
+		})
+	}
+}
+
+func TestInvoiceTotalLinesNeverRecalculateAmountDue(t *testing.T) {
+	invoice := Invoice{TotalHTCents: "900", TotalVATCents: "100", TotalTTCCents: "1000",
+		CreditAppliedCents: "103", AmountDueCents: "896", CashRoundingCents: "0", TTCRoundingPolicy: "CENT"}
+	lines := invoiceTotalLines(invoice)
+	if got := lines[len(lines)-1].value; got != "CHF 8.96" {
+		t.Fatalf("amount due was not read authoritatively: %s", got)
+	}
+}
+
+func TestInvoiceTotalsBlockHeightAccountsForOptionalLines(t *testing.T) {
+	base := Invoice{TotalHTCents: "900", TotalVATCents: "100", TotalTTCCents: "1000",
+		CreditAppliedCents: "0", AmountDueCents: "1000", CashRoundingCents: "0", TTCRoundingPolicy: "CENT"}
+	baseHeight := invoiceTotalsBlockHeight(base)
+	withCredit := base
+	withCredit.CreditAppliedCents, withCredit.AmountDueCents = "103", "897"
+	withRounding := base
+	withRounding.TTCRoundingPolicy, withRounding.CashRoundingCents = "CASH_0_05", "2"
+	withBoth := withCredit
+	withBoth.TTCRoundingPolicy, withBoth.CashRoundingCents = "CASH_0_05", "2"
+	if invoiceTotalsBlockHeight(withCredit) != baseHeight+18 ||
+		invoiceTotalsBlockHeight(withRounding) != baseHeight+18 ||
+		invoiceTotalsBlockHeight(withBoth) != baseHeight+36 {
+		t.Fatalf("variable totals block heights are inconsistent")
+	}
+}
+
+func TestPDFRendererRendersEveryCreditSettlementVariant(t *testing.T) {
+	for _, test := range []struct {
+		name, credit, due string
+	}{
+		{name: "without Credit Note", credit: "0", due: "7082"},
+		{name: "partial", credit: "103", due: "6979"},
+		{name: "fully covered", credit: "7082", due: "0"},
+		{name: "large NUMERIC 21 digits", credit: "123456789012345678901", due: "876543210987654321098"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			invoice := rendererInvoice(1)
+			invoice.CreditAppliedCents, invoice.AmountDueCents = test.credit, test.due
+			data, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+			if err != nil || !bytes.HasPrefix(data, []byte("%PDF")) || pdfPageCount(data) != 1 {
+				t.Fatalf("invalid settlement PDF: bytes=%d pages=%d err=%v", len(data), pdfPageCount(data), err)
+			}
+		})
+	}
+}
+
 func rendererInvoice(itemCount int) Invoice {
 	name := "Client Exemple"
 	invoice := Invoice{ID: "9", OrderID: "7", InvoiceNumber: "INV-20260908-A1B2C3", OrderNumber: "FS-20260907-A1B2C3",
@@ -218,7 +322,8 @@ func rendererInvoice(itemCount int) Invoice {
 		Seller: SellerSnapshot{LegalName: "FOODSHOP SARL", Address: "Rue vendeur 1", PostalCode: "1800", Locality: "Vevey",
 			Country: "Suisse", Email: "info@example.invalid", Phone: "021 000 00 00"}, CustomerName: &name,
 		BillingAddress: "Rue client 2", BillingPostalCode: "1000", BillingLocality: "Lausanne", BillingCountry: "Suisse",
-		TotalHTCents: "6551", TotalVATCents: "531", CashRoundingCents: "0", TotalTTCCents: "7082", TTCRoundingPolicy: "CENT",
+		TotalHTCents: "6551", TotalVATCents: "531", CashRoundingCents: "0", TotalTTCCents: "7082",
+		CreditAppliedCents: "0", AmountDueCents: "7082", TTCRoundingPolicy: "CENT",
 		VAT: []VATSummary{{Rate: "8.10", TaxableBaseCents: "6551", VATCents: "531"}}, Locked: true}
 	for index := range itemCount {
 		invoice.Items = append(invoice.Items, Item{ID: fmt.Sprint(index + 1), ProductReference: fmt.Sprintf("REF-%03d", index+1),

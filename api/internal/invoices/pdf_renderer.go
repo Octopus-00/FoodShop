@@ -23,6 +23,7 @@ const (
 	PDFTemplateVersionV1 = PDFTemplateVersion
 	PDFTemplateVersionV2 = "invoice-v2"
 	PDFTemplateVersionV3 = "invoice-v3"
+	PDFTemplateVersionV4 = "invoice-v4"
 )
 
 //go:embed assets/fonts/NotoSans-Regular.ttf
@@ -136,10 +137,7 @@ func layoutInvoicePDF(invoice Invoice, logoData []byte, logoWidth, logoHeight fl
 			return nil, err
 		}
 	}
-	blockHeight := 34 + float64(len(invoice.VAT))*18 + 76
-	if showCashRounding(invoice) {
-		blockHeight += 18
-	}
+	blockHeight := invoiceTotalsBlockHeight(invoice)
 	if y+blockHeight > 782 {
 		pdf.AddPage()
 		y = 52
@@ -439,38 +437,67 @@ func drawVATAndTotals(pdf *gopdf.GoPdf, y float64, invoice Invoice) error {
 		}
 		y += 18
 	}
-	totalX := 355.0
-	if err := text(pdf, totalX, y, 95, 16, "noto", 9, "Total HT", gopdf.Left); err != nil {
-		return err
+	const totalX = 355.0
+	for _, line := range invoiceTotalLines(invoice) {
+		family, size, labelX, labelWidth, valueWidth := "noto", 9.0, totalX, 95.0, 104.0
+		if line.boxed {
+			y += 2
+			if err := pdf.Rectangle(totalX, y-3, totalX+199, y+22, "D", 0, 0); err != nil {
+				return err
+			}
+			family, size, labelX, labelWidth, valueWidth = "noto-bold", 11, totalX+6, 89, 98
+		}
+		if err := text(pdf, labelX, y, labelWidth, 17, family, size, line.label, gopdf.Left); err != nil {
+			return err
+		}
+		if err := text(pdf, 450, y, valueWidth, 17, family, size, line.value, gopdf.Right); err != nil {
+			return err
+		}
+		if line.boxed {
+			y += 30
+		} else {
+			y += 18
+		}
 	}
-	if err := text(pdf, 450, y, 104, 16, "noto", 9, formatMoney(invoice.TotalHTCents), gopdf.Right); err != nil {
-		return err
+	return nil
+}
+
+type invoiceTotalLine struct {
+	label string
+	value string
+	boxed bool
+}
+
+func invoiceTotalLines(invoice Invoice) []invoiceTotalLine {
+	lines := []invoiceTotalLine{
+		{label: "Total HT", value: formatMoney(invoice.TotalHTCents)},
+		{label: "Total TVA", value: formatMoney(invoice.TotalVATCents)},
 	}
-	y += 18
-	if err := text(pdf, totalX, y, 95, 16, "noto", 9, "Total TVA", gopdf.Left); err != nil {
-		return err
-	}
-	if err := text(pdf, 450, y, 104, 16, "noto", 9, formatMoney(invoice.TotalVATCents), gopdf.Right); err != nil {
-		return err
-	}
-	y += 18
 	if showCashRounding(invoice) {
-		if err := text(pdf, totalX, y, 95, 16, "noto", 9, "Arrondi", gopdf.Left); err != nil {
-			return err
+		lines = append(lines, invoiceTotalLine{label: "Arrondi", value: formatCashRounding(invoice.CashRoundingCents)})
+	}
+	lines = append(lines, invoiceTotalLine{label: "TOTAL TTC", value: formatMoney(invoice.TotalTTCCents), boxed: true})
+	if hasAppliedCredit(invoice.CreditAppliedCents) {
+		lines = append(lines, invoiceTotalLine{label: "Avoir appliqué", value: "-" + formatMoney(invoice.CreditAppliedCents)})
+	}
+	return append(lines, invoiceTotalLine{label: "NET À PAYER", value: formatMoney(invoice.AmountDueCents), boxed: true})
+}
+
+func invoiceTotalsBlockHeight(invoice Invoice) float64 {
+	height := 44 + float64(len(invoice.VAT))*18
+	for _, line := range invoiceTotalLines(invoice) {
+		if line.boxed {
+			height += 30
+		} else {
+			height += 18
 		}
-		if err := text(pdf, 450, y, 104, 16, "noto", 9, formatCashRounding(invoice.CashRoundingCents), gopdf.Right); err != nil {
-			return err
-		}
-		y += 18
 	}
-	y += 2
-	if err := pdf.Rectangle(totalX, y-3, totalX+199, y+22, "D", 0, 0); err != nil {
-		return err
-	}
-	if err := text(pdf, totalX+6, y, 89, 17, "noto-bold", 11, "TOTAL TTC", gopdf.Left); err != nil {
-		return err
-	}
-	return text(pdf, 450, y, 98, 17, "noto-bold", 11, formatMoney(invoice.TotalTTCCents), gopdf.Right)
+	return height
+}
+
+func hasAppliedCredit(value string) bool {
+	cents, ok := new(big.Int).SetString(value, 10)
+	return ok && cents.Sign() > 0
 }
 
 func showCashRounding(invoice Invoice) bool {

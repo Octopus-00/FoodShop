@@ -84,10 +84,8 @@ func templateVersionForInvoice(invoice Invoice) (string, error) {
 	if !validTTCRounding(invoice.TTCRoundingPolicy, invoice.CashRoundingCents) {
 		return "", ErrPDFInvariant
 	}
-	var historicalVersion string
 	switch invoice.DocumentPolicy {
 	case DocumentPolicyStandardV1:
-		historicalVersion = PDFTemplateVersionV1
 	case DocumentPolicyCompanyPackagingV2:
 		if invoice.OrderStatus != "DELIVERED" {
 			return "", ErrPDFNotReady
@@ -98,14 +96,10 @@ func templateVersionForInvoice(invoice Invoice) (string, error) {
 		if err := validatePackagingLines(invoice.PackagingLines); err != nil {
 			return "", err
 		}
-		historicalVersion = PDFTemplateVersionV2
 	default:
 		return "", ErrPDFInvariant
 	}
-	if invoice.TTCRoundingPolicy == "CASH_0_05" {
-		return PDFTemplateVersionV3, nil
-	}
-	return historicalVersion, nil
+	return PDFTemplateVersionV4, nil
 }
 
 func (service *PDFService) Open(ctx context.Context, orderID int64) (Invoice, storage.OpenedDocument, error) {

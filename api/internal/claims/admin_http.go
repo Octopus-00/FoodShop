@@ -129,12 +129,25 @@ type adminClaimOutcomeDTO struct {
 	CreatedAt            string `json:"created_at"`
 }
 
+type adminClaimCreditNoteDTO struct {
+	ID                   string  `json:"id"`
+	ClaimOutcomeID       string  `json:"claim_outcome_id"`
+	SourceInvoiceID      string  `json:"source_invoice_id"`
+	OwnerUserID          *string `json:"owner_user_id"`
+	OwnerCompanyID       *string `json:"owner_company_id"`
+	InitialAmount        string  `json:"initial_amount_cents"`
+	RemainingAmount      string  `json:"remaining_amount_cents"`
+	CreatedByAdminUserID string  `json:"created_by_admin_user_id"`
+	CreatedAt            string  `json:"created_at"`
+}
+
 type adminClaimDetailDTO struct {
-	Claim   adminClaimDTO           `json:"claim"`
-	Order   adminClaimOrderDTO      `json:"order"`
-	Item    adminClaimDetailItemDTO `json:"item"`
-	Events  []adminClaimEventDTO    `json:"events"`
-	Outcome *adminClaimOutcomeDTO   `json:"outcome"`
+	Claim      adminClaimDTO            `json:"claim"`
+	Order      adminClaimOrderDTO       `json:"order"`
+	Item       adminClaimDetailItemDTO  `json:"item"`
+	Events     []adminClaimEventDTO     `json:"events"`
+	Outcome    *adminClaimOutcomeDTO    `json:"outcome"`
+	CreditNote *adminClaimCreditNoteDTO `json:"credit_note"`
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -471,6 +484,20 @@ func toAdminClaimDetailDTO(detail ClaimDetail) adminClaimDetailDTO {
 			CreatedAt:            detail.Outcome.CreatedAt.UTC().Format(time.RFC3339Nano),
 		}
 	}
+	var creditNote *adminClaimCreditNoteDTO
+	if detail.CreditNote != nil {
+		creditNote = &adminClaimCreditNoteDTO{
+			ID:                   strconv.FormatInt(detail.CreditNote.ID, 10),
+			ClaimOutcomeID:       strconv.FormatInt(detail.CreditNote.ClaimOutcomeID, 10),
+			SourceInvoiceID:      strconv.FormatInt(detail.CreditNote.SourceInvoiceID, 10),
+			OwnerUserID:          formatAdminClaimID(detail.CreditNote.OwnerUserID),
+			OwnerCompanyID:       formatAdminClaimID(detail.CreditNote.OwnerCompanyID),
+			InitialAmount:        detail.CreditNote.InitialAmount.PostgreSQLString(),
+			RemainingAmount:      detail.CreditNote.RemainingAmount.PostgreSQLString(),
+			CreatedByAdminUserID: strconv.FormatInt(detail.CreditNote.CreatedByAdminUserID, 10),
+			CreatedAt:            detail.CreditNote.CreatedAt.UTC().Format(time.RFC3339Nano),
+		}
+	}
 	return adminClaimDetailDTO{
 		Claim: summary.Claim,
 		Order: summary.Order,
@@ -481,7 +508,7 @@ func toAdminClaimDetailDTO(detail ClaimDetail) adminClaimDetailDTO {
 			UnitPriceCents: int32(detail.Item.UnitPriceCents), VATRate: detail.Item.VATRate.PostgreSQLString(),
 			LineHTExactCents: detail.Item.LineHTExactCents, LineTotalCents: detail.Item.LineTotalCents,
 		},
-		Events: events, Outcome: outcome,
+		Events: events, Outcome: outcome, CreditNote: creditNote,
 	}
 }
 
@@ -525,6 +552,8 @@ func writeAdminClaimServiceError(w http.ResponseWriter, err error) {
 		writeAdminClaimError(w, http.StatusBadRequest, "invalid_outcome", "Résolution de réclamation invalide.")
 	case errors.Is(err, ErrInvalidDecisionComment):
 		writeAdminClaimError(w, http.StatusBadRequest, "invalid_decision_comment", "Commentaire de décision invalide.")
+	case errors.Is(err, ErrCreditNoteAmountTooSmall):
+		writeAdminClaimError(w, http.StatusConflict, "credit_note_amount_too_small", "Le montant de cette réclamation est insuffisant pour créer un avoir.")
 	default:
 		writeAdminClaimError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 	}

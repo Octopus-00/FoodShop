@@ -398,6 +398,7 @@ func TestAdminClaimDecisionMapsServiceErrors(t *testing.T) {
 		code, message string
 	}{
 		{ErrClaimAlreadyResolved, 409, "claim_already_resolved", "Cette réclamation a déjà été traitée."},
+		{ErrCreditNoteAmountTooSmall, 409, "credit_note_amount_too_small", "Le montant de cette réclamation est insuffisant pour créer un avoir."},
 		{ErrInvalidOutcome, 400, "invalid_outcome", "Résolution de réclamation invalide."},
 		{ErrInvalidDecisionComment, 400, "invalid_decision_comment", "Commentaire de décision invalide."},
 		{ErrClaimNotFound, 404, "not_found", "Ressource introuvable."},
@@ -440,10 +441,50 @@ func TestAdminClaimDetailMapsNullableAndTerminalOutcomes(t *testing.T) {
 		if response.Code != 200 || !strings.Contains(response.Body.String(), test.want) {
 			t.Fatalf("status/outcome/body=%d/%s/%s", response.Code, test.outcome, response.Body.String())
 		}
+		if outcomeType := test.outcome; (outcomeType == ClaimOutcomeCreditNote) !=
+			!strings.Contains(response.Body.String(), `"credit_note":null`) {
+			t.Fatalf("Credit Note nullability/outcome/body=%s/%s", outcomeType, response.Body.String())
+		}
 		if test.outcome != "" && (!strings.Contains(response.Body.String(), `"id":"9223372036854775806"`) ||
 			!strings.Contains(response.Body.String(), `"created_at":"2026-09-15T12:00:00.000000123Z"`)) {
 			t.Fatalf("64-bit outcome/body=%s", response.Body.String())
 		}
+	}
+}
+
+func TestAdminClaimDetailMapsExactCreditNoteOwnershipAndValues(t *testing.T) {
+	amount := mustAdminClaimCents(t, "999999999999999999999")
+	stamp := time.Date(2026, 9, 15, 12, 0, 0, 123, time.FixedZone("test", 2*60*60))
+	for _, test := range []struct {
+		name         string
+		ownerUser    *int64
+		ownerCompany *int64
+	}{
+		{name: "Individual", ownerUser: int64Pointer(9223372036854775803)},
+		{name: "Company principal", ownerCompany: int64Pointer(9223372036854775802)},
+		{name: "Employee-created Company", ownerCompany: int64Pointer(9223372036854775802)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			detail := adminClaimDecisionDetail(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+			detail.CreditNote = &CreditNote{
+				ID: 9223372036854775805, ClaimOutcomeID: 9223372036854775806,
+				SourceInvoiceID: 9223372036854775804, OwnerUserID: test.ownerUser,
+				OwnerCompanyID: test.ownerCompany, InitialAmount: amount, RemainingAmount: amount,
+				CreatedByAdminUserID: 812, CreatedAt: stamp,
+			}
+			mapped := toAdminClaimDetailDTO(detail)
+			if mapped.CreditNote == nil || mapped.CreditNote.ID != "9223372036854775805" ||
+				mapped.CreditNote.ClaimOutcomeID != "9223372036854775806" ||
+				mapped.CreditNote.SourceInvoiceID != "9223372036854775804" ||
+				mapped.CreditNote.InitialAmount != "999999999999999999999" ||
+				mapped.CreditNote.RemainingAmount != "999999999999999999999" ||
+				mapped.CreditNote.CreatedByAdminUserID != "812" ||
+				mapped.CreditNote.CreatedAt != "2026-09-15T10:00:00.000000123Z" ||
+				!sameStringPointer(mapped.CreditNote.OwnerUserID, formatAdminClaimID(test.ownerUser)) ||
+				!sameStringPointer(mapped.CreditNote.OwnerCompanyID, formatAdminClaimID(test.ownerCompany)) {
+				t.Fatalf("mapped Credit Note=%+v", mapped.CreditNote)
+			}
+		})
 	}
 }
 
@@ -468,6 +509,15 @@ func mustAdminClaimQuantity(t *testing.T, value string) orders.Quantity {
 		t.Fatal(err)
 	}
 	return quantity
+}
+
+func mustAdminClaimCents(t *testing.T, value string) orders.Cents {
+	t.Helper()
+	amount, err := orders.ParseCents(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return amount
 }
 
 func executeAdminClaimCreate(stub *adminClaimServiceStub, body, contentType, query string) *httptest.ResponseRecorder {
@@ -514,11 +564,19 @@ func adminClaimDecisionDetail(t *testing.T, status ClaimStatus, outcomeType Clai
 	if outcomeType != "" {
 		detail.Outcome = &ClaimOutcome{ID: 9223372036854775806, ClaimID: summary.Claim.ID,
 			OutcomeType: outcomeType, CreatedAt: stamp, CreatedByAdminUserID: 812}
+		if outcomeType == ClaimOutcomeCreditNote {
+			ownerID := int64(44)
+			amount := mustAdminClaimCents(t, "338")
+			detail.CreditNote = &CreditNote{ID: 9223372036854775805, ClaimOutcomeID: detail.Outcome.ID,
+				SourceInvoiceID: 9223372036854775804, OwnerUserID: &ownerID,
+				InitialAmount: amount, RemainingAmount: amount, CreatedByAdminUserID: 812, CreatedAt: stamp}
+		}
 	}
 	return detail
 }
 
 func stringPointer(value string) *string { return &value }
+func int64Pointer(value int64) *int64    { return &value }
 func sameStringPointer(first, second *string) bool {
 	return first == nil && second == nil || first != nil && second != nil && *first == *second
 }

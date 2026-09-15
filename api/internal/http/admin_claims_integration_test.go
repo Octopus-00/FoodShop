@@ -31,6 +31,18 @@ import (
 
 type adminClaimsIntegrationValidator struct{ adminID int64 }
 
+type adminClaimsIntegrationCreditNote struct {
+	ID                   string  `json:"id"`
+	ClaimOutcomeID       string  `json:"claim_outcome_id"`
+	SourceInvoiceID      string  `json:"source_invoice_id"`
+	OwnerUserID          *string `json:"owner_user_id"`
+	OwnerCompanyID       *string `json:"owner_company_id"`
+	InitialAmount        string  `json:"initial_amount_cents"`
+	RemainingAmount      string  `json:"remaining_amount_cents"`
+	CreatedByAdminUserID string  `json:"created_by_admin_user_id"`
+	CreatedAt            string  `json:"created_at"`
+}
+
 type adminClaimsIntegrationDetail struct {
 	Claim struct {
 		ID     string `json:"id"`
@@ -43,7 +55,8 @@ type adminClaimsIntegrationDetail struct {
 		CreatedByAdminUserID string `json:"created_by_admin_user_id"`
 		CreatedAt            string `json:"created_at"`
 	} `json:"outcome"`
-	Events []struct {
+	CreditNote *adminClaimsIntegrationCreditNote `json:"credit_note"`
+	Events     []struct {
 		EventType            string `json:"event_type"`
 		CreatedByAdminUserID string `json:"created_by_admin_user_id"`
 	} `json:"events"`
@@ -124,7 +137,7 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 		Total string `json:"total"`
 	}
 	decodeAdminClaimsIntegration(t, list, &page)
-	if page.Total != "1" || len(page.Items) != 1 || page.Items[0].Claim.ID != created.ID || page.Items[0].Claim.Status != "OPEN" || page.Items[0].Claim.ClaimedQuantity != "2.500" || page.Items[0].Order.CustomerUserID != strconv.FormatInt(customerID, 10) || page.Items[0].Order.CreatedByUserID != strconv.FormatInt(customerID, 10) || page.Items[0].Item.ProductReference == "" || page.Items[0].Item.ProductName != "Snapshot HTTP" || page.Items[0].Item.ProductUnit != "KG" || page.Items[0].Item.OrderedQuantity != "10.000" {
+	if page.Total != "1" || len(page.Items) != 1 || page.Items[0].Claim.ID != created.ID || page.Items[0].Claim.Status != "OPEN" || page.Items[0].Claim.ClaimedQuantity != "2.500" || page.Items[0].Order.CustomerUserID != strconv.FormatInt(customerID, 10) || page.Items[0].Order.CreatedByUserID != strconv.FormatInt(customerID, 10) || page.Items[0].Item.ProductReference == "" || page.Items[0].Item.ProductName != "Snapshot HTTP" || page.Items[0].Item.ProductUnit != "KG" || page.Items[0].Item.OrderedQuantity != "10.000" || strings.Contains(list.Body.String(), `"credit_note"`) {
 		t.Fatalf("page=%+v body=%s", page, list.Body.String())
 	}
 
@@ -149,10 +162,11 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 			EventType            string `json:"event_type"`
 			CreatedByAdminUserID string `json:"created_by_admin_user_id"`
 		} `json:"events"`
-		Outcome any `json:"outcome"`
+		Outcome    any `json:"outcome"`
+		CreditNote any `json:"credit_note"`
 	}
 	decodeAdminClaimsIntegration(t, detailResponse, &detail)
-	if detail.Claim.ID != created.ID || detail.Claim.Status != "OPEN" || detail.Outcome != nil || detail.Item.ProductDetail == nil || *detail.Item.ProductDetail != "Historical detail" || detail.Item.ProductOrigin == nil || *detail.Item.ProductOrigin != "CH" || detail.Item.UnitPriceCents != 125 || detail.Item.VATRate != "8.10" || detail.Item.LineHTExactCents != "1250.000" || detail.Item.LineTotalCents != "1250" || len(detail.Events) != 1 || detail.Events[0].EventType != "CREATED" || detail.Events[0].CreatedByAdminUserID != strconv.FormatInt(adminID, 10) {
+	if detail.Claim.ID != created.ID || detail.Claim.Status != "OPEN" || detail.Outcome != nil || detail.CreditNote != nil || detail.Item.ProductDetail == nil || *detail.Item.ProductDetail != "Historical detail" || detail.Item.ProductOrigin == nil || *detail.Item.ProductOrigin != "CH" || detail.Item.UnitPriceCents != 125 || detail.Item.VATRate != "8.10" || detail.Item.LineHTExactCents != "1250.000" || detail.Item.LineTotalCents != "1250" || len(detail.Events) != 1 || detail.Events[0].EventType != "CREATED" || detail.Events[0].CreatedByAdminUserID != strconv.FormatInt(adminID, 10) {
 		t.Fatalf("detail=%+v body=%s", detail, detailResponse.Body.String())
 	}
 
@@ -163,15 +177,29 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 
 	accept := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+created.ID+"/accept",
 		`{"outcome":{"type":"CREDIT_NOTE"},"decision_comment":"Avoir accordé"}`, true)
-	assertAdminClaimsDecisionResponse(t, accept, created.ID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	accepted := assertAdminClaimsDecisionResponse(t, accept, created.ID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
 	acceptedGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+created.ID, "", false)
-	assertAdminClaimsDecisionResponse(t, acceptedGet, created.ID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	loaded := assertAdminClaimsDecisionResponse(t, acceptedGet, created.ID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	var sourceInvoiceID int64
+	if err := conn.QueryRow(context.Background(), `SELECT id FROM invoices WHERE order_id=$1`, orderID).Scan(&sourceInvoiceID); err != nil {
+		t.Fatal(err)
+	}
+	if accepted.CreditNote == nil || loaded.CreditNote == nil || !sameAdminClaimsIntegrationCreditNote(accepted.CreditNote, loaded.CreditNote) ||
+		accepted.CreditNote.ClaimOutcomeID != accepted.Outcome.ID ||
+		accepted.CreditNote.SourceInvoiceID != strconv.FormatInt(sourceInvoiceID, 10) ||
+		accepted.CreditNote.OwnerUserID == nil || *accepted.CreditNote.OwnerUserID != strconv.FormatInt(customerID, 10) ||
+		accepted.CreditNote.OwnerCompanyID != nil || accepted.CreditNote.InitialAmount != "338" ||
+		accepted.CreditNote.RemainingAmount != "338" || accepted.CreditNote.CreatedByAdminUserID != strconv.FormatInt(adminID, 10) ||
+		accepted.CreditNote.CreatedAt != accepted.Outcome.CreatedAt {
+		t.Fatalf("accepted/loaded Credit Note=%+v/%+v", accepted.CreditNote, loaded.CreditNote)
+	}
 	secondDecision := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+created.ID+"/refuse", `{}`, true)
 	if secondDecision.Code != http.StatusConflict || !strings.Contains(secondDecision.Body.String(), `"code":"claim_already_resolved"`) {
 		t.Fatalf("second decision status/body=%d %s", secondDecision.Code, secondDecision.Body.String())
 	}
 	var creditNotes int
-	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes WHERE claim_id=$1`, created.ID).Scan(&creditNotes); err != nil || creditNotes != 0 {
+	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes AS note
+		JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id WHERE outcome.claim_id=$1`, created.ID).Scan(&creditNotes); err != nil || creditNotes != 1 {
 		t.Fatalf("credit notes=%d error=%v", creditNotes, err)
 	}
 
@@ -188,6 +216,53 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 	refused := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+refusedID+"/refuse",
 		`{"decision_comment":"Refus motivé"}`, true)
 	assertAdminClaimsDecisionResponse(t, refused, refusedID, "REFUSED", "", "REFUSED", adminID)
+
+	splitItemID := insertAdminClaimsHTTPItem(t, conn, orderID, stamp, "split", "1.000", 199, "8.10", "199.000", "199")
+	firstSplitID := createAdminClaimsIntegrationClaim(t, router, orderID, splitItemID, "0.500")
+	firstSplit := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+firstSplitID+"/accept",
+		`{"outcome":{"type":"CREDIT_NOTE"}}`, true)
+	firstSplitDetail := assertAdminClaimsDecisionResponse(t, firstSplit, firstSplitID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	secondSplitID := createAdminClaimsIntegrationClaim(t, router, orderID, splitItemID, "0.500")
+	secondSplit := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+secondSplitID+"/accept",
+		`{"outcome":{"type":"CREDIT_NOTE"}}`, true)
+	secondSplitDetail := assertAdminClaimsDecisionResponse(t, secondSplit, secondSplitID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	if firstSplitDetail.CreditNote.InitialAmount != "108" || secondSplitDetail.CreditNote.InitialAmount != "107" {
+		t.Fatalf("split Credit Notes=%+v/%+v", firstSplitDetail.CreditNote, secondSplitDetail.CreditNote)
+	}
+	var splitTotal string
+	if err := conn.QueryRow(context.Background(), `SELECT SUM(note.initial_amount_cents)::text
+		FROM credit_notes AS note JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id
+		JOIN claims AS claim ON claim.id=outcome.claim_id WHERE claim.order_item_id=$1`, splitItemID).Scan(&splitTotal); err != nil || splitTotal != "215" {
+		t.Fatalf("split Credit Note total=%s error=%v", splitTotal, err)
+	}
+
+	zeroItemID := insertAdminClaimsHTTPItem(t, conn, orderID, stamp, "zero", "0.001", 1, "0", "0.001", "0")
+	zeroClaimID := createAdminClaimsIntegrationClaim(t, router, orderID, zeroItemID, "0.001")
+	zeroAccept := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+zeroClaimID+"/accept",
+		`{"outcome":{"type":"CREDIT_NOTE"}}`, true)
+	if zeroAccept.Code != http.StatusConflict ||
+		!strings.Contains(zeroAccept.Body.String(), `"code":"credit_note_amount_too_small"`) ||
+		!strings.Contains(zeroAccept.Body.String(), "Le montant de cette réclamation est insuffisant pour créer un avoir.") {
+		t.Fatalf("zero Credit Note status/body=%d %s", zeroAccept.Code, zeroAccept.Body.String())
+	}
+	zeroGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+zeroClaimID, "", false)
+	var zeroDetail adminClaimsIntegrationDetail
+	decodeAdminClaimsIntegration(t, zeroGet, &zeroDetail)
+	if zeroGet.Code != http.StatusOK || zeroDetail.Claim.Status != "OPEN" || zeroDetail.Outcome != nil || zeroDetail.CreditNote != nil {
+		t.Fatalf("zero Credit Note detail=%+v body=%s", zeroDetail, zeroGet.Body.String())
+	}
+}
+
+func sameAdminClaimsIntegrationCreditNote(first, second *adminClaimsIntegrationCreditNote) bool {
+	return first.ID == second.ID && first.ClaimOutcomeID == second.ClaimOutcomeID &&
+		first.SourceInvoiceID == second.SourceInvoiceID && sameAdminClaimsIntegrationString(first.OwnerUserID, second.OwnerUserID) &&
+		sameAdminClaimsIntegrationString(first.OwnerCompanyID, second.OwnerCompanyID) &&
+		first.InitialAmount == second.InitialAmount && first.RemainingAmount == second.RemainingAmount &&
+		first.CreatedByAdminUserID == second.CreatedByAdminUserID && first.CreatedAt == second.CreatedAt
+}
+
+func sameAdminClaimsIntegrationString(first, second *string) bool {
+	return first == nil && second == nil || first != nil && second != nil && *first == *second
 }
 
 func createAdminClaimsIntegrationClaim(t *testing.T, router http.Handler, orderID, itemID int64, quantity string) string {
@@ -210,7 +285,7 @@ func assertAdminClaimsDecisionResponse(
 	response *httptest.ResponseRecorder,
 	claimID, status, outcomeType, eventType string,
 	adminID int64,
-) {
+) adminClaimsIntegrationDetail {
 	t.Helper()
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" ||
 		response.Header().Get("Cache-Control") != "no-store" {
@@ -223,16 +298,23 @@ func assertAdminClaimsDecisionResponse(
 		t.Fatalf("decision detail=%+v body=%s", detail, response.Body.String())
 	}
 	if outcomeType == "" {
-		if detail.Outcome != nil {
-			t.Fatalf("unexpected outcome=%+v", detail.Outcome)
+		if detail.Outcome != nil || detail.CreditNote != nil {
+			t.Fatalf("unexpected outcome/Credit Note=%+v/%+v", detail.Outcome, detail.CreditNote)
 		}
-		return
+		return detail
 	}
 	if detail.Outcome == nil || detail.Outcome.ID == "" || detail.Outcome.ClaimID != claimID ||
 		detail.Outcome.Type != outcomeType || detail.Outcome.CreatedByAdminUserID != strconv.FormatInt(adminID, 10) ||
 		detail.Outcome.CreatedAt == "" {
 		t.Fatalf("outcome=%+v", detail.Outcome)
 	}
+	if outcomeType == "CREDIT_NOTE" && detail.CreditNote == nil {
+		t.Fatalf("missing Credit Note body=%s", response.Body.String())
+	}
+	if outcomeType != "CREDIT_NOTE" && detail.CreditNote != nil {
+		t.Fatalf("unexpected Credit Note=%+v", detail.CreditNote)
+	}
+	return detail
 }
 
 func isolatedAdminClaimsHTTPDatabase(t *testing.T) *pgx.Conn {
@@ -310,6 +392,16 @@ func insertAdminClaimsHTTPOrder(t *testing.T, conn *pgx.Conn, stamp, customerID 
 	if err != nil {
 		t.Fatalf("insert Order: %v", err)
 	}
+	if _, err := conn.Exec(context.Background(), `INSERT INTO invoices
+		(invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
+		 total_ht_cents,total_vat_cents,total_ttc_cents,total_ttc_rounding_policy,cash_rounding_cents,
+		 seller_legal_name,seller_address,seller_postal_code,seller_locality,seller_country,seller_email,seller_phone,
+		 document_policy)
+		SELECT $1,$2,'Customer HTTP','Street','1000','City','CH',1250,101,1351,'CENT',0,
+		       legal_name,address,postal_code,locality,country,email,phone,'STANDARD_V1'
+		FROM seller_settings WHERE id=1`, fmt.Sprintf("INV-20990101-%06d", stamp%1_000_000), orderID); err != nil {
+		t.Fatalf("insert Invoice: %v", err)
+	}
 	var itemID int64
 	err = conn.QueryRow(context.Background(), `INSERT INTO order_items
         (order_id,product_reference,product_name,product_detail,product_origin,quantity,
@@ -320,6 +412,27 @@ func insertAdminClaimsHTTPOrder(t *testing.T, conn *pgx.Conn, stamp, customerID 
 		t.Fatalf("insert OrderItem: %v", err)
 	}
 	return orderID, itemID
+}
+
+func insertAdminClaimsHTTPItem(
+	t *testing.T,
+	conn *pgx.Conn,
+	orderID, stamp int64,
+	suffix, quantity string,
+	unitPrice int32,
+	vatRate, exactHT, roundedHT string,
+) int64 {
+	t.Helper()
+	var itemID int64
+	err := conn.QueryRow(context.Background(), `INSERT INTO order_items
+		(order_id,product_reference,product_name,product_detail,product_origin,quantity,
+		 unit_price_cents,line_total_cents,product_unit,vat_rate,line_ht_exact_cents)
+		VALUES($1,$2,'Snapshot HTTP','Historical detail','CH',$3,$4,$5::numeric,'KG',$6::numeric,$7::numeric)
+		RETURNING id`, orderID, fmt.Sprintf("HTTP-%s-%d", suffix, stamp), quantity, unitPrice, roundedHT, vatRate, exactHT).Scan(&itemID)
+	if err != nil {
+		t.Fatalf("insert OrderItem %s: %v", suffix, err)
+	}
+	return itemID
 }
 
 func adminClaimsIntegrationRequest(t *testing.T, router http.Handler, method, path, body string, csrf bool) *httptest.ResponseRecorder {

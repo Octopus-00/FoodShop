@@ -35,6 +35,17 @@ ul {
   margin: 0;
 }
 
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+a:focus-visible {
+  border-radius: 0.15rem;
+  outline: 0.15rem solid #c9dfbc;
+  outline-offset: 0.2rem;
+}
+
 ul {
   display: grid;
   gap: 0.5rem;

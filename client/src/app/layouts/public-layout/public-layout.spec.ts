@@ -30,4 +30,15 @@ describe('PublicLayout', () => {
     expect(fixture.debugElement.query(By.directive(RouterOutlet))).toBeTruthy();
     expect(fixture.nativeElement.querySelector('footer')).toBeTruthy();
   });
+
+  it('keeps Contact in the existing footer section as an accessible route link', () => {
+    const fixture = TestBed.createComponent(PublicLayout);
+    fixture.detectChanges();
+    const links = [...fixture.nativeElement.querySelectorAll('footer a')] as HTMLAnchorElement[];
+    const contact = links.find((link) => link.textContent?.trim() === 'Contact');
+
+    expect(contact).toBeTruthy();
+    expect(contact?.getAttribute('href')).toBe('/contact');
+    expect(fixture.nativeElement.querySelectorAll('.footer-content > section').length).toBe(3);
+  });
 });

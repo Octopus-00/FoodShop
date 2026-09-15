@@ -31,6 +31,16 @@ describe('application routes', () => {
     expect(fixture.nativeElement.querySelector('app-login')).toBeTruthy();
   });
 
+  it('should expose Contact to anonymous and authenticated visitors', async () => {
+    let result = await navigate('/contact', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/contact');
+    expect(result.fixture.nativeElement.querySelector('app-public-layout app-contact')).toBeTruthy();
+
+    result = await navigate('/contact', authenticated('USER', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/contact');
+    expect(result.fixture.nativeElement.querySelector('app-public-layout app-contact')).toBeTruthy();
+  });
+
   for (const route of ['/forgot-password', '/set-password', '/reset-password']) {
     it(`should expose the public auth page ${route}`, async () => {
       const { fixture, router } = await navigate(route, (session) => session.setAnonymous());

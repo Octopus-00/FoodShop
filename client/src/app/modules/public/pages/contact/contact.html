@@ -1,0 +1,138 @@
+<section class="contact-page" aria-labelledby="contact-title">
+  <header class="contact-introduction">
+    <p class="eyebrow">FoodShop</p>
+    <h1 id="contact-title">Contact</h1>
+    <p>
+      Une question sur nos produits ou nos services ? Envoyez-nous votre message à l’aide du
+      formulaire ci-dessous.
+    </p>
+  </header>
+
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="field">
+      <label for="contact-company">Entreprise</label>
+      <input #field id="contact-company" type="text" formControlName="company" maxlength="255"
+        autocomplete="organization" [attr.aria-invalid]="invalid(form.controls.company)"
+        [attr.aria-describedby]="invalid(form.controls.company) ? 'contact-company-error' : null">
+      @if (invalid(form.controls.company)) {
+        <small id="contact-company-error" class="field-error">Entreprise limitée à 255 caractères.</small>
+      }
+    </div>
+
+    <div class="field-grid">
+      <div class="field">
+        <label for="contact-last-name">Nom <span aria-hidden="true">*</span></label>
+        <input #field id="contact-last-name" type="text" formControlName="lastName" maxlength="100"
+          autocomplete="family-name" [attr.aria-invalid]="invalid(form.controls.lastName)"
+          [attr.aria-describedby]="invalid(form.controls.lastName) ? 'contact-last-name-error' : null" required>
+        @if (invalid(form.controls.lastName)) {
+          <small id="contact-last-name-error" class="field-error">
+            {{ form.controls.lastName.hasError('required') ? 'Nom requis.' : 'Nom limité à 100 caractères.' }}
+          </small>
+        }
+      </div>
+
+      <div class="field">
+        <label for="contact-first-name">Prénom <span aria-hidden="true">*</span></label>
+        <input #field id="contact-first-name" type="text" formControlName="firstName" maxlength="100"
+          autocomplete="given-name" [attr.aria-invalid]="invalid(form.controls.firstName)"
+          [attr.aria-describedby]="invalid(form.controls.firstName) ? 'contact-first-name-error' : null" required>
+        @if (invalid(form.controls.firstName)) {
+          <small id="contact-first-name-error" class="field-error">
+            {{ form.controls.firstName.hasError('required') ? 'Prénom requis.' : 'Prénom limité à 100 caractères.' }}
+          </small>
+        }
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="contact-address">Adresse <span aria-hidden="true">*</span></label>
+      <input #field id="contact-address" type="text" formControlName="address" maxlength="255"
+        autocomplete="street-address" [attr.aria-invalid]="invalid(form.controls.address)"
+        [attr.aria-describedby]="invalid(form.controls.address) ? 'contact-address-error' : null" required>
+      @if (invalid(form.controls.address)) {
+        <small id="contact-address-error" class="field-error">
+          {{ form.controls.address.hasError('required') ? 'Adresse requise.' : 'Adresse limitée à 255 caractères.' }}
+        </small>
+      }
+    </div>
+
+    <div class="field-grid">
+      <div class="field">
+        <label for="contact-postal-locality">NPA / Localité <span aria-hidden="true">*</span></label>
+        <input #field id="contact-postal-locality" type="text" formControlName="postalLocality" maxlength="150"
+          placeholder="1800 Vevey" [attr.aria-invalid]="invalid(form.controls.postalLocality)"
+          [attr.aria-describedby]="invalid(form.controls.postalLocality) ? 'contact-postal-locality-error' : null" required>
+        @if (invalid(form.controls.postalLocality)) {
+          <small id="contact-postal-locality-error" class="field-error">
+            {{ form.controls.postalLocality.hasError('required') ? 'NPA / Localité requis.' : 'NPA / Localité limité à 150 caractères.' }}
+          </small>
+        }
+      </div>
+
+      <div class="field">
+        <label for="contact-phone">Téléphone</label>
+        <input #field id="contact-phone" type="tel" formControlName="phone" maxlength="50"
+          autocomplete="tel" [attr.aria-invalid]="invalid(form.controls.phone)"
+          [attr.aria-describedby]="invalid(form.controls.phone) ? 'contact-phone-error' : null">
+        @if (invalid(form.controls.phone)) {
+          <small id="contact-phone-error" class="field-error">Téléphone limité à 50 caractères.</small>
+        }
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="contact-email">E-mail <span aria-hidden="true">*</span></label>
+      <input #field id="contact-email" type="email" formControlName="email" maxlength="254"
+        autocomplete="email" [attr.aria-invalid]="invalid(form.controls.email)"
+        [attr.aria-describedby]="invalid(form.controls.email) ? 'contact-email-error' : null" required>
+      @if (invalid(form.controls.email)) {
+        <small id="contact-email-error" class="field-error">
+          @if (form.controls.email.hasError('required')) { E-mail requis. }
+          @else if (form.controls.email.hasError('email')) { E-mail invalide. }
+          @else { E-mail limité à 254 caractères. }
+        </small>
+      }
+    </div>
+
+    <div class="field">
+      <label for="contact-message">Votre message <span aria-hidden="true">*</span></label>
+      <textarea #field id="contact-message" formControlName="message" maxlength="2000" rows="8"
+        [attr.aria-invalid]="invalid(form.controls.message)"
+        [attr.aria-describedby]="invalid(form.controls.message) ? 'contact-message-error' : null" required></textarea>
+      @if (invalid(form.controls.message)) {
+        <small id="contact-message-error" class="field-error">
+          {{ form.controls.message.hasError('required') ? 'Message requis.' : 'Message limité à 2000 caractères.' }}
+        </small>
+      }
+    </div>
+
+    <label class="privacy" for="contact-privacy">
+      <input #field id="contact-privacy" type="checkbox" formControlName="privacyAccepted"
+        [attr.aria-invalid]="invalid(form.controls.privacyAccepted)"
+        [attr.aria-describedby]="invalid(form.controls.privacyAccepted) ? 'contact-privacy-error' : null" required>
+      <span>J’accepte les dispositions de protection des données.</span>
+    </label>
+    @if (invalid(form.controls.privacyAccepted)) {
+      <small id="contact-privacy-error" class="field-error privacy-error">
+        Vous devez accepter les dispositions de protection des données.
+      </small>
+    }
+
+    <p class="required-note">* Champs obligatoires</p>
+
+    @if (submitting()) {
+      <p class="pending" role="status">Envoi en cours…</p>
+    }
+    @if (success()) {
+      <p #feedback tabindex="-1" class="feedback success" role="status">{{ success() }}</p>
+    }
+    @if (error()) {
+      <p #feedback tabindex="-1" class="feedback error" role="alert">{{ error() }}</p>
+    }
+
+    <button type="submit" [disabled]="submitting()">
+      {{ submitting() ? 'ENVOI EN COURS…' : 'ENVOYER' }}
+    </button>
+  </form>
+</section>

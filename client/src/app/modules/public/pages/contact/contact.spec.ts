@@ -43,6 +43,26 @@ describe('ContactPage', () => {
     expect(element.querySelector('button[type="submit"]')?.textContent).toContain('ENVOYER');
   });
 
+  it('does not impose UTF-16 maxlength restrictions on Unicode-limited controls', () => {
+    const fixture = TestBed.createComponent(ContactPage);
+    fixture.detectChanges();
+
+    for (const id of [
+      'contact-company',
+      'contact-last-name',
+      'contact-first-name',
+      'contact-address',
+      'contact-postal-locality',
+      'contact-phone',
+      'contact-email',
+      'contact-message',
+    ]) {
+      expect(fixture.nativeElement.querySelector(`#${id}`)?.hasAttribute('maxlength'))
+        .withContext(id)
+        .toBeFalse();
+    }
+  });
+
   it('rejects required, whitespace, email, length and privacy errors without posting', () => {
     const fixture = TestBed.createComponent(ContactPage);
     fixture.detectChanges();
@@ -186,13 +206,31 @@ describe('ContactPage', () => {
     });
   }
 
-  it('uses Unicode character limits rather than UTF-16 code units', () => {
+  it('accepts exactly 2000 non-BMP message characters and rejects 2001 through the DOM', () => {
     const fixture = TestBed.createComponent(ContactPage);
+    fixture.detectChanges();
+    const textarea: HTMLTextAreaElement = fixture.nativeElement.querySelector('#contact-message');
     const message = fixture.componentInstance.form.controls.message;
-    message.setValue('🌿'.repeat(2000));
+
+    textarea.value = '🌿'.repeat(2000);
+    textarea.dispatchEvent(new Event('input'));
+    expect(message.value).toBe('🌿'.repeat(2000));
     expect(message.valid).toBeTrue();
-    message.setValue('🌿'.repeat(2001));
+
+    textarea.value = '🌿'.repeat(2001);
+    textarea.dispatchEvent(new Event('input'));
     expect(message.hasError('maxlength')).toBeTrue();
+  });
+
+  it('accepts 100 non-BMP last-name characters and rejects 101', () => {
+    const fixture = TestBed.createComponent(ContactPage);
+    const lastName = fixture.componentInstance.form.controls.lastName;
+
+    lastName.setValue('🌿'.repeat(100));
+    expect(lastName.valid).toBeTrue();
+
+    lastName.setValue('🌿'.repeat(101));
+    expect(lastName.hasError('maxlength')).toBeTrue();
   });
 });
 

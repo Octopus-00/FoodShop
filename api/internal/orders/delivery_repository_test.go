@@ -18,7 +18,7 @@ func TestLoadDeliveryConfigurationMapsSettingsDaysAndExceptions(t *testing.T) {
 	db := &orderReaderDBDouble{rows: []pgx.Rows{settings, days, exceptions}}
 	from := time.Date(2026, 9, 7, 23, 30, 0, 0, time.UTC)
 
-	configuration, err := (&TransactionStore{db: db}).LoadDeliveryConfiguration(context.Background(), from)
+	configuration, err := LoadDeliveryConfiguration(context.Background(), db, from)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestLoadDeliveryConfigurationRejectsMissingOrMultipleSettings(t *testing.T)
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			db := &orderReaderDBDouble{rows: []pgx.Rows{test.settings}}
-			_, err := (&TransactionStore{db: db}).LoadDeliveryConfiguration(context.Background(), time.Now())
+			_, err := LoadDeliveryConfiguration(context.Background(), db, time.Now())
 			if !errors.Is(err, test.want) {
 				t.Fatalf("erreur=%v attendue=%v", err, test.want)
 			}
@@ -78,7 +78,7 @@ func TestLoadDeliveryConfigurationRejectsInvalidDatabaseValues(t *testing.T) {
 				}
 			}
 			db := &orderReaderDBDouble{rows: rows}
-			_, err := (&TransactionStore{db: db}).LoadDeliveryConfiguration(context.Background(), time.Now())
+			_, err := LoadDeliveryConfiguration(context.Background(), db, time.Now())
 			if !errors.Is(err, ErrInvalidDeliveryConfiguration) {
 				t.Fatalf("erreur=%v", err)
 			}
@@ -89,8 +89,24 @@ func TestLoadDeliveryConfigurationRejectsInvalidDatabaseValues(t *testing.T) {
 func TestLoadDeliveryConfigurationReturnsNeutralSQLFailure(t *testing.T) {
 	private := errors.New("private delivery database detail")
 	db := &orderReaderDBDouble{queryErr: private}
-	_, err := (&TransactionStore{db: db}).LoadDeliveryConfiguration(context.Background(), time.Now())
+	_, err := LoadDeliveryConfiguration(context.Background(), db, time.Now())
 	if !errors.Is(err, private) || strings.Contains(err.Error(), private.Error()) {
 		t.Fatalf("erreur SQL incorrecte: %v", err)
+	}
+}
+
+func TestTransactionStoreLoadDeliveryConfigurationDelegatesToSharedLoader(t *testing.T) {
+	settings := newOrderRows([]any{"Europe/Zurich", "10:00:00"})
+	days := newOrderRows([]any{int16(2), true})
+	exceptions := newOrderRows()
+	db := &orderReaderDBDouble{rows: []pgx.Rows{settings, days, exceptions}}
+	from := time.Date(2026, 9, 7, 9, 0, 0, 0, time.UTC)
+
+	configuration, err := (&TransactionStore{db: db}).LoadDeliveryConfiguration(context.Background(), from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configuration.Timezone != "Europe/Zurich" || !configuration.ActiveWeekdays[1] || len(db.queries) != 3 {
+		t.Fatalf("configuration déléguée incorrecte: configuration=%+v requêtes=%d", configuration, len(db.queries))
 	}
 }

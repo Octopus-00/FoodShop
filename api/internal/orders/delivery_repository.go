@@ -5,7 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
+
+// DeliveryConfigurationQuerier est la frontière SQL minimale requise pour
+// charger la configuration de livraison depuis une transaction existante.
+type DeliveryConfigurationQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
 
 const loadStoreSettingsSQL = `SELECT timezone, company_order_cutoff::text
 FROM store_settings
@@ -27,14 +35,24 @@ func (store *TransactionStore) LoadDeliveryConfiguration(
 	ctx context.Context,
 	fromDate time.Time,
 ) (DeliveryConfiguration, error) {
-	configuration, err := store.loadStoreSettings(ctx)
+	return LoadDeliveryConfiguration(ctx, store.db, fromDate)
+}
+
+// LoadDeliveryConfiguration lit l'unique configuration de livraison au moyen
+// du querier fourni. fromDate désigne la première date locale pertinente.
+func LoadDeliveryConfiguration(
+	ctx context.Context,
+	db DeliveryConfigurationQuerier,
+	fromDate time.Time,
+) (DeliveryConfiguration, error) {
+	configuration, err := loadStoreSettings(ctx, db)
 	if err != nil {
 		return DeliveryConfiguration{}, err
 	}
-	if err := store.loadDeliveryDays(ctx, &configuration); err != nil {
+	if err := loadDeliveryDays(ctx, db, &configuration); err != nil {
 		return DeliveryConfiguration{}, err
 	}
-	if err := store.loadDeliveryDateExceptions(ctx, fromDate, &configuration); err != nil {
+	if err := loadDeliveryDateExceptions(ctx, db, fromDate, &configuration); err != nil {
 		return DeliveryConfiguration{}, err
 	}
 	if _, err := validateDeliveryConfiguration(configuration); err != nil {
@@ -43,8 +61,8 @@ func (store *TransactionStore) LoadDeliveryConfiguration(
 	return configuration, nil
 }
 
-func (store *TransactionStore) loadStoreSettings(ctx context.Context) (DeliveryConfiguration, error) {
-	rows, err := store.db.Query(ctx, loadStoreSettingsSQL)
+func loadStoreSettings(ctx context.Context, db DeliveryConfigurationQuerier) (DeliveryConfiguration, error) {
+	rows, err := db.Query(ctx, loadStoreSettingsSQL)
 	if err != nil {
 		return DeliveryConfiguration{}, newDeliveryRepositoryFailure("load store settings", err)
 	}
@@ -77,8 +95,12 @@ func (store *TransactionStore) loadStoreSettings(ctx context.Context) (DeliveryC
 	return settings[0], nil
 }
 
-func (store *TransactionStore) loadDeliveryDays(ctx context.Context, configuration *DeliveryConfiguration) error {
-	rows, err := store.db.Query(ctx, loadDeliveryDaysSQL)
+func loadDeliveryDays(
+	ctx context.Context,
+	db DeliveryConfigurationQuerier,
+	configuration *DeliveryConfiguration,
+) error {
+	rows, err := db.Query(ctx, loadDeliveryDaysSQL)
 	if err != nil {
 		return newDeliveryRepositoryFailure("load delivery days", err)
 	}
@@ -100,8 +122,9 @@ func (store *TransactionStore) loadDeliveryDays(ctx context.Context, configurati
 	return nil
 }
 
-func (store *TransactionStore) loadDeliveryDateExceptions(
+func loadDeliveryDateExceptions(
 	ctx context.Context,
+	db DeliveryConfigurationQuerier,
 	fromDate time.Time,
 	configuration *DeliveryConfiguration,
 ) error {
@@ -111,7 +134,7 @@ func (store *TransactionStore) loadDeliveryDateExceptions(
 	}
 	fromDateText := fromDate.In(location).Format("2006-01-02")
 	throughDateText := fromDate.In(location).AddDate(0, 0, maxDeliverySearchDays).Format("2006-01-02")
-	rows, err := store.db.Query(ctx, loadDeliveryDateExceptionsSQL, fromDateText, throughDateText)
+	rows, err := db.Query(ctx, loadDeliveryDateExceptionsSQL, fromDateText, throughDateText)
 	if err != nil {
 		return newDeliveryRepositoryFailure("load delivery date exceptions", err)
 	}

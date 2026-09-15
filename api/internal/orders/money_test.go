@@ -91,6 +91,90 @@ func TestRoundToCents(t *testing.T) {
 	}
 }
 
+func TestParseCents(t *testing.T) {
+	for _, value := range []string{"0", "1", "790", "999999999999999999999"} {
+		amount, err := ParseCents(value)
+		if err != nil || amount.PostgreSQLString() != value {
+			t.Fatalf("ParseCents(%q)=%q,%v", value, amount.PostgreSQLString(), err)
+		}
+	}
+
+	for _, value := range []string{"", "00", "01", "-1", "+1", "1.0", " 1", "1 ", "1e2", "abc"} {
+		if _, err := ParseCents(value); !errors.Is(err, ErrInvalidCentsSyntax) {
+			t.Fatalf("ParseCents(%q): erreur=%v attendue=%v", value, err, ErrInvalidCentsSyntax)
+		}
+	}
+	if _, err := ParseCents("1000000000000000000000"); !errors.Is(err, ErrCentsOutOfRange) {
+		t.Fatalf("ParseCents hors NUMERIC(21,0): %v", err)
+	}
+}
+
+func TestCentsSubtractIsExactAndDoesNotMutateOperands(t *testing.T) {
+	amount, err := ParseCents("215")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := ParseCents("108")
+	if err != nil {
+		t.Fatal(err)
+	}
+	difference, err := amount.Subtract(previous)
+	if err != nil || difference.PostgreSQLString() != "107" {
+		t.Fatalf("différence=%s err=%v", difference.PostgreSQLString(), err)
+	}
+	if amount.PostgreSQLString() != "215" || previous.PostgreSQLString() != "108" {
+		t.Fatalf("opérandes mutés=%s/%s", amount.PostgreSQLString(), previous.PostgreSQLString())
+	}
+	if _, err := previous.Subtract(amount); !errors.Is(err, ErrCentsOutOfRange) {
+		t.Fatalf("soustraction négative: %v", err)
+	}
+}
+
+func TestLineTTCCentsMatchesCreditNoteMigrationVectors(t *testing.T) {
+	for _, test := range []struct {
+		quantity string
+		price    int32
+		vat      string
+		want     string
+	}{
+		{"2.000", 225, "8.10", "486"},
+		{"3.250", 225, "8.10", "790"},
+		{"0.001", 1499, "2.60", "1"},
+		{"0.001", 500, "0", "1"},
+		{"1.000", 100, "8.50", "109"},
+		{"0.500", 199, "8.10", "108"},
+		{"1.000", 199, "8.10", "215"},
+		{"0.001", 1, "0", "0"},
+	} {
+		amount, err := LineTTCCents(mustQuantity(t, test.quantity), mustPrice(t, test.price), mustRate(t, test.vat))
+		if err != nil || amount.PostgreSQLString() != test.want {
+			t.Fatalf("LineTTCCents(%s,%d,%s)=%s,%v attendu=%s", test.quantity, test.price,
+				test.vat, amount.PostgreSQLString(), err, test.want)
+		}
+	}
+}
+
+func TestLineTTCCentsMarginalMatchesCreditNoteMigration(t *testing.T) {
+	first, err := LineTTCCents(mustQuantity(t, "0.500"), mustPrice(t, 199), mustRate(t, "8.10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := LineTTCCents(mustQuantity(t, "1.000"), mustPrice(t, 199), mustRate(t, "8.10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := full.Subtract(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total, err := first.add(second)
+	if err != nil || first.PostgreSQLString() != "108" || full.PostgreSQLString() != "215" ||
+		second.PostgreSQLString() != "107" || total.PostgreSQLString() != "215" {
+		t.Fatalf("split=%s+%s=%s full=%s err=%v", first.PostgreSQLString(), second.PostgreSQLString(),
+			total.PostgreSQLString(), full.PostgreSQLString(), err)
+	}
+}
+
 func TestRoundToFiveCents(t *testing.T) {
 	for _, test := range []struct {
 		exactMilliCents string

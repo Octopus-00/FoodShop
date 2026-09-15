@@ -16,6 +16,7 @@ var (
 	ErrVATRatePrecision      = errors.New("VAT rate must have at most two decimal places")
 	ErrVATRateOutOfRange     = errors.New("VAT rate exceeds NUMERIC(5,2)")
 	ErrExactAmountOutOfRange = errors.New("exact amount exceeds PostgreSQL capacity")
+	ErrInvalidCentsSyntax    = errors.New("invalid cents amount syntax")
 	ErrCentsOutOfRange       = errors.New("cents amount exceeds NUMERIC(21,0)")
 	ErrEmptyPricedLines      = errors.New("priced lines must not be empty")
 	ErrInvalidCashRounding   = errors.New("cash rounding must be between -2 and 2 cents")
@@ -200,8 +201,33 @@ func newCents(value *big.Int) (Cents, error) {
 	return Cents{value: copied}, nil
 }
 
+// ParseCents accepte la forme entière canonique renvoyée par PostgreSQL pour
+// un NUMERIC(21,0) non négatif. Les signes, espaces et zéros initiaux sont
+// refusés afin que la représentation textuelle soit unique.
+func ParseCents(value string) (Cents, error) {
+	if value == "" || (len(value) > 1 && value[0] == '0') {
+		return Cents{}, ErrInvalidCentsSyntax
+	}
+	for _, character := range value {
+		if character < '0' || character > '9' {
+			return Cents{}, ErrInvalidCentsSyntax
+		}
+	}
+	parsed, ok := new(big.Int).SetString(value, 10)
+	if !ok {
+		return Cents{}, ErrInvalidCentsSyntax
+	}
+	return newCents(parsed)
+}
+
 func (amount Cents) add(other Cents) (Cents, error) {
 	return newCents(new(big.Int).Add(&amount.value, &other.value))
+}
+
+// Subtract calcule une différence exacte sans muter ses opérandes. Un résultat
+// négatif est refusé par le même invariant que toute autre construction Cents.
+func (amount Cents) Subtract(previous Cents) (Cents, error) {
+	return newCents(new(big.Int).Sub(&amount.value, &previous.value))
 }
 
 func (amount Cents) PostgreSQLString() string {
@@ -261,6 +287,24 @@ func RoundToCents(amount ExactAmount) (Cents, error) {
 	rounded := new(big.Int).Add(&amount.milliCents, big.NewInt(500))
 	rounded.Quo(rounded, thousand)
 	return newCents(rounded)
+}
+
+// LineTTCCents calcule le TTC historique d'une ligne au centime : le HT exact
+// et sa TVA sont arrondis séparément, sans appliquer l'arrondi espèces.
+func LineTTCCents(quantity Quantity, unitPrice UnitPriceCents, vatRate VATRate) (Cents, error) {
+	exactHT, err := ExactLineAmount(quantity, unitPrice)
+	if err != nil {
+		return Cents{}, err
+	}
+	roundedHT, err := RoundToCents(exactHT)
+	if err != nil {
+		return Cents{}, err
+	}
+	vat, err := calculateVAT(exactHT, vatRate)
+	if err != nil {
+		return Cents{}, err
+	}
+	return roundedHT.add(vat)
 }
 
 // RoundToFiveCents applique une seule fois l'arrondi espèces suisse au total

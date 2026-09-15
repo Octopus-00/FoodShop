@@ -127,7 +127,8 @@ VALUES ($1,$2::NUMERIC,$3::NUMERIC,$4::NUMERIC,$5::NUMERIC)`, invoiceID, group.R
 		BillingLocality: source.BillingLocality, BillingCountry: source.BillingCountry, PaymentMode: source.PaymentMode,
 		PaymentStatus: source.PaymentStatus, DocumentPolicy: documentPolicy, TotalHTCents: source.TotalHTCents, TotalVATCents: source.TotalVATCents,
 		CashRoundingCents: source.CashRoundingCents, TTCRoundingPolicy: source.TTCRoundingPolicy,
-		TotalTTCCents: source.TotalTTCCents, Locked: true}, nil
+		TotalTTCCents: source.TotalTTCCents, CreditAppliedCents: "0", AmountDueCents: source.TotalTTCCents,
+		Locked: true}, nil
 }
 
 func lockSeller(ctx context.Context, db Executor) (SellerSnapshot, string, error) {

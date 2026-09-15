@@ -50,7 +50,7 @@ func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 		Seller: SellerSnapshot{LegalName: "FOODSHOP SARL", Address: "Rue 1", PostalCode: "1800", Locality: "Vevey",
 			Country: "Suisse", Email: "info@example.invalid", Phone: "021", LogoPath: &logo}, CustomerName: &name,
 		BillingAddress: "Rue 2", BillingPostalCode: "1000", BillingLocality: "Lausanne", BillingCountry: "CH",
-		PaymentMode: "DELIVERY", PaymentStatus: "PENDING", TotalHTCents: "100", TotalVATCents: "8", CashRoundingCents: "0", TotalTTCCents: "108", TTCRoundingPolicy: "CENT",
+		PaymentMode: "DELIVERY", PaymentStatus: "PENDING", TotalHTCents: "100", TotalVATCents: "8", CashRoundingCents: "0", TotalTTCCents: "108", CreditAppliedCents: "3", AmountDueCents: "105", TTCRoundingPolicy: "CENT",
 		OrderStatus: "VALIDATED", DocumentPolicy: DocumentPolicyStandardV1, Locked: true, Items: []Item{}, VAT: []VATSummary{}}
 	handler := NewHandler(readerStub{invoice: value}, nil)
 	request := httptest.NewRequest(http.MethodGet, "/admin/orders/9007199254740995/invoice", nil)
@@ -61,9 +61,34 @@ func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(body, `"id":"9007199254740993"`) ||
 		!strings.Contains(body, `"logo_url":"/admin/orders/9007199254740995/invoice/logo"`) ||
 		!strings.Contains(body, `"cash_rounding_cents":"0"`) || !strings.Contains(body, `"total_ttc_rounding_policy":"CENT"`) ||
+		!strings.Contains(body, `"credit_applied_cents":"3"`) || !strings.Contains(body, `"amount_due_cents":"105"`) ||
 		!strings.Contains(body, `"has_pdf":false`) || !strings.Contains(body, `"pdf_status":"READY_TO_GENERATE"`) ||
-		strings.Contains(body, "seller/opaque.png") || strings.Contains(body, "pdf_path") || strings.Contains(body, `"status"`) {
+		strings.Contains(body, "seller/opaque.png") || strings.Contains(body, "pdf_path") || strings.Contains(body, "credit_note_usages") ||
+		strings.Contains(body, "credit_note_ids") || strings.Contains(body, `"status"`) {
 		t.Fatalf("code=%d body=%s", response.Code, body)
+	}
+}
+
+func TestInvoiceDTOExposesExactAggregateCreditSettlement(t *testing.T) {
+	for _, test := range []struct {
+		name, total, credit, due string
+	}{
+		{name: "without Credit Note", total: "1000", credit: "0", due: "1000"},
+		{name: "partial", total: "1000", credit: "103", due: "897"},
+		{name: "total", total: "1000", credit: "1000", due: "0"},
+		{name: "NUMERIC 21 digits", total: "999999999999999999999", credit: "123456789012345678901", due: "876543210987654321098"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			totals := invoiceDTO(Invoice{TotalHTCents: "900", TotalVATCents: "100", CashRoundingCents: "0",
+				TotalTTCCents: test.total, CreditAppliedCents: test.credit, AmountDueCents: test.due,
+				TTCRoundingPolicy: "CENT"})["totals"].(map[string]string)
+			if totals["total_ht_cents"] != "900" || totals["total_vat_cents"] != "100" ||
+				totals["cash_rounding_cents"] != "0" || totals["total_ttc_cents"] != test.total ||
+				totals["credit_applied_cents"] != test.credit || totals["amount_due_cents"] != test.due ||
+				totals["total_ttc_rounding_policy"] != "CENT" {
+				t.Fatalf("totals=%#v", totals)
+			}
+		})
 	}
 }
 

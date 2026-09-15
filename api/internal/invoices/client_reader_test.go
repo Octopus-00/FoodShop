@@ -3,6 +3,8 @@ package invoices
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -41,5 +43,54 @@ func TestClientReaderRejectsEmployeeWithoutQuerying(t *testing.T) {
 	}
 	if executor.calls != 0 {
 		t.Fatalf("Employee invoice lookup queried the database %d times", executor.calls)
+	}
+}
+
+func TestClientReaderUsesSharedSettlementProjectionForSupportedOwners(t *testing.T) {
+	for _, test := range []struct {
+		name, customerType, ownershipSQL string
+	}{
+		{name: "Individual", customerType: "INDIVIDUAL", ownershipSQL: "o.customer_user_id=$2"},
+		{name: "Company main account", customerType: "COMPANY", ownershipSQL: "main_account_user_id=$2"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := &invoiceReaderDBDouble{row: invoiceAggregateRow("1000", "103", "897")}
+			invoice, err := NewClientReader(db).GetByOrderID(context.Background(), ClientIdentity{
+				UserID: 9, Role: "USER", CustomerType: test.customerType,
+			}, 42)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if invoice.CreditAppliedCents != "103" || invoice.AmountDueCents != "897" {
+				t.Fatalf("settlement=%+v", invoice)
+			}
+			if !strings.Contains(db.rowQuery, test.ownershipSQL) || !strings.Contains(db.rowQuery, "i.credit_applied_cents::text") ||
+				!reflect.DeepEqual(db.rowArgs, []any{int64(42), int64(9)}) {
+				t.Fatalf("query=%q args=%#v", db.rowQuery, db.rowArgs)
+			}
+		})
+	}
+}
+
+func TestClientInvoiceDTOExposesExactAggregateCreditSettlement(t *testing.T) {
+	for _, test := range []struct {
+		name, total, credit, due string
+	}{
+		{name: "without Credit Note", total: "1000", credit: "0", due: "1000"},
+		{name: "partial", total: "1000", credit: "103", due: "897"},
+		{name: "total", total: "1000", credit: "1000", due: "0"},
+		{name: "NUMERIC 21 digits", total: "999999999999999999999", credit: "123456789012345678901", due: "876543210987654321098"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dto := clientInvoiceDTOFromDomain(Invoice{TotalHTCents: "900", TotalVATCents: "100",
+				CashRoundingCents: "0", TotalTTCCents: test.total, CreditAppliedCents: test.credit,
+				AmountDueCents: test.due, TTCRoundingPolicy: "CENT"})
+			if dto.Totals.TotalHTCents != "900" || dto.Totals.TotalVATCents != "100" ||
+				dto.Totals.CashRoundingCents != "0" || dto.Totals.TotalTTCCents != test.total ||
+				dto.Totals.CreditAppliedCents != test.credit || dto.Totals.AmountDueCents != test.due ||
+				dto.Totals.TTCRoundingPolicy != "CENT" {
+				t.Fatalf("totals=%+v", dto.Totals)
+			}
+		})
 	}
 }

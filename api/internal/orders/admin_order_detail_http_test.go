@@ -60,6 +60,31 @@ func TestGetAdminOrderExactJSON(t *testing.T) {
 	}
 }
 
+func TestGetAdminOrderTransportsCreditSettlementEventAfterValidation(t *testing.T) {
+	now := time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC)
+	reader := &adminReaderDouble{detail: OrderDetail{
+		Order: Order{ID: 42, OrderNumber: "FS-42", CustomerUserID: 7, CreatedByUserID: 7,
+			Status: OrderStatusValidated, PaymentMode: PaymentModeInvoice, PaymentStatus: PaymentStatusPaid,
+			PlannedDeliveryDate: now, DeliveryAddress: "Rue 1", DeliveryPostalCode: "1000",
+			DeliveryLocality: "Lausanne", DeliveryCountry: "CH", CreatedAt: now, UpdatedAt: now,
+			TTCRoundingPolicy: TTCRoundingPolicyCent},
+		Events: []OrderEvent{
+			{ID: 1, OrderID: 42, EventType: OrderEventValidated, CreatedAt: now},
+			{ID: 2, OrderID: 42, EventType: OrderEventPaymentSettledByCredit, CreatedAt: now.Add(time.Microsecond)},
+		},
+	}}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/admin/orders/42", nil)
+	request.SetPathValue("id", "42")
+	NewHandler(nil, reader).GetAdminOrder(response, request)
+	body := response.Body.String()
+	validated := strings.Index(body, `"event_type":"VALIDATED"`)
+	settled := strings.Index(body, `"event_type":"PAYMENT_SETTLED_BY_CREDIT"`)
+	if response.Code != http.StatusOK || validated < 0 || settled <= validated {
+		t.Fatalf("status=%d body=%s", response.Code, body)
+	}
+}
+
 func TestGetAdminOrderErrors(t *testing.T) {
 	for _, test := range []struct {
 		name, id string

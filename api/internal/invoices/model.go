@@ -70,7 +70,8 @@ type Invoice struct {
 	OrderStatus, DocumentPolicy             string
 	TotalHTCents, TotalVATCents             string
 	CashRoundingCents, TTCRoundingPolicy    string
-	TotalTTCCents                           string
+	TotalTTCCents, CreditAppliedCents       string
+	AmountDueCents                          string
 	Locked                                  bool
 	PDF                                     *PDFArtifact
 	Items                                   []Item

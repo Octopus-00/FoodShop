@@ -51,3 +51,9 @@ export function adminClaimEventLabel(event: string): string {
 export function adminClaimOutcomeLabel(outcome: string): string {
   return ({ CREDIT_NOTE: 'Avoir', REPLACEMENT: 'Remplacement' } as Record<string, string>)[outcome] ?? outcome;
 }
+export function adminReplacementStatusLabel(status: string): string {
+  return ({ PENDING: 'À préparer', PREPARED: 'Préparé', DELIVERED: 'Livré' } as Record<string, string>)[status] ?? status;
+}
+export function adminReplacementEventLabel(event: string): string {
+  return ({ CREATED: 'Remplacement créé', PREPARED: 'Remplacement préparé', DELIVERED: 'Remplacement livré' } as Record<string, string>)[event] ?? event;
+}

@@ -73,6 +73,43 @@ describe('AdminClaimsApiService', () => {
     });
   }
 
+  it('prepares and delivers a Replacement with exact POST URLs, empty bodies and mapped responses', () => {
+    const pending = acceptedDetail('REPLACEMENT');
+    service.prepareReplacement('90071992547409931235').subscribe((value) => {
+      expect(value.replacement?.status).toBe('PREPARED');
+      expect(value.replacement?.plannedDeliveryDate).toBe('2026-09-18');
+    });
+    const prepare = http.expectOne('/admin/replacements/90071992547409931235/prepare');
+    expect(prepare.request.method).toBe('POST');
+    expect(prepare.request.body).toEqual({});
+    expect(prepare.request.headers.get('Content-Type')).toBe('application/json');
+    prepare.flush({ ...pending, replacement: replacementDto('PREPARED') });
+
+    service.deliverReplacement('90071992547409931235').subscribe((value) => {
+      expect(value.replacement?.status).toBe('DELIVERED');
+      expect(value.replacement?.events.map((event) => event.eventType)).toEqual(['CREATED', 'PREPARED', 'DELIVERED']);
+    });
+    const deliver = http.expectOne('/admin/replacements/90071992547409931235/deliver');
+    expect(deliver.request.method).toBe('POST');
+    expect(deliver.request.body).toEqual({});
+    expect(deliver.request.headers.get('Content-Type')).toBe('application/json');
+    deliver.flush({ ...pending, replacement: replacementDto('DELIVERED') });
+  });
+
+  it('preserves backend Replacement errors', () => {
+    for (const [method, code] of [
+      ['prepareReplacement', 'replacement_insufficient_stock'],
+      ['deliverReplacement', 'invalid_replacement_transition'],
+    ] as const) {
+      let failure: unknown;
+      service[method]('30').subscribe({ error: (error) => failure = error });
+      http.expectOne(`/admin/replacements/30/${method === 'prepareReplacement' ? 'prepare' : 'deliver'}`)
+        .flush({ error: { code } }, { status: 409, statusText: 'Conflict' });
+      expect(failure instanceof HttpErrorResponse).toBeTrue();
+      expect((failure as HttpErrorResponse).error.error.code).toBe(code);
+    }
+  });
+
   it('turns malformed responses into mapper errors and propagates HTTP errors', () => {
     let malformed: unknown;
     service.getClaim('1').subscribe({ error: (error) => malformed = error });
@@ -109,7 +146,7 @@ function detail(): AdminClaimDetailDto {
     claim: claim(), order: summary().order,
     item: { ...summary().item, product_detail: 'Détail historique', product_origin: 'CH', unit_price_cents: 250, vat_rate: '2.60', line_ht_exact_cents: '1250.000', line_total_cents: '1250' },
     events: [{ id: '1', claim_id: claim().id, event_type: 'CREATED', created_by_admin_user_id: '9', created_at: '2026-09-15T10:00:00Z' }],
-    outcome: null, credit_note: null,
+    outcome: null, credit_note: null, replacement: null,
   };
 }
 function acceptedDetail(type: 'CREDIT_NOTE' | 'REPLACEMENT'): AdminClaimDetailDto {
@@ -122,7 +159,23 @@ function acceptedDetail(type: 'CREDIT_NOTE' | 'REPLACEMENT'): AdminClaimDetailDt
       initial_amount_cents: '790', remaining_amount_cents: '790', created_by_admin_user_id: '9',
       created_at: '2026-09-15T11:00:00Z',
     } : null,
+    replacement: type === 'REPLACEMENT' ? replacementDto('PENDING') : null,
     events: [...detail().events, { id: '2', claim_id: claim().id, event_type: 'ACCEPTED', created_by_admin_user_id: '9', created_at: '2026-09-15T11:00:00Z' }],
+  };
+}
+function replacementDto(status: 'PENDING' | 'PREPARED' | 'DELIVERED'): AdminClaimDetailDto['replacement'] {
+  const prepared = status !== 'PENDING';
+  const delivered = status === 'DELIVERED';
+  return {
+    id: '30', claim_outcome_id: '20', product_id: '31', product_reference: 'REF-1', product_name: 'Pommes', product_unit: 'KG', quantity: '1.250',
+    delivery_address: 'Rue 1', delivery_postal_code: '1000', delivery_locality: 'Lausanne', delivery_country: 'CH', status,
+    planned_delivery_date: prepared ? '2026-09-18' : null, created_by_admin_user_id: '9', created_at: '2026-09-15T11:00:00Z',
+    updated_at: delivered ? '2026-09-17T11:00:00Z' : prepared ? '2026-09-16T11:00:00Z' : '2026-09-15T11:00:00Z',
+    prepared_by_admin_user_id: prepared ? '9' : null, prepared_at: prepared ? '2026-09-16T11:00:00Z' : null,
+    delivered_by_admin_user_id: delivered ? '9' : null, delivered_at: delivered ? '2026-09-17T11:00:00Z' : null,
+    events: [{ id: '31', replacement_id: '30', event_type: 'CREATED', admin_user_id: '9', created_at: '2026-09-15T11:00:00Z' },
+      ...(prepared ? [{ id: '32', replacement_id: '30', event_type: 'PREPARED' as const, admin_user_id: '9', created_at: '2026-09-16T11:00:00Z' }] : []),
+      ...(delivered ? [{ id: '33', replacement_id: '30', event_type: 'DELIVERED' as const, admin_user_id: '9', created_at: '2026-09-17T11:00:00Z' }] : [])],
   };
 }
 function refusedDetail(comment: string | null): AdminClaimDetailDto {

@@ -10,7 +10,7 @@ describe('AdminClaimDetailPage', () => {
   let api: jasmine.SpyObj<AdminClaimsApiService>;
 
   async function configure(id = '10'): Promise<void> {
-    api = jasmine.createSpyObj('AdminClaimsApiService', ['getClaim', 'acceptClaim', 'refuseClaim']);
+    api = jasmine.createSpyObj('AdminClaimsApiService', ['getClaim', 'acceptClaim', 'refuseClaim', 'prepareReplacement', 'deliverReplacement']);
     await TestBed.configureTestingModule({
       imports: [AdminClaimDetailPage],
       providers: [
@@ -87,6 +87,111 @@ describe('AdminClaimDetailPage', () => {
     const fixture = TestBed.createComponent(AdminClaimDetailPage);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.credit-note')?.textContent).toContain('Client #7');
+  });
+
+  for (const status of ['PENDING', 'PREPARED', 'DELIVERED'] as const) {
+    it(`renders the ${status} Replacement snapshots, timeline and allowed action`, async () => {
+      await configure();
+      const value = terminal('ACCEPTED', 'REPLACEMENT', null);
+      api.getClaim.and.returnValue(of({ ...value, replacement: replacement(status, status === 'DELIVERED' ? null : '31') }));
+      const fixture = TestBed.createComponent(AdminClaimDetailPage);
+      fixture.detectChanges();
+      const section = fixture.nativeElement.querySelector('.replacement') as HTMLElement;
+      expect(section.textContent).toContain(status === 'PENDING' ? 'À préparer' : status === 'PREPARED' ? 'Préparé' : 'Livré');
+      expect(section.textContent).toContain('Produit');
+      expect(section.textContent).toContain('REF');
+      expect(section.textContent).toContain('1 PIECE');
+      expect(section.textContent).toContain('Rue 1');
+      expect(section.textContent).toContain('Remplacement créé');
+      expect(section.textContent).not.toContain('StockMovement');
+      if (status !== 'PENDING') {
+        expect(section.textContent).toContain('18.09.2026');
+        expect(section.textContent).toContain('Remplacement préparé');
+        expect(section.textContent).toContain('Préparé par');
+      }
+      if (status === 'DELIVERED') {
+        expect(section.textContent).toContain('Remplacement livré');
+        expect(section.textContent).toContain('Livré par');
+      }
+      expect(replacementActions(fixture)).toEqual(status === 'PENDING' ? ['Préparer'] : status === 'PREPARED' ? ['Marquer livré'] : []);
+    });
+  }
+
+  it('prepares once, disables the action and applies the returned Detail without reloading', async () => {
+    await configure();
+    const pendingDetail = terminal('ACCEPTED', 'REPLACEMENT', null);
+    const preparedDetail = { ...pendingDetail, replacement: replacement('PREPARED') };
+    const request = new Subject<AdminClaimDetail>();
+    api.getClaim.and.returnValue(of(pendingDetail));
+    api.prepareReplacement.and.returnValue(request);
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.prepareReplacement();
+    fixture.componentInstance.prepareReplacement();
+    fixture.detectChanges();
+    expect(api.prepareReplacement).toHaveBeenCalledOnceWith('30');
+    expect(button(fixture, 'Préparer').disabled).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('Mise à jour du remplacement');
+    request.next(preparedDetail);
+    fixture.detectChanges();
+    expect(api.getClaim).toHaveBeenCalledTimes(1);
+    expect(replacementActions(fixture)).toEqual(['Marquer livré']);
+    expect(fixture.nativeElement.textContent).toContain('Remplacement préparé');
+  });
+
+  it('delivers once and applies the terminal response without reloading', async () => {
+    await configure();
+    const preparedDetail = { ...terminal('ACCEPTED', 'REPLACEMENT', null), replacement: replacement('PREPARED') };
+    const deliveredDetail = { ...preparedDetail, replacement: replacement('DELIVERED') };
+    const request = new Subject<AdminClaimDetail>();
+    api.getClaim.and.returnValue(of(preparedDetail));
+    api.deliverReplacement.and.returnValue(request);
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.deliverReplacement();
+    fixture.componentInstance.deliverReplacement();
+    expect(api.deliverReplacement).toHaveBeenCalledOnceWith('30');
+    request.next(deliveredDetail);
+    fixture.detectChanges();
+    expect(api.getClaim).toHaveBeenCalledTimes(1);
+    expect(replacementActions(fixture)).toEqual([]);
+    expect(fixture.nativeElement.textContent).toContain('Remplacement livré');
+  });
+
+  it('keeps a PENDING Replacement retryable after insufficient stock without reloading', async () => {
+    await configure();
+    api.getClaim.and.returnValue(of(terminal('ACCEPTED', 'REPLACEMENT', null)));
+    api.prepareReplacement.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { error: { code: 'replacement_insufficient_stock', detail: 'stock=0 SECRET' } },
+    })));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.prepareReplacement();
+    fixture.detectChanges();
+    expect(api.getClaim).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.replacementPending()).toBeFalse();
+    expect(fixture.componentInstance.detail()?.replacement?.status).toBe('PENDING');
+    expect(fixture.nativeElement.textContent).toContain('Stock insuffisant pour préparer ce remplacement.');
+    expect(fixture.nativeElement.textContent).not.toContain('SECRET');
+    expect(button(fixture, 'Préparer').disabled).toBeFalse();
+  });
+
+  it('reloads exactly once after an invalid transition and applies the authoritative state', async () => {
+    await configure();
+    const pendingDetail = terminal('ACCEPTED', 'REPLACEMENT', null);
+    const authoritative = { ...pendingDetail, replacement: replacement('PREPARED') };
+    api.getClaim.and.returnValues(of(pendingDetail), of(authoritative));
+    api.prepareReplacement.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { error: { code: 'invalid_replacement_transition', detail: 'SECRET' } },
+    })));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.prepareReplacement();
+    fixture.detectChanges();
+    expect(api.getClaim).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).toContain('Ce remplacement a déjà changé d’état.');
+    expect(fixture.nativeElement.textContent).not.toContain('SECRET');
+    expect(replacementActions(fixture)).toEqual(['Marquer livré']);
   });
 
   it('refuses without an outcome, preserves null comment and applies the terminal event', async () => {
@@ -285,6 +390,11 @@ function actions(fixture: ComponentFixture<AdminClaimDetailPage>): string[] {
     .map((candidate) => candidate.textContent?.trim() ?? '');
 }
 
+function replacementActions(fixture: ComponentFixture<AdminClaimDetailPage>): string[] {
+  return Array.from(fixture.nativeElement.querySelectorAll('.replacement-actions button') as NodeListOf<HTMLButtonElement>)
+    .map((candidate) => candidate.textContent?.trim() ?? '');
+}
+
 function detail(): AdminClaimDetail {
   return {
     claim: {
@@ -296,7 +406,7 @@ function detail(): AdminClaimDetail {
     order: { number: 'FS-1', customerUserId: '7', companyId: '6', createdByUserId: '8', customerNumber: 'C1', customerName: 'Société Test', customerEmail: null, customerPhone: null },
     item: { productReference: 'REF', productName: 'Produit', productDetail: 'Détail historique', productOrigin: 'CH', productUnit: 'PIECE', orderedQuantity: '2.000', unitPriceCents: 500, vatRate: '2.60', lineHTExactCents: '1000.000', lineTotalCents: '1000' },
     events: [{ id: '1', claimId: '10', eventType: 'CREATED', createdByAdminUserId: '9', createdAt: new Date('2026-09-15T10:00:00Z') }],
-    outcome: null, creditNote: null,
+    outcome: null, creditNote: null, replacement: null,
   };
 }
 
@@ -311,5 +421,22 @@ function terminal(status: 'ACCEPTED' | 'REFUSED', type: AdminClaimOutcomeType | 
       initialAmountCents: '790', remainingAmountCents: '1', createdByAdminUserId: '9',
       createdAt: new Date('2026-09-15T11:00:00Z'),
     } : null,
+    replacement: type === 'REPLACEMENT' ? replacement('PENDING') : null,
+  };
+}
+
+function replacement(status: 'PENDING' | 'PREPARED' | 'DELIVERED', productId: string | null = '31') {
+  const prepared = status !== 'PENDING';
+  const delivered = status === 'DELIVERED';
+  return {
+    id: '30', claimOutcomeId: '40', productId, productReference: 'REF', productName: 'Produit', productUnit: 'PIECE' as const,
+    quantity: '1.000', deliveryAddress: 'Rue 1', deliveryPostalCode: '1000', deliveryLocality: 'Lausanne', deliveryCountry: 'CH', status,
+    plannedDeliveryDate: prepared ? '2026-09-18' : null, createdByAdminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z'),
+    updatedAt: new Date(delivered ? '2026-09-17T11:00:00Z' : prepared ? '2026-09-16T11:00:00Z' : '2026-09-15T11:00:00Z'),
+    preparedByAdminUserId: prepared ? '9' : null, preparedAt: prepared ? new Date('2026-09-16T11:00:00Z') : null,
+    deliveredByAdminUserId: delivered ? '9' : null, deliveredAt: delivered ? new Date('2026-09-17T11:00:00Z') : null,
+    events: [{ id: '31', replacementId: '30', eventType: 'CREATED' as const, adminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z') },
+      ...(prepared ? [{ id: '32', replacementId: '30', eventType: 'PREPARED' as const, adminUserId: '9', createdAt: new Date('2026-09-16T11:00:00Z') }] : []),
+      ...(delivered ? [{ id: '33', replacementId: '30', eventType: 'DELIVERED' as const, adminUserId: '9', createdAt: new Date('2026-09-17T11:00:00Z') }] : [])],
   };
 }

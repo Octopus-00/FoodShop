@@ -152,6 +152,56 @@ describe('admin claims mapper', () => {
       expect(() => mapAdminClaimDetail(invalid as AdminClaimDetailDto)).toThrowError('Invalid admin claims response');
     }
   });
+
+  it('maps PENDING, PREPARED and DELIVERED Replacements with exact snapshots and lifecycle', () => {
+    const pending = mapAdminClaimDetail({ ...terminalDetail('ACCEPTED', 'REPLACEMENT'), replacement: replacement('PENDING') });
+    expect(pending.replacement).toEqual(jasmine.objectContaining({
+      id: '90071992547409931235', productId: '90071992547409931236', quantity: '1.250', status: 'PENDING',
+      plannedDeliveryDate: null, preparedAt: null, deliveredAt: null,
+    }));
+    expect(pending.replacement?.events.map((event) => event.eventType)).toEqual(['CREATED']);
+
+    const prepared = mapAdminClaimDetail({ ...terminalDetail('ACCEPTED', 'REPLACEMENT'), replacement: replacement('PREPARED') });
+    expect(prepared.replacement?.plannedDeliveryDate).toBe('2026-09-18');
+    expect(prepared.replacement?.preparedAt).toEqual(new Date('2026-09-16T11:00:00Z'));
+    expect(prepared.replacement?.events.map((event) => event.eventType)).toEqual(['CREATED', 'PREPARED']);
+
+    const delivered = mapAdminClaimDetail({ ...terminalDetail('ACCEPTED', 'REPLACEMENT'), replacement: replacement('DELIVERED', null) });
+    expect(delivered.replacement?.productId).toBeNull();
+    expect(delivered.replacement?.deliveredAt).toEqual(new Date('2026-09-17T11:00:00Z'));
+    expect(delivered.replacement?.events.map((event) => event.eventType)).toEqual(['CREATED', 'PREPARED', 'DELIVERED']);
+    expect(Object.isFrozen(delivered.replacement?.events)).toBeTrue();
+  });
+
+  it('rejects invalid Replacement enums, dates, timestamps, IDs and lifecycle combinations', () => {
+    const base = terminalDetail('ACCEPTED', 'REPLACEMENT');
+    for (const candidate of [
+      { ...replacement('PENDING'), status: 'CANCELLED' },
+      { ...replacement('PENDING'), quantity: '1.25' },
+      { ...replacement('PENDING'), product_id: '01' },
+      { ...replacement('PENDING'), product_id: null },
+      { ...replacement('PENDING'), created_at: 'not-a-date' },
+      { ...replacement('PENDING'), updated_at: '2026-09-15T12:00:00Z' },
+      { ...replacement('PREPARED'), planned_delivery_date: '2026-02-30' },
+      { ...replacement('PREPARED'), planned_delivery_date: '2026-9-18' },
+      { ...replacement('PENDING'), prepared_at: '2026-09-16T11:00:00Z', prepared_by_admin_user_id: '9' },
+      { ...replacement('PREPARED'), prepared_at: null, prepared_by_admin_user_id: null },
+      { ...replacement('DELIVERED'), delivered_at: null, delivered_by_admin_user_id: null },
+      { ...replacement('PREPARED'), events: [{ ...replacement('PREPARED').events[0], event_type: 'DELIVERED' }] },
+      { ...replacement('PREPARED'), events: replacement('PREPARED').events.map((event, index) => index === 1 ? { ...event, admin_user_id: '8' } : event) },
+      { ...replacement('PENDING'), claim_outcome_id: '2' },
+    ]) expect(() => mapAdminClaimDetail({ ...base, replacement: candidate } as AdminClaimDetailDto))
+      .toThrowError('Invalid admin claims response');
+  });
+
+  it('keeps CREDIT_NOTE mutually exclusive with Replacement materialization', () => {
+    const credit = terminalDetail('ACCEPTED', 'CREDIT_NOTE');
+    expect(mapAdminClaimDetail(credit).replacement).toBeNull();
+    expect(() => mapAdminClaimDetail({ ...credit, replacement: replacement('PENDING') }))
+      .toThrowError('Invalid admin claims response');
+    expect(() => mapAdminClaimDetail({ ...terminalDetail('ACCEPTED', 'REPLACEMENT'), replacement: null }))
+      .toThrowError('Invalid admin claims response');
+  });
 });
 
 export function claim(): AdminClaimDto {
@@ -185,7 +235,7 @@ export function detail(): AdminClaimDetailDto {
     claim: claim(), order: summary().order,
     item: { ...summary().item, product_detail: 'Détail historique', product_origin: 'CH', unit_price_cents: 250, vat_rate: '2.60', line_ht_exact_cents: '1250.000', line_total_cents: '1250' },
     events: [{ id: '1', claim_id: claim().id, event_type: 'CREATED', created_by_admin_user_id: '9', created_at: '2026-09-15T10:00:00Z' }],
-    outcome: null, credit_note: null,
+    outcome: null, credit_note: null, replacement: null,
   };
 }
 
@@ -199,6 +249,7 @@ function terminalDetail(status: 'ACCEPTED' | 'REFUSED', type: AdminClaimOutcomeT
     events: [...detail().events, { id: '2', claim_id: claim().id, event_type: status, created_by_admin_user_id: '9', created_at: '2026-09-15T11:00:00Z' }],
     outcome: type === null ? null : outcome(type),
     credit_note: type === 'CREDIT_NOTE' ? creditNote() : null,
+    replacement: type === 'REPLACEMENT' ? replacement() : null,
   };
 }
 
@@ -215,5 +266,25 @@ function outcome(type: AdminClaimOutcomeType) {
   return {
     id: '9007199254740998', claim_id: claim().id, type,
     created_by_admin_user_id: '9007199254740999', created_at: '2026-09-15T11:00:00Z',
+  };
+}
+
+function replacement(status: 'PENDING' | 'PREPARED' | 'DELIVERED' = 'PENDING', productId: string | null = '90071992547409931236') {
+  const prepared = status !== 'PENDING';
+  const delivered = status === 'DELIVERED';
+  return {
+    id: '90071992547409931235', claim_outcome_id: outcome('REPLACEMENT').id,
+    product_id: productId, product_reference: 'REF-1', product_name: 'Pommes', product_unit: 'KG' as const,
+    quantity: '1.250', delivery_address: 'Rue 1', delivery_postal_code: '1000', delivery_locality: 'Lausanne', delivery_country: 'CH',
+    status, planned_delivery_date: prepared ? '2026-09-18' : null, created_by_admin_user_id: '9007199254740999',
+    created_at: '2026-09-15T11:00:00Z', updated_at: delivered ? '2026-09-17T11:00:00Z' : prepared ? '2026-09-16T11:00:00Z' : '2026-09-15T11:00:00Z',
+    prepared_by_admin_user_id: prepared ? '9007199254740999' : null, prepared_at: prepared ? '2026-09-16T11:00:00Z' : null,
+    delivered_by_admin_user_id: delivered ? '9007199254740999' : null, delivered_at: delivered ? '2026-09-17T11:00:00Z' : null,
+    events: [{ id: '90071992547409931237', replacement_id: '90071992547409931235', event_type: 'CREATED' as const,
+      admin_user_id: '9007199254740999', created_at: '2026-09-15T11:00:00Z' },
+      ...(prepared ? [{ id: '90071992547409931238', replacement_id: '90071992547409931235', event_type: 'PREPARED' as const,
+        admin_user_id: '9007199254740999', created_at: '2026-09-16T11:00:00Z' }] : []),
+      ...(delivered ? [{ id: '90071992547409931239', replacement_id: '90071992547409931235', event_type: 'DELIVERED' as const,
+        admin_user_id: '9007199254740999', created_at: '2026-09-17T11:00:00Z' }] : [])],
   };
 }

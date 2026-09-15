@@ -36,4 +36,14 @@ export class AdminClaimsApiService {
       headers: { 'Content-Type': 'application/json' },
     }).pipe(map(mapAdminClaimDetail));
   }
+  prepareReplacement(id: string): Observable<AdminClaimDetail> {
+    return this.http.post<AdminClaimDetailDto>(`/admin/replacements/${id}/prepare`, {}, {
+      headers: { 'Content-Type': 'application/json' },
+    }).pipe(map(mapAdminClaimDetail));
+  }
+  deliverReplacement(id: string): Observable<AdminClaimDetail> {
+    return this.http.post<AdminClaimDetailDto>(`/admin/replacements/${id}/deliver`, {}, {
+      headers: { 'Content-Type': 'application/json' },
+    }).pipe(map(mapAdminClaimDetail));
+  }
 }

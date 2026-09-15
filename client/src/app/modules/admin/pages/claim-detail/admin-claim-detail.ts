@@ -14,8 +14,11 @@ import {
   adminClaimOutcomeLabel,
   adminClaimReasonLabel,
   adminClaimStatusLabel,
+  adminReplacementEventLabel,
+  adminReplacementStatusLabel,
   formatAdminCHF,
 } from '../../shared/admin-formatters';
+import { compactProductQuantity } from '../../shared/product-quantity-display';
 
 const ID = /^[1-9][0-9]*$/;
 
@@ -37,6 +40,8 @@ export class AdminClaimDetailPage implements OnInit {
   readonly error = signal(false);
   readonly decisionPending = signal(false);
   readonly decisionError = signal<string | null>(null);
+  readonly replacementPending = signal(false);
+  readonly replacementError = signal<string | null>(null);
   readonly decisionForm = new FormGroup({
     outcome: new FormControl<AdminClaimOutcomeType | null>(null),
     comment: new FormControl<string | null>(null, Validators.maxLength(1000)),
@@ -47,6 +52,9 @@ export class AdminClaimDetailPage implements OnInit {
   readonly eventLabel = adminClaimEventLabel;
   readonly outcomeLabel = adminClaimOutcomeLabel;
   readonly formatCHF = formatAdminCHF;
+  readonly formatQuantity = compactProductQuantity;
+  readonly replacementStatusLabel = adminReplacementStatusLabel;
+  readonly replacementEventLabel = adminReplacementEventLabel;
 
   ngOnInit(): void {
     this.load();
@@ -82,6 +90,23 @@ export class AdminClaimDetailPage implements OnInit {
     this.mutate(() => this.api.refuseClaim(this.id, {
       decision_comment: this.decisionForm.controls.comment.value,
     }));
+  }
+
+  prepareReplacement(): void {
+    const replacement = this.detail()?.replacement;
+    if (!replacement || replacement.status !== 'PENDING' || this.replacementPending()) return;
+    this.mutateReplacement(() => this.api.prepareReplacement(replacement.id));
+  }
+
+  deliverReplacement(): void {
+    const replacement = this.detail()?.replacement;
+    if (!replacement || replacement.status !== 'PREPARED' || this.replacementPending()) return;
+    this.mutateReplacement(() => this.api.deliverReplacement(replacement.id));
+  }
+
+  formatDateOnly(value: string): string {
+    const [year, month, day] = value.split('-');
+    return `${day}.${month}.${year}`;
   }
 
   employeeAuthor(current: AdminClaimDetail): boolean {
@@ -130,12 +155,50 @@ export class AdminClaimDetailPage implements OnInit {
     }
   }
 
-  private load(preserveDecisionError = false): void {
+  private mutateReplacement(request: () => ReturnType<AdminClaimsApiService['prepareReplacement']>): void {
+    this.replacementPending.set(true);
+    this.replacementError.set(null);
+    request().subscribe({
+      next: (value) => {
+        this.loadGeneration++;
+        this.detail.set(value);
+        this.replacementPending.set(false);
+      },
+      error: (failure: unknown) => this.handleReplacementError(failure),
+    });
+  }
+
+  private handleReplacementError(failure: unknown): void {
+    this.replacementPending.set(false);
+    const code = failure instanceof HttpErrorResponse ? failure.error?.error?.code : undefined;
+    if (failure instanceof HttpErrorResponse && failure.status === 409 && code === 'replacement_insufficient_stock') {
+      this.replacementError.set('Stock insuffisant pour préparer ce remplacement.');
+      return;
+    }
+    if (failure instanceof HttpErrorResponse && failure.status === 409 && code === 'invalid_replacement_transition') {
+      this.replacementError.set('Ce remplacement a déjà changé d’état.');
+      this.load(false, true);
+      return;
+    }
+    if (failure instanceof HttpErrorResponse && failure.status === 404 && code === 'replacement_not_found') {
+      this.replacementError.set('Ce remplacement est introuvable.');
+      this.load(false, true);
+      return;
+    }
+    if (failure instanceof HttpErrorResponse && failure.status === 403) {
+      this.replacementError.set('Vous n’avez pas accès à cette action.');
+    } else {
+      this.replacementError.set('Impossible de mettre à jour le remplacement. Réessayez.');
+    }
+  }
+
+  private load(preserveDecisionError = false, preserveReplacementError = false): void {
     const generation = ++this.loadGeneration;
     this.detail.set(null);
     this.error.set(false);
     this.notFound.set(false);
     if (!preserveDecisionError) this.decisionError.set(null);
+    if (!preserveReplacementError) this.replacementError.set(null);
     if (!ID.test(this.id)) {
       this.loading.set(false);
       this.notFound.set(true);

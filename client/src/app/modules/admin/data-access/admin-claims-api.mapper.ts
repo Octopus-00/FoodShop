@@ -23,6 +23,13 @@ import {
   AdminClaimSummaryItemDto,
   AdminCreditNote,
   AdminCreditNoteDto,
+  AdminReplacement,
+  AdminReplacementDto,
+  AdminReplacementEvent,
+  AdminReplacementEventDto,
+  AdminReplacementEventType,
+  AdminReplacementProductUnit,
+  AdminReplacementStatus,
 } from './admin-claims-api.models';
 
 const ID = /^[1-9][0-9]*$/;
@@ -36,6 +43,10 @@ const REASONS = new Set<AdminClaimReason>([
 const STATUSES = new Set<AdminClaimStatus>(['OPEN', 'ACCEPTED', 'REFUSED']);
 const EVENTS = new Set<AdminClaimEventType>(['CREATED', 'ACCEPTED', 'REFUSED']);
 const OUTCOMES = new Set<AdminClaimOutcomeType>(['CREDIT_NOTE', 'REPLACEMENT']);
+const REPLACEMENT_STATUSES = new Set<AdminReplacementStatus>(['PENDING', 'PREPARED', 'DELIVERED']);
+const REPLACEMENT_EVENTS = new Set<AdminReplacementEventType>(['CREATED', 'PREPARED', 'DELIVERED']);
+const PRODUCT_UNITS = new Set<AdminReplacementProductUnit>(['PIECE', 'KG', 'G', 'L', 'ML', 'BOUTEILLE', 'COLIS']);
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const invalid = (): never => { throw new Error('Invalid admin claims response'); };
 
 export function mapAdminClaim(dto: AdminClaimDto): AdminClaim {
@@ -70,17 +81,20 @@ export function mapAdminClaimDetail(dto: AdminClaimDetailDto): AdminClaimDetail 
   const events = dto.events.map(mapEvent);
   const outcome = dto.outcome === null ? null : mapOutcome(dto.outcome);
   const creditNote = dto.credit_note === null ? null : mapCreditNote(dto.credit_note);
+  const replacement = dto.replacement === null ? null : mapReplacement(dto.replacement);
   if (events.some((event) => event.claimId !== claim.id)) invalid();
   const unresolved = claim.resolvedAt === null && claim.resolved_by_admin_user_id === null;
   const resolved = claim.resolvedAt !== null && claim.resolved_by_admin_user_id !== null;
-  if (claim.status === 'OPEN' && (!unresolved || outcome !== null || creditNote !== null)) invalid();
-  if (claim.status === 'REFUSED' && (!resolved || outcome !== null || creditNote !== null)) invalid();
+  if (claim.status === 'OPEN' && (!unresolved || outcome !== null || creditNote !== null || replacement !== null)) invalid();
+  if (claim.status === 'REFUSED' && (!resolved || outcome !== null || creditNote !== null || replacement !== null)) invalid();
   if (claim.status === 'ACCEPTED' && (!resolved || outcome === null || outcome.claimId !== claim.id)) invalid();
-  if (claim.status === 'ACCEPTED' && outcome?.type === 'REPLACEMENT' && creditNote !== null) invalid();
+  if (claim.status === 'ACCEPTED' && outcome?.type === 'REPLACEMENT' &&
+      (creditNote !== null || replacement === null || replacement.claimOutcomeId !== outcome.id)) invalid();
   if (claim.status === 'ACCEPTED' && outcome?.type === 'CREDIT_NOTE' &&
-      (creditNote === null || creditNote.claimOutcomeId !== outcome.id)) invalid();
+      (creditNote === null || creditNote.claimOutcomeId !== outcome.id || replacement !== null)) invalid();
   return Object.freeze({
     claim, order: mapOrder(dto.order), item: mapDetailItem(dto.item), events: Object.freeze(events), outcome, creditNote,
+    replacement,
   });
 }
 
@@ -145,6 +159,66 @@ function mapCreditNote(dto: AdminCreditNoteDto): AdminCreditNote {
     initialAmountCents: dto.initial_amount_cents, remainingAmountCents: dto.remaining_amount_cents,
     createdByAdminUserId: dto.created_by_admin_user_id, createdAt: date(dto.created_at),
   });
+}
+
+function mapReplacement(dto: AdminReplacementDto): AdminReplacement {
+  if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.claim_outcome_id) ||
+      (dto.product_id !== null && !ID.test(dto.product_id)) || !nonEmpty(dto.product_reference) ||
+      !nonEmpty(dto.product_name) || !PRODUCT_UNITS.has(dto.product_unit) || !isPositiveQuantity(dto.quantity) ||
+      !nonEmpty(dto.delivery_address) || !nonEmpty(dto.delivery_postal_code) || !nonEmpty(dto.delivery_locality) ||
+      !nonEmpty(dto.delivery_country) || !REPLACEMENT_STATUSES.has(dto.status) ||
+      !ID.test(dto.created_by_admin_user_id) || !Array.isArray(dto.events)) invalid();
+  const createdAt = date(dto.created_at), updatedAt = date(dto.updated_at);
+  const plannedDeliveryDate = dto.planned_delivery_date === null ? null : dateOnly(dto.planned_delivery_date);
+  const preparedAt = dto.prepared_at === null ? null : date(dto.prepared_at);
+  const deliveredAt = dto.delivered_at === null ? null : date(dto.delivered_at);
+  if ((dto.prepared_by_admin_user_id === null) !== (preparedAt === null) ||
+      (dto.delivered_by_admin_user_id === null) !== (deliveredAt === null) ||
+      (dto.prepared_by_admin_user_id !== null && !ID.test(dto.prepared_by_admin_user_id)) ||
+      (dto.delivered_by_admin_user_id !== null && !ID.test(dto.delivered_by_admin_user_id)) ||
+      updatedAt.getTime() < createdAt.getTime()) invalid();
+  const events = dto.events.map(mapReplacementEvent);
+  if (events.some((event) => event.replacementId !== dto.id)) invalid();
+  const expectedEvents: readonly AdminReplacementEventType[] = dto.status === 'PENDING'
+    ? ['CREATED'] : dto.status === 'PREPARED' ? ['CREATED', 'PREPARED'] : ['CREATED', 'PREPARED', 'DELIVERED'];
+  if (events.length !== expectedEvents.length || events.some((event, index) => event.eventType !== expectedEvents[index])) invalid();
+  if (events[0].adminUserId !== dto.created_by_admin_user_id || events[0].createdAt.getTime() !== createdAt.getTime()) invalid();
+  if (events.at(-1)?.createdAt.getTime() !== updatedAt.getTime()) invalid();
+  if (dto.status === 'PENDING') {
+    if (dto.product_id === null || plannedDeliveryDate !== null || preparedAt !== null || deliveredAt !== null) invalid();
+  } else {
+    if ((dto.status === 'PREPARED' && dto.product_id === null) || plannedDeliveryDate === null ||
+        preparedAt === null || dto.prepared_by_admin_user_id === null ||
+        events[1].adminUserId !== dto.prepared_by_admin_user_id || events[1].createdAt.getTime() !== preparedAt.getTime()) invalid();
+    if (dto.status === 'PREPARED' && deliveredAt !== null) invalid();
+    if (dto.status === 'DELIVERED' && (deliveredAt === null || dto.delivered_by_admin_user_id === null ||
+        events[2].adminUserId !== dto.delivered_by_admin_user_id || events[2].createdAt.getTime() !== deliveredAt.getTime())) invalid();
+  }
+  return Object.freeze({
+    id: dto.id, claimOutcomeId: dto.claim_outcome_id, productId: dto.product_id,
+    productReference: dto.product_reference, productName: dto.product_name, productUnit: dto.product_unit,
+    quantity: dto.quantity, deliveryAddress: dto.delivery_address, deliveryPostalCode: dto.delivery_postal_code,
+    deliveryLocality: dto.delivery_locality, deliveryCountry: dto.delivery_country, status: dto.status,
+    plannedDeliveryDate, createdByAdminUserId: dto.created_by_admin_user_id, createdAt, updatedAt,
+    preparedByAdminUserId: dto.prepared_by_admin_user_id, preparedAt,
+    deliveredByAdminUserId: dto.delivered_by_admin_user_id, deliveredAt, events: Object.freeze(events),
+  });
+}
+
+function mapReplacementEvent(dto: AdminReplacementEventDto): AdminReplacementEvent {
+  if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.replacement_id) ||
+      !REPLACEMENT_EVENTS.has(dto.event_type) || !ID.test(dto.admin_user_id)) invalid();
+  return Object.freeze({ id: dto.id, replacementId: dto.replacement_id, eventType: dto.event_type,
+    adminUserId: dto.admin_user_id, createdAt: date(dto.created_at) });
+}
+
+function dateOnly(value: unknown): string {
+  if (typeof value !== 'string') return invalid();
+  const match = DATE_ONLY.exec(value);
+  if (match === null) return invalid();
+  const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (parsed.toISOString().slice(0, 10) !== value) return invalid();
+  return value;
 }
 
 function date(value: unknown): Date {

@@ -9,6 +9,9 @@ export type AdminClaimReason =
 export type AdminClaimStatus = 'OPEN' | 'ACCEPTED' | 'REFUSED';
 export type AdminClaimEventType = 'CREATED' | 'ACCEPTED' | 'REFUSED';
 export type AdminClaimOutcomeType = 'CREDIT_NOTE' | 'REPLACEMENT';
+export type AdminReplacementStatus = 'PENDING' | 'PREPARED' | 'DELIVERED';
+export type AdminReplacementEventType = 'CREATED' | 'PREPARED' | 'DELIVERED';
+export type AdminReplacementProductUnit = 'PIECE' | 'KG' | 'G' | 'L' | 'ML' | 'BOUTEILLE' | 'COLIS';
 
 export interface AdminCreateClaimRequest {
   readonly order_id: string;
@@ -113,6 +116,38 @@ export interface AdminCreditNoteDto {
   readonly created_at: string;
 }
 
+export interface AdminReplacementEventDto {
+  readonly id: string;
+  readonly replacement_id: string;
+  readonly event_type: AdminReplacementEventType;
+  readonly admin_user_id: string;
+  readonly created_at: string;
+}
+
+export interface AdminReplacementDto {
+  readonly id: string;
+  readonly claim_outcome_id: string;
+  readonly product_id: string | null;
+  readonly product_reference: string;
+  readonly product_name: string;
+  readonly product_unit: AdminReplacementProductUnit;
+  readonly quantity: string;
+  readonly delivery_address: string;
+  readonly delivery_postal_code: string;
+  readonly delivery_locality: string;
+  readonly delivery_country: string;
+  readonly status: AdminReplacementStatus;
+  readonly planned_delivery_date: string | null;
+  readonly created_by_admin_user_id: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly prepared_by_admin_user_id: string | null;
+  readonly prepared_at: string | null;
+  readonly delivered_by_admin_user_id: string | null;
+  readonly delivered_at: string | null;
+  readonly events: readonly AdminReplacementEventDto[];
+}
+
 export interface AdminClaimDetailDto {
   readonly claim: AdminClaimDto;
   readonly order: AdminClaimOrderDto;
@@ -120,6 +155,7 @@ export interface AdminClaimDetailDto {
   readonly events: readonly AdminClaimEventDto[];
   readonly outcome: AdminClaimOutcomeDto | null;
   readonly credit_note: AdminCreditNoteDto | null;
+  readonly replacement: AdminReplacementDto | null;
 }
 
 export interface AdminClaim extends Omit<AdminClaimDto, 'created_at' | 'updated_at' | 'resolved_at'> {
@@ -196,6 +232,38 @@ export interface AdminCreditNote {
   readonly createdAt: Date;
 }
 
+export interface AdminReplacementEvent {
+  readonly id: string;
+  readonly replacementId: string;
+  readonly eventType: AdminReplacementEventType;
+  readonly adminUserId: string;
+  readonly createdAt: Date;
+}
+
+export interface AdminReplacement {
+  readonly id: string;
+  readonly claimOutcomeId: string;
+  readonly productId: string | null;
+  readonly productReference: string;
+  readonly productName: string;
+  readonly productUnit: AdminReplacementProductUnit;
+  readonly quantity: string;
+  readonly deliveryAddress: string;
+  readonly deliveryPostalCode: string;
+  readonly deliveryLocality: string;
+  readonly deliveryCountry: string;
+  readonly status: AdminReplacementStatus;
+  readonly plannedDeliveryDate: string | null;
+  readonly createdByAdminUserId: string;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly preparedByAdminUserId: string | null;
+  readonly preparedAt: Date | null;
+  readonly deliveredByAdminUserId: string | null;
+  readonly deliveredAt: Date | null;
+  readonly events: readonly AdminReplacementEvent[];
+}
+
 export interface AdminClaimDetail {
   readonly claim: AdminClaim;
   readonly order: AdminClaimOrder;
@@ -203,6 +271,7 @@ export interface AdminClaimDetail {
   readonly events: readonly AdminClaimEvent[];
   readonly outcome: AdminClaimOutcome | null;
   readonly creditNote: AdminCreditNote | null;
+  readonly replacement: AdminReplacement | null;
 }
 
 export interface AdminClaimsQuery {

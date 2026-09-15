@@ -1,0 +1,376 @@
+package claims
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"foodshop/api/internal/orders"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type claimDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+type claimTx interface {
+	claimDB
+	Commit(context.Context) error
+	Rollback(context.Context) error
+}
+
+type transactionBeginner interface {
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+type PostgreSQLRepository struct {
+	db    claimDB
+	begin func(context.Context) (claimTx, error)
+}
+
+func NewRepository(db interface {
+	claimDB
+	transactionBeginner
+}) *PostgreSQLRepository {
+	return &PostgreSQLRepository{
+		db: db,
+		begin: func(ctx context.Context) (claimTx, error) {
+			return db.Begin(ctx)
+		},
+	}
+}
+
+func (repository *PostgreSQLRepository) WithinTransaction(ctx context.Context, fn func(CreationStore) error) error {
+	tx, err := repository.begin(ctx)
+	if err != nil {
+		return newRepositoryFailure("begin transaction", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	store := &postgresCreationStore{db: tx}
+	if err := fn(store); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return newRepositoryFailure("commit transaction", err)
+	}
+	return nil
+}
+
+type postgresCreationStore struct{ db claimDB }
+
+const lockAdminSQL = `SELECT id
+FROM users
+WHERE id=$1 AND active=TRUE AND role='ADMIN'
+FOR SHARE;`
+
+func (store *postgresCreationStore) LockAdmin(ctx context.Context, adminUserID int64) error {
+	var id int64
+	if err := store.db.QueryRow(ctx, lockAdminSQL, adminUserID).Scan(&id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAdminNotAllowed
+		}
+		return newRepositoryFailure("lock Admin", err)
+	}
+	return nil
+}
+
+const lockOrderSQL = `SELECT status::text FROM orders WHERE id=$1 FOR SHARE;`
+
+func (store *postgresCreationStore) LockOrder(ctx context.Context, orderID int64) (orders.OrderStatus, error) {
+	var status string
+	if err := store.db.QueryRow(ctx, lockOrderSQL, orderID).Scan(&status); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrOrderNotFound
+		}
+		return "", newRepositoryFailure("lock Order", err)
+	}
+	return orders.OrderStatus(status), nil
+}
+
+const lockOrderItemSQL = `SELECT quantity::text,product_unit
+FROM order_items
+WHERE order_id=$1 AND id=$2
+FOR UPDATE;`
+
+func (store *postgresCreationStore) LockOrderItem(ctx context.Context, orderID, orderItemID int64) (LockedOrderItem, error) {
+	var quantityText string
+	var item LockedOrderItem
+	if err := store.db.QueryRow(ctx, lockOrderItemSQL, orderID, orderItemID).Scan(&quantityText, &item.ProductUnit); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return LockedOrderItem{}, ErrOrderItemNotFound
+		}
+		return LockedOrderItem{}, newRepositoryFailure("lock OrderItem", err)
+	}
+	quantity, err := orders.ParseQuantity(quantityText)
+	if err != nil {
+		return LockedOrderItem{}, newRepositoryFailure("parse OrderItem quantity", err)
+	}
+	item.Quantity = quantity
+	return item, nil
+}
+
+const checkClaimCapacitySQL = `SELECT
+    COALESCE(SUM(claimed_quantity) FILTER (WHERE status IN ('OPEN','ACCEPTED')),0)
+        + $2::numeric <= $3::numeric
+FROM claims
+WHERE order_item_id=$1;`
+
+func (store *postgresCreationStore) CheckClaimCapacity(
+	ctx context.Context,
+	orderItemID int64,
+	requested, ordered orders.Quantity,
+) (bool, error) {
+	var available bool
+	if err := store.db.QueryRow(ctx, checkClaimCapacitySQL, orderItemID,
+		requested.PostgreSQLString(), ordered.PostgreSQLString()).Scan(&available); err != nil {
+		return false, newRepositoryFailure("check Claim capacity", err)
+	}
+	return available, nil
+}
+
+const insertClaimSQL = `INSERT INTO claims
+    (order_id,order_item_id,reason,description,status,claimed_quantity,created_by_admin_user_id)
+VALUES($1,$2,$3,$4,'OPEN',$5,$6)
+RETURNING id,order_id,order_item_id,reason::text,description,status::text,
+          claimed_quantity::text,created_by_admin_user_id,created_at,updated_at,
+          resolved_at,resolved_by_admin_user_id,decision_comment;`
+
+func (store *postgresCreationStore) InsertClaim(ctx context.Context, record CreateClaimRecord) (Claim, error) {
+	claim, err := scanClaim(store.db.QueryRow(ctx, insertClaimSQL, record.OrderID, record.OrderItemID,
+		string(record.Reason), record.Description, record.ClaimedQuantity.PostgreSQLString(), record.CreatedByAdminUserID))
+	if err != nil {
+		return Claim{}, newRepositoryFailure("insert Claim", err)
+	}
+	return claim, nil
+}
+
+const insertClaimEventSQL = `INSERT INTO claim_events
+    (claim_id,event_type,created_by_admin_user_id,created_at)
+VALUES($1,$2,$3,$4)
+RETURNING id,claim_id,event_type,created_by_admin_user_id,created_at;`
+
+func (store *postgresCreationStore) InsertClaimEvent(ctx context.Context, record CreateClaimEventRecord) (ClaimEvent, error) {
+	var event ClaimEvent
+	var eventType string
+	err := store.db.QueryRow(ctx, insertClaimEventSQL, record.ClaimID, string(record.EventType),
+		record.CreatedByAdminUserID, record.CreatedAt).Scan(&event.ID, &event.ClaimID, &eventType,
+		&event.CreatedByAdminUserID, &event.CreatedAt)
+	if err != nil {
+		return ClaimEvent{}, newRepositoryFailure("insert Claim event", err)
+	}
+	event.EventType = ClaimEventType(eventType)
+	return event, nil
+}
+
+const countClaimsSQL = `SELECT COUNT(*)
+FROM claims
+WHERE ($1::claim_status IS NULL OR status=$1)
+  AND ($2::bigint IS NULL OR order_id=$2);`
+
+const listClaimsSQL = `SELECT
+    c.id,c.order_id,c.order_item_id,c.reason::text,c.description,c.status::text,
+    c.claimed_quantity::text,c.created_by_admin_user_id,c.created_at,c.updated_at,
+    c.resolved_at,c.resolved_by_admin_user_id,c.decision_comment,
+    o.order_number,o.customer_user_id,o.company_id,o.created_by_user_id,
+    o.customer_number,o.customer_name,o.customer_email,o.customer_phone,
+    oi.product_reference,oi.product_name,oi.product_unit,oi.quantity::text
+FROM claims c
+JOIN orders o ON o.id=c.order_id
+JOIN order_items oi ON oi.order_id=c.order_id AND oi.id=c.order_item_id
+WHERE ($1::claim_status IS NULL OR c.status=$1)
+  AND ($2::bigint IS NULL OR c.order_id=$2)
+ORDER BY c.created_at DESC,c.id DESC
+OFFSET $3 LIMIT $4;`
+
+func (repository *PostgreSQLRepository) ListClaims(ctx context.Context, filter ClaimFilter) (ClaimPage, error) {
+	offset, err := claimOffset(filter)
+	if err != nil {
+		return ClaimPage{}, err
+	}
+	var status any
+	if filter.Status != nil {
+		status = string(*filter.Status)
+	}
+	var orderID any
+	if filter.OrderID != nil {
+		orderID = *filter.OrderID
+	}
+	var total int64
+	if err := repository.db.QueryRow(ctx, countClaimsSQL, status, orderID).Scan(&total); err != nil {
+		return ClaimPage{}, newRepositoryFailure("count Claims", err)
+	}
+	rows, err := repository.db.Query(ctx, listClaimsSQL, status, orderID, offset, filter.Limit)
+	if err != nil {
+		return ClaimPage{}, newRepositoryFailure("list Claims", err)
+	}
+	defer rows.Close()
+	items := make([]ClaimSummary, 0)
+	for rows.Next() {
+		item, err := scanClaimSummary(rows)
+		if err != nil {
+			return ClaimPage{}, newRepositoryFailure("scan Claim summary", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return ClaimPage{}, newRepositoryFailure("iterate Claims", err)
+	}
+	return ClaimPage{Items: items, Page: filter.Page, Limit: filter.Limit, Total: total}, nil
+}
+
+const getClaimSQL = `SELECT
+    c.id,c.order_id,c.order_item_id,c.reason::text,c.description,c.status::text,
+    c.claimed_quantity::text,c.created_by_admin_user_id,c.created_at,c.updated_at,
+    c.resolved_at,c.resolved_by_admin_user_id,c.decision_comment,
+    o.order_number,o.customer_user_id,o.company_id,o.created_by_user_id,
+    o.customer_number,o.customer_name,o.customer_email,o.customer_phone,
+    oi.product_reference,oi.product_name,oi.product_unit,oi.quantity::text,
+    oi.product_detail,oi.product_origin,oi.unit_price_cents,oi.vat_rate::text,
+    oi.line_ht_exact_cents::text,oi.line_total_cents::text
+FROM claims c
+JOIN orders o ON o.id=c.order_id
+JOIN order_items oi ON oi.order_id=c.order_id AND oi.id=c.order_item_id
+WHERE c.id=$1;`
+
+func (repository *PostgreSQLRepository) GetClaim(ctx context.Context, claimID int64) (ClaimDetail, error) {
+	if claimID <= 0 {
+		return ClaimDetail{}, ErrClaimNotFound
+	}
+	var detail ClaimDetail
+	var reason, status, claimedQuantity, orderedQuantity, vatRate string
+	var unitPrice int32
+	err := repository.db.QueryRow(ctx, getClaimSQL, claimID).Scan(
+		&detail.Summary.Claim.ID, &detail.Summary.Claim.OrderID, &detail.Summary.Claim.OrderItemID,
+		&reason, &detail.Summary.Claim.Description, &status, &claimedQuantity,
+		&detail.Summary.Claim.CreatedByAdminUserID, &detail.Summary.Claim.CreatedAt,
+		&detail.Summary.Claim.UpdatedAt, &detail.Summary.Claim.ResolvedAt,
+		&detail.Summary.Claim.ResolvedByAdminUserID, &detail.Summary.Claim.DecisionComment,
+		&detail.Summary.OrderNumber, &detail.Summary.CustomerUserID, &detail.Summary.CompanyID,
+		&detail.Summary.CreatedByUserID, &detail.Summary.CustomerNumber, &detail.Summary.CustomerName,
+		&detail.Summary.CustomerEmail, &detail.Summary.CustomerPhone,
+		&detail.Summary.ProductReference, &detail.Summary.ProductName, &detail.Summary.ProductUnit,
+		&orderedQuantity, &detail.Item.ProductDetail, &detail.Item.ProductOrigin, &unitPrice, &vatRate,
+		&detail.Item.LineHTExactCents, &detail.Item.LineTotalCents,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ClaimDetail{}, ErrClaimNotFound
+		}
+		return ClaimDetail{}, newRepositoryFailure("get Claim", err)
+	}
+	detail.Summary.Claim.Reason = ClaimReason(reason)
+	detail.Summary.Claim.Status = ClaimStatus(status)
+	detail.Summary.Claim.ClaimedQuantity, err = orders.ParseQuantity(claimedQuantity)
+	if err != nil {
+		return ClaimDetail{}, newRepositoryFailure("parse claimed quantity", err)
+	}
+	detail.Summary.OrderedQuantity, err = orders.ParseQuantity(orderedQuantity)
+	if err != nil {
+		return ClaimDetail{}, newRepositoryFailure("parse ordered quantity", err)
+	}
+	detail.Item.ProductReference = detail.Summary.ProductReference
+	detail.Item.ProductName = detail.Summary.ProductName
+	detail.Item.ProductUnit = detail.Summary.ProductUnit
+	detail.Item.OrderedQuantity = detail.Summary.OrderedQuantity
+	detail.Item.UnitPriceCents, err = orders.NewUnitPriceCents(unitPrice)
+	if err != nil {
+		return ClaimDetail{}, newRepositoryFailure("parse unit price", err)
+	}
+	detail.Item.VATRate, err = orders.ParseVATRate(vatRate)
+	if err != nil {
+		return ClaimDetail{}, newRepositoryFailure("parse VAT rate", err)
+	}
+	return detail, nil
+}
+
+const listClaimEventsSQL = `SELECT id,claim_id,event_type,created_by_admin_user_id,created_at
+FROM claim_events
+WHERE claim_id=$1
+ORDER BY created_at,id;`
+
+func (repository *PostgreSQLRepository) ListClaimEvents(ctx context.Context, claimID int64) ([]ClaimEvent, error) {
+	rows, err := repository.db.Query(ctx, listClaimEventsSQL, claimID)
+	if err != nil {
+		return nil, newRepositoryFailure("list Claim events", err)
+	}
+	defer rows.Close()
+	events := make([]ClaimEvent, 0)
+	for rows.Next() {
+		var event ClaimEvent
+		var eventType string
+		if err := rows.Scan(&event.ID, &event.ClaimID, &eventType, &event.CreatedByAdminUserID, &event.CreatedAt); err != nil {
+			return nil, newRepositoryFailure("scan Claim event", err)
+		}
+		event.EventType = ClaimEventType(eventType)
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, newRepositoryFailure("iterate Claim events", err)
+	}
+	return events, nil
+}
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanClaim(scanner rowScanner) (Claim, error) {
+	var claim Claim
+	var reason, status, quantity string
+	err := scanner.Scan(&claim.ID, &claim.OrderID, &claim.OrderItemID, &reason, &claim.Description,
+		&status, &quantity, &claim.CreatedByAdminUserID, &claim.CreatedAt, &claim.UpdatedAt,
+		&claim.ResolvedAt, &claim.ResolvedByAdminUserID, &claim.DecisionComment)
+	if err != nil {
+		return Claim{}, err
+	}
+	claim.Reason = ClaimReason(reason)
+	claim.Status = ClaimStatus(status)
+	claim.ClaimedQuantity, err = orders.ParseQuantity(quantity)
+	if err != nil {
+		return Claim{}, err
+	}
+	return claim, nil
+}
+
+func scanClaimSummary(scanner rowScanner) (ClaimSummary, error) {
+	var summary ClaimSummary
+	var reason, status, claimedQuantity, orderedQuantity string
+	err := scanner.Scan(&summary.Claim.ID, &summary.Claim.OrderID, &summary.Claim.OrderItemID,
+		&reason, &summary.Claim.Description, &status, &claimedQuantity,
+		&summary.Claim.CreatedByAdminUserID, &summary.Claim.CreatedAt, &summary.Claim.UpdatedAt,
+		&summary.Claim.ResolvedAt, &summary.Claim.ResolvedByAdminUserID, &summary.Claim.DecisionComment,
+		&summary.OrderNumber, &summary.CustomerUserID, &summary.CompanyID, &summary.CreatedByUserID,
+		&summary.CustomerNumber, &summary.CustomerName, &summary.CustomerEmail, &summary.CustomerPhone,
+		&summary.ProductReference, &summary.ProductName, &summary.ProductUnit, &orderedQuantity)
+	if err != nil {
+		return ClaimSummary{}, err
+	}
+	summary.Claim.Reason = ClaimReason(reason)
+	summary.Claim.Status = ClaimStatus(status)
+	summary.Claim.ClaimedQuantity, err = orders.ParseQuantity(claimedQuantity)
+	if err != nil {
+		return ClaimSummary{}, err
+	}
+	summary.OrderedQuantity, err = orders.ParseQuantity(orderedQuantity)
+	if err != nil {
+		return ClaimSummary{}, err
+	}
+	return summary, nil
+}
+
+type repositoryFailure struct {
+	operation string
+	cause     error
+}
+
+func (failure repositoryFailure) Error() string {
+	return fmt.Sprintf("claims repository: %s failed", failure.operation)
+}
+
+func (failure repositoryFailure) Unwrap() error { return failure.cause }
+
+func newRepositoryFailure(operation string, cause error) error {
+	return repositoryFailure{operation: operation, cause: cause}
+}

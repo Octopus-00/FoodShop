@@ -1,0 +1,397 @@
+package claims
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"foodshop/api/internal/config"
+	"foodshop/api/internal/database"
+	"foodshop/api/internal/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
+)
+
+func TestClaimsRepositoryCreateAndReadPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "individual", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	description := "Qualité historique"
+
+	claim, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{
+		AdminUserID: fixture.adminID, OrderID: orderID, OrderItemID: itemID,
+		ClaimedQuantity: "1.250", Reason: ClaimReasonQualityProblem, Description: &description,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim.Status != ClaimStatusOpen || claim.ClaimedQuantity.PostgreSQLString() != "1.250" ||
+		claim.CreatedByAdminUserID != fixture.adminID || claim.Description == nil || *claim.Description != description {
+		t.Fatalf("Claim=%+v", claim)
+	}
+	var eventCount, outcomeCount int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_events WHERE claim_id=$1 AND event_type='CREATED'`, claim.ID).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_outcomes WHERE claim_id=$1`, claim.ID).Scan(&outcomeCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 || outcomeCount != 0 {
+		t.Fatalf("events/outcomes=%d/%d", eventCount, outcomeCount)
+	}
+
+	detail, err := fixture.service.GetClaim(context.Background(), claim.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Summary.OrderNumber == "" || detail.Summary.CustomerUserID != fixture.userID || detail.Summary.CompanyID != nil ||
+		detail.Summary.CreatedByUserID != fixture.userID || detail.Item.ProductReference == "" ||
+		detail.Item.ProductName != "Snapshot individual" || detail.Item.ProductDetail == nil ||
+		detail.Item.ProductOrigin == nil || detail.Item.ProductUnit != "KG" ||
+		detail.Item.OrderedQuantity.PostgreSQLString() != "10.000" || detail.Item.UnitPriceCents != 125 ||
+		detail.Item.VATRate.PostgreSQLString() != "8.10" || detail.Item.LineHTExactCents != "1250.000" ||
+		detail.Item.LineTotalCents != "1250" || len(detail.Events) != 1 || detail.Events[0].EventType != ClaimEventCreated {
+		t.Fatalf("detail=%+v", detail)
+	}
+
+	page, err := fixture.service.ListClaims(context.Background(), ClaimFilter{Page: 1, Limit: 10})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Claim.ID != claim.ID {
+		t.Fatalf("page/error=%+v/%v", page, err)
+	}
+}
+
+func TestClaimsRepositoryValidatesAdminOrderItemAndUnitsPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	deliveredOrder, kgItem := fixture.createOrder(t, "delivered", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	pieceOrder, pieceItem := fixture.createOrder(t, "piece", fixture.userID, nil, fixture.userID, "DELIVERED", "PIECE", "10.000")
+	pendingOrder := fixture.createOrderHeader(t, "pending", fixture.userID, nil, fixture.userID, "PENDING")
+	_, otherItem := fixture.createOrder(t, "other", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+
+	tests := []struct {
+		name    string
+		command CreateClaimCommand
+		want    error
+	}{
+		{"inactive Admin", CreateClaimCommand{fixture.inactiveAdminID, deliveredOrder, kgItem, "1", ClaimReasonMissingProduct, nil}, ErrAdminNotAllowed},
+		{"non Admin", CreateClaimCommand{fixture.userID, deliveredOrder, kgItem, "1", ClaimReasonMissingProduct, nil}, ErrAdminNotAllowed},
+		{"missing Order", CreateClaimCommand{fixture.adminID, 9_999_999, kgItem, "1", ClaimReasonMissingProduct, nil}, ErrOrderNotFound},
+		{"non delivered", CreateClaimCommand{fixture.adminID, pendingOrder, kgItem, "1", ClaimReasonMissingProduct, nil}, ErrOrderNotDelivered},
+		{"other OrderItem", CreateClaimCommand{fixture.adminID, deliveredOrder, otherItem, "1", ClaimReasonMissingProduct, nil}, ErrOrderItemNotFound},
+		{"fractional piece", CreateClaimCommand{fixture.adminID, pieceOrder, pieceItem, "1.500", ClaimReasonMissingProduct, nil}, ErrInvalidQuantity},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := fixture.service.CreateClaim(context.Background(), test.command); !errors.Is(err, test.want) {
+				t.Fatalf("error=%v want %v", err, test.want)
+			}
+		})
+	}
+	if _, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{fixture.adminID, deliveredOrder, kgItem, "0.125", ClaimReasonWeightProblem, nil}); err != nil {
+		t.Fatalf("decimal KG: %v", err)
+	}
+	if _, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{fixture.adminID, pieceOrder, pieceItem, "2", ClaimReasonMissingProduct, nil}); err != nil {
+		t.Fatalf("integer PIECE: %v", err)
+	}
+}
+
+func TestClaimsRepositoryCapacityStatusesPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "capacity", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	create := func(quantity string) Claim {
+		t.Helper()
+		claim, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{fixture.adminID, orderID, itemID, quantity, ClaimReasonQualityProblem, nil})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claim
+	}
+	accepted := create("2")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE claims SET status='ACCEPTED',resolved_at=NOW(),resolved_by_admin_user_id=$2 WHERE id=$1`, accepted.ID, fixture.adminID); err != nil {
+		t.Fatal(err)
+	}
+	refused := create("4")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE claims SET status='REFUSED',resolved_at=NOW(),resolved_by_admin_user_id=$2 WHERE id=$1`, refused.ID, fixture.adminID); err != nil {
+		t.Fatal(err)
+	}
+	create("3")
+	if _, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{fixture.adminID, orderID, itemID, "5.001", ClaimReasonDamagedProduct, nil}); !errors.Is(err, ErrClaimQuantityExceeded) {
+		t.Fatalf("over capacity error=%v", err)
+	}
+	create("5")
+	var engaged string
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COALESCE(SUM(claimed_quantity) FILTER (WHERE status IN ('OPEN','ACCEPTED')),0)::text FROM claims WHERE order_item_id=$1`, itemID).Scan(&engaged); err != nil {
+		t.Fatal(err)
+	}
+	if engaged != "10.000" {
+		t.Fatalf("engaged=%s", engaged)
+	}
+}
+
+func TestClaimsRepositorySerializesCapacityOnOneItemPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "concurrent", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	services, closeConnections := fixture.concurrentServices(t, 2)
+	defer closeConnections()
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wait sync.WaitGroup
+	for _, service := range services {
+		wait.Add(1)
+		go func(service *Service) {
+			defer wait.Done()
+			<-start
+			_, err := service.CreateClaim(context.Background(), CreateClaimCommand{fixture.adminID, orderID, itemID, "6", ClaimReasonMissingProduct, nil})
+			errs <- err
+		}(service)
+	}
+	close(start)
+	wait.Wait()
+	close(errs)
+	var succeeded, exceeded int
+	for err := range errs {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, ErrClaimQuantityExceeded):
+			exceeded++
+		default:
+			t.Fatalf("unexpected concurrent error: %v", err)
+		}
+	}
+	if succeeded != 1 || exceeded != 1 {
+		t.Fatalf("success/exceeded=%d/%d", succeeded, exceeded)
+	}
+	var engaged string
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT SUM(claimed_quantity)::text FROM claims WHERE order_item_id=$1 AND status IN ('OPEN','ACCEPTED')`, itemID).Scan(&engaged); err != nil {
+		t.Fatal(err)
+	}
+	if engaged != "6.000" {
+		t.Fatalf("engaged=%s", engaged)
+	}
+}
+
+func TestClaimsRepositoryAllowsDifferentItemsAndListsStableProjectionsPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	companyID := fixture.createCompany(t)
+	orderID, firstItem := fixture.createOrder(t, "company", fixture.mainUserID, &companyID, fixture.employeeID, "DELIVERED", "KG", "10.000")
+	secondItem := fixture.createOrderItem(t, orderID, "company-second", "KG", "10.000")
+	services, closeConnections := fixture.concurrentServices(t, 2)
+	defer closeConnections()
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	items := []int64{firstItem, secondItem}
+	var wait sync.WaitGroup
+	for index, service := range services {
+		wait.Add(1)
+		go func(service *Service, itemID int64) {
+			defer wait.Done()
+			<-start
+			_, err := service.CreateClaim(context.Background(), CreateClaimCommand{fixture.adminID, orderID, itemID, "1", ClaimReasonWrongProduct, nil})
+			errs <- err
+		}(service, items[index])
+	}
+	close(start)
+	wait.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("different items: %v", err)
+		}
+	}
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE claims SET created_at='2026-09-15 12:00:00+00' WHERE order_id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+
+	status := ClaimStatusOpen
+	page, err := fixture.service.ListClaims(context.Background(), ClaimFilter{Page: 1, Limit: 1, Status: &status, OrderID: &orderID})
+	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.Items[0].CompanyID == nil ||
+		*page.Items[0].CompanyID != companyID || page.Items[0].CreatedByUserID != fixture.employeeID ||
+		page.Items[0].CustomerUserID != fixture.mainUserID {
+		t.Fatalf("page/error=%+v/%v", page, err)
+	}
+	secondPage, err := fixture.service.ListClaims(context.Background(), ClaimFilter{Page: 2, Limit: 1, Status: &status, OrderID: &orderID})
+	if err != nil || len(secondPage.Items) != 1 || secondPage.Items[0].Claim.ID >= page.Items[0].Claim.ID {
+		t.Fatalf("stable pages=%+v/%+v error=%v", page, secondPage, err)
+	}
+	detail, err := fixture.service.GetClaim(context.Background(), page.Items[0].Claim.ID)
+	if err != nil || detail.Summary.CompanyID == nil || *detail.Summary.CompanyID != companyID || detail.Summary.CreatedByUserID != fixture.employeeID {
+		t.Fatalf("Company detail/error=%+v/%v", detail, err)
+	}
+}
+
+type claimsPostgreSQLFixture struct {
+	t               *testing.T
+	conn            *pgx.Conn
+	cfg             config.Config
+	service         *Service
+	adminID         int64
+	inactiveAdminID int64
+	userID          int64
+	mainUserID      int64
+	employeeID      int64
+	stamp           int64
+	orderSequence   int
+}
+
+func newClaimsPostgreSQLFixture(t *testing.T) *claimsPostgreSQLFixture {
+	t.Helper()
+	conn, cfg := isolatedClaimsDatabase(t)
+	repository := NewRepository(conn)
+	fixture := &claimsPostgreSQLFixture{t: t, conn: conn, cfg: cfg, service: NewService(repository, repository), stamp: time.Now().UnixNano()}
+	fixture.adminID = fixture.createUser(t, "ADMIN", "INDIVIDUAL", true, "admin")
+	fixture.inactiveAdminID = fixture.createUser(t, "ADMIN", "INDIVIDUAL", false, "inactive")
+	fixture.userID = fixture.createUser(t, "USER", "INDIVIDUAL", true, "user")
+	fixture.mainUserID = fixture.createUser(t, "USER", "COMPANY", true, "main")
+	fixture.employeeID = fixture.createUser(t, "EMPLOYEE", "INDIVIDUAL", true, "employee")
+	return fixture
+}
+
+func (fixture *claimsPostgreSQLFixture) createUser(t *testing.T, role, customerType string, active bool, suffix string) int64 {
+	t.Helper()
+	var id int64
+	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO users
+        (email,password_hash,first_name,last_name,customer_type,role,active,customer_number)
+        VALUES($1,'hash','Claims',$2,$3,$4,$5,$6) RETURNING id`,
+		fmt.Sprintf("claims-%s-%d@example.invalid", suffix, fixture.stamp), suffix, customerType, role, active,
+		fmt.Sprintf("C-%s-%d", suffix, fixture.stamp)).Scan(&id)
+	if err != nil {
+		t.Fatalf("create %s: %v", suffix, err)
+	}
+	return id
+}
+
+func (fixture *claimsPostgreSQLFixture) createCompany(t *testing.T) int64 {
+	t.Helper()
+	var id int64
+	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO companies
+		(company_name,address,postal_code,locality,country,email,main_account_user_id)
+		VALUES($1,'Street','1000','City','CH',$2,$3) RETURNING id`,
+		fmt.Sprintf("Claims Company %d", fixture.stamp), fmt.Sprintf("company-%d@example.invalid", fixture.stamp), fixture.mainUserID).Scan(&id)
+	if err != nil {
+		t.Fatalf("create Company: %v", err)
+	}
+	return id
+}
+
+func (fixture *claimsPostgreSQLFixture) createOrder(
+	t *testing.T,
+	suffix string,
+	customerID int64,
+	companyID *int64,
+	createdByID int64,
+	status, unit, quantity string,
+) (int64, int64) {
+	t.Helper()
+	orderID := fixture.createOrderHeader(t, suffix, customerID, companyID, createdByID, status)
+	return orderID, fixture.createOrderItem(t, orderID, suffix, unit, quantity)
+}
+
+func (fixture *claimsPostgreSQLFixture) createOrderHeader(
+	t *testing.T,
+	suffix string,
+	customerID int64,
+	companyID *int64,
+	createdByID int64,
+	status string,
+) int64 {
+	t.Helper()
+	fixture.orderSequence++
+	var orderID int64
+	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO orders
+        (order_number,customer_user_id,company_id,created_by_user_id,status,payment_mode,payment_status,
+         planned_delivery_date,customer_number,customer_name,customer_email,customer_phone,
+         delivery_address,delivery_postal_code,delivery_locality,delivery_country,
+         idempotency_key,idempotency_request_hash,total_ht_exact_cents,total_ht_cents,total_vat_cents,
+         total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents)
+        VALUES($1,$2,$3,$4,$5,'INVOICE','PENDING',CURRENT_DATE,$6,$7,$8,'0210000000',
+               'Street','1000','City','CH',$9,$10,1250.000,1250,101,1351,'CENT','CENT',0)
+		RETURNING id`, fmt.Sprintf("FS-20260915-%06d", fixture.orderSequence), customerID, companyID, createdByID,
+		status, fmt.Sprintf("CUSTOMER-%s", suffix), "Customer "+suffix,
+		fmt.Sprintf("%s-%d@example.invalid", suffix, fixture.stamp), fmt.Sprintf("claim-%d-%s", fixture.stamp, suffix), make([]byte, 32)).Scan(&orderID)
+	if err != nil {
+		t.Fatalf("create Order %s: %v", suffix, err)
+	}
+	return orderID
+}
+
+func (fixture *claimsPostgreSQLFixture) createOrderItem(t *testing.T, orderID int64, suffix, unit, quantity string) int64 {
+	t.Helper()
+	var itemID int64
+	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO order_items
+        (order_id,product_reference,product_name,product_detail,product_origin,quantity,
+         unit_price_cents,line_total_cents,product_unit,vat_rate,line_ht_exact_cents)
+		VALUES($1,$2,$3,'Historical detail','CH',$4,125,1250,$5,8.10,1250.000)
+        RETURNING id`, orderID, fmt.Sprintf("SNAP-%d-%s", fixture.stamp, suffix), "Snapshot "+suffix, quantity, unit).Scan(&itemID)
+	if err != nil {
+		t.Fatalf("create OrderItem %s: %v", suffix, err)
+	}
+	return itemID
+}
+
+func (fixture *claimsPostgreSQLFixture) concurrentServices(t *testing.T, count int) ([]*Service, func()) {
+	t.Helper()
+	connections := make([]*pgx.Conn, 0, count)
+	services := make([]*Service, 0, count)
+	for range count {
+		conn, err := database.Connect(fixture.cfg)
+		if err != nil {
+			t.Fatalf("connect concurrent Claim transaction: %v", err)
+		}
+		connections = append(connections, conn)
+		repository := NewRepository(conn)
+		services = append(services, NewService(repository, repository))
+	}
+	return services, func() {
+		for _, conn := range connections {
+			_ = conn.Close(context.Background())
+		}
+	}
+}
+
+func isolatedClaimsDatabase(t *testing.T) (*pgx.Conn, config.Config) {
+	t.Helper()
+	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
+		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")
+	}
+	if err := godotenv.Load("../../.env"); err != nil {
+		t.Fatal("load PostgreSQL configuration")
+	}
+	cfg := config.Load()
+	if cfg.DBName != "foodshop" {
+		t.Fatalf("database forbidden: %q", cfg.DBName)
+	}
+	adminConn, err := database.Connect(cfg)
+	if err != nil {
+		t.Fatal("connect PostgreSQL")
+	}
+	databaseName := fmt.Sprintf("foodshop_claims_repository_%d", time.Now().UnixNano())
+	identifier := pgx.Identifier{databaseName}.Sanitize()
+	if _, err = adminConn.Exec(context.Background(), "CREATE DATABASE "+identifier+" TEMPLATE template0"); err != nil {
+		_ = adminConn.Close(context.Background())
+		t.Fatalf("create isolated database: %v", err)
+	}
+	cfg.DBName = databaseName
+	conn, err := database.Connect(cfg)
+	if err != nil {
+		_, _ = adminConn.Exec(context.Background(), "DROP DATABASE "+identifier+" WITH (FORCE)")
+		_ = adminConn.Close(context.Background())
+		t.Fatalf("connect isolated database: %v", err)
+	}
+	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+		_ = conn.Close(context.Background())
+		_, _ = adminConn.Exec(context.Background(), "DROP DATABASE "+identifier+" WITH (FORCE)")
+		_ = adminConn.Close(context.Background())
+		t.Fatalf("migrate isolated database through 066: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = conn.Close(ctx)
+		_, _ = adminConn.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier+" WITH (FORCE)")
+		_ = adminConn.Close(ctx)
+	})
+	return conn, cfg
+}

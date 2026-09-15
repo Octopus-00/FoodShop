@@ -37,16 +37,17 @@ const (
 type OrderEventType string
 
 const (
-	OrderEventCreated            OrderEventType = "CREATED"
-	OrderEventValidated          OrderEventType = "VALIDATED"
-	OrderEventPreparationStarted OrderEventType = "PREPARATION_STARTED"
-	OrderEventDeliveryStarted    OrderEventType = "DELIVERY_STARTED"
-	OrderEventDelivered          OrderEventType = "DELIVERED"
-	OrderEventCancelled          OrderEventType = "CANCELLED"
-	OrderEventItemAdded          OrderEventType = "ITEM_ADDED"
-	OrderEventItemUpdated        OrderEventType = "ITEM_UPDATED"
-	OrderEventItemRemoved        OrderEventType = "ITEM_REMOVED"
-	OrderEventPaymentReceived    OrderEventType = "PAYMENT_RECEIVED"
+	OrderEventCreated                OrderEventType = "CREATED"
+	OrderEventValidated              OrderEventType = "VALIDATED"
+	OrderEventPreparationStarted     OrderEventType = "PREPARATION_STARTED"
+	OrderEventDeliveryStarted        OrderEventType = "DELIVERY_STARTED"
+	OrderEventDelivered              OrderEventType = "DELIVERED"
+	OrderEventCancelled              OrderEventType = "CANCELLED"
+	OrderEventItemAdded              OrderEventType = "ITEM_ADDED"
+	OrderEventItemUpdated            OrderEventType = "ITEM_UPDATED"
+	OrderEventItemRemoved            OrderEventType = "ITEM_REMOVED"
+	OrderEventPaymentReceived        OrderEventType = "PAYMENT_RECEIVED"
+	OrderEventPaymentSettledByCredit OrderEventType = "PAYMENT_SETTLED_BY_CREDIT"
 )
 
 // IsValid ferme le domaine Go sur les valeurs de l'enum PostgreSQL.
@@ -61,7 +62,8 @@ func (eventType OrderEventType) IsValid() bool {
 		OrderEventItemAdded,
 		OrderEventItemUpdated,
 		OrderEventItemRemoved,
-		OrderEventPaymentReceived:
+		OrderEventPaymentReceived,
+		OrderEventPaymentSettledByCredit:
 		return true
 	default:
 		return false

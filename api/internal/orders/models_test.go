@@ -25,6 +25,7 @@ func TestOrderConstantsMatchPostgreSQLEnums(t *testing.T) {
 		{string(PaymentStatusPaid), "PAID"},
 		{string(PaymentStatusOverdue), "OVERDUE"},
 		{string(OrderEventPaymentReceived), "PAYMENT_RECEIVED"},
+		{string(OrderEventPaymentSettledByCredit), "PAYMENT_SETTLED_BY_CREDIT"},
 		{string(OrderEventCreated), "CREATED"},
 		{string(OrderEventValidated), "VALIDATED"},
 		{string(OrderEventPreparationStarted), "PREPARATION_STARTED"},
@@ -53,6 +54,8 @@ func TestOrderEventTypeValidationRemainsClosed(t *testing.T) {
 		OrderEventItemAdded,
 		OrderEventItemUpdated,
 		OrderEventItemRemoved,
+		OrderEventPaymentReceived,
+		OrderEventPaymentSettledByCredit,
 	}
 	for _, eventType := range valid {
 		if !eventType.IsValid() {

@@ -25,6 +25,13 @@ type InvoiceIssuer interface {
 	Issue(context.Context, invoices.Executor, invoices.Source, time.Time) (invoices.Invoice, error)
 }
 
+type validationSettlementStore interface {
+	SettleInvoiceCredits(context.Context, CreditSettlementInvoice, CreditSettlementOwner) (CreditSettlement, error)
+	SetOrderValidated(context.Context, int64) error
+	InsertOrderEvent(context.Context, int64, OrderEventType, int64) (OrderEvent, error)
+	SetOrderPaid(context.Context, int64, time.Time) error
+}
+
 func NewAdminOrderValidationService(transactions Transactor, invoiceIssuer InvoiceIssuer) *AdminOrderValidationService {
 	return &AdminOrderValidationService{transactions: transactions, invoices: invoiceIssuer, now: time.Now}
 }
@@ -81,15 +88,57 @@ func (service *AdminOrderValidationService) ValidateOrder(ctx context.Context, a
 		if service.invoices == nil {
 			return errors.New("invoice issuer missing")
 		}
-		if _, err := service.invoices.Issue(ctx, store.db, invoiceSource(order, items, totals), logicalNow); err != nil {
+		invoice, err := service.invoices.Issue(ctx, store.db, invoiceSource(order, items, totals), logicalNow)
+		if err != nil {
 			return err
 		}
-		if err := store.SetOrderValidated(ctx, orderID); err != nil {
-			return err
+		invoiceID, err := strconv.ParseInt(invoice.ID, 10, 64)
+		if err != nil || invoiceID <= 0 {
+			return errors.New("invalid issued Invoice ID")
 		}
-		_, err = store.InsertOrderEvent(ctx, orderID, OrderEventValidated, adminUserID)
-		return err
+		invoiceTotalTTC, err := ParseCents(invoice.TotalTTCCents)
+		if err != nil {
+			return errors.New("invalid issued Invoice TTC")
+		}
+		return settleAndValidateOrder(ctx, store, CreditSettlementInvoice{
+			ID: invoiceID, TotalTTC: invoiceTotalTTC,
+		}, creditSettlementOwnerForOrder(order), orderID, adminUserID, logicalNow)
 	})
+}
+
+func settleAndValidateOrder(
+	ctx context.Context,
+	store validationSettlementStore,
+	invoice CreditSettlementInvoice,
+	owner CreditSettlementOwner,
+	orderID, adminUserID int64,
+	logicalNow time.Time,
+) error {
+	settlement, err := store.SettleInvoiceCredits(ctx, invoice, owner)
+	if err != nil {
+		return err
+	}
+	if err := store.SetOrderValidated(ctx, orderID); err != nil {
+		return err
+	}
+	if _, err = store.InsertOrderEvent(ctx, orderID, OrderEventValidated, adminUserID); err != nil {
+		return err
+	}
+	if settlement.AmountDue.AtLeastInt64(1) {
+		return nil
+	}
+	if err := store.SetOrderPaid(ctx, orderID, logicalNow); err != nil {
+		return err
+	}
+	_, err = store.InsertOrderEvent(ctx, orderID, OrderEventPaymentSettledByCredit, adminUserID)
+	return err
+}
+
+func creditSettlementOwnerForOrder(order Order) CreditSettlementOwner {
+	if order.CompanyID != nil {
+		return CreditSettlementOwner{CompanyID: order.CompanyID}
+	}
+	return CreditSettlementOwner{UserID: &order.CustomerUserID}
 }
 
 func invoiceSource(order Order, items []OrderItem, totals Totals) invoices.Source {

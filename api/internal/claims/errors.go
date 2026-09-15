@@ -19,4 +19,7 @@ var (
 	ErrInvalidDecisionComment        = errors.New("claim decision comment is invalid")
 	ErrCreditNoteAmountTooSmall      = errors.New("credit note amount is too small")
 	ErrReplacementProductUnavailable = errors.New("replacement product is unavailable")
+	ErrReplacementNotFound           = errors.New("replacement not found")
+	ErrInvalidReplacementTransition  = errors.New("invalid replacement transition")
+	ErrReplacementInsufficientStock  = errors.New("replacement stock is insufficient")
 )

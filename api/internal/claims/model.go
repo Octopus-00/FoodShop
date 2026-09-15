@@ -169,6 +169,11 @@ type Replacement struct {
 	Events                 []ReplacementEvent
 }
 
+type PrepareReplacementCommand struct {
+	AdminUserID   int64
+	ReplacementID int64
+}
+
 type ClaimSummary struct {
 	Claim            Claim
 	OrderNumber      string

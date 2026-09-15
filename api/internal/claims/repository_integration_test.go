@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/migrations"
+	"foodshop/api/internal/orders"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/joho/godotenv"
@@ -360,6 +363,446 @@ func TestClaimsRepositoryMaterializesPendingReplacementsFromHistoricalSnapshotsP
 				t.Fatalf("second acceptance error=%v", err)
 			}
 		})
+	}
+}
+
+func TestClaimsRepositoryPreparesReplacementsAndConsumesStockPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	companyID := fixture.createCompany(t)
+	tests := []struct {
+		name        string
+		suffix      string
+		customerID  int64
+		companyID   *int64
+		createdByID int64
+		unit        string
+		quantity    string
+		stock       string
+	}{
+		{"Individual PIECE exact stock", "prepare-individual", fixture.userID, nil, fixture.userID, "PIECE", "2.000", "2.000"},
+		{"Company principal KG", "prepare-company", fixture.mainUserID, &companyID, fixture.mainUserID, "KG", "1.250", "5.000"},
+		{"Employee-created Company KG", "prepare-employee", fixture.mainUserID, &companyID, fixture.employeeID, "KG", "0.125", "1.000"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, replacement, productID := fixture.createPendingReplacement(t, test.suffix, test.customerID,
+				test.companyID, test.createdByID, test.unit, test.quantity)
+			if _, err := fixture.conn.Exec(context.Background(), `UPDATE stocks SET quantity=$2::numeric WHERE product_id=$1`, productID, test.stock); err != nil {
+				t.Fatal(err)
+			}
+
+			detail, err := fixture.service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+				AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			prepared := detail.Replacement
+			if prepared == nil || prepared.ID != replacement.ID || prepared.Status != ReplacementStatusPrepared ||
+				prepared.PlannedDeliveryDate == nil || prepared.PreparedByAdminUserID == nil ||
+				*prepared.PreparedByAdminUserID != fixture.adminID || prepared.PreparedAt == nil ||
+				prepared.DeliveredByAdminUserID != nil || prepared.DeliveredAt != nil || len(prepared.Events) != 2 ||
+				prepared.Events[1].EventType != ReplacementEventPrepared ||
+				!prepared.Events[1].CreatedAt.Equal(*prepared.PreparedAt) || !prepared.UpdatedAt.Equal(*prepared.PreparedAt) {
+				t.Fatalf("prepared Replacement=%+v", prepared)
+			}
+
+			var expectedDate time.Time
+			if test.companyID == nil {
+				expectedDate, err = orders.CalculateIndividualDeliveryDate(*prepared.PreparedAt)
+			} else {
+				configuration, loadErr := orders.LoadDeliveryConfiguration(context.Background(), fixture.conn, *prepared.PreparedAt)
+				if loadErr != nil {
+					t.Fatal(loadErr)
+				}
+				expectedDate, err = orders.CalculateCompanyDeliveryDate(*prepared.PreparedAt, configuration)
+			}
+			if err != nil || prepared.PlannedDeliveryDate.Format("2006-01-02") != expectedDate.Format("2006-01-02") {
+				t.Fatalf("planned date=%v expected=%v error=%v", prepared.PlannedDeliveryDate, expectedDate, err)
+			}
+
+			var stockAfter, movementQuantity, quantityBefore, quantityAfter, reference, name, movementType string
+			var actor, movementReplacementID int64
+			var orderItemID *int64
+			var movementAt time.Time
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT stock.quantity::text,
+				movement.movement_type::text,movement.quantity::text,movement.quantity_before::text,
+				movement.quantity_after::text,movement.product_reference,movement.product_name,
+				movement.created_by,movement.created_at,movement.order_item_id,movement.replacement_id
+				FROM stocks AS stock JOIN stock_movements AS movement ON movement.product_id=stock.product_id
+				WHERE stock.product_id=$1 AND movement.replacement_id=$2`, productID, replacement.ID).
+				Scan(&stockAfter, &movementType, &movementQuantity, &quantityBefore, &quantityAfter,
+					&reference, &name, &actor, &movementAt, &orderItemID, &movementReplacementID); err != nil {
+				t.Fatal(err)
+			}
+			if movementType != "REPLACEMENT" || movementQuantity != test.quantity || quantityBefore != test.stock ||
+				quantityAfter != stockAfter || reference != replacement.ProductReference || name != replacement.ProductName ||
+				actor != fixture.adminID || !movementAt.Equal(*prepared.PreparedAt) || orderItemID != nil ||
+				movementReplacementID != replacement.ID {
+				t.Fatalf("movement=%s quantity=%s %s→%s stock=%s snapshots=%s/%s actor=%d at=%s orderItem=%v replacement=%d",
+					movementType, movementQuantity, quantityBefore, quantityAfter, stockAfter, reference, name,
+					actor, movementAt, orderItemID, movementReplacementID)
+			}
+			var guards, preparedEvents int
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT
+				(SELECT COUNT(*) FROM active_replacement_products WHERE replacement_id=$1 AND product_id=$2),
+				(SELECT COUNT(*) FROM replacement_events WHERE replacement_id=$1 AND event_type='PREPARED')`,
+				replacement.ID, productID).Scan(&guards, &preparedEvents); err != nil {
+				t.Fatal(err)
+			}
+			if guards != 1 || preparedEvents != 1 {
+				t.Fatalf("guard/prepared events=%d/%d", guards, preparedEvents)
+			}
+		})
+	}
+}
+
+func TestPrepareReplacementUsesSharedCompanyCutoffAndExceptionsPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE store_settings
+		SET timezone='Europe/Zurich',company_order_cutoff='10:00:00';
+		UPDATE delivery_days SET active=day_of_week IN (2,4);
+		DELETE FROM delivery_date_exceptions;`); err != nil {
+		t.Fatal(err)
+	}
+	location, err := time.LoadLocation("Europe/Zurich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name      string
+		now       time.Time
+		exception bool
+		want      string
+	}{
+		{"before cutoff", time.Date(2026, 9, 7, 9, 59, 59, 999999000, location), false, "2026-09-08"},
+		{"exactly cutoff", time.Date(2026, 9, 7, 10, 0, 0, 0, location), false, "2026-09-10"},
+		{"exception precedence", time.Date(2026, 9, 7, 9, 0, 0, 0, location), true, "2026-09-09"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := fixture.conn.Exec(context.Background(), `DELETE FROM delivery_date_exceptions`); err != nil {
+				t.Fatal(err)
+			}
+			if test.exception {
+				if _, err := fixture.conn.Exec(context.Background(), `INSERT INTO delivery_date_exceptions
+					(exception_date,available,reason) VALUES ('2026-09-08',FALSE,'closed'),('2026-09-09',TRUE,'open')`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			configuration, err := orders.LoadDeliveryConfiguration(context.Background(), fixture.conn, test.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := validPreparationStore(t)
+			companyID := int64(42)
+			store.lockedReplacement.CompanyID = &companyID
+			store.currentTime = test.now
+			store.deliveryConfiguration = configuration
+			createdAt := test.now.Add(-time.Hour)
+			store.detail.Outcome.CreatedAt = createdAt
+			store.detail.Replacement.CreatedAt = createdAt
+			store.detail.Replacement.UpdatedAt = createdAt
+			store.detail.Replacement.Events[0].CreatedAt = createdAt
+			planned, err := orders.CalculateCompanyDeliveryDate(test.now, configuration)
+			if err != nil {
+				t.Fatal(err)
+			}
+			setPreparedDetail(t, store, planned)
+			if _, err := NewService(&transactionDouble{store: store}, &readerDouble{}).PrepareReplacement(
+				context.Background(), PrepareReplacementCommand{AdminUserID: 1, ReplacementID: store.lockedReplacement.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if store.prepareRecord.PlannedDeliveryDate.Format("2006-01-02") != test.want ||
+				strings.Join(store.operations, ",") != "admin,lock-replacement,time,delivery,stock,prepare,replacement-event,detail" {
+				t.Fatalf("date/operations=%s/%v", store.prepareRecord.PlannedDeliveryDate, store.operations)
+			}
+		})
+	}
+}
+
+func TestClaimsRepositoryPreparationStockFailuresRollBackPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	insufficientStock := "1.999"
+	for _, test := range []struct {
+		name        string
+		stock       *string
+		wantPresent bool
+	}{
+		{"insufficient", &insufficientStock, true},
+		{"missing", nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			claim, replacement, productID := fixture.createPendingReplacement(t, "stock-"+test.name,
+				fixture.userID, nil, fixture.userID, "PIECE", "2.000")
+			if test.stock == nil {
+				if _, err := fixture.conn.Exec(context.Background(), `DELETE FROM stocks WHERE product_id=$1`, productID); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := fixture.conn.Exec(context.Background(), `UPDATE stocks SET quantity=$2::numeric WHERE product_id=$1`, productID, *test.stock); err != nil {
+				t.Fatal(err)
+			}
+			_, err := fixture.service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+				AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+			})
+			if !errors.Is(err, ErrReplacementInsufficientStock) {
+				t.Fatalf("error=%v", err)
+			}
+			fixture.assertPendingReplacement(t, claim.ID, replacement.ID, productID, test.stock, test.wantPresent)
+		})
+	}
+}
+
+func TestClaimsRepositoryRejectsUnauthorizedMissingAndTerminalReplacementPreparationPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	_, replacement, productID := fixture.createPendingReplacement(t, "prepare-errors",
+		fixture.userID, nil, fixture.userID, "PIECE", "1.000")
+	for _, test := range []struct {
+		name    string
+		command PrepareReplacementCommand
+		want    error
+	}{
+		{"inactive Admin", PrepareReplacementCommand{fixture.inactiveAdminID, replacement.ID}, ErrAdminNotAllowed},
+		{"non Admin", PrepareReplacementCommand{fixture.userID, replacement.ID}, ErrAdminNotAllowed},
+		{"missing Replacement", PrepareReplacementCommand{fixture.adminID, 9_999_999}, ErrReplacementNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := fixture.service.PrepareReplacement(context.Background(), test.command); !errors.Is(err, test.want) {
+				t.Fatalf("error=%v want=%v", err, test.want)
+			}
+		})
+	}
+	if _, err := fixture.service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+		AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+		AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+	}); !errors.Is(err, ErrInvalidReplacementTransition) {
+		t.Fatalf("second preparation error=%v", err)
+	}
+	var stock string
+	var movements, preparedEvents int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT quantity::text,
+		(SELECT COUNT(*) FROM stock_movements WHERE replacement_id=$2),
+		(SELECT COUNT(*) FROM replacement_events WHERE replacement_id=$2 AND event_type='PREPARED')
+		FROM stocks WHERE product_id=$1`, productID, replacement.ID).Scan(&stock, &movements, &preparedEvents); err != nil {
+		t.Fatal(err)
+	}
+	if stock != "99.000" || movements != 1 || preparedEvents != 1 {
+		t.Fatalf("stock/movements/events=%s/%d/%d", stock, movements, preparedEvents)
+	}
+}
+
+func TestClaimsRepositoryRollsBackPreparationAfterStockConsumptionPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	claim, replacement, productID := fixture.createPendingReplacement(t, "prepare-rollback",
+		fixture.userID, nil, fixture.userID, "KG", "1.250")
+	stock := "5.000"
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE stocks SET quantity=$2::numeric WHERE product_id=$1`, productID, stock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.conn.Exec(context.Background(), `CREATE FUNCTION reject_prepared_replacement_event() RETURNS trigger
+		LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_type='PREPARED' THEN RAISE EXCEPTION 'reject prepared event'; END IF; RETURN NEW; END $$;
+		CREATE TRIGGER reject_prepared_replacement_event BEFORE INSERT ON replacement_events
+		FOR EACH ROW EXECUTE FUNCTION reject_prepared_replacement_event();`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := fixture.service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+		AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+	}); err == nil {
+		t.Fatal("expected prepared event failure")
+	}
+	fixture.assertPendingReplacement(t, claim.ID, replacement.ID, productID, &stock, true)
+}
+
+func TestClaimsRepositorySerializesPreparationOfTheSameReplacementPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	_, replacement, productID := fixture.createPendingReplacement(t, "prepare-same",
+		fixture.userID, nil, fixture.userID, "PIECE", "2.000")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE stocks SET quantity=5 WHERE product_id=$1`, productID); err != nil {
+		t.Fatal(err)
+	}
+	services, closeConnections := fixture.concurrentServices(t, 2)
+	defer closeConnections()
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wait sync.WaitGroup
+	for _, service := range services {
+		wait.Add(1)
+		go func(service *Service) {
+			defer wait.Done()
+			<-start
+			_, err := service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+				AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+			})
+			errs <- err
+		}(service)
+	}
+	close(start)
+	wait.Wait()
+	close(errs)
+	var succeeded, terminal int
+	for err := range errs {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, ErrInvalidReplacementTransition):
+			terminal++
+		default:
+			t.Fatalf("unexpected concurrent error: %v", err)
+		}
+	}
+	var stock string
+	var movements, preparedEvents int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT quantity::text,
+		(SELECT COUNT(*) FROM stock_movements WHERE replacement_id=$2),
+		(SELECT COUNT(*) FROM replacement_events WHERE replacement_id=$2 AND event_type='PREPARED')
+		FROM stocks WHERE product_id=$1`, productID, replacement.ID).Scan(&stock, &movements, &preparedEvents); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded != 1 || terminal != 1 || stock != "3.000" || movements != 1 || preparedEvents != 1 {
+		t.Fatalf("success/terminal/stock/movements/events=%d/%d/%s/%d/%d", succeeded, terminal, stock, movements, preparedEvents)
+	}
+}
+
+func TestClaimsRepositorySerializesTwoReplacementsForTheSameProductPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	_, first, productID := fixture.createPendingReplacement(t, "prepare-product-first",
+		fixture.userID, nil, fixture.userID, "KG", "1.000")
+	secondOrder := fixture.createOrderHeader(t, "prepare-product-second", fixture.userID, nil, fixture.userID, "DELIVERED")
+	secondItem := fixture.createOrderItemForProduct(t, secondOrder, productID, "prepare-product-second", "KG", "10.000")
+	secondClaim := fixture.createClaim(t, secondOrder, secondItem, "1.000")
+	secondDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: secondClaim.ID, OutcomeType: ClaimOutcomeReplacement,
+	})
+	if err != nil || secondDetail.Replacement == nil {
+		t.Fatalf("second Replacement/error=%+v/%v", secondDetail.Replacement, err)
+	}
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE stocks SET quantity=1 WHERE product_id=$1`, productID); err != nil {
+		t.Fatal(err)
+	}
+
+	services, closeConnections := fixture.concurrentServices(t, 2)
+	defer closeConnections()
+	start := make(chan struct{})
+	type result struct {
+		id  int64
+		err error
+	}
+	results := make(chan result, 2)
+	var wait sync.WaitGroup
+	for index, replacementID := range []int64{first.ID, secondDetail.Replacement.ID} {
+		wait.Add(1)
+		go func(service *Service, id int64) {
+			defer wait.Done()
+			<-start
+			_, err := service.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+				AdminUserID: fixture.adminID, ReplacementID: id,
+			})
+			results <- result{id: id, err: err}
+		}(services[index], replacementID)
+	}
+	close(start)
+	wait.Wait()
+	close(results)
+	var succeeded, insufficient int
+	for result := range results {
+		switch {
+		case result.err == nil:
+			succeeded++
+		case errors.Is(result.err, ErrReplacementInsufficientStock):
+			insufficient++
+		default:
+			t.Fatalf("Replacement %d error=%v", result.id, result.err)
+		}
+	}
+	var stock string
+	var prepared, pending, movements int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT quantity::text,
+		(SELECT COUNT(*) FROM replacements WHERE id=ANY($2) AND status='PREPARED'),
+		(SELECT COUNT(*) FROM replacements WHERE id=ANY($2) AND status='PENDING'),
+		(SELECT COUNT(*) FROM stock_movements WHERE replacement_id=ANY($2))
+		FROM stocks WHERE product_id=$1`, productID, []int64{first.ID, secondDetail.Replacement.ID}).
+		Scan(&stock, &prepared, &pending, &movements); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded != 1 || insufficient != 1 || stock != "0.000" || prepared != 1 || pending != 1 || movements != 1 {
+		t.Fatalf("success/insufficient/stock/prepared/pending/movements=%d/%d/%s/%d/%d/%d",
+			succeeded, insufficient, stock, prepared, pending, movements)
+	}
+}
+
+func TestClaimsRepositorySerializesReplacementPreparationAgainstOrderValidationPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	_, replacement, productID := fixture.createPendingReplacement(t, "prepare-vs-order",
+		fixture.userID, nil, fixture.userID, "PIECE", "1.000")
+	pendingOrder := fixture.createOrderHeader(t, "validation-vs-prepare", fixture.userID, nil, fixture.userID, "PENDING")
+	if _, err := fixture.conn.Exec(context.Background(), `DELETE FROM invoices WHERE order_id=$1`, pendingOrder); err != nil {
+		t.Fatal(err)
+	}
+	fixture.createOrderItemForProduct(t, pendingOrder, productID, "validation-vs-prepare", "PIECE", "1.000")
+	if _, err := fixture.conn.Exec(context.Background(), `INSERT INTO catalog_product_publications
+		(product_id,customer_type,category_id,subcategory_id,price_cents,active)
+		SELECT id,'INDIVIDUAL',category_id,subcategory_id,4000,TRUE FROM products WHERE id=$1
+		ON CONFLICT(product_id,customer_type) DO UPDATE SET price_cents=EXCLUDED.price_cents,active=TRUE`, productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE stocks SET quantity=1 WHERE product_id=$1`, productID); err != nil {
+		t.Fatal(err)
+	}
+
+	prepareRepository := NewRepository(fixture.conn)
+	prepareService := NewService(prepareRepository, prepareRepository)
+	validationConn, err := database.Connect(fixture.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer validationConn.Close(context.Background())
+	validation := orders.NewAdminOrderValidationService(orders.NewTransactor(validationConn),
+		invoices.NewIssuer(invoices.NewNumberGenerator(), nil))
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wait sync.WaitGroup
+	wait.Add(2)
+	go func() {
+		defer wait.Done()
+		<-start
+		_, err := prepareService.PrepareReplacement(context.Background(), PrepareReplacementCommand{
+			AdminUserID: fixture.adminID, ReplacementID: replacement.ID,
+		})
+		errs <- err
+	}()
+	go func() {
+		defer wait.Done()
+		<-start
+		errs <- validation.ValidateOrder(context.Background(), fixture.adminID, pendingOrder)
+	}()
+	close(start)
+	wait.Wait()
+	close(errs)
+	var succeeded, insufficient int
+	for err := range errs {
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, ErrReplacementInsufficientStock), errors.Is(err, orders.ErrInsufficientStock):
+			insufficient++
+		default:
+			t.Fatalf("unexpected prepare/validation error: %v", err)
+		}
+	}
+	var stock string
+	var movements int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT quantity::text,
+		(SELECT COUNT(*) FROM stock_movements WHERE product_id=$1) FROM stocks WHERE product_id=$1`, productID).
+		Scan(&stock, &movements); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded != 1 || insufficient != 1 || stock != "0.000" || movements != 1 {
+		t.Fatalf("success/insufficient/stock/movements=%d/%d/%s/%d", succeeded, insufficient, stock, movements)
 	}
 }
 
@@ -985,6 +1428,62 @@ func (fixture *claimsPostgreSQLFixture) createClaim(t *testing.T, orderID, itemI
 	return claim
 }
 
+func (fixture *claimsPostgreSQLFixture) createPendingReplacement(
+	t *testing.T,
+	suffix string,
+	customerID int64,
+	companyID *int64,
+	createdByID int64,
+	unit, quantity string,
+) (Claim, Replacement, int64) {
+	t.Helper()
+	orderID, itemID := fixture.createOrder(t, suffix, customerID, companyID, createdByID, "DELIVERED", unit, "10.000")
+	claim := fixture.createClaim(t, orderID, itemID, quantity)
+	detail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeReplacement,
+	})
+	if err != nil || detail.Replacement == nil || detail.Replacement.ProductID == nil {
+		t.Fatalf("accept Replacement/error=%+v/%v", detail.Replacement, err)
+	}
+	return claim, *detail.Replacement, *detail.Replacement.ProductID
+}
+
+func (fixture *claimsPostgreSQLFixture) assertPendingReplacement(
+	t *testing.T,
+	claimID, replacementID, productID int64,
+	stockBefore *string,
+	stockPresent bool,
+) {
+	t.Helper()
+	detail, err := fixture.service.GetClaim(context.Background(), claimID)
+	if err != nil || detail.Replacement == nil || detail.Replacement.Status != ReplacementStatusPending ||
+		detail.Replacement.PlannedDeliveryDate != nil || detail.Replacement.PreparedByAdminUserID != nil ||
+		detail.Replacement.PreparedAt != nil || len(detail.Replacement.Events) != 1 ||
+		detail.Replacement.Events[0].EventType != ReplacementEventCreated {
+		t.Fatalf("pending Replacement/error=%+v/%v", detail.Replacement, err)
+	}
+	var movements, preparedEvents, guards int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT
+		(SELECT COUNT(*) FROM stock_movements WHERE replacement_id=$1),
+		(SELECT COUNT(*) FROM replacement_events WHERE replacement_id=$1 AND event_type='PREPARED'),
+		(SELECT COUNT(*) FROM active_replacement_products WHERE replacement_id=$1 AND product_id=$2)`,
+		replacementID, productID).Scan(&movements, &preparedEvents, &guards); err != nil {
+		t.Fatal(err)
+	}
+	if movements != 0 || preparedEvents != 0 || guards != 1 {
+		t.Fatalf("movements/prepared events/guard=%d/%d/%d", movements, preparedEvents, guards)
+	}
+	var stock string
+	err = fixture.conn.QueryRow(context.Background(), `SELECT quantity::text FROM stocks WHERE product_id=$1`, productID).Scan(&stock)
+	if stockPresent {
+		if err != nil || stockBefore == nil || stock != *stockBefore {
+			t.Fatalf("stock=%q expected=%v error=%v", stock, stockBefore, err)
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("missing stock error=%v", err)
+	}
+}
+
 func (fixture *claimsPostgreSQLFixture) createOrder(
 	t *testing.T,
 	suffix string,
@@ -1039,6 +1538,15 @@ func (fixture *claimsPostgreSQLFixture) createOrderHeader(
 func (fixture *claimsPostgreSQLFixture) createOrderItem(t *testing.T, orderID int64, suffix, unit, quantity string) int64 {
 	t.Helper()
 	productID := fixture.createProduct(t, unit)
+	return fixture.createOrderItemForProduct(t, orderID, productID, suffix, unit, quantity)
+}
+
+func (fixture *claimsPostgreSQLFixture) createOrderItemForProduct(
+	t *testing.T,
+	orderID, productID int64,
+	suffix, unit, quantity string,
+) int64 {
+	t.Helper()
 	var itemID int64
 	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO order_items
         (order_id,product_id,product_reference,product_name,product_detail,product_origin,quantity,

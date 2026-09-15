@@ -34,9 +34,18 @@ type ResolutionStore interface {
 	LoadClaimDetail(context.Context, int64) (ClaimDetail, error)
 }
 
+type PreparationStore interface {
+	LockReplacement(context.Context, int64) (LockedReplacement, error)
+	CurrentTime(context.Context) (time.Time, error)
+	LoadDeliveryConfiguration(context.Context, time.Time) (orders.DeliveryConfiguration, error)
+	ConsumeReplacementStock(context.Context, ConsumeReplacementStockRecord) error
+	UpdateReplacementPrepared(context.Context, PrepareReplacementRecord) error
+}
+
 type TransactionStore interface {
 	CreationStore
 	ResolutionStore
+	PreparationStore
 }
 
 type Transactor interface {
@@ -76,6 +85,18 @@ type LockedOrderItem struct {
 type CreditQuantityRange struct {
 	Before *orders.Quantity
 	After  orders.Quantity
+}
+
+type LockedReplacement struct {
+	ID               int64
+	ClaimID          int64
+	ProductID        *int64
+	ProductReference string
+	ProductName      string
+	ProductUnit      string
+	Quantity         orders.Quantity
+	Status           ReplacementStatus
+	CompanyID        *int64
 }
 
 type CreateClaimRecord struct {
@@ -135,8 +156,26 @@ type CreateReplacementRecord struct {
 
 type CreateReplacementEventRecord struct {
 	ReplacementID int64
+	EventType     ReplacementEventType
 	AdminUserID   int64
 	CreatedAt     time.Time
+}
+
+type ConsumeReplacementStockRecord struct {
+	ReplacementID    int64
+	ProductID        int64
+	ProductReference string
+	ProductName      string
+	Quantity         orders.Quantity
+	AdminUserID      int64
+	CreatedAt        time.Time
+}
+
+type PrepareReplacementRecord struct {
+	ReplacementID       int64
+	PlannedDeliveryDate time.Time
+	AdminUserID         int64
+	PreparedAt          time.Time
 }
 
 type Service struct {
@@ -213,6 +252,115 @@ func (service *Service) RefuseClaim(ctx context.Context, command RefuseClaimComm
 	}
 	return service.resolveClaim(ctx, command.AdminUserID, command.ClaimID, ClaimStatusRefused,
 		command.DecisionComment, "")
+}
+
+func (service *Service) PrepareReplacement(
+	ctx context.Context,
+	command PrepareReplacementCommand,
+) (ClaimDetail, error) {
+	if command.AdminUserID <= 0 {
+		return ClaimDetail{}, ErrAdminNotAllowed
+	}
+	if command.ReplacementID <= 0 {
+		return ClaimDetail{}, ErrReplacementNotFound
+	}
+
+	var detail ClaimDetail
+	err := service.transactions.WithinTransaction(ctx, func(store TransactionStore) error {
+		if err := store.LockAdmin(ctx, command.AdminUserID); err != nil {
+			return err
+		}
+		replacement, err := store.LockReplacement(ctx, command.ReplacementID)
+		if err != nil {
+			return err
+		}
+		if replacement.Status != ReplacementStatusPending {
+			return ErrInvalidReplacementTransition
+		}
+		if replacement.ProductID == nil {
+			return errors.New("claims service: active Replacement has no Product")
+		}
+		logicalNow, err := store.CurrentTime(ctx)
+		if err != nil {
+			return err
+		}
+		plannedDeliveryDate, err := replacementDeliveryDate(ctx, store, replacement.CompanyID, logicalNow)
+		if err != nil {
+			return err
+		}
+		if err := store.ConsumeReplacementStock(ctx, ConsumeReplacementStockRecord{
+			ReplacementID: replacement.ID, ProductID: *replacement.ProductID,
+			ProductReference: replacement.ProductReference, ProductName: replacement.ProductName,
+			Quantity: replacement.Quantity, AdminUserID: command.AdminUserID, CreatedAt: logicalNow,
+		}); err != nil {
+			return err
+		}
+		if err := store.UpdateReplacementPrepared(ctx, PrepareReplacementRecord{
+			ReplacementID: replacement.ID, PlannedDeliveryDate: plannedDeliveryDate,
+			AdminUserID: command.AdminUserID, PreparedAt: logicalNow,
+		}); err != nil {
+			return err
+		}
+		if _, err := store.InsertReplacementEvent(ctx, CreateReplacementEventRecord{
+			ReplacementID: replacement.ID, EventType: ReplacementEventPrepared,
+			AdminUserID: command.AdminUserID, CreatedAt: logicalNow,
+		}); err != nil {
+			return err
+		}
+		detail, err = store.LoadClaimDetail(ctx, replacement.ClaimID)
+		if err != nil {
+			return err
+		}
+		if err := validateClaimDetail(detail); err != nil {
+			return err
+		}
+		if !validPreparedReplacementDetail(detail, replacement.ID, command.AdminUserID,
+			plannedDeliveryDate, logicalNow) {
+			return errors.New("claims service: prepared Replacement detail is inconsistent")
+		}
+		return nil
+	})
+	if err != nil {
+		return ClaimDetail{}, err
+	}
+	return detail, nil
+}
+
+func replacementDeliveryDate(
+	ctx context.Context,
+	store PreparationStore,
+	companyID *int64,
+	logicalNow time.Time,
+) (time.Time, error) {
+	if companyID == nil {
+		return orders.CalculateIndividualDeliveryDate(logicalNow)
+	}
+	configuration, err := store.LoadDeliveryConfiguration(ctx, logicalNow)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return orders.CalculateCompanyDeliveryDate(logicalNow, configuration)
+}
+
+func validPreparedReplacementDetail(
+	detail ClaimDetail,
+	replacementID, adminUserID int64,
+	plannedDeliveryDate, preparedAt time.Time,
+) bool {
+	replacement := detail.Replacement
+	if detail.Summary.Claim.Status != ClaimStatusAccepted || detail.Outcome == nil ||
+		detail.Outcome.OutcomeType != ClaimOutcomeReplacement || detail.CreditNote != nil ||
+		replacement == nil || replacement.ID != replacementID || replacement.Status != ReplacementStatusPrepared ||
+		replacement.PlannedDeliveryDate == nil ||
+		replacement.PlannedDeliveryDate.Format("2006-01-02") != plannedDeliveryDate.Format("2006-01-02") ||
+		replacement.PreparedByAdminUserID == nil || *replacement.PreparedByAdminUserID != adminUserID ||
+		replacement.PreparedAt == nil || !replacement.PreparedAt.Equal(preparedAt) ||
+		replacement.DeliveredByAdminUserID != nil || replacement.DeliveredAt != nil || len(replacement.Events) != 2 {
+		return false
+	}
+	event := replacement.Events[1]
+	return event.EventType == ReplacementEventPrepared && event.AdminUserID == adminUserID &&
+		event.ReplacementID == replacementID && event.CreatedAt.Equal(preparedAt)
 }
 
 func (service *Service) resolveClaim(
@@ -343,7 +491,7 @@ func (service *Service) resolveClaim(
 					return err
 				}
 				if _, err := store.InsertReplacementEvent(ctx, CreateReplacementEventRecord{
-					ReplacementID: replacement.ID, AdminUserID: adminUserID,
+					ReplacementID: replacement.ID, EventType: ReplacementEventCreated, AdminUserID: adminUserID,
 					CreatedAt: *resolved.ResolvedAt,
 				}); err != nil {
 					return err
@@ -530,7 +678,24 @@ func validReplacement(detail ClaimDetail) bool {
 		}
 	}
 	created := replacement.Events[0]
-	return created.AdminUserID == replacement.CreatedByAdminUserID && created.CreatedAt.Equal(replacement.CreatedAt)
+	if created.AdminUserID != replacement.CreatedByAdminUserID || !created.CreatedAt.Equal(replacement.CreatedAt) {
+		return false
+	}
+	if replacement.Status == ReplacementStatusPrepared || replacement.Status == ReplacementStatusDelivered {
+		prepared := replacement.Events[1]
+		if prepared.AdminUserID != *replacement.PreparedByAdminUserID ||
+			!prepared.CreatedAt.Equal(*replacement.PreparedAt) {
+			return false
+		}
+	}
+	if replacement.Status == ReplacementStatusDelivered {
+		delivered := replacement.Events[2]
+		if delivered.AdminUserID != *replacement.DeliveredByAdminUserID ||
+			!delivered.CreatedAt.Equal(*replacement.DeliveredAt) {
+			return false
+		}
+	}
+	return true
 }
 
 func validateCreateClaimCommand(command CreateClaimCommand) (orders.Quantity, error) {

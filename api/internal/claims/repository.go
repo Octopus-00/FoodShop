@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"foodshop/api/internal/orders"
 	"github.com/jackc/pgx/v5"
@@ -74,6 +75,108 @@ func (store *postgresTransactionStore) LockAdmin(ctx context.Context, adminUserI
 			return ErrAdminNotAllowed
 		}
 		return newRepositoryFailure("lock Admin", err)
+	}
+	return nil
+}
+
+const lockReplacementSQL = `SELECT replacement.id,claim.id,replacement.product_id,
+replacement.product_reference,replacement.product_name,replacement.product_unit,
+replacement.quantity::text,replacement.status::text,orders.company_id
+FROM replacements AS replacement
+JOIN claim_outcomes AS outcome ON outcome.id=replacement.claim_outcome_id
+JOIN claims AS claim ON claim.id=outcome.claim_id
+JOIN orders ON orders.id=claim.order_id
+WHERE replacement.id=$1
+FOR UPDATE OF replacement;`
+
+func (store *postgresTransactionStore) LockReplacement(
+	ctx context.Context,
+	replacementID int64,
+) (LockedReplacement, error) {
+	var replacement LockedReplacement
+	var quantity, status string
+	err := store.db.QueryRow(ctx, lockReplacementSQL, replacementID).Scan(
+		&replacement.ID, &replacement.ClaimID, &replacement.ProductID,
+		&replacement.ProductReference, &replacement.ProductName, &replacement.ProductUnit,
+		&quantity, &status, &replacement.CompanyID,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LockedReplacement{}, ErrReplacementNotFound
+	}
+	if err != nil {
+		return LockedReplacement{}, newRepositoryFailure("lock Replacement", err)
+	}
+	replacement.Status = ReplacementStatus(status)
+	replacement.Quantity, err = orders.ParseQuantity(quantity)
+	if err != nil {
+		return LockedReplacement{}, newRepositoryFailure("parse Replacement quantity", err)
+	}
+	return replacement, nil
+}
+
+func (store *postgresTransactionStore) CurrentTime(ctx context.Context) (time.Time, error) {
+	var current time.Time
+	if err := store.db.QueryRow(ctx, `SELECT NOW();`).Scan(&current); err != nil {
+		return time.Time{}, newRepositoryFailure("read current time", err)
+	}
+	return current, nil
+}
+
+func (store *postgresTransactionStore) LoadDeliveryConfiguration(
+	ctx context.Context,
+	fromDate time.Time,
+) (orders.DeliveryConfiguration, error) {
+	return orders.LoadDeliveryConfiguration(ctx, store.db, fromDate)
+}
+
+const consumeReplacementStockSQL = `WITH changed AS (
+    UPDATE stocks
+    SET quantity=quantity-$3::numeric,
+        updated_at=$7
+    WHERE product_id=$2
+      AND quantity >= $3::numeric
+    RETURNING quantity+$3::numeric AS quantity_before,quantity AS quantity_after
+)
+INSERT INTO stock_movements
+    (product_id,movement_type,quantity,quantity_before,quantity_after,reason,created_by,
+     created_at,product_reference,product_name,order_item_id,replacement_id)
+SELECT $2,'REPLACEMENT',$3::numeric,quantity_before,quantity_after,
+       'Préparation remplacement',$6,$7,$4,$5,NULL,$1
+FROM changed;`
+
+func (store *postgresTransactionStore) ConsumeReplacementStock(
+	ctx context.Context,
+	record ConsumeReplacementStockRecord,
+) error {
+	tag, err := store.db.Exec(ctx, consumeReplacementStockSQL,
+		record.ReplacementID, record.ProductID, record.Quantity.PostgreSQLString(),
+		record.ProductReference, record.ProductName, record.AdminUserID, record.CreatedAt)
+	if err != nil {
+		return newRepositoryFailure("consume Replacement stock", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrReplacementInsufficientStock
+	}
+	return nil
+}
+
+const updateReplacementPreparedSQL = `UPDATE replacements
+SET status='PREPARED',planned_delivery_date=$2::date,prepared_by_admin_user_id=$3,
+    prepared_at=$4,updated_at=$4
+WHERE id=$1 AND status='PENDING';`
+
+func (store *postgresTransactionStore) UpdateReplacementPrepared(
+	ctx context.Context,
+	record PrepareReplacementRecord,
+) error {
+	tag, err := store.db.Exec(ctx, updateReplacementPreparedSQL,
+		record.ReplacementID, record.PlannedDeliveryDate.Format("2006-01-02"),
+		record.AdminUserID, record.PreparedAt)
+	if err != nil {
+		return newRepositoryFailure("prepare Replacement", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrInvalidReplacementTransition
 	}
 	return nil
 }
@@ -365,7 +468,7 @@ func (store *postgresTransactionStore) InsertReplacement(ctx context.Context, re
 
 const insertReplacementEventSQL = `INSERT INTO replacement_events
     (replacement_id,event_type,admin_user_id,created_at)
-VALUES($1,'CREATED',$2,$3)
+VALUES($1,$2,$3,$4)
 RETURNING id,replacement_id,event_type::text,admin_user_id,created_at;`
 
 func (store *postgresTransactionStore) InsertReplacementEvent(
@@ -373,7 +476,7 @@ func (store *postgresTransactionStore) InsertReplacementEvent(
 	record CreateReplacementEventRecord,
 ) (ReplacementEvent, error) {
 	event, err := scanReplacementEvent(store.db.QueryRow(ctx, insertReplacementEventSQL,
-		record.ReplacementID, record.AdminUserID, record.CreatedAt))
+		record.ReplacementID, record.EventType, record.AdminUserID, record.CreatedAt))
 	if err != nil {
 		return ReplacementEvent{}, newRepositoryFailure("insert Replacement event", err)
 	}

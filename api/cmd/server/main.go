@@ -20,6 +20,7 @@ import (
 	"foodshop/api/internal/claims"
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/config"
+	"foodshop/api/internal/contact"
 	"foodshop/api/internal/dashboard"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/deliverydays"
@@ -66,6 +67,8 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("initialisation mailer : %w", err)
 	}
+	contactService := contact.NewService(passwordMailer)
+	contactHandler := contact.NewHandler(contactService)
 	secure, err := config.LoadCookieSecure()
 	if err != nil {
 		return err
@@ -250,7 +253,7 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
-	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler, Packaging: packagingHandler, Passwords: passwordHandler, Claims: claimHandler})
+	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Contact: contactHandler, Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler, Packaging: packagingHandler, Passwords: passwordHandler, Claims: claimHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {

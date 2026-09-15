@@ -1,0 +1,110 @@
+package contact
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"foodshop/api/internal/ratelimit"
+)
+
+type senderStub struct {
+	calls   int
+	message Message
+	err     error
+}
+
+func (s *senderStub) SendContactMessage(_ context.Context, message Message) error {
+	s.calls++
+	s.message = message
+	return s.err
+}
+
+func validJSON() string {
+	return `{"company":"Petracca SA","last_name":"Dupont","first_name":"Jean","address":"Rue Exemple 1","postal_locality":"1800 Vevey","phone":"+41 21 000 00 00","email":"client@example.com","message":"Bonjour été","privacy_accepted":true}`
+}
+
+func request(t *testing.T, handler *Handler, body, contentType, remote string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(body))
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
+	}
+	r.RemoteAddr = remote
+	w := httptest.NewRecorder()
+	handler.Send(w, r)
+	return w
+}
+
+func TestHandlerAcceptsValidMessageAndReturns202(t *testing.T) {
+	sender := &senderStub{}
+	h := NewHandler(sender)
+	w := request(t, h, validJSON(), "application/json; charset=UTF-8", "192.0.2.1:1234")
+	if w.Code != http.StatusAccepted || sender.calls != 1 || sender.message.Email != "client@example.com" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("status=%d calls=%d message=%#v", w.Code, sender.calls, sender.message)
+	}
+	var body map[string]string
+	if json.Unmarshal(w.Body.Bytes(), &body) != nil || body["message"] != "Votre message a bien été envoyé." {
+		t.Fatal(w.Body.String())
+	}
+}
+
+func TestHandlerStrictJSON(t *testing.T) {
+	cases := []struct {
+		name, body, contentType string
+		status                  int
+	}{
+		{"content type", validJSON(), "text/plain", 415},
+		{"missing content type", validJSON(), "", 415},
+		{"invalid", `{`, "application/json", 400},
+		{"non object", `[]`, "application/json", 400},
+		{"unknown", strings.Replace(validJSON(), `"company":`, `"unknown":1,"company":`, 1), "application/json", 400},
+		{"duplicate", strings.Replace(validJSON(), `"company":`, `"company":"A","company":`, 1), "application/json", 400},
+		{"trailing", validJSON() + `{}`, "application/json", 400},
+		{"invalid utf8", string([]byte{'{', 0xff, '}'}), "application/json", 400},
+		{"too large", `{"message":"` + strings.Repeat("a", maxBodyBytes) + `"}`, "application/json", 413},
+	}
+	for index, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			sender := &senderStub{}
+			w := request(t, NewHandler(sender), test.body, test.contentType, "192.0.2."+string(rune('A'+index))+":1234")
+			if w.Code != test.status || sender.calls != 0 {
+				t.Fatalf("status=%d calls=%d", w.Code, sender.calls)
+			}
+		})
+	}
+}
+
+func TestHandlerRateLimitUsesRemoteIPAndHasDeterministicWindow(t *testing.T) {
+	now := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
+	sender := &senderStub{}
+	h := NewHandler(sender)
+	h.limiter = ratelimit.NewMemoryWithClock(3, 15*time.Minute, func() time.Time { return now })
+	for range 3 {
+		if status := request(t, h, validJSON(), "application/json", "192.0.2.10:1234").Code; status != 202 {
+			t.Fatal(status)
+		}
+	}
+	if status := request(t, h, validJSON(), "application/json", "192.0.2.10:9999").Code; status != 429 {
+		t.Fatal(status)
+	}
+	if status := request(t, h, validJSON(), "application/json", "192.0.2.11:1234").Code; status != 202 {
+		t.Fatal("different IP rejected", status)
+	}
+	now = now.Add(15 * time.Minute)
+	if status := request(t, h, validJSON(), "application/json", "192.0.2.10:1234").Code; status != 202 {
+		t.Fatal("window did not expire", status)
+	}
+}
+
+func TestHandlerReturnsNeutralDeliveryFailure(t *testing.T) {
+	sender := &senderStub{err: ErrDelivery}
+	w := request(t, NewHandler(sender), validJSON(), "application/json", "192.0.2.1:1234")
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "SMTP") || strings.Contains(w.Body.String(), "recipient") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

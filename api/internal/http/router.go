@@ -11,6 +11,7 @@ import (
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/claims"
 	"foodshop/api/internal/companies"
+	"foodshop/api/internal/contact"
 	"foodshop/api/internal/dashboard"
 	"foodshop/api/internal/deliverydays"
 	"foodshop/api/internal/deliveryexceptions"
@@ -32,6 +33,7 @@ import (
 // ApplicationHandlers regroupe les frontières optionnelles ajoutées après le
 // noyau historique de NewRouter.
 type ApplicationHandlers struct {
+	Contact            *contact.Handler
 	Claims             *claims.Handler
 	Dashboard          *dashboard.Handler
 	Stock              *stock.Handler
@@ -89,6 +91,9 @@ func NewRouter(
 	// Logout révoque directement : une session expirée doit aussi pouvoir
 	// nettoyer son cookie. Aucun RequireAuthentication sur cette route POST.
 	mux.HandleFunc("POST /auth/logout", authHandler.Logout)
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Contact != nil {
+		mux.HandleFunc("POST /contact", applicationHandlers[0].Contact.Send)
+	}
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Passwords != nil {
 		passwords := applicationHandlers[0].Passwords
 		mux.HandleFunc("POST /auth/forgot-password", passwords.Forgot)

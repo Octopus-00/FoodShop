@@ -7,6 +7,7 @@ func TestLoadMailerDevelopmentAndProductionSafety(t *testing.T) {
 	t.Setenv("SMTP_HOST", "127.0.0.1")
 	t.Setenv("SMTP_PORT", "1025")
 	t.Setenv("SMTP_FROM_ADDRESS", "noreply@foodshop.local")
+	t.Setenv("CONTACT_RECIPIENT_EMAIL", "contact@foodshop.local")
 	t.Setenv("SMTP_STARTTLS", "false")
 	t.Setenv("SMTP_AUTH", "false")
 	t.Setenv("APP_PUBLIC_URL", "http://localhost:4200")
@@ -29,5 +30,21 @@ func TestLoadMailerDevelopmentAndProductionSafety(t *testing.T) {
 	t.Setenv("APP_PUBLIC_URL", "http://foodshop.example")
 	if _, err := LoadMailer(); err == nil {
 		t.Fatal("HTTP public URL accepted in production")
+	}
+}
+
+func TestLoadMailerRequiresCanonicalContactRecipient(t *testing.T) {
+	t.Setenv("FOODSHOP_ENV", "development")
+	t.Setenv("SMTP_HOST", "127.0.0.1")
+	t.Setenv("SMTP_PORT", "1025")
+	t.Setenv("SMTP_FROM_ADDRESS", "noreply@foodshop.local")
+	t.Setenv("SMTP_STARTTLS", "false")
+	t.Setenv("SMTP_AUTH", "false")
+	t.Setenv("APP_PUBLIC_URL", "http://localhost:4200")
+	for _, value := range []string{"", "FoodShop <contact@foodshop.local>", " contact@foodshop.local"} {
+		t.Setenv("CONTACT_RECIPIENT_EMAIL", value)
+		if _, err := LoadMailer(); err == nil {
+			t.Fatalf("invalid contact recipient accepted: %q", value)
+		}
 	}
 }

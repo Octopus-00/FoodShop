@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -33,13 +34,13 @@ type Config struct {
 }
 
 type MailerConfig struct {
-	Environment, Host, Username, Password, FromAddress, FromName, PublicURL string
-	Port                                                                    int
-	StartTLS, Auth                                                          bool
+	Environment, Host, Username, Password, FromAddress, FromName, PublicURL, ContactRecipientEmail string
+	Port                                                                                           int
+	StartTLS, Auth                                                                                 bool
 }
 
 func LoadMailer() (MailerConfig, error) {
-	c := MailerConfig{Environment: os.Getenv("FOODSHOP_ENV"), Host: os.Getenv("SMTP_HOST"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), FromAddress: os.Getenv("SMTP_FROM_ADDRESS"), FromName: os.Getenv("SMTP_FROM_NAME"), PublicURL: os.Getenv("APP_PUBLIC_URL")}
+	c := MailerConfig{Environment: os.Getenv("FOODSHOP_ENV"), Host: os.Getenv("SMTP_HOST"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), FromAddress: os.Getenv("SMTP_FROM_ADDRESS"), FromName: os.Getenv("SMTP_FROM_NAME"), PublicURL: os.Getenv("APP_PUBLIC_URL"), ContactRecipientEmail: os.Getenv("CONTACT_RECIPIENT_EMAIL")}
 	var err error
 	if c.Port, err = strconv.Atoi(os.Getenv("SMTP_PORT")); err != nil || c.Port < 1 || c.Port > 65535 {
 		return MailerConfig{}, errors.New("SMTP_PORT invalide")
@@ -57,8 +58,12 @@ func LoadMailer() (MailerConfig, error) {
 	if c.Environment != "development" && c.Environment != "production" {
 		return MailerConfig{}, errors.New("FOODSHOP_ENV doit valoir development ou production")
 	}
+	contactRecipient, contactErr := mail.ParseAddress(c.ContactRecipientEmail)
 	if c.Host == "" || c.FromAddress == "" {
 		return MailerConfig{}, errors.New("configuration SMTP incomplète")
+	}
+	if contactErr != nil || contactRecipient.Address != c.ContactRecipientEmail || len(c.ContactRecipientEmail) > 254 {
+		return MailerConfig{}, errors.New("CONTACT_RECIPIENT_EMAIL invalide")
 	}
 	if c.Environment == "production" {
 		if c.Username == "" || c.Password == "" || !c.StartTLS || !c.Auth || u.Scheme != "https" || isLoopbackHost(c.Host) {

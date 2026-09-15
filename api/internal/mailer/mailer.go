@@ -22,9 +22,19 @@ type PasswordMailer interface {
 	SendPasswordReset(context.Context, PasswordLinkMail) error
 }
 
+const ContactSubject = "FoodShop — Nouveau message de contact"
+
+type ContactMail struct {
+	Company, LastName, FirstName, Address, PostalLocality, Phone, Email, Message string
+}
+
+type ContactMailer interface {
+	SendContactMessage(context.Context, ContactMail) error
+}
+
 type SMTPMailer struct {
-	client                *mail.Client
-	fromAddress, fromName string
+	client                                       *mail.Client
+	fromAddress, fromName, contactRecipientEmail string
 }
 
 func NewSMTP(cfg config.MailerConfig) (*SMTPMailer, error) {
@@ -41,7 +51,47 @@ func NewSMTP(cfg config.MailerConfig) (*SMTPMailer, error) {
 	if err != nil {
 		return nil, errors.New("mailer: configuration SMTP invalide")
 	}
-	return &SMTPMailer{client: c, fromAddress: cfg.FromAddress, fromName: cfg.FromName}, nil
+	return &SMTPMailer{client: c, fromAddress: cfg.FromAddress, fromName: cfg.FromName, contactRecipientEmail: cfg.ContactRecipientEmail}, nil
+}
+
+func (s *SMTPMailer) SendContactMessage(ctx context.Context, contact ContactMail) error {
+	if s == nil || s.client == nil || s.contactRecipientEmail == "" || contact.Email == "" {
+		return errors.New("mailer: envoi impossible")
+	}
+	m, err := s.buildContactMessage(contact)
+	if err != nil {
+		return err
+	}
+	if err := s.client.DialAndSendWithContext(ctx, m); err != nil {
+		return errors.New("mailer: livraison échouée")
+	}
+	return nil
+}
+
+func (s *SMTPMailer) buildContactMessage(contact ContactMail) (*mail.Msg, error) {
+	var body strings.Builder
+	body.WriteString("Nouveau message depuis FoodShop\n\n")
+	if contact.Company != "" {
+		fmt.Fprintf(&body, "Entreprise : %s\n", contact.Company)
+	}
+	fmt.Fprintf(&body, "Nom : %s\nPrénom : %s\nAdresse : %s\nNPA / Localité : %s\n", contact.LastName, contact.FirstName, contact.Address, contact.PostalLocality)
+	if contact.Phone != "" {
+		fmt.Fprintf(&body, "Téléphone : %s\n", contact.Phone)
+	}
+	fmt.Fprintf(&body, "E-mail : %s\n\nMessage :\n%s", contact.Email, contact.Message)
+	m := mail.NewMsg()
+	if err := m.FromFormat(s.fromName, s.fromAddress); err != nil {
+		return nil, errors.New("mailer: expéditeur invalide")
+	}
+	if err := m.To(s.contactRecipientEmail); err != nil {
+		return nil, errors.New("mailer: destinataire invalide")
+	}
+	if err := m.ReplyTo(contact.Email); err != nil {
+		return nil, errors.New("mailer: reply-to invalide")
+	}
+	m.Subject(ContactSubject)
+	m.SetBodyString(mail.TypeTextPlain, body.String())
+	return m, nil
 }
 
 func BuildPasswordLink(publicURL, path, rawToken string) (string, error) {

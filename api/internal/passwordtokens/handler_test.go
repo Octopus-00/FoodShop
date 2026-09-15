@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPasswordHTTPStrictnessAndOpaqueForgot(t *testing.T) {
@@ -71,21 +70,5 @@ func TestSetAndResetPasswordHTTPSelectExpectedPurpose(t *testing.T) {
 				t.Fatalf("status=%d purpose=%q", w.Code, store.consumed.Purpose)
 			}
 		})
-	}
-}
-
-func TestMemoryRateLimiterWindow(t *testing.T) {
-	limiter := newMemoryRateLimiter(2, time.Minute)
-	now := time.Date(2026, 9, 14, 12, 0, 0, 0, time.UTC)
-	limiter.now = func() time.Time { return now }
-	if !limiter.Allow("User@Example.invalid") || !limiter.Allow("user@example.invalid") {
-		t.Fatal("requests below limit rejected")
-	}
-	if limiter.Allow("USER@EXAMPLE.INVALID") {
-		t.Fatal("case-insensitive limit bypassed")
-	}
-	now = now.Add(time.Minute)
-	if !limiter.Allow("user@example.invalid") {
-		t.Fatal("request rejected after window elapsed")
 	}
 }

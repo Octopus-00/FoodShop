@@ -2,9 +2,14 @@ package mailer
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net"
+	stdmail "net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,6 +30,54 @@ func TestBuildPasswordLinkUsesFragment(t *testing.T) {
 	}
 	if strings.Contains(link, "?token=") {
 		t.Fatal("token leaked in query")
+	}
+}
+
+func TestContactMessageUsesConfiguredHeadersAndPlainTextBody(t *testing.T) {
+	smtp := &SMTPMailer{fromAddress: "noreply@foodshop.local", fromName: "FoodShop", contactRecipientEmail: "contact@foodshop.local"}
+	message, err := smtp.buildContactMessage(ContactMail{
+		Company: "Petracca SA\r\nBcc: attacker@example.invalid", LastName: "Dupont", FirstName: "Jean",
+		Address: "Rue Exemple 1", PostalLocality: "1800 Vevey", Phone: "+41 21 000 00 00",
+		Email: "client@example.com", Message: "Bonjour été\nJe souhaiterais…",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw bytes.Buffer
+	if _, err = message.WriteTo(&raw); err != nil {
+		t.Fatal(err)
+	}
+	text := raw.String()
+	parsed, err := stdmail.ReadMessage(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
+	if err != nil || parsed.Header.Get("To") != "<contact@foodshop.local>" || parsed.Header.Get("From") != `"FoodShop" <noreply@foodshop.local>` || parsed.Header.Get("Reply-To") != "<client@example.com>" || subject != ContactSubject || parsed.Header.Get("Bcc") != "" {
+		t.Fatalf("configured contact headers missing or injected: %#v", parsed.Header)
+	}
+	decodedBody, err := io.ReadAll(quotedprintable.NewReader(parsed.Body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text = string(decodedBody)
+	for _, expected := range []string{"Entreprise : Petracca SA", "Nom : Dupont", "Prénom : Jean", "Adresse : Rue Exemple 1", "NPA / Localité : 1800 Vevey", "Téléphone : +41 21 000 00 00", "E-mail : client@example.com", "Bonjour été"} {
+		if !strings.Contains(text, expected) {
+			t.Fatalf("missing %q in contact message", expected)
+		}
+	}
+}
+
+func TestContactMessageOmitsAbsentOptionalLines(t *testing.T) {
+	smtp := &SMTPMailer{fromAddress: "noreply@foodshop.local", fromName: "FoodShop", contactRecipientEmail: "contact@foodshop.local"}
+	message, err := smtp.buildContactMessage(ContactMail{LastName: "Dupont", FirstName: "Jean", Address: "Rue 1", PostalLocality: "1000 Lausanne", Email: "client@example.com", Message: "Bonjour"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw bytes.Buffer
+	_, _ = message.WriteTo(&raw)
+	if strings.Contains(raw.String(), "Entreprise :") || strings.Contains(raw.String(), "Téléphone :") {
+		t.Fatal("absent optional field rendered")
 	}
 }
 

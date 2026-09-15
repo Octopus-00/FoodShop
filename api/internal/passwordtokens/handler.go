@@ -3,7 +3,6 @@ package passwordtokens
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,11 +10,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/ratelimit"
 )
 
 type IdentityReader func(context.Context) (Actor, bool)
@@ -23,42 +22,11 @@ type Handler struct {
 	tokens   *Service
 	delivery *DeliveryService
 	identity IdentityReader
-	limiter  RateLimiter
+	limiter  ratelimit.Limiter
 }
 
 func NewHandler(tokens *Service, delivery *DeliveryService, identity IdentityReader) *Handler {
-	return &Handler{tokens: tokens, delivery: delivery, identity: identity, limiter: newMemoryRateLimiter(5, 15*time.Minute)}
-}
-
-type RateLimiter interface{ Allow(string) bool }
-type memoryRateLimiter struct {
-	mu     sync.Mutex
-	limit  int
-	window time.Duration
-	hits   map[[32]byte][]time.Time
-	now    func() time.Time
-}
-
-func newMemoryRateLimiter(limit int, window time.Duration) *memoryRateLimiter {
-	return &memoryRateLimiter{limit: limit, window: window, hits: make(map[[32]byte][]time.Time), now: time.Now}
-}
-func (l *memoryRateLimiter) Allow(key string) bool {
-	sum := sha256.Sum256([]byte(strings.ToLower(key)))
-	now := l.now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	values := l.hits[sum][:0]
-	for _, at := range l.hits[sum] {
-		if now.Sub(at) < l.window {
-			values = append(values, at)
-		}
-	}
-	if len(values) >= l.limit {
-		l.hits[sum] = values
-		return false
-	}
-	l.hits[sum] = append(values, now)
-	return true
+	return &Handler{tokens: tokens, delivery: delivery, identity: identity, limiter: ratelimit.NewMemory(5, 15*time.Minute)}
 }
 
 type forgotRequest struct {

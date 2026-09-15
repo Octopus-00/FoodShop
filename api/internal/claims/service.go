@@ -22,6 +22,7 @@ type CreationStore interface {
 
 type ResolutionStore interface {
 	LockClaim(context.Context, int64) (Claim, error)
+	LockCreditOwner(context.Context, *int64, *int64) error
 	LockSourceInvoice(context.Context, int64) (int64, error)
 	LoadAcceptedCreditQuantityRange(context.Context, int64, orders.Quantity) (CreditQuantityRange, error)
 	ResolveClaim(context.Context, ResolveClaimRecord) (Claim, error)
@@ -208,6 +209,9 @@ func (service *Service) resolveClaim(
 			}
 			if order.Status != orders.OrderStatusDelivered {
 				return errors.New("claims service: Credit Note Order is not delivered")
+			}
+			if err := store.LockCreditOwner(ctx, order.OwnerUserID, order.OwnerCompanyID); err != nil {
+				return err
 			}
 			item, err := store.LockOrderItem(ctx, claim.OrderID, claim.OrderItemID)
 			if err != nil {

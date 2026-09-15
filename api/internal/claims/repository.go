@@ -101,6 +101,26 @@ func (store *postgresTransactionStore) LockOrder(ctx context.Context, orderID in
 	return order, nil
 }
 
+func (store *postgresTransactionStore) LockCreditOwner(
+	ctx context.Context,
+	ownerUserID, ownerCompanyID *int64,
+) error {
+	if (ownerUserID == nil) == (ownerCompanyID == nil) {
+		return newRepositoryFailure("lock Credit Note owner", errors.New("invalid Credit Note owner"))
+	}
+	query := `SELECT id FROM users WHERE id=$1 FOR UPDATE`
+	identifier := ownerUserID
+	if ownerCompanyID != nil {
+		query = `SELECT id FROM companies WHERE id=$1 FOR UPDATE`
+		identifier = ownerCompanyID
+	}
+	var lockedID int64
+	if err := store.db.QueryRow(ctx, query, *identifier).Scan(&lockedID); err != nil {
+		return newRepositoryFailure("lock Credit Note owner", err)
+	}
+	return nil
+}
+
 const lockOrderItemSQL = `SELECT quantity::text,product_unit,unit_price_cents,vat_rate::text
 FROM order_items
 WHERE order_id=$1 AND id=$2

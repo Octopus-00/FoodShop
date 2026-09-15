@@ -234,7 +234,7 @@ func TestAcceptClaimRunsAtomicWorkflowForBothOutcomes(t *testing.T) {
 			}
 			wantOperations := "admin,lock-claim,resolve,outcome,event,detail"
 			if outcomeType == ClaimOutcomeCreditNote {
-				wantOperations = "admin,lock-claim,order,item,invoice,credit-quantity,resolve,outcome,credit-note,event,detail"
+				wantOperations = "admin,lock-claim,order,credit-owner,item,invoice,credit-quantity,resolve,outcome,credit-note,event,detail"
 			}
 			if got := strings.Join(store.operations, ","); got != wantOperations {
 				t.Fatalf("operations=%s", got)
@@ -283,6 +283,70 @@ func TestAcceptCreditNoteCalculatesTheCumulativeMarginalAmount(t *testing.T) {
 	}
 }
 
+func TestAcceptCreditNoteLocksTheEconomicOwner(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		configure func(*creationStoreDouble)
+	}{
+		{
+			name: "Individual owner User",
+			configure: func(store *creationStoreDouble) {
+				store.creditOwnerUserID = nil
+			},
+		},
+		{
+			name: "Employee-created Company owner Company",
+			configure: func(store *creationStoreDouble) {
+				companyID := int64(12)
+				store.order.OwnerUserID = nil
+				store.order.OwnerCompanyID = &companyID
+				store.creditNote.OwnerUserID = nil
+				store.creditNote.OwnerCompanyID = &companyID
+				store.detail.CreditNote.OwnerUserID = nil
+				store.detail.CreditNote.OwnerCompanyID = &companyID
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+			test.configure(store)
+			if _, err := NewService(&transactionDouble{store: store}, &readerDouble{}).AcceptClaim(
+				context.Background(), AcceptClaimCommand{AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if store.order.OwnerUserID != nil {
+				if store.creditOwnerUserID == nil || *store.creditOwnerUserID != *store.order.OwnerUserID || store.creditOwnerCompanyID != nil {
+					t.Fatalf("locked owner=%v/%v", store.creditOwnerUserID, store.creditOwnerCompanyID)
+				}
+			} else if store.creditOwnerCompanyID == nil || *store.creditOwnerCompanyID != *store.order.OwnerCompanyID || store.creditOwnerUserID != nil {
+				t.Fatalf("locked owner=%v/%v", store.creditOwnerUserID, store.creditOwnerCompanyID)
+			}
+		})
+	}
+}
+
+func TestAcceptCreditNoteRollsBackWhenOwnerLockFails(t *testing.T) {
+	ownerLockErr := errors.New("owner lock failed")
+	store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+	store.creditOwnerErr = ownerLockErr
+	tx := &transactionDouble{store: store}
+
+	_, err := NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if !errors.Is(err, ownerLockErr) || tx.committed || !tx.rolledBack {
+		t.Fatalf("error/transaction=%v/%t/%t", err, tx.committed, tx.rolledBack)
+	}
+	if got := strings.Join(store.operations, ","); got != "admin,lock-claim,order,credit-owner" {
+		t.Fatalf("operations=%s", got)
+	}
+	if store.eventCalls != 0 || store.outcomeRecord.ClaimID != 0 || store.creditNoteRecord.ClaimOutcomeID != 0 {
+		t.Fatalf("writes after owner lock failure: event=%d outcome=%+v credit=%+v",
+			store.eventCalls, store.outcomeRecord, store.creditNoteRecord)
+	}
+}
+
 func TestAcceptCreditNoteRejectsAnAmountBelowOneCentBeforeResolution(t *testing.T) {
 	store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
 	quantity := mustClaimQuantity(t, "0.001")
@@ -298,7 +362,7 @@ func TestAcceptCreditNoteRejectsAnAmountBelowOneCentBeforeResolution(t *testing.
 	if !errors.Is(err, ErrCreditNoteAmountTooSmall) || tx.committed || !tx.rolledBack {
 		t.Fatalf("error/transaction=%v/%t/%t", err, tx.committed, tx.rolledBack)
 	}
-	if got := strings.Join(store.operations, ","); got != "admin,lock-claim,order,item,invoice,credit-quantity" {
+	if got := strings.Join(store.operations, ","); got != "admin,lock-claim,order,credit-owner,item,invoice,credit-quantity" {
 		t.Fatalf("operations=%s", got)
 	}
 }
@@ -520,37 +584,40 @@ func (tx *transactionDouble) WithinTransaction(ctx context.Context, fn func(Tran
 }
 
 type creationStoreDouble struct {
-	operations          []string
-	adminErr            error
-	order               LockedOrder
-	orderErr            error
-	item                LockedOrderItem
-	itemErr             error
-	available           bool
-	capacityErr         error
-	record              CreateClaimRecord
-	inserted            Claim
-	insertErr           error
-	event               CreateClaimEventRecord
-	eventCalls          int
-	eventErr            error
-	lockedClaim         Claim
-	lockClaimErr        error
-	resolved            Claim
-	resolveRecord       ResolveClaimRecord
-	resolveErr          error
-	outcome             ClaimOutcome
-	outcomeRecord       CreateClaimOutcomeRecord
-	outcomeErr          error
-	sourceInvoiceID     int64
-	sourceInvoiceErr    error
-	creditQuantityRange CreditQuantityRange
-	creditQuantityErr   error
-	creditNote          CreditNote
-	creditNoteRecord    CreateCreditNoteRecord
-	creditNoteErr       error
-	detail              ClaimDetail
-	detailErr           error
+	operations           []string
+	adminErr             error
+	order                LockedOrder
+	orderErr             error
+	creditOwnerUserID    *int64
+	creditOwnerCompanyID *int64
+	creditOwnerErr       error
+	item                 LockedOrderItem
+	itemErr              error
+	available            bool
+	capacityErr          error
+	record               CreateClaimRecord
+	inserted             Claim
+	insertErr            error
+	event                CreateClaimEventRecord
+	eventCalls           int
+	eventErr             error
+	lockedClaim          Claim
+	lockClaimErr         error
+	resolved             Claim
+	resolveRecord        ResolveClaimRecord
+	resolveErr           error
+	outcome              ClaimOutcome
+	outcomeRecord        CreateClaimOutcomeRecord
+	outcomeErr           error
+	sourceInvoiceID      int64
+	sourceInvoiceErr     error
+	creditQuantityRange  CreditQuantityRange
+	creditQuantityErr    error
+	creditNote           CreditNote
+	creditNoteRecord     CreateCreditNoteRecord
+	creditNoteErr        error
+	detail               ClaimDetail
+	detailErr            error
 }
 
 func (store *creationStoreDouble) LockAdmin(context.Context, int64) error {
@@ -560,6 +627,12 @@ func (store *creationStoreDouble) LockAdmin(context.Context, int64) error {
 func (store *creationStoreDouble) LockOrder(context.Context, int64) (LockedOrder, error) {
 	store.operations = append(store.operations, "order")
 	return store.order, store.orderErr
+}
+func (store *creationStoreDouble) LockCreditOwner(_ context.Context, ownerUserID, ownerCompanyID *int64) error {
+	store.operations = append(store.operations, "credit-owner")
+	store.creditOwnerUserID = ownerUserID
+	store.creditOwnerCompanyID = ownerCompanyID
+	return store.creditOwnerErr
 }
 func (store *creationStoreDouble) LockOrderItem(context.Context, int64, int64) (LockedOrderItem, error) {
 	store.operations = append(store.operations, "item")

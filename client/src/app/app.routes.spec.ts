@@ -8,7 +8,9 @@ import { routes } from './app.routes';
 import { AuthApiService } from './core/auth/auth-api.service';
 import { AuthIdentity } from './core/auth/auth.models';
 import { SessionState } from './core/session/session-state';
+import { EmployeeCompaniesApiService } from './modules/shop/data-access/employee-companies-api.service';
 import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
+import { ShopContextService } from './modules/shop/shell/shop-context';
 import { ADMIN_ROUTES } from './modules/admin/admin.routes';
 import { SHOP_ROUTES } from './modules/shop/shop.routes';
 
@@ -100,6 +102,30 @@ describe('application routes', () => {
     expect(result.router.url).toBe('/shop/orders');
   });
 
+  it('redirects an EMPLOYEE without a selected Company from a cart deep-link to the Shop context screen', async () => {
+    const result = await navigate('/shop/cart', authenticated('EMPLOYEE', 'INDIVIDUAL'));
+
+    expect(result.router.url).toBe('/shop');
+    expect(result.fixture.nativeElement.querySelector('app-cart')).toBeNull();
+    expect(result.fixture.nativeElement.querySelector('app-employee-company-context')).toBeTruthy();
+    expect(result.employeeCompaniesApi.listEmployeeCompanies).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows an EMPLOYEE with a selected Company to open the cart without reloading its context', async () => {
+    const result = await navigate('/shop/cart', (session, context, employeeCompaniesApi) => {
+      authenticated('EMPLOYEE', 'INDIVIDUAL')(session);
+      employeeCompaniesApi.listEmployeeCompanies.and.returnValue(
+        of([{ companyId: '10', name: 'Entreprise A' }]),
+      );
+      context.initialize();
+    });
+
+    expect(result.router.url).toBe('/shop/cart');
+    expect(result.fixture.nativeElement.querySelector('app-cart')).toBeTruthy();
+    expect(result.context.selectedCompanyId()).toBe('10');
+    expect(result.employeeCompaniesApi.listEmployeeCompanies).toHaveBeenCalledTimes(1);
+  });
+
   it('should redirect an unknown session away from shop, admin, and login', async () => {
     for (const url of ['/shop', '/shop/cart', '/admin', '/login']) {
       const result = await navigate(url);
@@ -181,28 +207,44 @@ describe('application routes', () => {
 
 async function navigate(
   url: string,
-  configureSession?: (session: SessionState) => void,
-): Promise<{ fixture: ComponentFixture<App>; router: Router }> {
+  configureSession?: (
+    session: SessionState,
+    context: ShopContextService,
+    employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>,
+  ) => void,
+): Promise<{
+  fixture: ComponentFixture<App>;
+  router: Router;
+  context: ShopContextService;
+  employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
+}> {
   TestBed.resetTestingModule();
+  const employeeCompaniesApi = jasmine.createSpyObj<EmployeeCompaniesApiService>(
+    'EmployeeCompaniesApiService',
+    ['listEmployeeCompanies'],
+  );
+  employeeCompaniesApi.listEmployeeCompanies.and.returnValue(of([]));
   await TestBed.configureTestingModule({
     imports: [App],
     providers: [
       provideHttpClient(),
       provideRouter(routes),
+      { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
       { provide: ShopStatusApiService, useValue: openShopStatusApi() },
     ],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(App);
   const router = TestBed.inject(Router);
-  configureSession?.(TestBed.inject(SessionState));
+  const context = TestBed.inject(ShopContextService);
+  configureSession?.(TestBed.inject(SessionState), context, employeeCompaniesApi);
 
   await router.navigateByUrl(url);
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
 
-  return { fixture, router };
+  return { fixture, router, context, employeeCompaniesApi };
 }
 
 function openShopStatusApi(): Pick<ShopStatusApiService, 'getStatus'> {

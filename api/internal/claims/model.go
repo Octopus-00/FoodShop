@@ -174,6 +174,11 @@ type PrepareReplacementCommand struct {
 	ReplacementID int64
 }
 
+type DeliverReplacementCommand struct {
+	AdminUserID   int64
+	ReplacementID int64
+}
+
 type ClaimSummary struct {
 	Claim            Claim
 	OrderNumber      string

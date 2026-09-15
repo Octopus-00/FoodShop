@@ -81,7 +81,9 @@ func (store *postgresTransactionStore) LockAdmin(ctx context.Context, adminUserI
 
 const lockReplacementSQL = `SELECT replacement.id,claim.id,replacement.product_id,
 replacement.product_reference,replacement.product_name,replacement.product_unit,
-replacement.quantity::text,replacement.status::text,orders.company_id
+replacement.quantity::text,replacement.status::text,orders.company_id,
+replacement.planned_delivery_date,replacement.prepared_by_admin_user_id,replacement.prepared_at,
+replacement.delivered_by_admin_user_id,replacement.delivered_at
 FROM replacements AS replacement
 JOIN claim_outcomes AS outcome ON outcome.id=replacement.claim_outcome_id
 JOIN claims AS claim ON claim.id=outcome.claim_id
@@ -98,7 +100,9 @@ func (store *postgresTransactionStore) LockReplacement(
 	err := store.db.QueryRow(ctx, lockReplacementSQL, replacementID).Scan(
 		&replacement.ID, &replacement.ClaimID, &replacement.ProductID,
 		&replacement.ProductReference, &replacement.ProductName, &replacement.ProductUnit,
-		&quantity, &status, &replacement.CompanyID,
+		&quantity, &status, &replacement.CompanyID, &replacement.PlannedDeliveryDate,
+		&replacement.PreparedByAdminUserID, &replacement.PreparedAt,
+		&replacement.DeliveredByAdminUserID, &replacement.DeliveredAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LockedReplacement{}, ErrReplacementNotFound
@@ -174,6 +178,25 @@ func (store *postgresTransactionStore) UpdateReplacementPrepared(
 		record.AdminUserID, record.PreparedAt)
 	if err != nil {
 		return newRepositoryFailure("prepare Replacement", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrInvalidReplacementTransition
+	}
+	return nil
+}
+
+const updateReplacementDeliveredSQL = `UPDATE replacements
+SET status='DELIVERED',delivered_by_admin_user_id=$2,delivered_at=$3,updated_at=$3
+WHERE id=$1 AND status='PREPARED';`
+
+func (store *postgresTransactionStore) UpdateReplacementDelivered(
+	ctx context.Context,
+	record DeliverReplacementRecord,
+) error {
+	tag, err := store.db.Exec(ctx, updateReplacementDeliveredSQL,
+		record.ReplacementID, record.AdminUserID, record.DeliveredAt)
+	if err != nil {
+		return newRepositoryFailure("deliver Replacement", err)
 	}
 	if tag.RowsAffected() != 1 {
 		return ErrInvalidReplacementTransition

@@ -539,6 +539,108 @@ func TestPrepareReplacementRollsBackEveryFailure(t *testing.T) {
 	}
 }
 
+func TestDeliverReplacementRejectsInvalidIdentifiersBeforeTransaction(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		command DeliverReplacementCommand
+		want    error
+	}{
+		{"Admin", DeliverReplacementCommand{ReplacementID: 12}, ErrAdminNotAllowed},
+		{"Replacement", DeliverReplacementCommand{AdminUserID: 1}, ErrReplacementNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tx := &transactionDouble{}
+			_, err := NewService(tx, &readerDouble{}).DeliverReplacement(context.Background(), test.command)
+			if !errors.Is(err, test.want) || tx.calls != 0 {
+				t.Fatalf("error/calls=%v/%d", err, tx.calls)
+			}
+		})
+	}
+}
+
+func TestDeliverReplacementRunsTheWorkflowWithoutStockOrCalendar(t *testing.T) {
+	store := validDeliveryStore(t)
+	tx := &transactionDouble{store: store}
+	detail, err := NewService(tx, &readerDouble{}).DeliverReplacement(context.Background(), DeliverReplacementCommand{
+		AdminUserID: 2, ReplacementID: store.lockedReplacement.ID,
+	})
+	if err != nil || !tx.committed || tx.rolledBack || detail.Replacement == nil ||
+		detail.Replacement.Status != ReplacementStatusDelivered {
+		t.Fatalf("detail/error/transaction=%+v/%v/%t/%t", detail, err, tx.committed, tx.rolledBack)
+	}
+	if got := strings.Join(store.operations, ","); got != "admin,lock-replacement,time,deliver,replacement-event,detail" {
+		t.Fatalf("operations=%s", got)
+	}
+	if store.deliverRecord.ReplacementID != store.lockedReplacement.ID || store.deliverRecord.AdminUserID != 2 ||
+		!store.deliverRecord.DeliveredAt.Equal(store.currentTime) ||
+		store.replacementEvent.EventType != ReplacementEventDelivered ||
+		store.replacementEvent.AdminUserID != 2 || !store.replacementEvent.CreatedAt.Equal(store.currentTime) {
+		t.Fatalf("deliver/event=%+v/%+v", store.deliverRecord, store.replacementEvent)
+	}
+	for _, forbidden := range []string{"stock", "delivery", "prepare"} {
+		if slices.Contains(store.operations, forbidden) {
+			t.Fatalf("Deliver called %s: %v", forbidden, store.operations)
+		}
+	}
+}
+
+func TestDeliverReplacementRejectsAdminMissingTransitionsAndInconsistentPreparedState(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		configure func(*creationStoreDouble)
+		want      error
+	}{
+		{"Admin", func(store *creationStoreDouble) { store.adminErr = ErrAdminNotAllowed }, ErrAdminNotAllowed},
+		{"missing", func(store *creationStoreDouble) { store.lockReplacementErr = ErrReplacementNotFound }, ErrReplacementNotFound},
+		{"pending", func(store *creationStoreDouble) { store.lockedReplacement.Status = ReplacementStatusPending }, ErrInvalidReplacementTransition},
+		{"delivered", func(store *creationStoreDouble) { store.lockedReplacement.Status = ReplacementStatusDelivered }, ErrInvalidReplacementTransition},
+		{"missing Product", func(store *creationStoreDouble) { store.lockedReplacement.ProductID = nil }, nil},
+		{"missing date", func(store *creationStoreDouble) { store.lockedReplacement.PlannedDeliveryDate = nil }, nil},
+		{"missing prepared Admin", func(store *creationStoreDouble) { store.lockedReplacement.PreparedByAdminUserID = nil }, nil},
+		{"missing prepared time", func(store *creationStoreDouble) { store.lockedReplacement.PreparedAt = nil }, nil},
+		{"already delivered Admin", func(store *creationStoreDouble) { store.lockedReplacement.DeliveredByAdminUserID = new(int64) }, nil},
+		{"already delivered time", func(store *creationStoreDouble) { store.lockedReplacement.DeliveredAt = new(time.Time) }, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := validDeliveryStore(t)
+			test.configure(store)
+			tx := &transactionDouble{store: store}
+			_, err := NewService(tx, &readerDouble{}).DeliverReplacement(context.Background(), DeliverReplacementCommand{
+				AdminUserID: 2, ReplacementID: store.lockedReplacement.ID,
+			})
+			if err == nil || (test.want != nil && !errors.Is(err, test.want)) || tx.committed || !tx.rolledBack ||
+				store.deliverRecord.ReplacementID != 0 {
+				t.Fatalf("error/transaction/deliver=%v/%t/%t/%+v", err, tx.committed, tx.rolledBack, store.deliverRecord)
+			}
+		})
+	}
+}
+
+func TestDeliverReplacementRollsBackEveryFailure(t *testing.T) {
+	technical := errors.New("delivery failure")
+	for _, test := range []struct {
+		name      string
+		configure func(*creationStoreDouble)
+	}{
+		{"time", func(store *creationStoreDouble) { store.currentTimeErr = technical }},
+		{"Update", func(store *creationStoreDouble) { store.deliverErr = technical }},
+		{"Event", func(store *creationStoreDouble) { store.replacementEventErr = technical }},
+		{"Detail", func(store *creationStoreDouble) { store.detailErr = technical }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := validDeliveryStore(t)
+			test.configure(store)
+			tx := &transactionDouble{store: store}
+			_, err := NewService(tx, &readerDouble{}).DeliverReplacement(context.Background(), DeliverReplacementCommand{
+				AdminUserID: 2, ReplacementID: store.lockedReplacement.ID,
+			})
+			if !errors.Is(err, technical) || tx.committed || !tx.rolledBack {
+				t.Fatalf("error/transaction=%v/%t/%t", err, tx.committed, tx.rolledBack)
+			}
+		})
+	}
+}
+
 func TestRefuseClaimRunsAtomicWorkflowAndPreservesEmptyComments(t *testing.T) {
 	for _, comment := range []string{"", "   "} {
 		t.Run(fmt.Sprintf("comment %q", comment), func(t *testing.T) {
@@ -809,6 +911,32 @@ func setPreparedDetail(t *testing.T, store *creationStoreDouble, planned time.Ti
 	store.detail.Replacement = replacement
 }
 
+func validDeliveryStore(t *testing.T) *creationStoreDouble {
+	t.Helper()
+	store := validPreparationStore(t)
+	prepared := store.detail.Replacement
+	store.lockedReplacement.Status = ReplacementStatusPrepared
+	store.lockedReplacement.PlannedDeliveryDate = prepared.PlannedDeliveryDate
+	store.lockedReplacement.PreparedByAdminUserID = prepared.PreparedByAdminUserID
+	store.lockedReplacement.PreparedAt = prepared.PreparedAt
+	store.currentTime = prepared.PreparedAt.Add(time.Hour)
+	setDeliveredDetail(store, 2, store.currentTime)
+	return store
+}
+
+func setDeliveredDetail(store *creationStoreDouble, adminUserID int64, deliveredAt time.Time) {
+	replacement := cloneReplacement(store.detail.Replacement)
+	replacement.Status = ReplacementStatusDelivered
+	replacement.DeliveredByAdminUserID = &adminUserID
+	replacement.DeliveredAt = &deliveredAt
+	replacement.UpdatedAt = deliveredAt
+	replacement.Events = append(replacement.Events, ReplacementEvent{
+		ID: 15, ReplacementID: replacement.ID, EventType: ReplacementEventDelivered,
+		AdminUserID: adminUserID, CreatedAt: deliveredAt,
+	})
+	store.detail.Replacement = replacement
+}
+
 func validCreateClaimCommand() CreateClaimCommand {
 	return CreateClaimCommand{AdminUserID: 1, OrderID: 2, OrderItemID: 3, ClaimedQuantity: "1.250", Reason: ClaimReasonQualityProblem}
 }
@@ -864,6 +992,8 @@ type creationStoreDouble struct {
 	consumeErr            error
 	prepareRecord         PrepareReplacementRecord
 	prepareErr            error
+	deliverRecord         DeliverReplacementRecord
+	deliverErr            error
 	order                 LockedOrder
 	orderErr              error
 	creditOwnerUserID     *int64
@@ -930,6 +1060,11 @@ func (store *creationStoreDouble) UpdateReplacementPrepared(_ context.Context, r
 	store.operations = append(store.operations, "prepare")
 	store.prepareRecord = record
 	return store.prepareErr
+}
+func (store *creationStoreDouble) UpdateReplacementDelivered(_ context.Context, record DeliverReplacementRecord) error {
+	store.operations = append(store.operations, "deliver")
+	store.deliverRecord = record
+	return store.deliverErr
 }
 func (store *creationStoreDouble) LockOrder(context.Context, int64) (LockedOrder, error) {
 	store.operations = append(store.operations, "order")

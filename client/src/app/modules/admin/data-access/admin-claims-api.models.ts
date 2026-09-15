@@ -101,12 +101,25 @@ export interface AdminClaimOutcomeDto {
   readonly created_at: string;
 }
 
+export interface AdminCreditNoteDto {
+  readonly id: string;
+  readonly claim_outcome_id: string;
+  readonly source_invoice_id: string;
+  readonly owner_user_id: string | null;
+  readonly owner_company_id: string | null;
+  readonly initial_amount_cents: string;
+  readonly remaining_amount_cents: string;
+  readonly created_by_admin_user_id: string;
+  readonly created_at: string;
+}
+
 export interface AdminClaimDetailDto {
   readonly claim: AdminClaimDto;
   readonly order: AdminClaimOrderDto;
   readonly item: AdminClaimDetailItemDto;
   readonly events: readonly AdminClaimEventDto[];
   readonly outcome: AdminClaimOutcomeDto | null;
+  readonly credit_note: AdminCreditNoteDto | null;
 }
 
 export interface AdminClaim extends Omit<AdminClaimDto, 'created_at' | 'updated_at' | 'resolved_at'> {
@@ -171,12 +184,25 @@ export interface AdminClaimOutcome {
   readonly createdAt: Date;
 }
 
+export interface AdminCreditNote {
+  readonly id: string;
+  readonly claimOutcomeId: string;
+  readonly sourceInvoiceId: string;
+  readonly ownerUserId: string | null;
+  readonly ownerCompanyId: string | null;
+  readonly initialAmountCents: string;
+  readonly remainingAmountCents: string;
+  readonly createdByAdminUserId: string;
+  readonly createdAt: Date;
+}
+
 export interface AdminClaimDetail {
   readonly claim: AdminClaim;
   readonly order: AdminClaimOrder;
   readonly item: AdminClaimDetailItem;
   readonly events: readonly AdminClaimEvent[];
   readonly outcome: AdminClaimOutcome | null;
+  readonly creditNote: AdminCreditNote | null;
 }
 
 export interface AdminClaimsQuery {

@@ -115,7 +115,9 @@ export class AdminClaimDetailPage implements OnInit {
       this.load(true);
       return;
     }
-    if (code === 'invalid_outcome') {
+    if (failure instanceof HttpErrorResponse && failure.status === 409 && code === 'credit_note_amount_too_small') {
+      this.decisionError.set('Le montant de cette réclamation est insuffisant pour créer un avoir.');
+    } else if (code === 'invalid_outcome') {
       this.decisionError.set('Choisissez Avoir ou Remplacement.');
     } else if (code === 'invalid_decision_comment') {
       this.decisionError.set('Le commentaire de décision est invalide.');

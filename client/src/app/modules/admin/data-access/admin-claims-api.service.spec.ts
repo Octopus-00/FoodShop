@@ -109,7 +109,7 @@ function detail(): AdminClaimDetailDto {
     claim: claim(), order: summary().order,
     item: { ...summary().item, product_detail: 'Détail historique', product_origin: 'CH', unit_price_cents: 250, vat_rate: '2.60', line_ht_exact_cents: '1250.000', line_total_cents: '1250' },
     events: [{ id: '1', claim_id: claim().id, event_type: 'CREATED', created_by_admin_user_id: '9', created_at: '2026-09-15T10:00:00Z' }],
-    outcome: null,
+    outcome: null, credit_note: null,
   };
 }
 function acceptedDetail(type: 'CREDIT_NOTE' | 'REPLACEMENT'): AdminClaimDetailDto {
@@ -117,6 +117,11 @@ function acceptedDetail(type: 'CREDIT_NOTE' | 'REPLACEMENT'): AdminClaimDetailDt
     ...detail(),
     claim: { ...claim(), status: 'ACCEPTED', resolved_at: '2026-09-15T11:00:00Z', resolved_by_admin_user_id: '9' },
     outcome: { id: '20', claim_id: claim().id, type, created_by_admin_user_id: '9', created_at: '2026-09-15T11:00:00Z' },
+    credit_note: type === 'CREDIT_NOTE' ? {
+      id: '21', claim_outcome_id: '20', source_invoice_id: '22', owner_user_id: '23', owner_company_id: null,
+      initial_amount_cents: '790', remaining_amount_cents: '790', created_by_admin_user_id: '9',
+      created_at: '2026-09-15T11:00:00Z',
+    } : null,
     events: [...detail().events, { id: '2', claim_id: claim().id, event_type: 'ACCEPTED', created_by_admin_user_id: '9', created_at: '2026-09-15T11:00:00Z' }],
   };
 }

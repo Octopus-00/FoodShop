@@ -63,8 +63,31 @@ describe('AdminClaimDetailPage', () => {
       expect(fixture.nativeElement.textContent).toContain(`Décision accordée : ${type === 'CREDIT_NOTE' ? 'Avoir' : 'Remplacement'}`);
       expect(fixture.nativeElement.textContent).toContain('Réclamation acceptée');
       expect(actions(fixture)).toEqual([]);
+      const creditSection = fixture.nativeElement.querySelector('.credit-note');
+      if (type === 'CREDIT_NOTE') {
+        expect(creditSection?.textContent).toContain('Avoir accordé');
+        expect(creditSection?.textContent).toContain('7.90 CHF');
+        expect(creditSection?.textContent).toContain('0.01 CHF');
+        expect(creditSection?.textContent).toContain('#42');
+        expect(creditSection?.textContent).toContain('Admin #9');
+        expect(creditSection?.textContent).toContain('15.09.2026 13:00');
+        expect(creditSection?.textContent).toContain('Entreprise #6');
+      } else {
+        expect(creditSection).toBeNull();
+      }
     });
   }
+
+  it('renders an Individual Credit Note owner', async () => {
+    await configure();
+    const companyAccepted = terminal('ACCEPTED', 'CREDIT_NOTE', null);
+    const accepted = { ...companyAccepted,
+      creditNote: { ...companyAccepted.creditNote!, ownerUserId: '7', ownerCompanyId: null } };
+    api.getClaim.and.returnValue(of(accepted));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.credit-note')?.textContent).toContain('Client #7');
+  });
 
   it('refuses without an outcome, preserves null comment and applies the terminal event', async () => {
     await configure();
@@ -129,6 +152,37 @@ describe('AdminClaimDetailPage', () => {
     fixture.detectChanges();
     expect(api.acceptClaim).toHaveBeenCalledTimes(2);
     expect(actions(fixture)).toEqual([]);
+  });
+
+  it('keeps the OPEN claim actionable without reloading after a Credit Note amount-too-small error', async () => {
+    await configure();
+    api.getClaim.and.returnValue(of(detail()));
+    api.acceptClaim.and.returnValues(
+      throwError(() => new HttpErrorResponse({
+        status: 409,
+        error: { error: { code: 'credit_note_amount_too_small', detail: 'SECRET' } },
+      })),
+      of(terminal('ACCEPTED', 'REPLACEMENT', null)),
+    );
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.decisionForm.controls.outcome.setValue('CREDIT_NOTE');
+    fixture.componentInstance.accept();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.decisionPending()).toBeFalse();
+    expect(fixture.componentInstance.detail()?.claim.status).toBe('OPEN');
+    expect(fixture.nativeElement.textContent).toContain('Le montant de cette réclamation est insuffisant pour créer un avoir.');
+    expect(fixture.nativeElement.textContent).not.toContain('SECRET');
+    expect(api.getClaim).toHaveBeenCalledTimes(1);
+    expect(actions(fixture)).toEqual(['Accepter', 'Refuser']);
+
+    fixture.componentInstance.decisionForm.controls.outcome.setValue('REPLACEMENT');
+    fixture.componentInstance.accept();
+    fixture.detectChanges();
+    expect(api.acceptClaim).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).toContain('Décision accordée : Remplacement');
+    expect(fixture.nativeElement.querySelector('.credit-note')).toBeNull();
   });
 
   it('reloads once after claim_already_resolved and applies the authoritative terminal detail', async () => {
@@ -242,7 +296,7 @@ function detail(): AdminClaimDetail {
     order: { number: 'FS-1', customerUserId: '7', companyId: '6', createdByUserId: '8', customerNumber: 'C1', customerName: 'Société Test', customerEmail: null, customerPhone: null },
     item: { productReference: 'REF', productName: 'Produit', productDetail: 'Détail historique', productOrigin: 'CH', productUnit: 'PIECE', orderedQuantity: '2.000', unitPriceCents: 500, vatRate: '2.60', lineHTExactCents: '1000.000', lineTotalCents: '1000' },
     events: [{ id: '1', claimId: '10', eventType: 'CREATED', createdByAdminUserId: '9', createdAt: new Date('2026-09-15T10:00:00Z') }],
-    outcome: null,
+    outcome: null, creditNote: null,
   };
 }
 
@@ -252,5 +306,10 @@ function terminal(status: 'ACCEPTED' | 'REFUSED', type: AdminClaimOutcomeType | 
     claim: { ...detail().claim, status, resolvedAt: new Date('2026-09-15T11:00:00Z'), resolved_by_admin_user_id: '9', decision_comment: comment },
     events: [...detail().events, { id: '2', claimId: '10', eventType: status, createdByAdminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z') }],
     outcome: type === null ? null : { id: '40', claimId: '10', type, createdByAdminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z') },
+    creditNote: type === 'CREDIT_NOTE' ? {
+      id: '41', claimOutcomeId: '40', sourceInvoiceId: '42', ownerUserId: null, ownerCompanyId: '6',
+      initialAmountCents: '790', remainingAmountCents: '1', createdByAdminUserId: '9',
+      createdAt: new Date('2026-09-15T11:00:00Z'),
+    } : null,
   };
 }

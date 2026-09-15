@@ -34,12 +34,14 @@ describe('admin claims mapper', () => {
   it('maps OPEN and REFUSED details without an outcome', () => {
     const open = mapAdminClaimDetail(detail());
     expect(open.outcome).toBeNull();
+    expect(open.creditNote).toBeNull();
     expect(open.item.productDetail).toBe('Détail historique');
     expect(open.events[0].eventType).toBe('CREATED');
 
     const refused = mapAdminClaimDetail(terminalDetail('REFUSED', null));
     expect(refused.claim.status).toBe('REFUSED');
     expect(refused.outcome).toBeNull();
+    expect(refused.creditNote).toBeNull();
     expect(refused.claim.resolvedAt).toEqual(new Date('2026-09-15T11:00:00Z'));
   });
 
@@ -49,6 +51,7 @@ describe('admin claims mapper', () => {
       expect(mapped.outcome?.type).toBe(type);
       expect(mapped.outcome?.claimId).toBe(mapped.claim.id);
       expect(mapped.outcome?.createdAt).toEqual(new Date('2026-09-15T11:00:00Z'));
+      expect(mapped.creditNote?.claimOutcomeId ?? null).toBe(type === 'CREDIT_NOTE' ? mapped.outcome!.id : null);
     });
   }
 
@@ -61,6 +64,67 @@ describe('admin claims mapper', () => {
     ]) expect(() => mapAdminClaim(invalid as AdminClaimDto)).toThrowError('Invalid admin claims response');
     expect(() => mapAdminClaimsPage({ ...page(), items: null as never })).toThrowError('Invalid admin claims response');
     expect(() => mapAdminClaimDetail({ ...detail(), events: {} as never })).toThrowError('Invalid admin claims response');
+  });
+
+  it('maps exact CREDIT_NOTE values for Individual and Company ownership', () => {
+    const individual = mapAdminClaimDetail(terminalDetail('ACCEPTED', 'CREDIT_NOTE'));
+    expect(individual.creditNote).toEqual(jasmine.objectContaining({
+      id: '90071992547409931231', claimOutcomeId: '9007199254740998',
+      sourceInvoiceId: '90071992547409931232', ownerUserId: '90071992547409931233',
+      ownerCompanyId: null, initialAmountCents: '123456789012345678901',
+      remainingAmountCents: '123456789012345678901', createdByAdminUserId: '9007199254740999',
+    }));
+    expect(individual.creditNote?.createdAt).toEqual(new Date('2026-09-15T11:00:00.000000123Z'));
+
+    for (const name of ['Company principal', 'Employee-created Company']) {
+      const dto = { ...terminalDetail('ACCEPTED', 'CREDIT_NOTE'),
+        credit_note: { ...creditNote(), owner_user_id: null, owner_company_id: '90071992547409931234', remaining_amount_cents: '0' } };
+      const company = mapAdminClaimDetail(dto);
+      expect(company.creditNote?.ownerUserId).toBeNull();
+      expect(company.creditNote?.ownerCompanyId).toBe('90071992547409931234', name);
+      expect(company.creditNote?.remainingAmountCents).toBe('0');
+    }
+  });
+
+  it('accepts a Credit Note remaining amount below its initial amount', () => {
+    const dto = { ...terminalDetail('ACCEPTED', 'CREDIT_NOTE'),
+      credit_note: { ...creditNote(), remaining_amount_cents: '790' } };
+    expect(mapAdminClaimDetail(dto).creditNote?.remainingAmountCents).toBe('790');
+  });
+
+  it('rejects invalid Credit Note money, IDs, ownership, timestamps and linkage', () => {
+    const invalidCreditNotes = [
+      { ...creditNote(), initial_amount_cents: '0' },
+      { ...creditNote(), initial_amount_cents: '-1' },
+      { ...creditNote(), remaining_amount_cents: '-1' },
+      { ...creditNote(), remaining_amount_cents: '123456789012345678902' },
+      { ...creditNote(), initial_amount_cents: '1.00' },
+      { ...creditNote(), initial_amount_cents: '1e2' },
+      { ...creditNote(), initial_amount_cents: ' 1' },
+      { ...creditNote(), initial_amount_cents: '01' },
+      { ...creditNote(), owner_user_id: null, owner_company_id: null },
+      { ...creditNote(), owner_company_id: '8' },
+      { ...creditNote(), claim_outcome_id: '2' },
+      { ...creditNote(), created_at: 'not-a-date' },
+      { ...creditNote(), id: '01' },
+      { ...creditNote(), source_invoice_id: '0' },
+      { ...creditNote(), owner_user_id: '+1' },
+      { ...creditNote(), created_by_admin_user_id: '1.0' },
+    ];
+    for (const candidate of invalidCreditNotes) {
+      const invalid = { ...terminalDetail('ACCEPTED', 'CREDIT_NOTE'), credit_note: candidate };
+      expect(() => mapAdminClaimDetail(invalid)).toThrowError('Invalid admin claims response');
+    }
+  });
+
+  it('rejects Credit Notes inconsistent with the Claim status or Outcome type', () => {
+    const credit = creditNote();
+    for (const invalid of [
+      { ...detail(), credit_note: credit },
+      { ...terminalDetail('REFUSED', null), credit_note: credit },
+      { ...terminalDetail('ACCEPTED', 'REPLACEMENT'), credit_note: credit },
+      { ...terminalDetail('ACCEPTED', 'CREDIT_NOTE'), credit_note: null },
+    ]) expect(() => mapAdminClaimDetail(invalid)).toThrowError('Invalid admin claims response');
   });
 
   it('rejects every partial or inconsistent resolution state', () => {
@@ -121,7 +185,7 @@ export function detail(): AdminClaimDetailDto {
     claim: claim(), order: summary().order,
     item: { ...summary().item, product_detail: 'Détail historique', product_origin: 'CH', unit_price_cents: 250, vat_rate: '2.60', line_ht_exact_cents: '1250.000', line_total_cents: '1250' },
     events: [{ id: '1', claim_id: claim().id, event_type: 'CREATED', created_by_admin_user_id: '9', created_at: '2026-09-15T10:00:00Z' }],
-    outcome: null,
+    outcome: null, credit_note: null,
   };
 }
 
@@ -134,6 +198,16 @@ function terminalDetail(status: 'ACCEPTED' | 'REFUSED', type: AdminClaimOutcomeT
     },
     events: [...detail().events, { id: '2', claim_id: claim().id, event_type: status, created_by_admin_user_id: '9', created_at: '2026-09-15T11:00:00Z' }],
     outcome: type === null ? null : outcome(type),
+    credit_note: type === 'CREDIT_NOTE' ? creditNote() : null,
+  };
+}
+
+function creditNote() {
+  return {
+    id: '90071992547409931231', claim_outcome_id: outcome('CREDIT_NOTE').id,
+    source_invoice_id: '90071992547409931232', owner_user_id: '90071992547409931233', owner_company_id: null,
+    initial_amount_cents: '123456789012345678901', remaining_amount_cents: '123456789012345678901',
+    created_by_admin_user_id: '9007199254740999', created_at: '2026-09-15T11:00:00.000000123Z',
   };
 }
 

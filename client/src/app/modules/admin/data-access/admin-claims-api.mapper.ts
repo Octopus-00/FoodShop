@@ -21,6 +21,8 @@ import {
   AdminClaimSummaryDto,
   AdminClaimSummaryItem,
   AdminClaimSummaryItemDto,
+  AdminCreditNote,
+  AdminCreditNoteDto,
 } from './admin-claims-api.models';
 
 const ID = /^[1-9][0-9]*$/;
@@ -67,14 +69,18 @@ export function mapAdminClaimDetail(dto: AdminClaimDetailDto): AdminClaimDetail 
   const claim = mapAdminClaim(dto.claim);
   const events = dto.events.map(mapEvent);
   const outcome = dto.outcome === null ? null : mapOutcome(dto.outcome);
+  const creditNote = dto.credit_note === null ? null : mapCreditNote(dto.credit_note);
   if (events.some((event) => event.claimId !== claim.id)) invalid();
   const unresolved = claim.resolvedAt === null && claim.resolved_by_admin_user_id === null;
   const resolved = claim.resolvedAt !== null && claim.resolved_by_admin_user_id !== null;
-  if (claim.status === 'OPEN' && (!unresolved || outcome !== null)) invalid();
-  if (claim.status === 'REFUSED' && (!resolved || outcome !== null)) invalid();
+  if (claim.status === 'OPEN' && (!unresolved || outcome !== null || creditNote !== null)) invalid();
+  if (claim.status === 'REFUSED' && (!resolved || outcome !== null || creditNote !== null)) invalid();
   if (claim.status === 'ACCEPTED' && (!resolved || outcome === null || outcome.claimId !== claim.id)) invalid();
+  if (claim.status === 'ACCEPTED' && outcome?.type === 'REPLACEMENT' && creditNote !== null) invalid();
+  if (claim.status === 'ACCEPTED' && outcome?.type === 'CREDIT_NOTE' &&
+      (creditNote === null || creditNote.claimOutcomeId !== outcome.id)) invalid();
   return Object.freeze({
-    claim, order: mapOrder(dto.order), item: mapDetailItem(dto.item), events: Object.freeze(events), outcome,
+    claim, order: mapOrder(dto.order), item: mapDetailItem(dto.item), events: Object.freeze(events), outcome, creditNote,
   });
 }
 
@@ -124,6 +130,21 @@ function mapOutcome(dto: AdminClaimOutcomeDto): AdminClaimOutcome {
       !ID.test(dto.created_by_admin_user_id)) invalid();
   return Object.freeze({ id: dto.id, claimId: dto.claim_id, type: dto.type,
     createdByAdminUserId: dto.created_by_admin_user_id, createdAt: date(dto.created_at) });
+}
+
+function mapCreditNote(dto: AdminCreditNoteDto): AdminCreditNote {
+  if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.claim_outcome_id) || !ID.test(dto.source_invoice_id) ||
+      !ID.test(dto.created_by_admin_user_id) || (dto.owner_user_id !== null && !ID.test(dto.owner_user_id)) ||
+      (dto.owner_company_id !== null && !ID.test(dto.owner_company_id)) ||
+      (dto.owner_user_id === null) === (dto.owner_company_id === null) ||
+      !MONEY.test(dto.initial_amount_cents) || dto.initial_amount_cents === '0' ||
+      !MONEY.test(dto.remaining_amount_cents) || BigInt(dto.remaining_amount_cents) > BigInt(dto.initial_amount_cents)) invalid();
+  return Object.freeze({
+    id: dto.id, claimOutcomeId: dto.claim_outcome_id, sourceInvoiceId: dto.source_invoice_id,
+    ownerUserId: dto.owner_user_id, ownerCompanyId: dto.owner_company_id,
+    initialAmountCents: dto.initial_amount_cents, remainingAmountCents: dto.remaining_amount_cents,
+    createdByAdminUserId: dto.created_by_admin_user_id, createdAt: date(dto.created_at),
+  });
 }
 
 function date(value: unknown): Date {

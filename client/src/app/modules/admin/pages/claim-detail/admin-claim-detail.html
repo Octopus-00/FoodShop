@@ -77,6 +77,24 @@
       </section>
     }
 
+    @if (current.creditNote; as creditNote) {
+      <section class="credit-note" aria-labelledby="credit-note-title">
+        <h2 id="credit-note-title">Avoir accordé</h2>
+        <dl>
+          <div><dt>Montant</dt><dd>{{ formatCHF(creditNote.initialAmountCents) }}</dd></div>
+          <div><dt>Solde</dt><dd>{{ formatCHF(creditNote.remainingAmountCents) }}</dd></div>
+          <div><dt>Facture source</dt><dd>#{{ creditNote.sourceInvoiceId }}</dd></div>
+          <div><dt>Accordé par</dt><dd>Admin #{{ creditNote.createdByAdminUserId }}</dd></div>
+          <div><dt>Date</dt><dd>{{ creditNote.createdAt | date: 'dd.MM.yyyy HH:mm' }}</dd></div>
+          @if (creditNote.ownerUserId) {
+            <div><dt>Propriétaire</dt><dd>Client #{{ creditNote.ownerUserId }}</dd></div>
+          } @else if (creditNote.ownerCompanyId) {
+            <div><dt>Propriétaire</dt><dd>Entreprise #{{ creditNote.ownerCompanyId }}</dd></div>
+          }
+        </dl>
+      </section>
+    }
+
     @if (current.claim.status === 'OPEN') {
       <form class="decision-form" [formGroup]="decisionForm">
         <h2>Traiter la réclamation</h2>

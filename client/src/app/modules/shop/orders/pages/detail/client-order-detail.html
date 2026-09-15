@@ -4,7 +4,7 @@
   @else if (notFound()) { <section class="state" role="alert"><h1 id="order-title">Commande introuvable</h1><a mat-flat-button routerLink="/shop/orders">Mes commandes</a></section> }
   @else if (error()) { <section class="state" role="alert"><h1 id="order-title">Impossible de charger la commande</h1><button mat-stroked-button type="button" (click)="refresh()">Réessayer</button></section> }
   @else if (order(); as current) {
-    <header><p class="brand">FoodShop</p><h1 id="order-title">Commande {{ current.orderNumber }}</h1><div><a mat-flat-button [routerLink]="['/shop/orders', current.id, 'invoice']">Consulter la facture</a> <button mat-stroked-button type="button" (click)="refresh()">Actualiser</button></div></header>
+    <header><p class="brand">FoodShop</p><h1 id="order-title">Commande {{ current.orderNumber }}</h1><div>@if(canViewInvoice()){<a mat-flat-button [routerLink]="['/shop/orders', current.id, 'invoice']">Consulter la facture</a>} <button mat-stroked-button type="button" (click)="refresh()">Actualiser</button></div></header>
     <section class="summary" aria-label="Résumé de la commande">
       <div><span>Date</span><strong>{{current.createdAt|date:'dd.MM.yyyy HH:mm'}}</strong></div><div><span>Statut</span><strong>{{statusLabel(current.status)}}</strong></div><div><span>Paiement</span><strong>{{paymentLabel(current.paymentMode,current.paymentStatus,current.status)}}</strong></div><div><span>Livraison prévue</span><strong>{{current.plannedDeliveryDate|date:'dd.MM.yyyy':'UTC'}}</strong></div>
     </section>

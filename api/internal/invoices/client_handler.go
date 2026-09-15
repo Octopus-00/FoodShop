@@ -111,8 +111,8 @@ func (handler *ClientHandler) authorizedInvoice(w http.ResponseWriter, r *http.R
 }
 
 func clientInvoiceIdentitySupported(identity ClientIdentity) bool {
-	return identity.UserID > 0 && ((identity.Role == "USER" &&
-		(identity.CustomerType == "INDIVIDUAL" || identity.CustomerType == "COMPANY")) || identity.Role == "EMPLOYEE")
+	return identity.UserID > 0 && identity.Role == "USER" &&
+		(identity.CustomerType == "INDIVIDUAL" || identity.CustomerType == "COMPANY")
 }
 
 type clientInvoiceDTO struct {

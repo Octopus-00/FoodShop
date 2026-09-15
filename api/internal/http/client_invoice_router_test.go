@@ -61,7 +61,7 @@ func (*clientInvoiceReadSeekCloser) Close() error { return nil }
 
 func TestClientInvoiceRoutesAuthenticateValidateCanonicalIDAndHideOwnership(t *testing.T) {
 	reader := &clientInvoiceReaderDouble{err: invoices.ErrNotFound}
-	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 9007199254740993, Role: "EMPLOYEE", CustomerType: "INDIVIDUAL"}}
+	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 9007199254740993, Role: "USER", CustomerType: "INDIVIDUAL"}}
 	router := clientInvoiceRouter(reader, validator, nil, nil)
 
 	for _, identifier := range []string{"01", "0", "-1", "abc", "9223372036854775808"} {
@@ -98,6 +98,26 @@ func TestClientInvoiceRoutesAuthenticateValidateCanonicalIDAndHideOwnership(t *t
 	router.ServeHTTP(post, request)
 	if post.Code != http.StatusMethodNotAllowed || reader.calls != 3 {
 		t.Fatalf("post=%d reader calls=%d", post.Code, reader.calls)
+	}
+}
+
+func TestClientInvoiceRoutesHideEveryInvoiceSurfaceFromEmployees(t *testing.T) {
+	reader := &clientInvoiceReaderDouble{invoice: clientInvoiceFixture(nil, nil)}
+	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 9007199254740993, Role: "EMPLOYEE", CustomerType: "INDIVIDUAL"}}
+	router := clientInvoiceRouter(reader, validator, nil, nil)
+
+	for _, target := range []string{"/orders/42/invoice", "/orders/42/invoice/logo", "/orders/42/invoice/pdf"} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, clientInvoiceRequest(target, true))
+		if response.Code != http.StatusNotFound ||
+			!strings.Contains(response.Body.String(), `"code":"not_found"`) ||
+			!strings.Contains(response.Body.String(), `"message":"Facture introuvable."`) ||
+			response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("target=%s status=%d headers=%v body=%s", target, response.Code, response.Header(), response.Body.String())
+		}
+	}
+	if reader.calls != 0 {
+		t.Fatalf("employee reached invoice reader %d times", reader.calls)
 	}
 }
 

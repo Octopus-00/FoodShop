@@ -23,8 +23,6 @@ WHERE i.order_id=$1 AND o.customer_user_id=$2`
 	clientInvoiceByCompanySQL = invoiceAggregateSelect + `
 WHERE i.order_id=$1
   AND o.company_id=(SELECT id FROM companies WHERE main_account_user_id=$2)`
-	clientInvoiceByEmployeeSQL = invoiceAggregateSelect + `
-WHERE i.order_id=$1 AND o.created_by_user_id=$2`
 )
 
 // GetByOrderID applique l'ownership dans la requête qui charge l'Invoice. Une
@@ -38,8 +36,6 @@ func (reader *ClientReader) GetByOrderID(ctx context.Context, identity ClientIde
 		return reader.reader.get(ctx, clientInvoiceByIndividualSQL, orderID, identity.UserID)
 	case identity.Role == "USER" && identity.CustomerType == "COMPANY":
 		return reader.reader.get(ctx, clientInvoiceByCompanySQL, orderID, identity.UserID)
-	case identity.Role == "EMPLOYEE":
-		return reader.reader.get(ctx, clientInvoiceByEmployeeSQL, orderID, identity.UserID)
 	default:
 		return Invoice{}, ErrNotFound
 	}

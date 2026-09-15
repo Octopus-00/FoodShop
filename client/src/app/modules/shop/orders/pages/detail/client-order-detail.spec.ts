@@ -46,6 +46,34 @@ describe('ClientOrderDetailPage', () => {
     expect(invoiceLink.getAttribute('href')).toBe('/shop/orders/9007199254740993/invoice');
   });
 
+  it('keeps the invoice link for a Company main account', () => {
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42', email: 'company@example.invalid', role: 'USER', customerType: 'COMPANY',
+    });
+    api.getOrder.and.returnValue(of(detail()));
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+
+    const invoiceLink = [...fixture.nativeElement.querySelectorAll('a')].find(
+      (link: HTMLAnchorElement) => link.textContent?.includes('Consulter la facture'),
+    ) as HTMLAnchorElement;
+    expect(invoiceLink.getAttribute('href')).toBe('/shop/orders/9007199254740993/invoice');
+  });
+
+  it('loads an Employee order without exposing an invoice link', () => {
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42', email: 'employee@example.invalid', role: 'EMPLOYEE', customerType: 'INDIVIDUAL',
+    });
+    api.getOrder.and.returnValue(of(detail()));
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+
+    expect(api.getOrder).toHaveBeenCalledWith('9007199254740993');
+    expect(fixture.nativeElement.textContent).toContain('FS-48B-DETAIL');
+    expect(fixture.nativeElement.textContent).toContain('Actualiser');
+    expect(fixture.nativeElement.textContent).not.toContain('Consulter la facture');
+  });
+
   it('maps 404 to the indistinguishable not-found view', () => {
     api.getOrder.and.returnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
     const fixture = TestBed.createComponent(ClientOrderDetailPage);

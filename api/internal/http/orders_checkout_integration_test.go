@@ -509,10 +509,6 @@ func TestClientInvoicesHTTPPostgreSQLOwnershipAndArtifacts(t *testing.T) {
 	assertInvoice(fixture.individual, individual.Order.ID)
 	assertInvoice(fixture.main, main.Order.ID)
 	companyEmployeeInvoice := assertInvoice(fixture.main, employee.Order.ID)
-	employeeInvoice := assertInvoice(fixture.employee, employee.Order.ID)
-	if companyEmployeeInvoice.Body.String() != employeeInvoice.Body.String() {
-		t.Fatal("Company main et Employee ne lisent pas le même snapshot")
-	}
 
 	foreign := fixture.get(fixture.individual, "/orders/"+employee.Order.ID+"/invoice")
 	absent := fixture.get(fixture.individual, "/orders/9223372036854775807/invoice")
@@ -521,8 +517,15 @@ func TestClientInvoicesHTTPPostgreSQLOwnershipAndArtifacts(t *testing.T) {
 		foreign.Body.String() != absent.Body.String() || foreign.Body.String() != ownedWithoutInvoice.Body.String() {
 		t.Fatalf("404 non neutres foreign=%d/%q absent=%d/%q owned=%d/%q", foreign.Code, foreign.Body.String(), absent.Code, absent.Body.String(), ownedWithoutInvoice.Code, ownedWithoutInvoice.Body.String())
 	}
+	employeeOwn := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice")
+	if employeeOwn.Code != 404 || employeeOwn.Body.String() != absent.Body.String() {
+		t.Fatalf("Employee own invoice=%d/%q absent=%d/%q", employeeOwn.Code, employeeOwn.Body.String(), absent.Code, absent.Body.String())
+	}
 	if response := fixture.get(fixture.employee, "/orders/"+main.Order.ID+"/invoice"); response.Code != 404 {
 		t.Fatalf("Employee foreign=%d", response.Code)
+	}
+	if response := fixture.get(fixture.main, "/orders/"+individual.Order.ID+"/invoice"); response.Code != 404 {
+		t.Fatalf("Company main foreign=%d", response.Code)
 	}
 	if response := fixture.get(fixture.admin, "/orders/"+employee.Order.ID+"/invoice"); response.Code != 404 {
 		t.Fatalf("Admin shop invoice=%d", response.Code)
@@ -542,11 +545,12 @@ func TestClientInvoicesHTTPPostgreSQLOwnershipAndArtifacts(t *testing.T) {
 	if response := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/pdf"); response.Code != 404 {
 		t.Fatalf("PDF Company pré-livraison devenu disponible=%d", response.Code)
 	}
-	if strings.Contains(employeeInvoice.Body.String(), `"has_logo":true`) {
-		logo := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/logo")
-		if logo.Code != 200 || (logo.Header().Get("Content-Type") != "image/png" && logo.Header().Get("Content-Type") != "image/jpeg") {
-			t.Fatalf("logo=%d headers=%v", logo.Code, logo.Header())
-		}
+	logo := fixture.get(fixture.employee, "/orders/"+employee.Order.ID+"/invoice/logo")
+	if logo.Code != 404 || logo.Body.String() != absent.Body.String() {
+		t.Fatalf("Employee logo=%d/%q absent=%d/%q", logo.Code, logo.Body.String(), absent.Code, absent.Body.String())
+	}
+	if !strings.Contains(companyEmployeeInvoice.Body.String(), `"invoice_number":"INV-`) {
+		t.Fatal("Company main lost access to the Employee-created invoice")
 	}
 }
 

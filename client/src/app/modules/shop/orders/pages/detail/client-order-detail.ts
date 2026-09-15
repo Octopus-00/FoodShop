@@ -27,6 +27,10 @@ export class ClientOrderDetailPage {
   readonly quantity=clientQuantity;
   readonly eventLabel=publicOrderEventLabel;
   readonly title=computed(()=>this.order()?.orderNumber ?? 'Commande');
+  readonly canViewInvoice=computed(()=>{
+    const identity=this.session.identity();
+    return identity?.role==='USER'&&(identity.customerType==='INDIVIDUAL'||identity.customerType==='COMPANY');
+  });
 
   constructor(){this.load();}
   refresh():void{if(!this.loading())this.load();}

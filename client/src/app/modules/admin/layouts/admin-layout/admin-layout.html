@@ -6,6 +6,7 @@
         >Tableau de bord</a
       >
       <a routerLink="/admin/orders" routerLinkActive="active">Commandes</a>
+      <a routerLink="/admin/claims" routerLinkActive="active">Réclamations</a>
       <a routerLink="/admin/products" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Produits</a>
       <a routerLink="/admin/catalog/categories" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Catégories</a>
       <a routerLink="/admin/stock" routerLinkActive="active">Stock</a>

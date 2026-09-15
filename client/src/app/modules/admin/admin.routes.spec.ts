@@ -8,6 +8,9 @@ import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days
 import { AdminDeliveryExceptionsPage } from './pages/delivery-exceptions/admin-delivery-exceptions';
 import { AdminCompanyShopDateExceptionsPage } from './pages/company-shop-date-exceptions/admin-company-shop-date-exceptions';
 import { AdminTaxonomyPage } from './pages/taxonomy/admin-taxonomy';
+import { AdminClaimsPage } from './pages/claims/admin-claims';
+import { AdminClaimCreatePage } from './pages/claim-create/admin-claim-create';
+import { AdminClaimDetailPage } from './pages/claim-detail/admin-claim-detail';
 
 describe('ADMIN_ROUTES users', () => {
   it('resolves the static create route before the dynamic detail route', () => {
@@ -50,6 +53,16 @@ describe('ADMIN_ROUTES users', () => {
     const children = ADMIN_ROUTES[0].children ?? [];
     expect(children.find((route) => route.path === 'catalog/categories')?.component).toBe(
       AdminTaxonomyPage,
+    );
+  });
+
+  it('exposes Claims list, create and detail with the static route first', () => {
+    const children = ADMIN_ROUTES[0].children ?? [];
+    expect(children.find((route) => route.path === 'claims')?.component).toBe(AdminClaimsPage);
+    expect(children.find((route) => route.path === 'claims/new')?.component).toBe(AdminClaimCreatePage);
+    expect(children.find((route) => route.path === 'claims/:id')?.component).toBe(AdminClaimDetailPage);
+    expect(children.findIndex((route) => route.path === 'claims/new')).toBeLessThan(
+      children.findIndex((route) => route.path === 'claims/:id'),
     );
   });
 });

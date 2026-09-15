@@ -23,6 +23,9 @@ import { AdminDeliveryDaysPage } from './pages/delivery-days/admin-delivery-days
 import { AdminDeliveryExceptionsPage } from './pages/delivery-exceptions/admin-delivery-exceptions';
 import { AdminCompanyShopDateExceptionsPage } from './pages/company-shop-date-exceptions/admin-company-shop-date-exceptions';
 import { AdminTaxonomyPage } from './pages/taxonomy/admin-taxonomy';
+import { AdminClaimsPage } from './pages/claims/admin-claims';
+import { AdminClaimCreatePage } from './pages/claim-create/admin-claim-create';
+import { AdminClaimDetailPage } from './pages/claim-detail/admin-claim-detail';
 import { NotFoundPage } from '../../core/pages/not-found/not-found';
 
 export const ADMIN_ROUTES: Routes = [
@@ -34,6 +37,9 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'orders', component: AdminOrdersPage },
       { path: 'orders/:id/invoice', component: AdminInvoicePage },
       { path: 'orders/:id', component: AdminOrderDetailPage },
+      { path: 'claims', component: AdminClaimsPage },
+      { path: 'claims/new', component: AdminClaimCreatePage },
+      { path: 'claims/:id', component: AdminClaimDetailPage },
       { path: 'products/new', component: AdminProductCreatePage },
       { path: 'products/:id/edit', component: AdminProductEditPage },
       { path: 'products', component: AdminProductsPage },

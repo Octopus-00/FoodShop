@@ -240,7 +240,7 @@
               <th>Prix HT</th>
               <th>TVA</th>
               <th>Total HT</th>
-              @if (current.status === 'PENDING') {
+              @if (current.status === 'PENDING' || current.status === 'DELIVERED') {
                 <th>Actions</th>
               }
             </tr>
@@ -256,24 +256,32 @@
                 <td data-label="Prix HT">{{ formatCHF(item.unit_price_cents.toString()) }}</td>
                 <td data-label="TVA">{{ item.vat_rate }} %</td>
                 <td data-label="Total HT">{{ formatCHF(item.line_total_cents) }}</td>
-                @if (current.status === 'PENDING') {
+                @if (current.status === 'PENDING' || current.status === 'DELIVERED') {
                   <td data-label="Actions" class="line-actions">
-                    <button
-                      mat-stroked-button
-                      type="button"
-                      [disabled]="editing()"
-                      (click)="openUpdate(item, $event)"
-                    >
-                      Modifier la quantité
-                    </button>
-                    <button
-                      mat-stroked-button
-                      type="button"
-                      [disabled]="editing()"
-                      (click)="openRemove(item, $event)"
-                    >
-                      Retirer
-                    </button>
+                    @if (current.status === 'PENDING') {
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="editing()"
+                        (click)="openUpdate(item, $event)"
+                      >
+                        Modifier la quantité
+                      </button>
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="editing()"
+                        (click)="openRemove(item, $event)"
+                      >
+                        Retirer
+                      </button>
+                    } @else {
+                      <a
+                        [routerLink]="['/admin/claims/new']"
+                        [queryParams]="{ order_id: current.id, order_item_id: item.id }"
+                        [attr.aria-label]="'Créer une réclamation pour ' + item.product_name"
+                      >Créer une réclamation</a>
+                    }
                   </td>
                 }
               </tr>

@@ -1,0 +1,21 @@
+import { DatePipe } from '@angular/common';
+import { Component, inject, OnInit, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { AdminClaimsApiService } from '../../data-access/admin-claims-api.service';
+import { AdminClaimDetail } from '../../data-access/admin-claims-api.models';
+import { adminClaimEventLabel, adminClaimReasonLabel, adminClaimStatusLabel, formatAdminCHF } from '../../shared/admin-formatters';
+const ID = /^[1-9][0-9]*$/;
+@Component({selector:'app-admin-claim-detail',imports:[DatePipe,MatButtonModule,RouterLink],templateUrl:'./admin-claim-detail.html',styleUrl:'./admin-claim-detail.scss'})
+export class AdminClaimDetailPage implements OnInit {
+  private readonly api=inject(AdminClaimsApiService); private readonly route=inject(ActivatedRoute);
+  readonly detail=signal<AdminClaimDetail|null>(null);readonly loading=signal(true);readonly notFound=signal(false);readonly error=signal(false);
+  readonly reasonLabel=adminClaimReasonLabel;readonly statusLabel=adminClaimStatusLabel;readonly eventLabel=adminClaimEventLabel;readonly formatCHF=formatAdminCHF;
+  private readonly id=this.route.snapshot.paramMap.get('id')??'';
+  ngOnInit():void{this.load()}
+  retry():void{if(!this.loading())this.load()}
+  employeeAuthor(current:AdminClaimDetail):boolean{return current.order.createdByUserId!==current.order.customerUserId}
+  customer(current:AdminClaimDetail):string{return current.order.customerName??current.order.customerNumber??current.order.customerEmail??`Client ${current.order.customerUserId}`}
+  private load():void{this.detail.set(null);this.error.set(false);this.notFound.set(false);if(!ID.test(this.id)){this.loading.set(false);this.notFound.set(true);return}this.loading.set(true);this.api.getClaim(this.id).subscribe({next:value=>{this.detail.set(value);this.loading.set(false)},error:(failure:unknown)=>{this.loading.set(false);if(failure instanceof HttpErrorResponse&&failure.status===404)this.notFound.set(true);else this.error.set(true)}})}
+}

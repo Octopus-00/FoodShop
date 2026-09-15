@@ -1,0 +1,31 @@
+<section aria-labelledby="claims-title">
+  <header><div><p class="eyebrow">Administration</p><h1 id="claims-title">Réclamations</h1></div><span>{{ total() }} réclamation(s)</span></header>
+  <div class="filters" role="group" aria-label="Filtrer les réclamations par statut">
+    @for (option of [{value: null, label: 'Toutes'}, {value: 'OPEN', label: 'Ouvertes'}, {value: 'ACCEPTED', label: 'Acceptées'}, {value: 'REFUSED', label: 'Refusées'}]; track option.label) {
+      <button type="button" [class.selected]="status() === option.value" [attr.aria-pressed]="status() === option.value" (click)="selectStatus($any(option.value))">{{ option.label }}</button>
+    }
+  </div>
+  <form class="order-filter" (ngSubmit)="applyOrderFilter()" novalidate>
+    <label for="claim-order-id">Numéro interne de commande</label>
+    <div><input id="claim-order-id" inputmode="numeric" [formControl]="orderId" [attr.aria-invalid]="orderFilterInvalid()" aria-describedby="claim-order-error"><button mat-stroked-button type="submit">Filtrer</button></div>
+    @if (orderFilterInvalid()) { <small id="claim-order-error" role="alert">Saisissez un identifiant de commande valide.</small> }
+  </form>
+  @if (loading()) { <p role="status">Chargement des réclamations…</p> }
+  @else if (error()) { <div role="alert"><p>Impossible de charger les réclamations.</p><button mat-stroked-button type="button" (click)="retry()">Réessayer</button></div> }
+  @else if (items().length === 0) { <p class="empty">Aucune réclamation.</p> }
+  @else {
+    <div class="table-wrap"><table><thead><tr><th>ID</th><th>Commande</th><th>Client / Société</th><th>Produit</th><th>Quantité</th><th>Motif</th><th>Statut</th><th>Créée le</th><th>Action</th></tr></thead>
+      <tbody>@for (entry of items(); track entry.claim.id) { <tr>
+        <td data-label="ID">{{ entry.claim.id }}</td>
+        <td data-label="Commande"><a [routerLink]="['/admin/orders', entry.claim.order_id]">{{ entry.order.number }}</a></td>
+        <td data-label="Client / Société">{{ customer(entry) }} @if (entry.order.companyId) { <small>Société {{ entry.order.companyId }}</small> }</td>
+        <td data-label="Produit"><strong>{{ entry.item.productName }}</strong><small>{{ entry.item.productReference }}</small></td>
+        <td data-label="Quantité">{{ entry.claim.claimed_quantity }} {{ entry.item.productUnit }}</td>
+        <td data-label="Motif">{{ reasonLabel(entry.claim.reason) }}</td>
+        <td data-label="Statut"><span class="status">{{ statusLabel(entry.claim.status) }}</span></td>
+        <td data-label="Créée le">{{ entry.claim.createdAt | date:'dd.MM.yyyy HH:mm' }}</td>
+        <td data-label="Action"><a [routerLink]="['/admin/claims', entry.claim.id]">Voir<span class="visually-hidden"> la réclamation {{ entry.claim.id }}</span></a></td>
+      </tr> }</tbody></table></div>
+  }
+  <nav class="pagination" aria-label="Pagination des réclamations"><button mat-stroked-button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Précédent</button><span>Page {{ page() }}</span><button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">Suivant</button></nav>
+</section>

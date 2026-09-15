@@ -36,3 +36,15 @@ export function adminPaymentLabel(modeValue: string, statusValue: string, orderS
           : statusValue;
   return `${mode} · ${status}`;
 }
+
+export function adminClaimReasonLabel(reason: string): string {
+  return ({ MISSING_PRODUCT: 'Produit manquant', WRONG_PRODUCT: 'Produit incorrect',
+    QUALITY_PROBLEM: 'Problème de qualité', WEIGHT_PROBLEM: 'Problème de poids',
+    DAMAGED_PRODUCT: 'Produit endommagé', OTHER: 'Autre' } as Record<string, string>)[reason] ?? reason;
+}
+export function adminClaimStatusLabel(status: string): string {
+  return ({ OPEN: 'Ouverte', ACCEPTED: 'Acceptée', REFUSED: 'Refusée' } as Record<string, string>)[status] ?? status;
+}
+export function adminClaimEventLabel(event: string): string {
+  return ({ CREATED: 'Réclamation créée', ACCEPTED: 'Réclamation acceptée', REFUSED: 'Réclamation refusée' } as Record<string, string>)[event] ?? event;
+}

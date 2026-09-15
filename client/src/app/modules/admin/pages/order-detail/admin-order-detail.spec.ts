@@ -114,6 +114,23 @@ describe('AdminOrderDetailPage', () => {
     expect(text).toContain('0.125 L');
     expect(text).not.toContain('10.000 PIECE');
   });
+  it('shows Claim actions with exact IDs only for a delivered order', () => {
+    const current = detail();
+    api.getOrder.and.returnValue(of({ ...current, status: 'DELIVERED' }));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('a[href="/admin/claims/new?order_id=3466&order_item_id=2"]') as HTMLAnchorElement;
+    expect(link).not.toBeNull();
+    expect(link.textContent).toContain('Créer une réclamation');
+    expect(link.getAttribute('aria-label')).toContain('Produit A');
+    expect(fixture.nativeElement.querySelector('th:last-child').textContent).toContain('Actions');
+    fixture.destroy();
+
+    api.getOrder.and.returnValue(of({ ...current, status: 'VALIDATED' }));
+    const other = TestBed.createComponent(AdminOrderDetailPage);
+    other.detectChanges();
+    expect(other.nativeElement.textContent).not.toContain('Créer une réclamation');
+  });
   it('shows only non-zero cash rounding, with its persisted sign', () => {
     for (const [policy, delta, label] of [
       ['CASH_0_05', '2', '+0.02 CHF'],

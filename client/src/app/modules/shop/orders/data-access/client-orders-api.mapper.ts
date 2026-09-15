@@ -13,7 +13,6 @@ import {
 const POSITIVE_ID = /^[1-9][0-9]*$/;
 const CENTS = /^(0|[1-9][0-9]*)$/;
 const DECIMAL = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const STATUSES: readonly ClientOrderStatus[] = ['PENDING', 'VALIDATED', 'PREPARATION', 'DELIVERY', 'DELIVERED', 'CANCELLED'];
 const PAYMENT_MODES: readonly ClientPaymentMode[] = ['INVOICE', 'DELIVERY'];
@@ -80,7 +79,6 @@ function mapClientOrderSummary(value: unknown): ClientOrderSummary {
     id: decimal(dto['id'], POSITIVE_ID, 'id'),
     orderNumber: nonEmptyString(dto['order_number'], 'order_number'),
     createdAt: timestamp(dto['created_at'], 'created_at'),
-    plannedDeliveryDate: dateOnly(dto['planned_delivery_date'], 'planned_delivery_date'),
     status: enumValue(dto['status'], STATUSES, 'status'),
     paymentMode: enumValue(dto['payment_mode'], PAYMENT_MODES, 'payment_mode'),
     paymentStatus: enumValue(dto['payment_status'], PAYMENT_STATUSES, 'payment_status'),
@@ -153,10 +151,4 @@ function timestamp(value: unknown, name: string): Date {
   const parsed = new Date(text);
   if (isNaN(parsed.getTime())) throw new TypeError(`${name} is invalid`);
   return parsed;
-}
-
-function dateOnly(value: unknown, name: string): string {
-  const text = nonEmptyString(value, name);
-  if (!DATE_ONLY.test(text) || isNaN(new Date(`${text}T00:00:00Z`).getTime())) throw new TypeError(`${name} is invalid`);
-  return text;
 }

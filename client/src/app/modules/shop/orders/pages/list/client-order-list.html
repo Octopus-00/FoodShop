@@ -26,7 +26,6 @@
           <article class="order-card">
             <div><span>Commande</span><strong>{{ order.orderNumber }}</strong></div>
             <div><span>Date</span><strong>{{ order.createdAt | date:'dd.MM.yyyy HH:mm' }}</strong></div>
-            <div><span>Livraison prévue</span><strong>{{ order.plannedDeliveryDate | date:'dd.MM.yyyy':'UTC' }}</strong></div>
             <div><span>Statut</span><strong>{{ statusLabel(order.status) }}</strong></div>
             <div><span>Paiement</span><strong>{{ paymentLabel(order.paymentMode, order.paymentStatus, order.status) }}</strong></div>
             <div><span>Total TTC</span><strong>{{ money(order.totalTtcCents) }}</strong></div>

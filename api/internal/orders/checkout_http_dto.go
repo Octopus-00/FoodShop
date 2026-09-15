@@ -117,20 +117,19 @@ type checkoutResponseDTO struct {
 }
 
 type checkoutOrderDTO struct {
-	ID                  string                     `json:"id"`
-	OrderNumber         string                     `json:"order_number"`
-	CustomerUserID      string                     `json:"customer_user_id"`
-	CompanyID           *string                    `json:"company_id"`
-	CreatedByUserID     string                     `json:"created_by_user_id"`
-	Status              string                     `json:"status"`
-	PaymentMode         string                     `json:"payment_mode"`
-	PaymentStatus       string                     `json:"payment_status"`
-	PlannedDeliveryDate string                     `json:"planned_delivery_date"`
-	Customer            checkoutCustomerDTO        `json:"customer"`
-	DeliveryAddress     checkoutDeliveryAddressDTO `json:"delivery_address"`
-	Totals              checkoutTotalsDTO          `json:"totals"`
-	CreatedAt           string                     `json:"created_at"`
-	UpdatedAt           string                     `json:"updated_at"`
+	ID              string                     `json:"id"`
+	OrderNumber     string                     `json:"order_number"`
+	CustomerUserID  string                     `json:"customer_user_id"`
+	CompanyID       *string                    `json:"company_id"`
+	CreatedByUserID string                     `json:"created_by_user_id"`
+	Status          string                     `json:"status"`
+	PaymentMode     string                     `json:"payment_mode"`
+	PaymentStatus   string                     `json:"payment_status"`
+	Customer        checkoutCustomerDTO        `json:"customer"`
+	DeliveryAddress checkoutDeliveryAddressDTO `json:"delivery_address"`
+	Totals          checkoutTotalsDTO          `json:"totals"`
+	CreatedAt       string                     `json:"created_at"`
+	UpdatedAt       string                     `json:"updated_at"`
 }
 
 type checkoutCustomerDTO struct {
@@ -214,15 +213,14 @@ func checkoutResponseFromOrderDetail(detail OrderDetail) checkoutResponseDTO {
 
 	return checkoutResponseDTO{
 		Order: checkoutOrderDTO{
-			ID:                  strconv.FormatInt(order.ID, 10),
-			OrderNumber:         order.OrderNumber,
-			CustomerUserID:      strconv.FormatInt(order.CustomerUserID, 10),
-			CompanyID:           formatOptionalCheckoutID(order.CompanyID),
-			CreatedByUserID:     strconv.FormatInt(order.CreatedByUserID, 10),
-			Status:              string(order.Status),
-			PaymentMode:         string(order.PaymentMode),
-			PaymentStatus:       string(order.PaymentStatus),
-			PlannedDeliveryDate: order.PlannedDeliveryDate.Format(time.DateOnly),
+			ID:              strconv.FormatInt(order.ID, 10),
+			OrderNumber:     order.OrderNumber,
+			CustomerUserID:  strconv.FormatInt(order.CustomerUserID, 10),
+			CompanyID:       formatOptionalCheckoutID(order.CompanyID),
+			CreatedByUserID: strconv.FormatInt(order.CreatedByUserID, 10),
+			Status:          string(order.Status),
+			PaymentMode:     string(order.PaymentMode),
+			PaymentStatus:   string(order.PaymentStatus),
 			Customer: checkoutCustomerDTO{
 				Number: copyCheckoutString(order.CustomerNumber),
 				Name:   copyCheckoutString(order.CustomerName),

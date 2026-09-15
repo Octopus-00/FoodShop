@@ -46,15 +46,14 @@ type checkoutE2EFixture struct {
 
 type checkoutE2EResponse struct {
 	Order struct {
-		ID                  string  `json:"id"`
-		CustomerUserID      string  `json:"customer_user_id"`
-		CreatedByUserID     string  `json:"created_by_user_id"`
-		CompanyID           *string `json:"company_id"`
-		PaymentMode         string  `json:"payment_mode"`
-		PaymentStatus       string  `json:"payment_status"`
-		PlannedDeliveryDate string  `json:"planned_delivery_date"`
-		Customer            struct{ Name, Email *string }
-		Totals              struct {
+		ID              string  `json:"id"`
+		CustomerUserID  string  `json:"customer_user_id"`
+		CreatedByUserID string  `json:"created_by_user_id"`
+		CompanyID       *string `json:"company_id"`
+		PaymentMode     string  `json:"payment_mode"`
+		PaymentStatus   string  `json:"payment_status"`
+		Customer        struct{ Name, Email *string }
+		Totals          struct {
 			HTExact string `json:"total_ht_exact_cents"`
 			HT      string `json:"total_ht_cents"`
 			VAT     string `json:"total_vat_cents"`
@@ -105,7 +104,7 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 		if result.Order.CompanyID == nil || *result.Order.CompanyID != idText(fixture.company) || result.Order.CustomerUserID != idText(fixture.main) || result.Order.CreatedByUserID != idText(fixture.main) || result.Order.PaymentMode != "INVOICE" {
 			t.Fatalf("Company incorrect: %+v", result.Order)
 		}
-		fixture.assertDatePersisted(t, result.Order.ID, result.Order.PlannedDeliveryDate)
+		fixture.assertDatePersisted(t, result.Order.ID, "2026-09-08")
 
 		openInstant := fixture.logicalNow
 		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
@@ -153,10 +152,7 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 		postException(monday.AddDate(0, 0, 2), true)
 
 		result := fixture.post(t, fixture.main, fixture.key("delivery-exception"), fixture.body(nil, fixture.product, "1.000"))
-		if result.Order.PlannedDeliveryDate != monday.AddDate(0, 0, 2).Format("2006-01-02") {
-			t.Fatalf("date HTTP=%s", result.Order.PlannedDeliveryDate)
-		}
-		fixture.assertDatePersisted(t, result.Order.ID, result.Order.PlannedDeliveryDate)
+		fixture.assertDatePersisted(t, result.Order.ID, monday.AddDate(0, 0, 2).Format("2006-01-02"))
 	})
 
 	t.Run("employee_and_permission_lifecycle", func(t *testing.T) {
@@ -173,9 +169,10 @@ func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
 		afterHours := fixture.post(t, fixture.employee, fixture.key("employee-closed"), fixture.body(&fixture.company, fixture.product, "1.000"))
 		assertCheckoutE2ESuccess(t, afterHours)
-		if afterHours.Order.CreatedByUserID != idText(fixture.employee) || afterHours.Order.PlannedDeliveryDate == "" {
+		if afterHours.Order.CreatedByUserID != idText(fixture.employee) {
 			t.Fatalf("Employee 24/7 incorrect: %+v", afterHours.Order)
 		}
+		fixture.assertDatePersisted(t, afterHours.Order.ID, "2026-09-10")
 		fixture.logicalNow = openInstant
 		fixture.exec(t, `UPDATE company_employee_permissions SET active=FALSE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
 		fixture.logicalNow = time.Date(2026, 9, 7, 17, 0, 0, 0, openInstant.Location())
@@ -441,10 +438,13 @@ func TestClientOrdersHTTPPostgreSQLOwnershipEndToEnd(t *testing.T) {
 	fixture.exec(t, `UPDATE company_employee_permissions SET active=FALSE WHERE company_id=$1 AND employee_user_id=$2`, fixture.company, fixture.employee)
 
 	individualList := fixture.get(fixture.individual, "/orders?page=1&limit=40")
+	assertPlannedDeliveryDateHidden(t, individualList)
 	assertClientOrderListContains(t, individualList, individual.Order.ID, true)
 	assertClientOrderListContains(t, individualList, main.Order.ID, false)
 	if response := fixture.get(fixture.individual, "/orders/"+individual.Order.ID); response.Code != 200 {
 		t.Fatalf("own individual=%d %s", response.Code, response.Body.String())
+	} else {
+		assertPlannedDeliveryDateHidden(t, response)
 	}
 	foreign := fixture.get(fixture.individual, "/orders/"+main.Order.ID)
 	absent := fixture.get(fixture.individual, "/orders/9223372036854775807")
@@ -621,7 +621,16 @@ func (f *checkoutE2EFixture) rawPostWithType(user int64, key, body, contentType 
 }
 func (f *checkoutE2EFixture) post(t *testing.T, user int64, key, body string) checkoutE2EResponse {
 	t.Helper()
-	return decodeCheckoutE2ESuccess(t, f.rawPost(user, key, body, true, true))
+	recorder := f.rawPost(user, key, body, true, true)
+	assertPlannedDeliveryDateHidden(t, recorder)
+	return decodeCheckoutE2ESuccess(t, recorder)
+}
+
+func assertPlannedDeliveryDateHidden(t *testing.T, recorder *httptest.ResponseRecorder) {
+	t.Helper()
+	if strings.Contains(recorder.Body.String(), `"planned_delivery_date"`) {
+		t.Fatalf("planned delivery date leaked in client response: %s", recorder.Body.String())
+	}
 }
 func decodeCheckoutE2ESuccess(t *testing.T, recorder *httptest.ResponseRecorder) checkoutE2EResponse {
 	t.Helper()
@@ -701,6 +710,6 @@ func (f *checkoutE2EFixture) assertDatePersisted(t *testing.T, orderID, date str
 	var persisted string
 	f.scan(t, `SELECT planned_delivery_date::text FROM orders WHERE id=$1`, &persisted, id)
 	if persisted != date {
-		t.Fatalf("date DB=%s JSON=%s", persisted, date)
+		t.Fatalf("date DB=%s want=%s", persisted, date)
 	}
 }

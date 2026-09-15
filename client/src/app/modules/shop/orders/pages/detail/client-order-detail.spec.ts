@@ -42,6 +42,8 @@ describe('ClientOrderDetailPage', () => {
     expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
     expect(fixture.nativeElement.textContent).toContain('Commande reçue');
     expect(fixture.nativeElement.textContent).toContain('Commande livrée');
+    expect(fixture.nativeElement.textContent).not.toContain('Livraison prévue');
+    expect(fixture.nativeElement.textContent).not.toContain('10.09.2026');
     const invoiceLink = [...fixture.nativeElement.querySelectorAll('a')].find((link: HTMLAnchorElement) => link.textContent?.includes('Consulter la facture')) as HTMLAnchorElement;
     expect(invoiceLink.getAttribute('href')).toBe('/shop/orders/9007199254740993/invoice');
   });
@@ -157,7 +159,7 @@ describe('ClientOrderDetailPage', () => {
 
 function detail(): ClientOrderDetail {
   return {
-    id: '9007199254740993', orderNumber: 'FS-48B-DETAIL', createdAt: new Date('2026-09-08T10:00:00Z'), plannedDeliveryDate: '2026-09-10', status: 'DELIVERED', paymentMode: 'DELIVERY', paymentStatus: 'PAID', totalTtcCents: '6551',
+    id: '9007199254740993', orderNumber: 'FS-48B-DETAIL', createdAt: new Date('2026-09-08T10:00:00Z'), status: 'DELIVERED', paymentMode: 'DELIVERY', paymentStatus: 'PAID', totalTtcCents: '6551',
     customer: { number: null, name: 'Client snapshot', email: null, phone: null },
     deliveryAddress: { address: 'Rue historique 1', postalCode: '1000', locality: 'Lausanne', country: 'CH' },
     items: [{ productReference: 'OLD-1', productName: 'Produit snapshot supprimé', productDetail: null, productOrigin: null, productUnit: 'kg', quantity: '2.500', unitPriceCents: 450, vatRate: '8.10', lineHtExactCents: '6060.000', lineTotalCents: '6060' }],

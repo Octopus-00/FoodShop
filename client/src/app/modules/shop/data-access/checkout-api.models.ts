@@ -23,7 +23,6 @@ export interface CheckoutOrderDto {
   readonly status: string;
   readonly payment_mode: string;
   readonly payment_status: string;
-  readonly planned_delivery_date: string;
   readonly customer: CheckoutCustomerDto;
   readonly delivery_address: CheckoutDeliveryAddressDto;
   readonly totals: CheckoutTotalsDto;

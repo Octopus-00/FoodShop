@@ -39,9 +39,30 @@ func TestClientOrderDetailDTOExactAndPrivate(t *testing.T) {
 			t.Fatalf("missing %s in %s", expected, encoded)
 		}
 	}
-	for _, private := range []string{"customer_user_id", "created_by_user_id", "company_id", "actor_id", "order_item_id", "product_id"} {
+	for _, private := range []string{"customer_user_id", "created_by_user_id", "company_id", "actor_id", "order_item_id", "product_id", "planned_delivery_date"} {
 		if strings.Contains(encoded, private) {
 			t.Fatalf("private field %q leaked in %s", private, encoded)
+		}
+	}
+}
+
+func TestClientOrderSummaryDTOHidesPlannedDeliveryDate(t *testing.T) {
+	dto := clientOrderSummaryFromDomain(ClientOrderSummary{
+		ID:                  42,
+		OrderNumber:         "FS-20260908-ABC123",
+		CreatedAt:           time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC),
+		PlannedDeliveryDate: time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC),
+		Status:              OrderStatusPending,
+		PaymentMode:         PaymentModeDelivery,
+		PaymentStatus:       PaymentStatusPending,
+	})
+	encoded := mustJSON(t, dto)
+	if strings.Contains(encoded, "planned_delivery_date") {
+		t.Fatalf("planned delivery date leaked in %s", encoded)
+	}
+	for _, expected := range []string{`"order_number":"FS-20260908-ABC123"`, `"created_at":"2026-09-08T10:00:00Z"`, `"status":"PENDING"`, `"payment_mode":"DELIVERY"`} {
+		if !strings.Contains(encoded, expected) {
+			t.Fatalf("missing %s in %s", expected, encoded)
 		}
 	}
 }

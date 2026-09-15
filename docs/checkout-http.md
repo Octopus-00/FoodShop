@@ -590,7 +590,6 @@ Exemple compact :
     "status": "PENDING",
     "payment_mode": "DELIVERY",
     "payment_status": "PENDING",
-    "planned_delivery_date": "2026-09-08",
     "customer": {
       "number": "C-001",
       "name": "Élodie d'Exemple",
@@ -646,8 +645,9 @@ Exemple compact :
 | `VATRate` | chaîne | Préserve la représentation décimale. |
 | `Quantity` | chaîne | Préserve les trois décimales exactes. |
 
-`planned_delivery_date` est une date métier `YYYY-MM-DD`. Les champs `created_at`
-et `updated_at` sont des instants UTC encodés en `RFC3339Nano`.
+La date de livraison planifiée reste calculée et persistée côté serveur, mais elle
+n'est pas exposée dans la réponse client. Les champs `created_at` et `updated_at`
+sont des instants UTC encodés en `RFC3339Nano`.
 
 ### `null`, champ absent, `[]`
 

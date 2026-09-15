@@ -22,14 +22,13 @@ func (handler *Handler) WithClientOrders(reader ClientOrderReader) *Handler {
 }
 
 type clientOrderSummaryDTO struct {
-	ID                  string `json:"id"`
-	OrderNumber         string `json:"order_number"`
-	CreatedAt           string `json:"created_at"`
-	PlannedDeliveryDate string `json:"planned_delivery_date"`
-	Status              string `json:"status"`
-	PaymentMode         string `json:"payment_mode"`
-	PaymentStatus       string `json:"payment_status"`
-	TotalTTCCents       string `json:"total_ttc_cents"`
+	ID            string `json:"id"`
+	OrderNumber   string `json:"order_number"`
+	CreatedAt     string `json:"created_at"`
+	Status        string `json:"status"`
+	PaymentMode   string `json:"payment_mode"`
+	PaymentStatus string `json:"payment_status"`
+	TotalTTCCents string `json:"total_ttc_cents"`
 }
 
 type clientOrderPageDTO struct {
@@ -40,18 +39,17 @@ type clientOrderPageDTO struct {
 }
 
 type clientOrderDetailDTO struct {
-	ID                  string                     `json:"id"`
-	OrderNumber         string                     `json:"order_number"`
-	CreatedAt           string                     `json:"created_at"`
-	PlannedDeliveryDate string                     `json:"planned_delivery_date"`
-	Status              string                     `json:"status"`
-	PaymentMode         string                     `json:"payment_mode"`
-	PaymentStatus       string                     `json:"payment_status"`
-	Customer            checkoutCustomerDTO        `json:"customer"`
-	DeliveryAddress     checkoutDeliveryAddressDTO `json:"delivery_address"`
-	Items               []clientOrderItemDTO       `json:"items"`
-	Totals              checkoutTotalsDTO          `json:"totals"`
-	Timeline            []clientOrderEventDTO      `json:"timeline"`
+	ID              string                     `json:"id"`
+	OrderNumber     string                     `json:"order_number"`
+	CreatedAt       string                     `json:"created_at"`
+	Status          string                     `json:"status"`
+	PaymentMode     string                     `json:"payment_mode"`
+	PaymentStatus   string                     `json:"payment_status"`
+	Customer        checkoutCustomerDTO        `json:"customer"`
+	DeliveryAddress checkoutDeliveryAddressDTO `json:"delivery_address"`
+	Items           []clientOrderItemDTO       `json:"items"`
+	Totals          checkoutTotalsDTO          `json:"totals"`
+	Timeline        []clientOrderEventDTO      `json:"timeline"`
 }
 
 type clientOrderItemDTO struct {
@@ -168,8 +166,8 @@ func writeClientOrderError(w http.ResponseWriter, status int, code, message stri
 
 func clientOrderSummaryFromDomain(item ClientOrderSummary) clientOrderSummaryDTO {
 	return clientOrderSummaryDTO{ID: strconv.FormatInt(item.ID, 10), OrderNumber: item.OrderNumber,
-		CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), PlannedDeliveryDate: item.PlannedDeliveryDate.Format(time.DateOnly),
-		Status: string(item.Status), PaymentMode: string(item.PaymentMode), PaymentStatus: string(item.PaymentStatus),
+		CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano),
+		Status:    string(item.Status), PaymentMode: string(item.PaymentMode), PaymentStatus: string(item.PaymentStatus),
 		TotalTTCCents: item.TotalTTC.PostgreSQLString()}
 }
 
@@ -188,8 +186,8 @@ func clientOrderDetailFromDomain(detail ClientOrderDetail) clientOrderDetailDTO 
 		timeline[index] = clientOrderEventDTO{EventType: string(event.EventType), CreatedAt: event.CreatedAt.UTC().Format(time.RFC3339Nano)}
 	}
 	return clientOrderDetailDTO{ID: strconv.FormatInt(order.ID, 10), OrderNumber: order.OrderNumber,
-		CreatedAt: order.CreatedAt.UTC().Format(time.RFC3339Nano), PlannedDeliveryDate: order.PlannedDeliveryDate.Format(time.DateOnly),
-		Status: string(order.Status), PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus),
+		CreatedAt: order.CreatedAt.UTC().Format(time.RFC3339Nano),
+		Status:    string(order.Status), PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus),
 		Customer:        checkoutCustomerDTO{Number: copyCheckoutString(order.CustomerNumber), Name: copyCheckoutString(order.CustomerName), Email: copyCheckoutString(order.CustomerEmail), Phone: copyCheckoutString(order.CustomerPhone)},
 		DeliveryAddress: checkoutDeliveryAddressDTO{Address: order.DeliveryAddress, PostalCode: order.DeliveryPostalCode, Locality: order.DeliveryLocality, Country: order.DeliveryCountry},
 		Items:           items, Totals: checkoutTotalsDTO{TotalHTExactCents: order.TotalHTExact.PostgreSQLString(),

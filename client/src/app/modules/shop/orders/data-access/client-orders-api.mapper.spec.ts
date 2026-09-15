@@ -7,7 +7,7 @@ describe('client orders mapper', () => {
     });
   }
 
-  it('preserves BIGINT, money, quantity and dates exactly', () => {
+  it('preserves BIGINT, money, quantity and timestamps exactly without requiring a planned delivery date', () => {
     const page = mapClientOrderPage({ items: [summary()], page: 1, limit: 40, total: '9007199254740993' });
     expect(page.total).toBe('9007199254740993');
     expect(page.items[0].id).toBe('9223372036854775807');
@@ -71,11 +71,11 @@ describe('client orders mapper', () => {
 });
 
 function summary() {
-  return { id: '9223372036854775807', order_number: 'FS-20260908-ABC123', created_at: '2026-09-08T10:00:00Z', planned_delivery_date: '2026-09-10', status: 'DELIVERED', payment_mode: 'DELIVERY', payment_status: 'PAID', total_ttc_cents: '6551' };
+  return { id: '9223372036854775807', order_number: 'FS-20260908-ABC123', created_at: '2026-09-08T10:00:00Z', status: 'DELIVERED', payment_mode: 'DELIVERY', payment_status: 'PAID', total_ttc_cents: '6551' };
 }
 
 function detailDto() {
   const base = summary();
   const item = (quantity: string, total: string) => ({ product_reference: 'REF', product_name: 'Produit snapshot', product_detail: null, product_origin: null, product_unit: 'KG', quantity, unit_price_cents: 1, vat_rate: '8.10', line_ht_exact_cents: '1.000', line_total_cents: total });
-  return { id: base.id, order_number: base.order_number, created_at: base.created_at, planned_delivery_date: base.planned_delivery_date, status: base.status, payment_mode: base.payment_mode, payment_status: base.payment_status, customer: { number: null, name: 'Client', email: null, phone: null }, delivery_address: { address: 'Rue 1', postal_code: '1000', locality: 'Lausanne', country: 'CH' }, items: [item('2.000', '1'), item('2.500', '450'), item('0.125', '6551')], totals: { total_ht_exact_cents: '6060.000', total_ht_cents: '6060', total_vat_cents: '491', cash_rounding_cents: '0', total_ttc_cents: '6551', total_ttc_rounding_policy: 'CENT' }, timeline: [{ event_type: 'CREATED', created_at: '2026-09-08T10:00:00Z' }, { event_type: 'DELIVERED', created_at: '2026-09-09T10:00:00Z' }] };
+  return { id: base.id, order_number: base.order_number, created_at: base.created_at, status: base.status, payment_mode: base.payment_mode, payment_status: base.payment_status, customer: { number: null, name: 'Client', email: null, phone: null }, delivery_address: { address: 'Rue 1', postal_code: '1000', locality: 'Lausanne', country: 'CH' }, items: [item('2.000', '1'), item('2.500', '450'), item('0.125', '6551')], totals: { total_ht_exact_cents: '6060.000', total_ht_cents: '6060', total_vat_cents: '491', cash_rounding_cents: '0', total_ttc_cents: '6551', total_ttc_rounding_policy: 'CENT' }, timeline: [{ event_type: 'CREATED', created_at: '2026-09-08T10:00:00Z' }, { event_type: 'DELIVERED', created_at: '2026-09-09T10:00:00Z' }] };
 }

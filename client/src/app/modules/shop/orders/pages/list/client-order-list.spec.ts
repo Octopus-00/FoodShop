@@ -79,6 +79,8 @@ describe('ClientOrderListPage', () => {
     expect(fixture.nativeElement.textContent).toContain('FS-48B');
     expect(fixture.nativeElement.textContent).toContain('Annulée');
     expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
+    expect(fixture.nativeElement.textContent).not.toContain('Livraison prévue');
+    expect(fixture.nativeElement.textContent).not.toContain('10.09.2026');
     expect(fixture.nativeElement.querySelector('nav[aria-label="Pagination des commandes"]')).toBeTruthy();
     expect(linkTo(fixture.nativeElement, '/shop/orders/9007199254740993')).toBeTruthy();
   });
@@ -218,7 +220,7 @@ describe('ClientOrderListPage', () => {
 });
 
 function summary(id: string, status: 'PENDING' | 'CANCELLED') {
-  return { id, orderNumber: 'FS-48B', createdAt: new Date('2026-09-08T10:00:00Z'), plannedDeliveryDate: '2026-09-10', status, paymentMode: 'DELIVERY' as const, paymentStatus: 'PENDING' as const, totalTtcCents: '6551' };
+  return { id, orderNumber: 'FS-48B', createdAt: new Date('2026-09-08T10:00:00Z'), status, paymentMode: 'DELIVERY' as const, paymentStatus: 'PENDING' as const, totalTtcCents: '6551' };
 }
 
 function page(items: ReturnType<typeof summary>[]): ClientOrderPage {

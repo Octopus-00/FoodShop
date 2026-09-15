@@ -2,7 +2,6 @@ export interface ClientOrderSummaryDto {
   readonly id: string;
   readonly order_number: string;
   readonly created_at: string;
-  readonly planned_delivery_date: string;
   readonly status: string;
   readonly payment_mode: string;
   readonly payment_status: string;

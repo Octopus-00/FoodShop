@@ -126,9 +126,6 @@ func TestCheckoutResponseFromOrderDetailExactJSON(t *testing.T) {
 	if got.Order.CompanyID == nil || *got.Order.CompanyID != "50" {
 		t.Fatalf("company id = %v", got.Order.CompanyID)
 	}
-	if got.Order.PlannedDeliveryDate != "2026-09-08" {
-		t.Fatalf("planned delivery date = %q", got.Order.PlannedDeliveryDate)
-	}
 	if got.Order.CreatedAt != "2026-09-06T20:30:00.123456789Z" {
 		t.Fatalf("created at = %q", got.Order.CreatedAt)
 	}
@@ -154,8 +151,7 @@ func TestCheckoutResponseFromOrderDetailExactJSON(t *testing.T) {
 	checks := []string{
 		`"id":"42"`, `"company_id":"50"`, `"product_id":null`, `"quantity":"1.500"`,
 		`"unit_price_cents":199`, `"vat_rate":"8.10"`, `"total_ht_cents":"9007199254740993123"`,
-		`"cash_rounding_cents":"0"`, `"total_ttc_rounding_policy":"CENT"`,
-		`"planned_delivery_date":"2026-09-08"`, `"created_by_user_id":null`,
+		`"cash_rounding_cents":"0"`, `"total_ttc_rounding_policy":"CENT"`, `"created_by_user_id":null`,
 	}
 	for _, check := range checks {
 		if !strings.Contains(jsonText, check) {
@@ -164,6 +160,9 @@ func TestCheckoutResponseFromOrderDetailExactJSON(t *testing.T) {
 	}
 	if strings.Contains(jsonText, "idempotency") || strings.Contains(jsonText, "milliCents") || strings.Contains(jsonText, "value") {
 		t.Fatalf("JSON exposes a private field: %s", jsonText)
+	}
+	if strings.Contains(jsonText, "planned_delivery_date") {
+		t.Fatalf("JSON exposes the planned delivery date: %s", jsonText)
 	}
 
 	*got.Order.CompanyID = "999"

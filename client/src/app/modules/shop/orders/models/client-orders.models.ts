@@ -20,7 +20,6 @@ export interface ClientOrderSummary {
   readonly id: string;
   readonly orderNumber: string;
   readonly createdAt: Date;
-  readonly plannedDeliveryDate: string;
   readonly status: ClientOrderStatus;
   readonly paymentMode: ClientPaymentMode;
   readonly paymentStatus: ClientPaymentStatus;

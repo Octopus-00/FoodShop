@@ -17,26 +17,46 @@ import (
 )
 
 type adminClaimServiceStub struct {
-	createCommand CreateClaimCommand
-	createResult  Claim
-	createError   error
-	createCalls   int
-	listFilter    ClaimFilter
-	listResult    ClaimPage
-	listError     error
-	listCalls     int
-	getID         int64
-	getResult     ClaimDetail
-	getError      error
-	getCalls      int
-	acceptCommand AcceptClaimCommand
-	acceptResult  ClaimDetail
-	acceptError   error
-	acceptCalls   int
-	refuseCommand RefuseClaimCommand
-	refuseResult  ClaimDetail
-	refuseError   error
-	refuseCalls   int
+	createCommand  CreateClaimCommand
+	createResult   Claim
+	createError    error
+	createCalls    int
+	listFilter     ClaimFilter
+	listResult     ClaimPage
+	listError      error
+	listCalls      int
+	getID          int64
+	getResult      ClaimDetail
+	getError       error
+	getCalls       int
+	acceptCommand  AcceptClaimCommand
+	acceptResult   ClaimDetail
+	acceptError    error
+	acceptCalls    int
+	refuseCommand  RefuseClaimCommand
+	refuseResult   ClaimDetail
+	refuseError    error
+	refuseCalls    int
+	prepareCommand PrepareReplacementCommand
+	prepareResult  ClaimDetail
+	prepareError   error
+	prepareCalls   int
+	deliverCommand DeliverReplacementCommand
+	deliverResult  ClaimDetail
+	deliverError   error
+	deliverCalls   int
+}
+
+func (stub *adminClaimServiceStub) PrepareReplacement(_ context.Context, command PrepareReplacementCommand) (ClaimDetail, error) {
+	stub.prepareCalls++
+	stub.prepareCommand = command
+	return stub.prepareResult, stub.prepareError
+}
+
+func (stub *adminClaimServiceStub) DeliverReplacement(_ context.Context, command DeliverReplacementCommand) (ClaimDetail, error) {
+	stub.deliverCalls++
+	stub.deliverCommand = command
+	return stub.deliverResult, stub.deliverError
 }
 
 func (stub *adminClaimServiceStub) AcceptClaim(_ context.Context, command AcceptClaimCommand) (ClaimDetail, error) {
@@ -445,6 +465,10 @@ func TestAdminClaimDetailMapsNullableAndTerminalOutcomes(t *testing.T) {
 			!strings.Contains(response.Body.String(), `"credit_note":null`) {
 			t.Fatalf("Credit Note nullability/outcome/body=%s/%s", outcomeType, response.Body.String())
 		}
+		if outcomeType := test.outcome; (outcomeType == ClaimOutcomeReplacement) !=
+			!strings.Contains(response.Body.String(), `"replacement":null`) {
+			t.Fatalf("Replacement nullability/outcome/body=%s/%s", outcomeType, response.Body.String())
+		}
 		if test.outcome != "" && (!strings.Contains(response.Body.String(), `"id":"9223372036854775806"`) ||
 			!strings.Contains(response.Body.String(), `"created_at":"2026-09-15T12:00:00.000000123Z"`)) {
 			t.Fatalf("64-bit outcome/body=%s", response.Body.String())
@@ -485,6 +509,120 @@ func TestAdminClaimDetailMapsExactCreditNoteOwnershipAndValues(t *testing.T) {
 				t.Fatalf("mapped Credit Note=%+v", mapped.CreditNote)
 			}
 		})
+	}
+}
+
+func TestAdminClaimDetailMapsReplacementLifecycle(t *testing.T) {
+	for _, status := range []ReplacementStatus{ReplacementStatusPending, ReplacementStatusPrepared, ReplacementStatusDelivered} {
+		t.Run(string(status), func(t *testing.T) {
+			detail := adminClaimReplacementDetail(t, status)
+			mapped := toAdminClaimDetailDTO(detail)
+			if mapped.Replacement == nil || mapped.CreditNote != nil || mapped.Replacement.ID != "9223372036854775805" ||
+				mapped.Replacement.ClaimOutcomeID != "9223372036854775806" || mapped.Replacement.ProductID == nil ||
+				*mapped.Replacement.ProductID != "9223372036854775804" || mapped.Replacement.Quantity != "2.500" ||
+				mapped.Replacement.Status != string(status) || mapped.Replacement.CreatedByAdminUserID != "812" ||
+				mapped.Replacement.CreatedAt != "2026-09-15T10:00:00.000000123Z" {
+				t.Fatalf("mapped Replacement=%+v", mapped.Replacement)
+			}
+			wantEvents := 1
+			if status == ReplacementStatusPrepared {
+				wantEvents = 2
+			}
+			if status == ReplacementStatusDelivered {
+				wantEvents = 3
+			}
+			if len(mapped.Replacement.Events) != wantEvents || mapped.Replacement.Events[0].ID != "9223372036854775803" ||
+				mapped.Replacement.Events[0].ReplacementID != "9223372036854775805" || mapped.Replacement.Events[0].AdminUserID != "812" {
+				t.Fatalf("events=%+v", mapped.Replacement.Events)
+			}
+			if status == ReplacementStatusPending && (mapped.Replacement.PlannedDeliveryDate != nil || mapped.Replacement.PreparedAt != nil || mapped.Replacement.DeliveredAt != nil) {
+				t.Fatalf("pending dates=%+v", mapped.Replacement)
+			}
+			if status != ReplacementStatusPending && (mapped.Replacement.PlannedDeliveryDate == nil || *mapped.Replacement.PlannedDeliveryDate != "2026-09-18" || mapped.Replacement.PreparedAt == nil) {
+				t.Fatalf("prepared dates=%+v", mapped.Replacement)
+			}
+			if status == ReplacementStatusDelivered && mapped.Replacement.DeliveredAt == nil {
+				t.Fatalf("delivered dates=%+v", mapped.Replacement)
+			}
+		})
+	}
+	detail := adminClaimReplacementDetail(t, ReplacementStatusDelivered)
+	detail.Replacement.ProductID = nil
+	if mapped := toAdminClaimDetailDTO(detail); mapped.Replacement == nil || mapped.Replacement.ProductID != nil {
+		t.Fatalf("deleted product mapping=%+v", mapped.Replacement)
+	}
+}
+
+func TestAdminReplacementMutationsUseAuthenticatedAdminAndReturnDetail(t *testing.T) {
+	for _, endpoint := range []string{"prepare", "deliver"} {
+		t.Run(endpoint, func(t *testing.T) {
+			detail := adminClaimReplacementDetail(t, ReplacementStatusPrepared)
+			stub := &adminClaimServiceStub{prepareResult: detail, deliverResult: detail}
+			response := executeAdminReplacementMutation(stub, endpoint, `{}`, "application/json", "", "9223372036854775807")
+			if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status/headers/body=%d %v %s", response.Code, response.Header(), response.Body.String())
+			}
+			if endpoint == "prepare" {
+				if stub.prepareCalls != 1 || stub.prepareCommand != (PrepareReplacementCommand{AdminUserID: 812, ReplacementID: 9223372036854775807}) || stub.deliverCalls != 0 {
+					t.Fatalf("stub=%+v", stub)
+				}
+			} else if stub.deliverCalls != 1 || stub.deliverCommand != (DeliverReplacementCommand{AdminUserID: 812, ReplacementID: 9223372036854775807}) || stub.prepareCalls != 0 {
+				t.Fatalf("stub=%+v", stub)
+			}
+			if !strings.Contains(response.Body.String(), `"replacement":{"id":"9223372036854775805"`) {
+				t.Fatalf("body=%s", response.Body.String())
+			}
+		})
+	}
+}
+
+func TestAdminReplacementMutationsRejectInvalidTransport(t *testing.T) {
+	for _, endpoint := range []string{"prepare", "deliver"} {
+		for _, test := range []struct {
+			name, body, contentType, query, id string
+			status                             int
+		}{
+			{"empty", "", "application/json", "", "1", 400}, {"malformed", `{`, "application/json", "", "1", 400},
+			{"invalid utf8", string([]byte{'{', 0xff, '}'}), "application/json", "", "1", 400}, {"non object", `[]`, "application/json", "", "1", 400},
+			{"unknown", `{"quantity":"1"}`, "application/json", "", "1", 400}, {"duplicate", `{"x":1,"x":2}`, "application/json", "", "1", 400},
+			{"trailing", `{} {}`, "application/json", "", "1", 400}, {"content type", `{}`, "text/plain", "", "1", 415},
+			{"query", `{}`, "application/json", "x=1", "1", 400}, {"id", `{}`, "application/json", "", "01", 400},
+		} {
+			t.Run(endpoint+"/"+test.name, func(t *testing.T) {
+				stub := &adminClaimServiceStub{}
+				response := executeAdminReplacementMutation(stub, endpoint, test.body, test.contentType, test.query, test.id)
+				if response.Code != test.status || stub.prepareCalls+stub.deliverCalls != 0 {
+					t.Fatalf("status/calls/body=%d/%d/%s", response.Code, stub.prepareCalls+stub.deliverCalls, response.Body.String())
+				}
+			})
+		}
+		tooLarge := `{` + strings.Repeat(" ", maxAdminClaimBody) + `}`
+		stub := &adminClaimServiceStub{}
+		if response := executeAdminReplacementMutation(stub, endpoint, tooLarge, "application/json", "", "1"); response.Code != http.StatusRequestEntityTooLarge || stub.prepareCalls+stub.deliverCalls != 0 {
+			t.Fatalf("%s large status/calls=%d/%d", endpoint, response.Code, stub.prepareCalls+stub.deliverCalls)
+		}
+	}
+}
+
+func TestAdminReplacementMutationsMapServiceErrors(t *testing.T) {
+	for _, test := range []struct {
+		err           error
+		status        int
+		code, message string
+	}{
+		{ErrReplacementNotFound, 404, "replacement_not_found", "Remplacement introuvable."},
+		{ErrInvalidReplacementTransition, 409, "invalid_replacement_transition", "Ce remplacement ne peut pas effectuer cette transition."},
+		{ErrReplacementInsufficientStock, 409, "replacement_insufficient_stock", "Stock insuffisant pour préparer ce remplacement."},
+		{ErrAdminNotAllowed, 403, "forbidden", "Accès interdit."},
+		{errors.New("secret SQL"), 500, "internal_error", "Une erreur interne est survenue."},
+	} {
+		for _, endpoint := range []string{"prepare", "deliver"} {
+			stub := &adminClaimServiceStub{prepareError: test.err, deliverError: test.err}
+			response := executeAdminReplacementMutation(stub, endpoint, `{}`, "application/json", "", "1")
+			if response.Code != test.status || !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) || !strings.Contains(response.Body.String(), test.message) || strings.Contains(response.Body.String(), "secret") {
+				t.Fatalf("%s/%v: %d %s", endpoint, test.err, response.Code, response.Body.String())
+			}
+		}
 	}
 }
 
@@ -548,6 +686,52 @@ func executeAdminClaimDecision(stub *adminClaimServiceStub, endpoint, body, cont
 	return response
 }
 
+func executeAdminReplacementMutation(stub *adminClaimServiceStub, endpoint, body, contentType, query, id string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "/admin/replacements/"+id+"/"+endpoint+"?"+query, strings.NewReader(body))
+	request.SetPathValue("id", id)
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	response := httptest.NewRecorder()
+	middleware := auth.RequireAuthentication(adminClaimIdentityValidator{sessions.Identity{UserID: 812, Role: "ADMIN"}}, auth.CookieConfig{LocalHTTP: true})
+	handler := NewHandler(stub)
+	if endpoint == "prepare" {
+		middleware(http.HandlerFunc(handler.PrepareReplacement)).ServeHTTP(response, withAdminClaimCookie(request))
+	} else {
+		middleware(http.HandlerFunc(handler.DeliverReplacement)).ServeHTTP(response, withAdminClaimCookie(request))
+	}
+	return response
+}
+
+func adminClaimReplacementDetail(t *testing.T, status ReplacementStatus) ClaimDetail {
+	t.Helper()
+	detail := adminClaimDecisionDetail(t, ClaimStatusAccepted, ClaimOutcomeReplacement, nil)
+	detail.Item.ProductReference, detail.Item.ProductName, detail.Item.ProductUnit = "P-27", "Produit historique", "KG"
+	quantity := mustAdminClaimQuantity(t, "2.500")
+	productID := int64(9223372036854775804)
+	created := time.Date(2026, 9, 15, 12, 0, 0, 123, time.FixedZone("CEST", 2*60*60))
+	replacement := &Replacement{ID: 9223372036854775805, ClaimOutcomeID: detail.Outcome.ID, ProductID: &productID,
+		ProductReference: "P-27", ProductName: "Produit historique", ProductUnit: "KG", Quantity: quantity,
+		DeliveryAddress: "Rue 1", DeliveryPostalCode: "1000", DeliveryLocality: "Lausanne", DeliveryCountry: "CH",
+		Status: status, CreatedByAdminUserID: 812, CreatedAt: created, UpdatedAt: created,
+		Events: []ReplacementEvent{{ID: 9223372036854775803, ReplacementID: 9223372036854775805, EventType: ReplacementEventCreated, AdminUserID: 812, CreatedAt: created}},
+	}
+	if status == ReplacementStatusPrepared || status == ReplacementStatusDelivered {
+		planned := time.Date(2026, 9, 18, 0, 0, 0, 0, time.FixedZone("CEST", 2*60*60))
+		prepared := created.Add(time.Hour)
+		replacement.PlannedDeliveryDate, replacement.PreparedByAdminUserID, replacement.PreparedAt = &planned, int64Pointer(813), &prepared
+		replacement.UpdatedAt = prepared
+		replacement.Events = append(replacement.Events, ReplacementEvent{ID: 9223372036854775802, ReplacementID: replacement.ID, EventType: ReplacementEventPrepared, AdminUserID: 813, CreatedAt: prepared})
+	}
+	if status == ReplacementStatusDelivered {
+		delivered := created.Add(2 * time.Hour)
+		replacement.DeliveredByAdminUserID, replacement.DeliveredAt, replacement.UpdatedAt = int64Pointer(814), &delivered, delivered
+		replacement.Events = append(replacement.Events, ReplacementEvent{ID: 9223372036854775801, ReplacementID: replacement.ID, EventType: ReplacementEventDelivered, AdminUserID: 814, CreatedAt: delivered})
+	}
+	detail.Replacement = replacement
+	return detail
+}
+
 func adminClaimDecisionDetail(t *testing.T, status ClaimStatus, outcomeType ClaimOutcomeType, comment *string) ClaimDetail {
 	t.Helper()
 	summary := claimSummaryFixture(t, 9223372036854775807)
@@ -570,6 +754,17 @@ func adminClaimDecisionDetail(t *testing.T, status ClaimStatus, outcomeType Clai
 			detail.CreditNote = &CreditNote{ID: 9223372036854775805, ClaimOutcomeID: detail.Outcome.ID,
 				SourceInvoiceID: 9223372036854775804, OwnerUserID: &ownerID,
 				InitialAmount: amount, RemainingAmount: amount, CreatedByAdminUserID: 812, CreatedAt: stamp}
+		} else if outcomeType == ClaimOutcomeReplacement {
+			productID := int64(9223372036854775804)
+			detail.Replacement = &Replacement{
+				ID: 9223372036854775805, ClaimOutcomeID: detail.Outcome.ID, ProductID: &productID,
+				ProductReference: summary.ProductReference, ProductName: summary.ProductName, ProductUnit: summary.ProductUnit,
+				Quantity: summary.Claim.ClaimedQuantity, DeliveryAddress: "Rue 1", DeliveryPostalCode: "1000",
+				DeliveryLocality: "Lausanne", DeliveryCountry: "CH", Status: ReplacementStatusPending,
+				CreatedByAdminUserID: 812, CreatedAt: stamp, UpdatedAt: stamp,
+				Events: []ReplacementEvent{{ID: 9223372036854775803, ReplacementID: 9223372036854775805,
+					EventType: ReplacementEventCreated, AdminUserID: 812, CreatedAt: stamp}},
+			}
 		}
 	}
 	return detail

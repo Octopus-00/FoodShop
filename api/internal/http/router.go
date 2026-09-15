@@ -174,6 +174,8 @@ func NewRouter(
 		mux.Handle("GET /admin/claims/{id}", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Get))))
 		mux.Handle("POST /admin/claims/{id}/accept", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Accept))))
 		mux.Handle("POST /admin/claims/{id}/refuse", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Refuse))))
+		mux.Handle("POST /admin/replacements/{id}/prepare", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.PrepareReplacement))))
+		mux.Handle("POST /admin/replacements/{id}/deliver", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.DeliverReplacement))))
 	}
 	mux.Handle("POST /admin/orders/{id}/items",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.AddAdminOrderItem))))

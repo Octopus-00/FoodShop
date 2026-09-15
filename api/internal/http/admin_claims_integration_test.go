@@ -55,10 +55,41 @@ type adminClaimsIntegrationDetail struct {
 		CreatedByAdminUserID string `json:"created_by_admin_user_id"`
 		CreatedAt            string `json:"created_at"`
 	} `json:"outcome"`
-	CreditNote *adminClaimsIntegrationCreditNote `json:"credit_note"`
-	Events     []struct {
+	CreditNote  *adminClaimsIntegrationCreditNote  `json:"credit_note"`
+	Replacement *adminClaimsIntegrationReplacement `json:"replacement"`
+	Events      []struct {
 		EventType            string `json:"event_type"`
 		CreatedByAdminUserID string `json:"created_by_admin_user_id"`
+	} `json:"events"`
+}
+
+type adminClaimsIntegrationReplacement struct {
+	ID                     string  `json:"id"`
+	ClaimOutcomeID         string  `json:"claim_outcome_id"`
+	ProductID              *string `json:"product_id"`
+	ProductReference       string  `json:"product_reference"`
+	ProductName            string  `json:"product_name"`
+	ProductUnit            string  `json:"product_unit"`
+	Quantity               string  `json:"quantity"`
+	DeliveryAddress        string  `json:"delivery_address"`
+	DeliveryPostalCode     string  `json:"delivery_postal_code"`
+	DeliveryLocality       string  `json:"delivery_locality"`
+	DeliveryCountry        string  `json:"delivery_country"`
+	Status                 string  `json:"status"`
+	PlannedDeliveryDate    *string `json:"planned_delivery_date"`
+	CreatedByAdminUserID   string  `json:"created_by_admin_user_id"`
+	CreatedAt              string  `json:"created_at"`
+	UpdatedAt              string  `json:"updated_at"`
+	PreparedByAdminUserID  *string `json:"prepared_by_admin_user_id"`
+	PreparedAt             *string `json:"prepared_at"`
+	DeliveredByAdminUserID *string `json:"delivered_by_admin_user_id"`
+	DeliveredAt            *string `json:"delivered_at"`
+	Events                 []struct {
+		ID            string `json:"id"`
+		ReplacementID string `json:"replacement_id"`
+		EventType     string `json:"event_type"`
+		AdminUserID   string `json:"admin_user_id"`
+		CreatedAt     string `json:"created_at"`
 	} `json:"events"`
 }
 
@@ -203,13 +234,89 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 		t.Fatalf("credit notes=%d error=%v", creditNotes, err)
 	}
 
-	replacementID := createAdminClaimsIntegrationClaim(t, router, orderID, itemID, "1.000")
-	replacement := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+replacementID+"/accept",
+	productID := insertAdminClaimsHTTPProduct(t, conn, stamp)
+	if _, err := conn.Exec(context.Background(), `UPDATE order_items SET product_id=$2 WHERE id=$1`, itemID, productID); err != nil {
+		t.Fatal(err)
+	}
+	replacementClaimID := createAdminClaimsIntegrationClaim(t, router, orderID, itemID, "1.000")
+	replacement := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+replacementClaimID+"/accept",
 		`{"outcome":{"type":"REPLACEMENT"},"decision_comment":null}`, true)
-	assertAdminClaimsDecisionResponse(t, replacement, replacementID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
-	var replacements int
-	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM replacements WHERE claim_id=$1`, replacementID).Scan(&replacements); err != nil || replacements != 0 {
-		t.Fatalf("replacements=%d error=%v", replacements, err)
+	pending := assertAdminClaimsDecisionResponse(t, replacement, replacementClaimID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
+	if pending.Replacement == nil || pending.Replacement.Status != "PENDING" || pending.Replacement.ProductID == nil ||
+		*pending.Replacement.ProductID != strconv.FormatInt(productID, 10) || pending.Replacement.Quantity != "1.000" ||
+		pending.Replacement.PlannedDeliveryDate != nil || len(pending.Replacement.Events) != 1 || pending.Replacement.Events[0].EventType != "CREATED" {
+		t.Fatalf("pending Replacement=%+v", pending.Replacement)
+	}
+	pendingGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+replacementClaimID, "", false)
+	loadedPending := assertAdminClaimsDecisionResponse(t, pendingGet, replacementClaimID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
+	if loadedPending.Replacement == nil || loadedPending.Replacement.ID != pending.Replacement.ID || loadedPending.Replacement.Status != "PENDING" {
+		t.Fatalf("loaded pending=%+v", loadedPending.Replacement)
+	}
+	deliverPending := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/replacements/"+pending.Replacement.ID+"/deliver", `{}`, true)
+	if deliverPending.Code != http.StatusConflict || !strings.Contains(deliverPending.Body.String(), `"code":"invalid_replacement_transition"`) {
+		t.Fatalf("deliver pending=%d %s", deliverPending.Code, deliverPending.Body.String())
+	}
+	prepare := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/replacements/"+pending.Replacement.ID+"/prepare", `{}`, true)
+	prepared := assertAdminClaimsReplacementResponse(t, prepare, replacementClaimID, "PREPARED", 2, adminID)
+	if prepared.Replacement.PlannedDeliveryDate == nil || prepared.Replacement.PreparedAt == nil || prepared.Replacement.PreparedByAdminUserID == nil || prepared.Replacement.DeliveredAt != nil {
+		t.Fatalf("prepared Replacement=%+v", prepared.Replacement)
+	}
+	preparedGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+replacementClaimID, "", false)
+	assertAdminClaimsReplacementResponse(t, preparedGet, replacementClaimID, "PREPARED", 2, adminID)
+	repeatPrepare := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/replacements/"+pending.Replacement.ID+"/prepare", `{}`, true)
+	if repeatPrepare.Code != http.StatusConflict || !strings.Contains(repeatPrepare.Body.String(), `"code":"invalid_replacement_transition"`) {
+		t.Fatalf("repeat prepare=%d %s", repeatPrepare.Code, repeatPrepare.Body.String())
+	}
+	deliver := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/replacements/"+pending.Replacement.ID+"/deliver", `{}`, true)
+	delivered := assertAdminClaimsReplacementResponse(t, deliver, replacementClaimID, "DELIVERED", 3, adminID)
+	if delivered.Replacement.DeliveredAt == nil || delivered.Replacement.DeliveredByAdminUserID == nil || delivered.Replacement.PlannedDeliveryDate == nil || *delivered.Replacement.PlannedDeliveryDate != *prepared.Replacement.PlannedDeliveryDate {
+		t.Fatalf("delivered=%+v", delivered.Replacement)
+	}
+	repeatDeliver := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/replacements/"+pending.Replacement.ID+"/deliver", `{}`, true)
+	if repeatDeliver.Code != http.StatusConflict || !strings.Contains(repeatDeliver.Body.String(), `"code":"invalid_replacement_transition"`) {
+		t.Fatalf("repeat deliver=%d %s", repeatDeliver.Code, repeatDeliver.Body.String())
+	}
+	var replacementRows, movements int
+	var stock string
+	if err := conn.QueryRow(context.Background(), `SELECT
+		(SELECT COUNT(*) FROM replacements AS replacement
+		 JOIN claim_outcomes AS outcome ON outcome.id=replacement.claim_outcome_id
+		 WHERE outcome.claim_id=$1),
+		(SELECT COUNT(*) FROM stock_movements WHERE replacement_id=$2),
+		(SELECT quantity::text FROM stocks WHERE product_id=$3)`, replacementClaimID, pending.Replacement.ID, productID).Scan(&replacementRows, &movements, &stock); err != nil || replacementRows != 1 || movements != 1 || stock != "99.000" {
+		t.Fatalf("replacement/movements/stock=%d/%d/%s error=%v", replacementRows, movements, stock, err)
+	}
+	if _, err := conn.Exec(context.Background(), `DELETE FROM products WHERE id=$1`, productID); err != nil {
+		t.Fatalf("delete delivered product: %v", err)
+	}
+	deliveredGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+replacementClaimID, "", false)
+	loadedDelivered := assertAdminClaimsReplacementResponse(t, deliveredGet, replacementClaimID, "DELIVERED", 3, adminID)
+	if loadedDelivered.Replacement.ProductID != nil || loadedDelivered.Replacement.ProductReference == "" || loadedDelivered.Replacement.ProductName == "" {
+		t.Fatalf("deleted product snapshot=%+v", loadedDelivered.Replacement)
+	}
+
+	insufficientProductID := insertAdminClaimsHTTPProduct(t, conn, stamp+1)
+	if _, err := conn.Exec(context.Background(), `UPDATE stocks SET quantity=0 WHERE product_id=$1`, insufficientProductID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(context.Background(), `UPDATE order_items SET product_id=$2 WHERE id=$1`, itemID, insufficientProductID); err != nil {
+		t.Fatal(err)
+	}
+	insufficientClaimID := createAdminClaimsIntegrationClaim(t, router, orderID, itemID, "1.000")
+	insufficientAccept := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+insufficientClaimID+"/accept", `{"outcome":{"type":"REPLACEMENT"}}`, true)
+	insufficientPending := assertAdminClaimsDecisionResponse(t, insufficientAccept, insufficientClaimID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
+	insufficientPrepare := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/replacements/"+insufficientPending.Replacement.ID+"/prepare", `{}`, true)
+	if insufficientPrepare.Code != http.StatusConflict || !strings.Contains(insufficientPrepare.Body.String(), `"code":"replacement_insufficient_stock"`) {
+		t.Fatalf("insufficient stock=%d %s", insufficientPrepare.Code, insufficientPrepare.Body.String())
+	}
+	insufficientGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+insufficientClaimID, "", false)
+	insufficientLoaded := assertAdminClaimsDecisionResponse(t, insufficientGet, insufficientClaimID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
+	var insufficientMovements int
+	if insufficientLoaded.Replacement.Status != "PENDING" || len(insufficientLoaded.Replacement.Events) != 1 {
+		t.Fatalf("insufficient pending=%+v", insufficientLoaded.Replacement)
+	}
+	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM stock_movements WHERE replacement_id=$1`, insufficientLoaded.Replacement.ID).Scan(&insufficientMovements); err != nil || insufficientMovements != 0 {
+		t.Fatalf("insufficient movements=%d error=%v", insufficientMovements, err)
 	}
 
 	refusedID := createAdminClaimsIntegrationClaim(t, router, orderID, itemID, "1.000")
@@ -298,8 +405,8 @@ func assertAdminClaimsDecisionResponse(
 		t.Fatalf("decision detail=%+v body=%s", detail, response.Body.String())
 	}
 	if outcomeType == "" {
-		if detail.Outcome != nil || detail.CreditNote != nil {
-			t.Fatalf("unexpected outcome/Credit Note=%+v/%+v", detail.Outcome, detail.CreditNote)
+		if detail.Outcome != nil || detail.CreditNote != nil || detail.Replacement != nil {
+			t.Fatalf("unexpected materialization=%+v/%+v/%+v", detail.Outcome, detail.CreditNote, detail.Replacement)
 		}
 		return detail
 	}
@@ -313,6 +420,23 @@ func assertAdminClaimsDecisionResponse(
 	}
 	if outcomeType != "CREDIT_NOTE" && detail.CreditNote != nil {
 		t.Fatalf("unexpected Credit Note=%+v", detail.CreditNote)
+	}
+	if outcomeType == "REPLACEMENT" && detail.Replacement == nil {
+		t.Fatalf("missing Replacement body=%s", response.Body.String())
+	}
+	if outcomeType != "REPLACEMENT" && detail.Replacement != nil {
+		t.Fatalf("unexpected Replacement=%+v", detail.Replacement)
+	}
+	return detail
+}
+
+func assertAdminClaimsReplacementResponse(t *testing.T, response *httptest.ResponseRecorder, claimID, status string, eventCount int, adminID int64) adminClaimsIntegrationDetail {
+	t.Helper()
+	detail := assertAdminClaimsDecisionResponse(t, response, claimID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
+	if detail.Replacement.Status != status || len(detail.Replacement.Events) != eventCount ||
+		detail.Replacement.Events[eventCount-1].EventType != status ||
+		detail.Replacement.Events[eventCount-1].AdminUserID != strconv.FormatInt(adminID, 10) {
+		t.Fatalf("Replacement detail=%+v body=%s", detail.Replacement, response.Body.String())
 	}
 	return detail
 }
@@ -433,6 +557,27 @@ func insertAdminClaimsHTTPItem(
 		t.Fatalf("insert OrderItem %s: %v", suffix, err)
 	}
 	return itemID
+}
+
+func insertAdminClaimsHTTPProduct(t *testing.T, conn *pgx.Conn, stamp int64) int64 {
+	t.Helper()
+	var categoryID, subcategoryID, taxID, productID int64
+	if err := conn.QueryRow(context.Background(), `INSERT INTO categories(name,customer_type) VALUES($1,'INDIVIDUAL') RETURNING id`, fmt.Sprintf("HTTP Claims category %d", stamp)).Scan(&categoryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(context.Background(), `INSERT INTO subcategories(category_id,name,customer_type) VALUES($1,$2,'INDIVIDUAL') RETURNING id`, categoryID, fmt.Sprintf("HTTP Claims subcategory %d", stamp)).Scan(&subcategoryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(context.Background(), `SELECT id FROM tax_categories WHERE rate=8.10 ORDER BY id LIMIT 1`).Scan(&taxID); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(context.Background(), `INSERT INTO products(reference,name,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock) VALUES($1,$2,$3,$4,125,'KG',$5,0) RETURNING id`, fmt.Sprintf("HTTP-REPLACEMENT-%d", stamp), fmt.Sprintf("HTTP Replacement %d", stamp), categoryID, subcategoryID, taxID).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(context.Background(), `INSERT INTO stocks(product_id,quantity) VALUES($1,100.000)`, productID); err != nil {
+		t.Fatal(err)
+	}
+	return productID
 }
 
 func adminClaimsIntegrationRequest(t *testing.T, router http.Handler, method, path, body string, csrf bool) *httptest.ResponseRecorder {

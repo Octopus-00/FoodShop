@@ -19,7 +19,7 @@ import (
 	"foodshop/api/internal/subcategories"
 )
 
-type claimsRouterServiceStub struct{ createCalls, listCalls, getCalls, acceptCalls, refuseCalls int }
+type claimsRouterServiceStub struct{ createCalls, listCalls, getCalls, acceptCalls, refuseCalls, prepareCalls, deliverCalls int }
 
 func (stub *claimsRouterServiceStub) CreateClaim(context.Context, claims.CreateClaimCommand) (claims.Claim, error) {
 	stub.createCalls++
@@ -47,6 +47,14 @@ func (stub *claimsRouterServiceStub) AcceptClaim(context.Context, claims.AcceptC
 func (stub *claimsRouterServiceStub) RefuseClaim(context.Context, claims.RefuseClaimCommand) (claims.ClaimDetail, error) {
 	stub.refuseCalls++
 	return claimsRouterDetail(claims.ClaimStatusRefused, ""), nil
+}
+func (stub *claimsRouterServiceStub) PrepareReplacement(context.Context, claims.PrepareReplacementCommand) (claims.ClaimDetail, error) {
+	stub.prepareCalls++
+	return claimsRouterDetail(claims.ClaimStatusAccepted, claims.ClaimOutcomeReplacement), nil
+}
+func (stub *claimsRouterServiceStub) DeliverReplacement(context.Context, claims.DeliverReplacementCommand) (claims.ClaimDetail, error) {
+	stub.deliverCalls++
+	return claimsRouterDetail(claims.ClaimStatusAccepted, claims.ClaimOutcomeReplacement), nil
 }
 
 func claimsRouterDetail(status claims.ClaimStatus, outcomeType claims.ClaimOutcomeType) claims.ClaimDetail {
@@ -179,6 +187,41 @@ func TestAdminClaimsDecisionRoutesRequireAdminSessionAndCSRF(t *testing.T) {
 	}
 }
 
+func TestAdminReplacementRoutesRequireAdminSessionAndCSRF(t *testing.T) {
+	for _, endpoint := range []string{"prepare", "deliver"} {
+		for _, test := range []struct {
+			name, role, csrf string
+			cookie           bool
+			status, calls    int
+		}{
+			{"admin", "ADMIN", "VALID_CSRF", true, 200, 1},
+			{"admin without csrf", "ADMIN", "", true, 403, 0},
+			{"user", "USER", "VALID_CSRF", true, 403, 0},
+			{"employee", "EMPLOYEE", "VALID_CSRF", true, 403, 0},
+			{"anonymous", "", "", false, 401, 0},
+		} {
+			t.Run(endpoint+"/"+test.name, func(t *testing.T) {
+				service := &claimsRouterServiceStub{}
+				router := newClaimsRouter(service, claimsRouterValidator{sessions.Identity{UserID: 9, Role: test.role}})
+				request := httptest.NewRequest(http.MethodPost, "/admin/replacements/1/"+endpoint, strings.NewReader(`{}`))
+				request.Header.Set("Content-Type", "application/json")
+				if test.cookie {
+					request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+				}
+				if test.csrf != "" {
+					request.Header.Set("X-CSRF-Token", test.csrf)
+				}
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				calls := service.prepareCalls + service.deliverCalls
+				if response.Code != test.status || calls != test.calls {
+					t.Fatalf("status/calls=%d/%d body=%s", response.Code, calls, response.Body.String())
+				}
+			})
+		}
+	}
+}
+
 func TestAdminClaimsRoutesMethodMatrix(t *testing.T) {
 	service := &claimsRouterServiceStub{}
 	router := newClaimsRouter(service, claimsRouterValidator{sessions.Identity{UserID: 9, Role: "ADMIN"}})
@@ -187,6 +230,14 @@ func TestAdminClaimsRoutesMethodMatrix(t *testing.T) {
 		{http.MethodDelete, "/admin/claims/1", "GET, HEAD"},
 		{http.MethodGet, "/admin/claims/1/accept", "POST"},
 		{http.MethodDelete, "/admin/claims/1/refuse", "POST"},
+		{http.MethodGet, "/admin/replacements/1/prepare", "POST"},
+		{http.MethodPut, "/admin/replacements/1/prepare", "POST"},
+		{http.MethodPatch, "/admin/replacements/1/prepare", "POST"},
+		{http.MethodDelete, "/admin/replacements/1/prepare", "POST"},
+		{http.MethodGet, "/admin/replacements/1/deliver", "POST"},
+		{http.MethodPut, "/admin/replacements/1/deliver", "POST"},
+		{http.MethodPatch, "/admin/replacements/1/deliver", "POST"},
+		{http.MethodDelete, "/admin/replacements/1/deliver", "POST"},
 	} {
 		request := httptest.NewRequest(test.method, test.path, nil)
 		response := httptest.NewRecorder()
@@ -195,7 +246,7 @@ func TestAdminClaimsRoutesMethodMatrix(t *testing.T) {
 			t.Fatalf("%s %s status/allow=%d/%q", test.method, test.path, response.Code, response.Header().Get("Allow"))
 		}
 	}
-	if service.createCalls+service.listCalls+service.getCalls+service.acceptCalls+service.refuseCalls != 0 {
+	if service.createCalls+service.listCalls+service.getCalls+service.acceptCalls+service.refuseCalls+service.prepareCalls+service.deliverCalls != 0 {
 		t.Fatal("a refused method reached the Claims handler")
 	}
 }

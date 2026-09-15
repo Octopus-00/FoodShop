@@ -26,6 +26,8 @@ type AdminClaimService interface {
 	GetClaim(context.Context, int64) (ClaimDetail, error)
 	AcceptClaim(context.Context, AcceptClaimCommand) (ClaimDetail, error)
 	RefuseClaim(context.Context, RefuseClaimCommand) (ClaimDetail, error)
+	PrepareReplacement(context.Context, PrepareReplacementCommand) (ClaimDetail, error)
+	DeliverReplacement(context.Context, DeliverReplacementCommand) (ClaimDetail, error)
 }
 
 type Handler struct{ service AdminClaimService }
@@ -141,13 +143,46 @@ type adminClaimCreditNoteDTO struct {
 	CreatedAt            string  `json:"created_at"`
 }
 
+type adminReplacementEventDTO struct {
+	ID            string `json:"id"`
+	ReplacementID string `json:"replacement_id"`
+	EventType     string `json:"event_type"`
+	AdminUserID   string `json:"admin_user_id"`
+	CreatedAt     string `json:"created_at"`
+}
+
+type adminClaimReplacementDTO struct {
+	ID                     string                     `json:"id"`
+	ClaimOutcomeID         string                     `json:"claim_outcome_id"`
+	ProductID              *string                    `json:"product_id"`
+	ProductReference       string                     `json:"product_reference"`
+	ProductName            string                     `json:"product_name"`
+	ProductUnit            string                     `json:"product_unit"`
+	Quantity               string                     `json:"quantity"`
+	DeliveryAddress        string                     `json:"delivery_address"`
+	DeliveryPostalCode     string                     `json:"delivery_postal_code"`
+	DeliveryLocality       string                     `json:"delivery_locality"`
+	DeliveryCountry        string                     `json:"delivery_country"`
+	Status                 string                     `json:"status"`
+	PlannedDeliveryDate    *string                    `json:"planned_delivery_date"`
+	CreatedByAdminUserID   string                     `json:"created_by_admin_user_id"`
+	CreatedAt              string                     `json:"created_at"`
+	UpdatedAt              string                     `json:"updated_at"`
+	PreparedByAdminUserID  *string                    `json:"prepared_by_admin_user_id"`
+	PreparedAt             *string                    `json:"prepared_at"`
+	DeliveredByAdminUserID *string                    `json:"delivered_by_admin_user_id"`
+	DeliveredAt            *string                    `json:"delivered_at"`
+	Events                 []adminReplacementEventDTO `json:"events"`
+}
+
 type adminClaimDetailDTO struct {
-	Claim      adminClaimDTO            `json:"claim"`
-	Order      adminClaimOrderDTO       `json:"order"`
-	Item       adminClaimDetailItemDTO  `json:"item"`
-	Events     []adminClaimEventDTO     `json:"events"`
-	Outcome    *adminClaimOutcomeDTO    `json:"outcome"`
-	CreditNote *adminClaimCreditNoteDTO `json:"credit_note"`
+	Claim       adminClaimDTO             `json:"claim"`
+	Order       adminClaimOrderDTO        `json:"order"`
+	Item        adminClaimDetailItemDTO   `json:"item"`
+	Events      []adminClaimEventDTO      `json:"events"`
+	Outcome     *adminClaimOutcomeDTO     `json:"outcome"`
+	CreditNote  *adminClaimCreditNoteDTO  `json:"credit_note"`
+	Replacement *adminClaimReplacementDTO `json:"replacement"`
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +266,60 @@ func (handler *Handler) Refuse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeAdminClaimJSON(w, http.StatusOK, toAdminClaimDetailDTO(detail))
+}
+
+func (handler *Handler) PrepareReplacement(w http.ResponseWriter, r *http.Request) {
+	handler.mutateReplacement(w, r, true)
+}
+
+func (handler *Handler) DeliverReplacement(w http.ResponseWriter, r *http.Request) {
+	handler.mutateReplacement(w, r, false)
+}
+
+func (handler *Handler) mutateReplacement(w http.ResponseWriter, r *http.Request, prepare bool) {
+	setAdminClaimJSONHeaders(w)
+	replacementID, identity, ok := handler.parseReplacementContext(w, r)
+	if !ok {
+		return
+	}
+	var request struct{}
+	if !decodeAdminClaimJSON(w, r, &request, map[string]bool{}) {
+		return
+	}
+	var detail ClaimDetail
+	var err error
+	if prepare {
+		detail, err = handler.service.PrepareReplacement(r.Context(), PrepareReplacementCommand{
+			AdminUserID: identity.UserID, ReplacementID: replacementID,
+		})
+	} else {
+		detail, err = handler.service.DeliverReplacement(r.Context(), DeliverReplacementCommand{
+			AdminUserID: identity.UserID, ReplacementID: replacementID,
+		})
+	}
+	if err != nil {
+		writeAdminClaimServiceError(w, err)
+		return
+	}
+	writeAdminClaimJSON(w, http.StatusOK, toAdminClaimDetailDTO(detail))
+}
+
+func (handler *Handler) parseReplacementContext(w http.ResponseWriter, r *http.Request) (int64, sessions.Identity, bool) {
+	if r.URL.RawQuery != "" {
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+		return 0, sessions.Identity{}, false
+	}
+	replacementID, ok := parseCanonicalPositiveInt64(r.PathValue("id"))
+	if !ok {
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+		return 0, sessions.Identity{}, false
+	}
+	identity, ok := auth.IdentityFromContext(r.Context())
+	if !ok || handler.service == nil {
+		writeAdminClaimError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+		return 0, sessions.Identity{}, false
+	}
+	return replacementID, identity, true
 }
 
 func (handler *Handler) parseDecisionContext(w http.ResponseWriter, r *http.Request) (int64, sessions.Identity, bool) {
@@ -498,6 +587,33 @@ func toAdminClaimDetailDTO(detail ClaimDetail) adminClaimDetailDTO {
 			CreatedAt:            detail.CreditNote.CreatedAt.UTC().Format(time.RFC3339Nano),
 		}
 	}
+	var replacement *adminClaimReplacementDTO
+	if detail.Replacement != nil {
+		replacementEvents := make([]adminReplacementEventDTO, len(detail.Replacement.Events))
+		for index, event := range detail.Replacement.Events {
+			replacementEvents[index] = adminReplacementEventDTO{
+				ID: strconv.FormatInt(event.ID, 10), ReplacementID: strconv.FormatInt(event.ReplacementID, 10),
+				EventType: string(event.EventType), AdminUserID: strconv.FormatInt(event.AdminUserID, 10),
+				CreatedAt: event.CreatedAt.UTC().Format(time.RFC3339Nano),
+			}
+		}
+		replacement = &adminClaimReplacementDTO{
+			ID: strconv.FormatInt(detail.Replacement.ID, 10), ClaimOutcomeID: strconv.FormatInt(detail.Replacement.ClaimOutcomeID, 10),
+			ProductID: formatAdminClaimID(detail.Replacement.ProductID), ProductReference: detail.Replacement.ProductReference,
+			ProductName: detail.Replacement.ProductName, ProductUnit: detail.Replacement.ProductUnit,
+			Quantity: detail.Replacement.Quantity.PostgreSQLString(), DeliveryAddress: detail.Replacement.DeliveryAddress,
+			DeliveryPostalCode: detail.Replacement.DeliveryPostalCode, DeliveryLocality: detail.Replacement.DeliveryLocality,
+			DeliveryCountry: detail.Replacement.DeliveryCountry, Status: string(detail.Replacement.Status),
+			PlannedDeliveryDate:    formatAdminClaimDate(detail.Replacement.PlannedDeliveryDate),
+			CreatedByAdminUserID:   strconv.FormatInt(detail.Replacement.CreatedByAdminUserID, 10),
+			CreatedAt:              detail.Replacement.CreatedAt.UTC().Format(time.RFC3339Nano),
+			UpdatedAt:              detail.Replacement.UpdatedAt.UTC().Format(time.RFC3339Nano),
+			PreparedByAdminUserID:  formatAdminClaimID(detail.Replacement.PreparedByAdminUserID),
+			PreparedAt:             formatAdminClaimTime(detail.Replacement.PreparedAt),
+			DeliveredByAdminUserID: formatAdminClaimID(detail.Replacement.DeliveredByAdminUserID),
+			DeliveredAt:            formatAdminClaimTime(detail.Replacement.DeliveredAt), Events: replacementEvents,
+		}
+	}
 	return adminClaimDetailDTO{
 		Claim: summary.Claim,
 		Order: summary.Order,
@@ -508,8 +624,16 @@ func toAdminClaimDetailDTO(detail ClaimDetail) adminClaimDetailDTO {
 			UnitPriceCents: int32(detail.Item.UnitPriceCents), VATRate: detail.Item.VATRate.PostgreSQLString(),
 			LineHTExactCents: detail.Item.LineHTExactCents, LineTotalCents: detail.Item.LineTotalCents,
 		},
-		Events: events, Outcome: outcome, CreditNote: creditNote,
+		Events: events, Outcome: outcome, CreditNote: creditNote, Replacement: replacement,
 	}
+}
+
+func formatAdminClaimDate(value *time.Time) *string {
+	if value == nil {
+		return nil
+	}
+	formatted := value.Format("2006-01-02")
+	return &formatted
 }
 
 func formatAdminClaimID(value *int64) *string {
@@ -554,6 +678,12 @@ func writeAdminClaimServiceError(w http.ResponseWriter, err error) {
 		writeAdminClaimError(w, http.StatusBadRequest, "invalid_decision_comment", "Commentaire de décision invalide.")
 	case errors.Is(err, ErrCreditNoteAmountTooSmall):
 		writeAdminClaimError(w, http.StatusConflict, "credit_note_amount_too_small", "Le montant de cette réclamation est insuffisant pour créer un avoir.")
+	case errors.Is(err, ErrReplacementNotFound):
+		writeAdminClaimError(w, http.StatusNotFound, "replacement_not_found", "Remplacement introuvable.")
+	case errors.Is(err, ErrInvalidReplacementTransition):
+		writeAdminClaimError(w, http.StatusConflict, "invalid_replacement_transition", "Ce remplacement ne peut pas effectuer cette transition.")
+	case errors.Is(err, ErrReplacementInsufficientStock):
+		writeAdminClaimError(w, http.StatusConflict, "replacement_insufficient_stock", "Stock insuffisant pour préparer ce remplacement.")
 	default:
 		writeAdminClaimError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 	}

@@ -31,6 +31,24 @@ import (
 
 type adminClaimsIntegrationValidator struct{ adminID int64 }
 
+type adminClaimsIntegrationDetail struct {
+	Claim struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	} `json:"claim"`
+	Outcome *struct {
+		ID                   string `json:"id"`
+		ClaimID              string `json:"claim_id"`
+		Type                 string `json:"type"`
+		CreatedByAdminUserID string `json:"created_by_admin_user_id"`
+		CreatedAt            string `json:"created_at"`
+	} `json:"outcome"`
+	Events []struct {
+		EventType            string `json:"event_type"`
+		CreatedByAdminUserID string `json:"created_by_admin_user_id"`
+	} `json:"events"`
+}
+
 func (validator adminClaimsIntegrationValidator) Validate(context.Context, string) (sessions.Identity, error) {
 	return sessions.Identity{UserID: validator.adminID, Role: "ADMIN", CustomerType: "INDIVIDUAL"}, nil
 }
@@ -131,15 +149,89 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 			EventType            string `json:"event_type"`
 			CreatedByAdminUserID string `json:"created_by_admin_user_id"`
 		} `json:"events"`
+		Outcome any `json:"outcome"`
 	}
 	decodeAdminClaimsIntegration(t, detailResponse, &detail)
-	if detail.Claim.ID != created.ID || detail.Claim.Status != "OPEN" || detail.Item.ProductDetail == nil || *detail.Item.ProductDetail != "Historical detail" || detail.Item.ProductOrigin == nil || *detail.Item.ProductOrigin != "CH" || detail.Item.UnitPriceCents != 125 || detail.Item.VATRate != "8.10" || detail.Item.LineHTExactCents != "1250.000" || detail.Item.LineTotalCents != "1250" || len(detail.Events) != 1 || detail.Events[0].EventType != "CREATED" || detail.Events[0].CreatedByAdminUserID != strconv.FormatInt(adminID, 10) {
+	if detail.Claim.ID != created.ID || detail.Claim.Status != "OPEN" || detail.Outcome != nil || detail.Item.ProductDetail == nil || *detail.Item.ProductDetail != "Historical detail" || detail.Item.ProductOrigin == nil || *detail.Item.ProductOrigin != "CH" || detail.Item.UnitPriceCents != 125 || detail.Item.VATRate != "8.10" || detail.Item.LineHTExactCents != "1250.000" || detail.Item.LineTotalCents != "1250" || len(detail.Events) != 1 || detail.Events[0].EventType != "CREATED" || detail.Events[0].CreatedByAdminUserID != strconv.FormatInt(adminID, 10) {
 		t.Fatalf("detail=%+v body=%s", detail, detailResponse.Body.String())
 	}
 
 	var outcomes int
 	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_outcomes WHERE claim_id=$1`, created.ID).Scan(&outcomes); err != nil || outcomes != 0 {
 		t.Fatalf("claim outcomes=%d error=%v", outcomes, err)
+	}
+
+	accept := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+created.ID+"/accept",
+		`{"outcome":{"type":"CREDIT_NOTE"},"decision_comment":"Avoir accordé"}`, true)
+	assertAdminClaimsDecisionResponse(t, accept, created.ID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	acceptedGet := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+created.ID, "", false)
+	assertAdminClaimsDecisionResponse(t, acceptedGet, created.ID, "ACCEPTED", "CREDIT_NOTE", "ACCEPTED", adminID)
+	secondDecision := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+created.ID+"/refuse", `{}`, true)
+	if secondDecision.Code != http.StatusConflict || !strings.Contains(secondDecision.Body.String(), `"code":"claim_already_resolved"`) {
+		t.Fatalf("second decision status/body=%d %s", secondDecision.Code, secondDecision.Body.String())
+	}
+	var creditNotes int
+	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes WHERE claim_id=$1`, created.ID).Scan(&creditNotes); err != nil || creditNotes != 0 {
+		t.Fatalf("credit notes=%d error=%v", creditNotes, err)
+	}
+
+	replacementID := createAdminClaimsIntegrationClaim(t, router, orderID, itemID, "1.000")
+	replacement := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+replacementID+"/accept",
+		`{"outcome":{"type":"REPLACEMENT"},"decision_comment":null}`, true)
+	assertAdminClaimsDecisionResponse(t, replacement, replacementID, "ACCEPTED", "REPLACEMENT", "ACCEPTED", adminID)
+	var replacements int
+	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM replacements WHERE claim_id=$1`, replacementID).Scan(&replacements); err != nil || replacements != 0 {
+		t.Fatalf("replacements=%d error=%v", replacements, err)
+	}
+
+	refusedID := createAdminClaimsIntegrationClaim(t, router, orderID, itemID, "1.000")
+	refused := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims/"+refusedID+"/refuse",
+		`{"decision_comment":"Refus motivé"}`, true)
+	assertAdminClaimsDecisionResponse(t, refused, refusedID, "REFUSED", "", "REFUSED", adminID)
+}
+
+func createAdminClaimsIntegrationClaim(t *testing.T, router http.Handler, orderID, itemID int64, quantity string) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"order_id":%q,"order_item_id":%q,"claimed_quantity":%q,"reason":"QUALITY_PROBLEM"}`,
+		strconv.FormatInt(orderID, 10), strconv.FormatInt(itemID, 10), quantity)
+	response := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims", body, true)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create Claim status/body=%d %s", response.Code, response.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	decodeAdminClaimsIntegration(t, response, &created)
+	return created.ID
+}
+
+func assertAdminClaimsDecisionResponse(
+	t *testing.T,
+	response *httptest.ResponseRecorder,
+	claimID, status, outcomeType, eventType string,
+	adminID int64,
+) {
+	t.Helper()
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" ||
+		response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("decision status/headers/body=%d %v %s", response.Code, response.Header(), response.Body.String())
+	}
+	var detail adminClaimsIntegrationDetail
+	decodeAdminClaimsIntegration(t, response, &detail)
+	if detail.Claim.ID != claimID || detail.Claim.Status != status || len(detail.Events) != 2 ||
+		detail.Events[1].EventType != eventType || detail.Events[1].CreatedByAdminUserID != strconv.FormatInt(adminID, 10) {
+		t.Fatalf("decision detail=%+v body=%s", detail, response.Body.String())
+	}
+	if outcomeType == "" {
+		if detail.Outcome != nil {
+			t.Fatalf("unexpected outcome=%+v", detail.Outcome)
+		}
+		return
+	}
+	if detail.Outcome == nil || detail.Outcome.ID == "" || detail.Outcome.ClaimID != claimID ||
+		detail.Outcome.Type != outcomeType || detail.Outcome.CreatedByAdminUserID != strconv.FormatInt(adminID, 10) ||
+		detail.Outcome.CreatedAt == "" {
+		t.Fatalf("outcome=%+v", detail.Outcome)
 	}
 }
 

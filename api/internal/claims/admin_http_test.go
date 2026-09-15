@@ -29,6 +29,25 @@ type adminClaimServiceStub struct {
 	getResult     ClaimDetail
 	getError      error
 	getCalls      int
+	acceptCommand AcceptClaimCommand
+	acceptResult  ClaimDetail
+	acceptError   error
+	acceptCalls   int
+	refuseCommand RefuseClaimCommand
+	refuseResult  ClaimDetail
+	refuseError   error
+	refuseCalls   int
+}
+
+func (stub *adminClaimServiceStub) AcceptClaim(_ context.Context, command AcceptClaimCommand) (ClaimDetail, error) {
+	stub.acceptCalls++
+	stub.acceptCommand = command
+	return stub.acceptResult, stub.acceptError
+}
+func (stub *adminClaimServiceStub) RefuseClaim(_ context.Context, command RefuseClaimCommand) (ClaimDetail, error) {
+	stub.refuseCalls++
+	stub.refuseCommand = command
+	return stub.refuseResult, stub.refuseError
 }
 
 func (stub *adminClaimServiceStub) CreateClaim(_ context.Context, command CreateClaimCommand) (Claim, error) {
@@ -268,6 +287,166 @@ func TestAdminClaimDetailMapsHistoricalSnapshotsAndEvents(t *testing.T) {
 	}
 }
 
+func TestAdminClaimAcceptStrictTransportAndCommand(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		outcome    ClaimOutcomeType
+		comment    *string
+	}{
+		{"credit note nil", `{"outcome":{"type":"CREDIT_NOTE"},"decision_comment":null}`, ClaimOutcomeCreditNote, nil},
+		{"replacement empty", `{"outcome":{"type":"REPLACEMENT"},"decision_comment":""}`, ClaimOutcomeReplacement, stringPointer("")},
+		{"spaces", `{"outcome":{"type":"CREDIT_NOTE"},"decision_comment":"   "}`, ClaimOutcomeCreditNote, stringPointer("   ")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &adminClaimServiceStub{acceptResult: adminClaimDecisionDetail(t, ClaimStatusAccepted, test.outcome, test.comment)}
+			response := executeAdminClaimDecision(stub, "accept", test.body, "application/json", "", "9223372036854775807")
+			if response.Code != http.StatusOK || stub.acceptCalls != 1 || stub.acceptCommand.AdminUserID != 812 ||
+				stub.acceptCommand.ClaimID != 9223372036854775807 || stub.acceptCommand.OutcomeType != test.outcome ||
+				!sameStringPointer(stub.acceptCommand.DecisionComment, test.comment) {
+				t.Fatalf("status/calls/command=%d/%d/%+v body=%s", response.Code, stub.acceptCalls, stub.acceptCommand, response.Body.String())
+			}
+			if response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" ||
+				!strings.Contains(response.Body.String(), `"type":"`+string(test.outcome)+`"`) ||
+				!strings.Contains(response.Body.String(), `"claim_id":"9223372036854775807"`) {
+				t.Fatalf("headers/body=%v %s", response.Header(), response.Body.String())
+			}
+		})
+	}
+}
+
+func TestAdminClaimAcceptRejectsInvalidRequests(t *testing.T) {
+	valid := `{"outcome":{"type":"CREDIT_NOTE"}}`
+	tests := []struct {
+		name, body, contentType, query, id string
+		status                             int
+	}{
+		{"empty", "", "application/json", "", "1", 400},
+		{"malformed", `{`, "application/json", "", "1", 400},
+		{"non object", `[]`, "application/json", "", "1", 400},
+		{"unknown root", `{"outcome":{"type":"CREDIT_NOTE"},"status":"OPEN"}`, "application/json", "", "1", 400},
+		{"duplicate root", `{"outcome":{"type":"CREDIT_NOTE"},"outcome":{"type":"REPLACEMENT"}}`, "application/json", "", "1", 400},
+		{"trailing", valid + `{}`, "application/json", "", "1", 400},
+		{"outcome absent", `{}`, "application/json", "", "1", 400},
+		{"outcome null", `{"outcome":null}`, "application/json", "", "1", 400},
+		{"outcome array", `{"outcome":[]}`, "application/json", "", "1", 400},
+		{"outcome scalar", `{"outcome":"CREDIT_NOTE"}`, "application/json", "", "1", 400},
+		{"outcome unknown", `{"outcome":{"type":"CREDIT_NOTE","amount":1}}`, "application/json", "", "1", 400},
+		{"duplicate type", `{"outcome":{"type":"CREDIT_NOTE","type":"REPLACEMENT"}}`, "application/json", "", "1", 400},
+		{"type absent", `{"outcome":{}}`, "application/json", "", "1", 400},
+		{"invalid utf8", string([]byte{'{', 0xff, '}'}), "application/json", "", "1", 400},
+		{"missing content type", valid, "", "", "1", 415},
+		{"query", valid, "application/json", "x=1", "1", 400},
+		{"id", valid, "application/json", "", "01", 400},
+	}
+	tooLarge := `{"outcome":{"type":"CREDIT_NOTE"},"decision_comment":"` + strings.Repeat("x", maxAdminClaimBody) + `"}`
+	if response := executeAdminClaimDecision(&adminClaimServiceStub{}, "accept", tooLarge, "application/json", "", "1"); response.Code != 413 {
+		t.Fatalf("large status=%d", response.Code)
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &adminClaimServiceStub{}
+			response := executeAdminClaimDecision(stub, "accept", test.body, test.contentType, test.query, test.id)
+			if response.Code != test.status || stub.acceptCalls != 0 || response.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status/calls=%d/%d body=%s", response.Code, stub.acceptCalls, response.Body.String())
+			}
+		})
+	}
+	for _, outcome := range []string{"REFUND", "DISCOUNT", "OTHER"} {
+		stub := &adminClaimServiceStub{acceptError: ErrInvalidOutcome}
+		response := executeAdminClaimDecision(stub, "accept", `{"outcome":{"type":"`+outcome+`"}}`, "application/json", "", "1")
+		if response.Code != 400 || stub.acceptCalls != 1 || !strings.Contains(response.Body.String(), `"code":"invalid_outcome"`) {
+			t.Fatalf("outcome=%q status/calls/body=%d/%d/%s", outcome, response.Code, stub.acceptCalls, response.Body.String())
+		}
+	}
+}
+
+func TestAdminClaimRefuseStrictTransportAndCommand(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		comment    *string
+	}{{"empty object", `{}`, nil}, {"null", `{"decision_comment":null}`, nil},
+		{"empty", `{"decision_comment":""}`, stringPointer("")}, {"spaces", `{"decision_comment":"   "}`, stringPointer("   ")},
+		{"comment", `{"decision_comment":"Refus motivé"}`, stringPointer("Refus motivé")}} {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &adminClaimServiceStub{refuseResult: adminClaimDecisionDetail(t, ClaimStatusRefused, "", test.comment)}
+			response := executeAdminClaimDecision(stub, "refuse", test.body, "application/json", "", "9223372036854775807")
+			if response.Code != 200 || stub.refuseCalls != 1 || stub.refuseCommand.AdminUserID != 812 ||
+				stub.refuseCommand.ClaimID != 9223372036854775807 || !sameStringPointer(stub.refuseCommand.DecisionComment, test.comment) ||
+				!strings.Contains(response.Body.String(), `"outcome":null`) {
+				t.Fatalf("status/calls/command/body=%d/%d/%+v/%s", response.Code, stub.refuseCalls, stub.refuseCommand, response.Body.String())
+			}
+		})
+	}
+	for _, test := range []struct{ name, body, query, id string }{
+		{"empty body", ``, "", "1"}, {"malformed", `{`, "", "1"}, {"non object", `[]`, "", "1"},
+		{"unknown", `{"outcome":null}`, "", "1"}, {"duplicate", `{"decision_comment":"a","decision_comment":"b"}`, "", "1"},
+		{"trailing", `{}{}`, "", "1"},
+		{"query", `{}`, "x=1", "1"}, {"id", `{}`, "", "0"},
+	} {
+		stub := &adminClaimServiceStub{}
+		response := executeAdminClaimDecision(stub, "refuse", test.body, "application/json", test.query, test.id)
+		if response.Code != 400 || stub.refuseCalls != 0 {
+			t.Fatalf("case=%s status/calls=%d/%d", test.name, response.Code, stub.refuseCalls)
+		}
+	}
+}
+
+func TestAdminClaimDecisionMapsServiceErrors(t *testing.T) {
+	tests := []struct {
+		err           error
+		status        int
+		code, message string
+	}{
+		{ErrClaimAlreadyResolved, 409, "claim_already_resolved", "Cette réclamation a déjà été traitée."},
+		{ErrInvalidOutcome, 400, "invalid_outcome", "Résolution de réclamation invalide."},
+		{ErrInvalidDecisionComment, 400, "invalid_decision_comment", "Commentaire de décision invalide."},
+		{ErrClaimNotFound, 404, "not_found", "Ressource introuvable."},
+		{ErrAdminNotAllowed, 403, "forbidden", "Accès interdit."},
+		{errors.New("secret database detail"), 500, "internal_error", "Une erreur interne est survenue."},
+	}
+	for _, endpoint := range []string{"accept", "refuse"} {
+		for _, test := range tests {
+			stub := &adminClaimServiceStub{}
+			body := `{}`
+			if endpoint == "accept" {
+				stub.acceptError = test.err
+				body = `{"outcome":{"type":"CREDIT_NOTE"}}`
+			} else {
+				stub.refuseError = test.err
+			}
+			response := executeAdminClaimDecision(stub, endpoint, body, "application/json", "", "1")
+			if response.Code != test.status || !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) ||
+				!strings.Contains(response.Body.String(), test.message) || strings.Contains(response.Body.String(), "database") {
+				t.Fatalf("endpoint/error/status/body=%s/%v/%d/%s", endpoint, test.err, response.Code, response.Body.String())
+			}
+		}
+	}
+}
+
+func TestAdminClaimDetailMapsNullableAndTerminalOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		status  ClaimStatus
+		outcome ClaimOutcomeType
+		want    string
+	}{{ClaimStatusOpen, "", `"outcome":null`}, {ClaimStatusRefused, "", `"outcome":null`},
+		{ClaimStatusAccepted, ClaimOutcomeCreditNote, `"type":"CREDIT_NOTE"`},
+		{ClaimStatusAccepted, ClaimOutcomeReplacement, `"type":"REPLACEMENT"`}} {
+		detail := adminClaimDecisionDetail(t, test.status, test.outcome, nil)
+		stub := &adminClaimServiceStub{getResult: detail}
+		request := httptest.NewRequest(http.MethodGet, "/admin/claims/9223372036854775807", nil)
+		request.SetPathValue("id", "9223372036854775807")
+		response := httptest.NewRecorder()
+		NewHandler(stub).Get(response, request)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), test.want) {
+			t.Fatalf("status/outcome/body=%d/%s/%s", response.Code, test.outcome, response.Body.String())
+		}
+		if test.outcome != "" && (!strings.Contains(response.Body.String(), `"id":"9223372036854775806"`) ||
+			!strings.Contains(response.Body.String(), `"created_at":"2026-09-15T12:00:00.000000123Z"`)) {
+			t.Fatalf("64-bit outcome/body=%s", response.Body.String())
+		}
+	}
+}
+
 func claimSummaryFixture(t *testing.T, id int64) ClaimSummary {
 	t.Helper()
 	claimed, _ := orders.ParseQuantity("2.500")
@@ -300,6 +479,48 @@ func executeAdminClaimCreate(stub *adminClaimServiceStub, body, contentType, que
 	middleware := auth.RequireAuthentication(adminClaimIdentityValidator{sessions.Identity{UserID: 812, Role: "ADMIN"}}, auth.CookieConfig{LocalHTTP: true})
 	middleware(http.HandlerFunc(NewHandler(stub).Create)).ServeHTTP(response, withAdminClaimCookie(request))
 	return response
+}
+
+func executeAdminClaimDecision(stub *adminClaimServiceStub, endpoint, body, contentType, query, id string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "/admin/claims/"+id+"/"+endpoint+"?"+query, strings.NewReader(body))
+	request.SetPathValue("id", id)
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	response := httptest.NewRecorder()
+	middleware := auth.RequireAuthentication(adminClaimIdentityValidator{sessions.Identity{UserID: 812, Role: "ADMIN"}}, auth.CookieConfig{LocalHTTP: true})
+	handler := NewHandler(stub)
+	if endpoint == "accept" {
+		middleware(http.HandlerFunc(handler.Accept)).ServeHTTP(response, withAdminClaimCookie(request))
+	} else {
+		middleware(http.HandlerFunc(handler.Refuse)).ServeHTTP(response, withAdminClaimCookie(request))
+	}
+	return response
+}
+
+func adminClaimDecisionDetail(t *testing.T, status ClaimStatus, outcomeType ClaimOutcomeType, comment *string) ClaimDetail {
+	t.Helper()
+	summary := claimSummaryFixture(t, 9223372036854775807)
+	summary.Claim.Status = status
+	stamp := time.Date(2026, 9, 15, 12, 0, 0, 123, time.UTC)
+	if status != ClaimStatusOpen {
+		adminID := int64(812)
+		summary.Claim.ResolvedAt = &stamp
+		summary.Claim.ResolvedByAdminUserID = &adminID
+		summary.Claim.UpdatedAt = stamp
+		summary.Claim.DecisionComment = comment
+	}
+	detail := ClaimDetail{Summary: summary, Events: []ClaimEvent{}}
+	if outcomeType != "" {
+		detail.Outcome = &ClaimOutcome{ID: 9223372036854775806, ClaimID: summary.Claim.ID,
+			OutcomeType: outcomeType, CreatedAt: stamp, CreatedByAdminUserID: 812}
+	}
+	return detail
+}
+
+func stringPointer(value string) *string { return &value }
+func sameStringPointer(first, second *string) bool {
+	return first == nil && second == nil || first != nil && second != nil && *first == *second
 }
 
 func withAdminClaimCookie(request *http.Request) *http.Request {

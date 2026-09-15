@@ -19,7 +19,7 @@ import (
 	"foodshop/api/internal/subcategories"
 )
 
-type claimsRouterServiceStub struct{ createCalls, listCalls, getCalls int }
+type claimsRouterServiceStub struct{ createCalls, listCalls, getCalls, acceptCalls, refuseCalls int }
 
 func (stub *claimsRouterServiceStub) CreateClaim(context.Context, claims.CreateClaimCommand) (claims.Claim, error) {
 	stub.createCalls++
@@ -39,6 +39,30 @@ func (stub *claimsRouterServiceStub) GetClaim(context.Context, int64) (claims.Cl
 	now := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
 	summary := claims.ClaimSummary{Claim: claims.Claim{ID: 1, OrderID: 2, OrderItemID: 3, Reason: claims.ClaimReasonMissingProduct, Status: claims.ClaimStatusOpen, ClaimedQuantity: quantity, CreatedByAdminUserID: 9, CreatedAt: now, UpdatedAt: now}, OrderNumber: "FS-1", CustomerUserID: 4, CreatedByUserID: 4, ProductReference: "P1", ProductName: "P", ProductUnit: "PIECE", OrderedQuantity: quantity}
 	return claims.ClaimDetail{Summary: summary, Item: claims.ClaimOrderItemSnapshot{ProductReference: "P1", ProductName: "P", ProductUnit: "PIECE", OrderedQuantity: quantity, UnitPriceCents: price, VATRate: vat, LineHTExactCents: "100.000", LineTotalCents: "100"}, Events: []claims.ClaimEvent{}}, nil
+}
+func (stub *claimsRouterServiceStub) AcceptClaim(context.Context, claims.AcceptClaimCommand) (claims.ClaimDetail, error) {
+	stub.acceptCalls++
+	return claimsRouterDetail(claims.ClaimStatusAccepted, claims.ClaimOutcomeCreditNote), nil
+}
+func (stub *claimsRouterServiceStub) RefuseClaim(context.Context, claims.RefuseClaimCommand) (claims.ClaimDetail, error) {
+	stub.refuseCalls++
+	return claimsRouterDetail(claims.ClaimStatusRefused, ""), nil
+}
+
+func claimsRouterDetail(status claims.ClaimStatus, outcomeType claims.ClaimOutcomeType) claims.ClaimDetail {
+	quantity, _ := orders.ParseQuantity("1")
+	now := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
+	adminID := int64(9)
+	claim := claims.Claim{ID: 1, OrderID: 2, OrderItemID: 3, Reason: claims.ClaimReasonMissingProduct,
+		Status: status, ClaimedQuantity: quantity, CreatedByAdminUserID: adminID, CreatedAt: now, UpdatedAt: now}
+	if status != claims.ClaimStatusOpen {
+		claim.ResolvedAt, claim.ResolvedByAdminUserID = &now, &adminID
+	}
+	detail := claims.ClaimDetail{Summary: claims.ClaimSummary{Claim: claim}}
+	if outcomeType != "" {
+		detail.Outcome = &claims.ClaimOutcome{ID: 4, ClaimID: 1, OutcomeType: outcomeType, CreatedAt: now, CreatedByAdminUserID: adminID}
+	}
+	return detail
 }
 
 type claimsRouterValidator struct{ identity sessions.Identity }
@@ -116,12 +140,53 @@ func TestAdminClaimsCreateRequiresAdminSessionAndCSRF(t *testing.T) {
 	}
 }
 
-func TestAdminClaimsRoutesMethodMatrixAndNoDecisionRoutes(t *testing.T) {
+func TestAdminClaimsDecisionRoutesRequireAdminSessionAndCSRF(t *testing.T) {
+	for _, endpoint := range []string{"accept", "refuse"} {
+		for _, test := range []struct {
+			name, role, csrf string
+			cookie           bool
+			status, calls    int
+		}{
+			{"admin", "ADMIN", "VALID_CSRF", true, 200, 1},
+			{"admin without csrf", "ADMIN", "", true, 403, 0},
+			{"user", "USER", "VALID_CSRF", true, 403, 0},
+			{"employee", "EMPLOYEE", "VALID_CSRF", true, 403, 0},
+			{"anonymous", "", "", false, 401, 0},
+		} {
+			t.Run(endpoint+"/"+test.name, func(t *testing.T) {
+				service := &claimsRouterServiceStub{}
+				router := newClaimsRouter(service, claimsRouterValidator{sessions.Identity{UserID: 9, Role: test.role}})
+				body := `{}`
+				if endpoint == "accept" {
+					body = `{"outcome":{"type":"CREDIT_NOTE"}}`
+				}
+				request := httptest.NewRequest(http.MethodPost, "/admin/claims/1/"+endpoint, strings.NewReader(body))
+				request.Header.Set("Content-Type", "application/json")
+				if test.cookie {
+					request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+				}
+				if test.csrf != "" {
+					request.Header.Set("X-CSRF-Token", test.csrf)
+				}
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				calls := service.acceptCalls + service.refuseCalls
+				if response.Code != test.status || calls != test.calls {
+					t.Fatalf("status/calls=%d/%d body=%s", response.Code, calls, response.Body.String())
+				}
+			})
+		}
+	}
+}
+
+func TestAdminClaimsRoutesMethodMatrix(t *testing.T) {
 	service := &claimsRouterServiceStub{}
 	router := newClaimsRouter(service, claimsRouterValidator{sessions.Identity{UserID: 9, Role: "ADMIN"}})
 	for _, test := range []struct{ method, path, allow string }{
 		{http.MethodPut, "/admin/claims", "GET, HEAD, POST"},
 		{http.MethodDelete, "/admin/claims/1", "GET, HEAD"},
+		{http.MethodGet, "/admin/claims/1/accept", "POST"},
+		{http.MethodDelete, "/admin/claims/1/refuse", "POST"},
 	} {
 		request := httptest.NewRequest(test.method, test.path, nil)
 		response := httptest.NewRecorder()
@@ -130,14 +195,7 @@ func TestAdminClaimsRoutesMethodMatrixAndNoDecisionRoutes(t *testing.T) {
 			t.Fatalf("%s %s status/allow=%d/%q", test.method, test.path, response.Code, response.Header().Get("Allow"))
 		}
 	}
-	for _, path := range []string{"/admin/claims/1/accept", "/admin/claims/1/refuse"} {
-		response := httptest.NewRecorder()
-		router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
-		if response.Code != http.StatusNotFound {
-			t.Fatalf("unexpected decision route %s status=%d", path, response.Code)
-		}
-	}
-	if service.createCalls+service.listCalls+service.getCalls != 0 {
+	if service.createCalls+service.listCalls+service.getCalls+service.acceptCalls+service.refuseCalls != 0 {
 		t.Fatal("a refused method reached the Claims handler")
 	}
 }

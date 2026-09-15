@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"foodshop/api/internal/auth"
+	"foodshop/api/internal/sessions"
 )
 
 const maxAdminClaimBody = 16 * 1024
@@ -23,6 +24,8 @@ type AdminClaimService interface {
 	CreateClaim(context.Context, CreateClaimCommand) (Claim, error)
 	ListClaims(context.Context, ClaimFilter) (ClaimPage, error)
 	GetClaim(context.Context, int64) (ClaimDetail, error)
+	AcceptClaim(context.Context, AcceptClaimCommand) (ClaimDetail, error)
+	RefuseClaim(context.Context, RefuseClaimCommand) (ClaimDetail, error)
 }
 
 type Handler struct{ service AdminClaimService }
@@ -35,6 +38,19 @@ type adminCreateClaimRequest struct {
 	ClaimedQuantity string  `json:"claimed_quantity"`
 	Reason          string  `json:"reason"`
 	Description     *string `json:"description"`
+}
+
+type adminAcceptClaimRequest struct {
+	Outcome         *adminClaimOutcomeRequest `json:"outcome"`
+	DecisionComment *string                   `json:"decision_comment"`
+}
+
+type adminClaimOutcomeRequest struct {
+	Type string `json:"type"`
+}
+
+type adminRefuseClaimRequest struct {
+	DecisionComment *string `json:"decision_comment"`
 }
 
 type adminClaimDTO struct {
@@ -105,11 +121,20 @@ type adminClaimEventDTO struct {
 	CreatedAt            string `json:"created_at"`
 }
 
+type adminClaimOutcomeDTO struct {
+	ID                   string `json:"id"`
+	ClaimID              string `json:"claim_id"`
+	Type                 string `json:"type"`
+	CreatedByAdminUserID string `json:"created_by_admin_user_id"`
+	CreatedAt            string `json:"created_at"`
+}
+
 type adminClaimDetailDTO struct {
-	Claim  adminClaimDTO           `json:"claim"`
-	Order  adminClaimOrderDTO      `json:"order"`
-	Item   adminClaimDetailItemDTO `json:"item"`
-	Events []adminClaimEventDTO    `json:"events"`
+	Claim   adminClaimDTO           `json:"claim"`
+	Order   adminClaimOrderDTO      `json:"order"`
+	Item    adminClaimDetailItemDTO `json:"item"`
+	Events  []adminClaimEventDTO    `json:"events"`
+	Outcome *adminClaimOutcomeDTO   `json:"outcome"`
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +144,9 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request adminCreateClaimRequest
-	if !decodeAdminClaimJSON(w, r, &request) {
+	if !decodeAdminClaimJSON(w, r, &request, map[string]bool{
+		"order_id": true, "order_item_id": true, "claimed_quantity": true, "reason": true, "description": true,
+	}) {
 		return
 	}
 	orderID, ok := parseCanonicalPositiveInt64(request.OrderID)
@@ -146,6 +173,69 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeAdminClaimJSON(w, http.StatusCreated, toAdminClaimDTO(created))
+}
+
+func (handler *Handler) Accept(w http.ResponseWriter, r *http.Request) {
+	setAdminClaimJSONHeaders(w)
+	claimID, identity, ok := handler.parseDecisionContext(w, r)
+	if !ok {
+		return
+	}
+	var request adminAcceptClaimRequest
+	if !decodeAdminClaimJSON(w, r, &request, map[string]bool{"outcome": true, "decision_comment": true}) {
+		return
+	}
+	if request.Outcome == nil || request.Outcome.Type == "" {
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+		return
+	}
+	detail, err := handler.service.AcceptClaim(r.Context(), AcceptClaimCommand{
+		AdminUserID: identity.UserID, ClaimID: claimID, OutcomeType: ClaimOutcomeType(request.Outcome.Type),
+		DecisionComment: request.DecisionComment,
+	})
+	if err != nil {
+		writeAdminClaimServiceError(w, err)
+		return
+	}
+	writeAdminClaimJSON(w, http.StatusOK, toAdminClaimDetailDTO(detail))
+}
+
+func (handler *Handler) Refuse(w http.ResponseWriter, r *http.Request) {
+	setAdminClaimJSONHeaders(w)
+	claimID, identity, ok := handler.parseDecisionContext(w, r)
+	if !ok {
+		return
+	}
+	var request adminRefuseClaimRequest
+	if !decodeAdminClaimJSON(w, r, &request, map[string]bool{"decision_comment": true}) {
+		return
+	}
+	detail, err := handler.service.RefuseClaim(r.Context(), RefuseClaimCommand{
+		AdminUserID: identity.UserID, ClaimID: claimID, DecisionComment: request.DecisionComment,
+	})
+	if err != nil {
+		writeAdminClaimServiceError(w, err)
+		return
+	}
+	writeAdminClaimJSON(w, http.StatusOK, toAdminClaimDetailDTO(detail))
+}
+
+func (handler *Handler) parseDecisionContext(w http.ResponseWriter, r *http.Request) (int64, sessions.Identity, bool) {
+	if r.URL.RawQuery != "" {
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+		return 0, sessions.Identity{}, false
+	}
+	claimID, ok := parseCanonicalPositiveInt64(r.PathValue("id"))
+	if !ok {
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+		return 0, sessions.Identity{}, false
+	}
+	identity, ok := auth.IdentityFromContext(r.Context())
+	if !ok || handler.service == nil {
+		writeAdminClaimError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+		return 0, sessions.Identity{}, false
+	}
+	return claimID, identity, true
 }
 
 func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -248,7 +338,7 @@ func parseCanonicalPositiveInt64(value string) (int64, bool) {
 	return number, err == nil && number > 0
 }
 
-func decodeAdminClaimJSON(w http.ResponseWriter, r *http.Request, destination *adminCreateClaimRequest) bool {
+func decodeAdminClaimJSON(w http.ResponseWriter, r *http.Request, destination any, allowed map[string]bool) bool {
 	contentTypes := r.Header.Values("Content-Type")
 	if len(contentTypes) != 1 || !isAdminClaimJSONContentType(contentTypes[0]) {
 		writeAdminClaimError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis.")
@@ -264,7 +354,6 @@ func decodeAdminClaimJSON(w http.ResponseWriter, r *http.Request, destination *a
 		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
 		return false
 	}
-	allowed := map[string]bool{"order_id": true, "order_item_id": true, "claimed_quantity": true, "reason": true, "description": true}
 	if err := validateAdminClaimJSON(json.NewDecoder(bytes.NewReader(payload)), allowed, true); err != nil {
 		writeAdminClaimError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
 		return false
@@ -373,6 +462,15 @@ func toAdminClaimDetailDTO(detail ClaimDetail) adminClaimDetailDTO {
 			CreatedAt: event.CreatedAt.UTC().Format(time.RFC3339Nano),
 		}
 	}
+	var outcome *adminClaimOutcomeDTO
+	if detail.Outcome != nil {
+		outcome = &adminClaimOutcomeDTO{
+			ID: strconv.FormatInt(detail.Outcome.ID, 10), ClaimID: strconv.FormatInt(detail.Outcome.ClaimID, 10),
+			Type:                 string(detail.Outcome.OutcomeType),
+			CreatedByAdminUserID: strconv.FormatInt(detail.Outcome.CreatedByAdminUserID, 10),
+			CreatedAt:            detail.Outcome.CreatedAt.UTC().Format(time.RFC3339Nano),
+		}
+	}
 	return adminClaimDetailDTO{
 		Claim: summary.Claim,
 		Order: summary.Order,
@@ -383,7 +481,7 @@ func toAdminClaimDetailDTO(detail ClaimDetail) adminClaimDetailDTO {
 			UnitPriceCents: int32(detail.Item.UnitPriceCents), VATRate: detail.Item.VATRate.PostgreSQLString(),
 			LineHTExactCents: detail.Item.LineHTExactCents, LineTotalCents: detail.Item.LineTotalCents,
 		},
-		Events: events,
+		Events: events, Outcome: outcome,
 	}
 }
 
@@ -421,6 +519,12 @@ func writeAdminClaimServiceError(w http.ResponseWriter, err error) {
 		writeAdminClaimError(w, http.StatusConflict, "order_not_delivered", "La commande doit être livrée avant de créer une réclamation.")
 	case errors.Is(err, ErrClaimQuantityExceeded):
 		writeAdminClaimError(w, http.StatusConflict, "claim_quantity_exceeded", "La quantité réclamée dépasse la quantité disponible.")
+	case errors.Is(err, ErrClaimAlreadyResolved):
+		writeAdminClaimError(w, http.StatusConflict, "claim_already_resolved", "Cette réclamation a déjà été traitée.")
+	case errors.Is(err, ErrInvalidOutcome):
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_outcome", "Résolution de réclamation invalide.")
+	case errors.Is(err, ErrInvalidDecisionComment):
+		writeAdminClaimError(w, http.StatusBadRequest, "invalid_decision_comment", "Commentaire de décision invalide.")
 	default:
 		writeAdminClaimError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 	}

@@ -721,6 +721,8 @@ export function adminOrderEventLabel(event: AdminOrderEventType): string {
       return 'Produit retiré';
     case 'PAYMENT_RECEIVED':
       return 'Paiement reçu';
+    case 'PAYMENT_SETTLED_BY_CREDIT':
+      return 'Solde réglé par avoir';
   }
 }
 

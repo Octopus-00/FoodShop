@@ -329,9 +329,46 @@ describe('AdminOrderDetailPage', () => {
     expect(adminOrderEventLabel('ITEM_UPDATED')).toBe('Quantité modifiée');
     expect(adminOrderEventLabel('ITEM_REMOVED')).toBe('Produit retiré');
     expect(adminOrderEventLabel('PAYMENT_RECEIVED')).toBe('Paiement reçu');
+    expect(adminOrderEventLabel('PAYMENT_SETTLED_BY_CREDIT')).toBe('Solde réglé par avoir');
     expect(formatOrderEventQuantity('2.000')).toBe('2');
     expect(formatOrderEventQuantity('2.500')).toBe('2.5');
     expect(formatOrderEventQuantity('0.125')).toBe('0.125');
+  });
+  it('renders credit settlement and payment events with distinct labels in wire order', () => {
+    api.getOrder.and.returnValue(
+      of({
+        ...detail(),
+        events: [
+          {
+            id: '8',
+            event_type: 'VALIDATED',
+            created_by_user_id: '9',
+            created_at: '2026-09-07T10:01:00Z',
+            item: null,
+          },
+          {
+            id: '9',
+            event_type: 'PAYMENT_SETTLED_BY_CREDIT',
+            created_by_user_id: null,
+            created_at: '2026-09-07T10:02:00Z',
+            item: null,
+          },
+          {
+            id: '10',
+            event_type: 'PAYMENT_RECEIVED',
+            created_by_user_id: '9',
+            created_at: '2026-09-07T10:03:00Z',
+            item: null,
+          },
+        ],
+      }),
+    );
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const labels = [...fixture.nativeElement.querySelectorAll('.history li strong')].map(
+      (element: Element) => element.textContent?.trim(),
+    );
+    expect(labels).toEqual(['Commande validée', 'Solde réglé par avoir', 'Paiement reçu']);
   });
   it('opens an accessible add dialog, enforces integer quantity and prevents double submit', () => {
     const mutation = new Subject<AdminOrderDetail>();
@@ -1068,7 +1105,7 @@ function invoiceFixture(): AdminInvoice {
     payment_status: 'PENDING',
     items: [],
     vat_summaries: [],
-    totals: { total_ht_cents: '6060', total_vat_cents: '491', cash_rounding_cents: '0', total_ttc_cents: '6551', total_ttc_rounding_policy: 'CENT' },
+    totals: { total_ht_cents: '6060', total_vat_cents: '491', cash_rounding_cents: '0', total_ttc_cents: '6551', credit_applied_cents: '0', amount_due_cents: '6551', total_ttc_rounding_policy: 'CENT' },
     has_pdf: false,
     pdf_status: 'READY_TO_GENERATE',
   };

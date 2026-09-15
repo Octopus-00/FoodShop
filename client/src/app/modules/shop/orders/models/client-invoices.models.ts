@@ -75,5 +75,7 @@ export interface ClientInvoiceTotals {
   readonly totalVatCents: string;
   readonly cashRoundingCents: string;
   readonly totalTtcCents: string;
+  readonly creditAppliedCents: string;
+  readonly amountDueCents: string;
   readonly totalTtcRoundingPolicy: 'CENT' | 'CASH_0_05';
 }

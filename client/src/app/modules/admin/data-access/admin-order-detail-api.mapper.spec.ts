@@ -12,6 +12,7 @@ describe('Admin Order Detail API mapper', () => {
         historicalEvent('5', 'DELIVERED'),
         historicalEvent('6', 'CANCELLED'),
         historicalEvent('10', 'PAYMENT_RECEIVED'),
+        historicalEvent('11', 'PAYMENT_SETTLED_BY_CREDIT'),
         itemEvent('7', 'ITEM_ADDED', null, '2.000'),
         itemEvent('8', 'ITEM_UPDATED', '2.000', '2.500'),
         itemEvent('9', 'ITEM_REMOVED', '2.500', null),
@@ -25,6 +26,7 @@ describe('Admin Order Detail API mapper', () => {
       'DELIVERED',
       'CANCELLED',
       'PAYMENT_RECEIVED',
+      'PAYMENT_SETTLED_BY_CREDIT',
       'ITEM_ADDED',
       'ITEM_UPDATED',
       'ITEM_REMOVED',
@@ -45,6 +47,7 @@ describe('Admin Order Detail API mapper', () => {
       itemEvent('4', 'ITEM_REMOVED', '2.000', '3.000'),
       { ...historicalEvent('5', 'CREATED'), item: itemPayload(null, '1.000') },
       { ...historicalEvent('8', 'PAYMENT_RECEIVED'), item: itemPayload(null, '1.000') },
+      { ...historicalEvent('9', 'PAYMENT_SETTLED_BY_CREDIT'), item: itemPayload(null, '1.000') },
       { ...itemEvent('6', 'ITEM_ADDED', null, '1.000'), item: null },
       { ...itemEvent('7', 'ITEM_ADDED', null, '0.000') },
     ];

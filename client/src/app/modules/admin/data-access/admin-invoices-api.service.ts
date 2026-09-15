@@ -7,7 +7,7 @@ import { AdminInvoice } from './admin-invoices-api.models';
 export class AdminInvoicesApiService {
   private readonly http = inject(HttpClient);
   getByOrder(orderId: string): Observable<AdminInvoice> {
-    return this.http.get<AdminInvoice>(`/admin/orders/${orderId}/invoice`).pipe(map(validateInvoiceRounding));
+    return this.http.get<AdminInvoice>(`/admin/orders/${orderId}/invoice`).pipe(map(validateInvoice));
   }
 
   generatePdf(orderId: string): Observable<{ readonly has_pdf: boolean }> {
@@ -19,16 +19,28 @@ export class AdminInvoicesApiService {
   }
 }
 
-function validateInvoiceRounding(invoice: AdminInvoice): AdminInvoice {
+const CENTS = /^(0|[1-9][0-9]{0,20})$/;
+
+function validateInvoice(invoice: AdminInvoice): AdminInvoice {
   const delta = invoice.totals?.cash_rounding_cents;
   const policy = invoice.totals?.total_ttc_rounding_policy;
+  const total = invoice.totals?.total_ttc_cents;
+  const credit = invoice.totals?.credit_applied_cents;
+  const due = invoice.totals?.amount_due_cents;
   if (
     typeof delta !== 'string' ||
     !/^-?[0-2]$/.test(delta) ||
     (policy !== 'CENT' && policy !== 'CASH_0_05') ||
-    (policy === 'CENT' && delta !== '0')
+    (policy === 'CENT' && delta !== '0') ||
+    typeof total !== 'string' ||
+    !CENTS.test(total) ||
+    typeof credit !== 'string' ||
+    !CENTS.test(credit) ||
+    typeof due !== 'string' ||
+    !CENTS.test(due) ||
+    BigInt(credit) + BigInt(due) !== BigInt(total)
   ) {
-    throw new TypeError('Invalid admin invoice rounding');
+    throw new TypeError('Invalid admin invoice totals');
   }
   return invoice;
 }

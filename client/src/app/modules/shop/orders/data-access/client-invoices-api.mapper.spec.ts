@@ -9,6 +9,8 @@ describe('client invoice mapper', () => {
     expect(invoice.items.map((item) => item.unitPriceCents)).toEqual(['1', '450', '6551']);
     expect(invoice.vatSummaries[0].taxableBaseExactCents).toBe('7002.125');
     expect(invoice.totals.totalTtcCents).toBe('7570');
+    expect(invoice.totals.creditAppliedCents).toBe('103');
+    expect(invoice.totals.amountDueCents).toBe('7467');
     expect(invoice.issuedAt.toISOString()).toBe('2026-09-08T10:00:00.000Z');
   });
 
@@ -32,8 +34,42 @@ describe('client invoice mapper', () => {
     expect(() => mapClientInvoice({ ...fixture(), payment_status: 'REFUNDED' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), invoice_date: '08.09.2026' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), has_pdf: 'true' })).toThrowError(TypeError);
-    expect(() => mapClientInvoice({ ...fixture(), totals: { total_ht_cents: 7002, total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), totals: { total_ht_cents: 7002, total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', credit_applied_cents: '103', amount_due_cents: '7467', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), totals: { ...fixture().totals, cash_rounding_cents: '2', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);
+  });
+
+  it('maps zero, partial, full and NUMERIC(21,0) settlements exactly', () => {
+    for (const [total, credit, due] of [
+      ['1000', '0', '1000'],
+      ['1000', '103', '897'],
+      ['1000', '1000', '0'],
+      ['999999999999999999999', '1', '999999999999999999998'],
+    ]) {
+      const mapped = mapClientInvoice({
+        ...fixture(),
+        totals: { ...fixture().totals, total_ttc_cents: total, credit_applied_cents: credit, amount_due_cents: due },
+      });
+      expect(mapped.totals).toEqual(jasmine.objectContaining({
+        totalTtcCents: total,
+        creditAppliedCents: credit,
+        amountDueCents: due,
+      }));
+    }
+  });
+
+  it('rejects malformed or inconsistent settlement totals', () => {
+    for (const [credit, due] of [
+      ['-1', '1001'],
+      ['1.0', '999'],
+      ['1e2', '900'],
+      [' 1', '999'],
+      ['103', '898'],
+    ]) {
+      expect(() => mapClientInvoice({
+        ...fixture(),
+        totals: { ...fixture().totals, total_ttc_cents: '1000', credit_applied_cents: credit, amount_due_cents: due },
+      })).toThrowError(TypeError);
+    }
   });
 });
 
@@ -52,6 +88,6 @@ export function fixture() {
     payment_mode: 'INVOICE', payment_status: 'PENDING',
     items: [item('9007199254740993', '2.000', '1', '1'), item('9007199254740994', '2.500', '450', '450'), item('9007199254740995', '0.125', '6551', '6551')],
     vat_summaries: [{ vat_rate: '8.10', taxable_base_exact_cents: '7002.125', taxable_base_cents: '7002', vat_amount_cents: '568' }],
-    totals: { total_ht_cents: '7002', total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', total_ttc_rounding_policy: 'CENT' }, has_pdf: true,
+    totals: { total_ht_cents: '7002', total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', credit_applied_cents: '103', amount_due_cents: '7467', total_ttc_rounding_policy: 'CENT' }, has_pdf: true,
   };
 }

@@ -145,6 +145,7 @@ function isAdminOrderEventType(value: string): value is AdminOrderEventType {
     case 'ITEM_UPDATED':
     case 'ITEM_REMOVED':
     case 'PAYMENT_RECEIVED':
+    case 'PAYMENT_SETTLED_BY_CREDIT':
       return true;
     default:
       return false;

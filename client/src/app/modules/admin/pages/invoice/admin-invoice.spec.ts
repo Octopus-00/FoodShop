@@ -34,6 +34,25 @@ describe('AdminInvoicePage', () => {
     expect(text).not.toContain('Statut');
   });
 
+  for (const [name, credit, due, expectedCredit, expectedDue] of [
+    ['zero', '0', '1000', null, '10.00 CHF'],
+    ['partial', '103', '897', '-1.03 CHF', '8.97 CHF'],
+    ['full', '1000', '0', '-10.00 CHF', '0.00 CHF'],
+  ] as const) {
+    it(`renders a ${name} credit settlement from persisted totals`, () => {
+      const base = invoice();
+      const { fixture } = setup({
+        ...base,
+        totals: { ...base.totals, total_ttc_cents: '1000', credit_applied_cents: credit, amount_due_cents: due },
+      });
+      const applied = fixture.nativeElement.querySelector('.credit-applied') as HTMLElement | null;
+      const amountDue = fixture.nativeElement.querySelector('.amount-due') as HTMLElement;
+      if (expectedCredit === null) expect(applied).toBeNull();
+      else expect(applied?.textContent).toContain(expectedCredit);
+      expect(amountDue.textContent).toContain(expectedDue);
+    });
+  }
+
   it('prevents a double submit, refreshes metadata and exposes an accessible download link', () => {
     const pending = new Subject<{ has_pdf: boolean }>();
     const { fixture, api } = setup();
@@ -93,5 +112,5 @@ describe('AdminInvoicePage', () => {
 });
 
 function invoice(hasPdf = false, pdfStatus: AdminInvoice['pdf_status'] = hasPdf ? 'AVAILABLE' : 'READY_TO_GENERATE'): AdminInvoice {
-  return {id:'9',invoice_number:'INV-20260908-A1B2C3',order_id:'7',order_number:'FS-1',invoice_date:'2026-09-08',issued_at:'2026-09-07T22:30:00Z',seller:{legal_name:'FOODSHOP SARL',address:'Rue 1',postal_code:'1800',locality:'Vevey',country:'Suisse',uid:null,vat_number:null,email:'info@foodshop.ch',phone:'021',has_logo:false,logo_url:null},customer:{number:null,name:'Client',email:null,phone:null},billing_address:{address:'Rue 2',postal_code:'1000',locality:'Lausanne',country:'CH'},payment_mode:'DELIVERY',payment_status:'PENDING',items:[{id:'1',product_id:'2',product_reference:'REF',product_name:'Produit',product_detail:null,product_origin:null,product_unit:'KG',quantity:'1.000',unit_price_cents:'100',vat_rate:'8.10',line_ht_exact_cents:'100.000',total_ht_cents:'100',total_vat_cents:'8',total_ttc_cents:'108'}],vat_summaries:[{vat_rate:'8.10',taxable_base_exact_cents:'100.000',taxable_base_cents:'100',vat_amount_cents:'8'}],totals:{total_ht_cents:'100',total_vat_cents:'8',cash_rounding_cents:'0',total_ttc_cents:'108',total_ttc_rounding_policy:'CENT'},has_pdf:hasPdf,pdf_status:pdfStatus};
+  return {id:'9',invoice_number:'INV-20260908-A1B2C3',order_id:'7',order_number:'FS-1',invoice_date:'2026-09-08',issued_at:'2026-09-07T22:30:00Z',seller:{legal_name:'FOODSHOP SARL',address:'Rue 1',postal_code:'1800',locality:'Vevey',country:'Suisse',uid:null,vat_number:null,email:'info@foodshop.ch',phone:'021',has_logo:false,logo_url:null},customer:{number:null,name:'Client',email:null,phone:null},billing_address:{address:'Rue 2',postal_code:'1000',locality:'Lausanne',country:'CH'},payment_mode:'DELIVERY',payment_status:'PENDING',items:[{id:'1',product_id:'2',product_reference:'REF',product_name:'Produit',product_detail:null,product_origin:null,product_unit:'KG',quantity:'1.000',unit_price_cents:'100',vat_rate:'8.10',line_ht_exact_cents:'100.000',total_ht_cents:'100',total_vat_cents:'8',total_ttc_cents:'108'}],vat_summaries:[{vat_rate:'8.10',taxable_base_exact_cents:'100.000',taxable_base_cents:'100',vat_amount_cents:'8'}],totals:{total_ht_cents:'100',total_vat_cents:'8',cash_rounding_cents:'0',total_ttc_cents:'108',credit_applied_cents:'0',amount_due_cents:'108',total_ttc_rounding_policy:'CENT'},has_pdf:hasPdf,pdf_status:pdfStatus};
 }

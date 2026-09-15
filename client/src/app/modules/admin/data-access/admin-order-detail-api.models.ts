@@ -74,7 +74,8 @@ export type AdminOrderEventType =
   | 'ITEM_ADDED'
   | 'ITEM_UPDATED'
   | 'ITEM_REMOVED'
-  | 'PAYMENT_RECEIVED';
+  | 'PAYMENT_RECEIVED'
+  | 'PAYMENT_SETTLED_BY_CREDIT';
 export interface AdminOrderEvent {
   readonly id: string;
   readonly event_type: AdminOrderEventType;

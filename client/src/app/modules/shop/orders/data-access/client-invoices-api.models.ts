@@ -11,6 +11,16 @@ export interface ClientInvoiceWireDTO {
   readonly payment_status: string;
   readonly items: readonly unknown[];
   readonly vat_summaries: readonly unknown[];
-  readonly totals: unknown;
+  readonly totals: ClientInvoiceTotalsWireDTO;
   readonly has_pdf: boolean;
+}
+
+export interface ClientInvoiceTotalsWireDTO {
+  readonly total_ht_cents: string;
+  readonly total_vat_cents: string;
+  readonly cash_rounding_cents: string;
+  readonly total_ttc_cents: string;
+  readonly credit_applied_cents: string;
+  readonly amount_due_cents: string;
+  readonly total_ttc_rounding_policy: 'CENT' | 'CASH_0_05';
 }

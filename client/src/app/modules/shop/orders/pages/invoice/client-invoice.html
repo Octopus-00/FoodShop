@@ -94,7 +94,11 @@
           @if (current.totals.totalTtcRoundingPolicy === 'CASH_0_05' && current.totals.cashRoundingCents !== '0') {
             <div class="cash-rounding"><dt>Arrondi</dt><dd>{{ cashRounding(current.totals.cashRoundingCents) }}</dd></div>
           }
-          <div class="grand"><dt>TOTAL TTC</dt><dd>{{ money(current.totals.totalTtcCents) }}</dd></div>
+          <div><dt>TOTAL TTC</dt><dd>{{ money(current.totals.totalTtcCents) }}</dd></div>
+          @if (current.totals.creditAppliedCents !== '0') {
+            <div class="credit-applied"><dt>Avoir appliqué</dt><dd>-{{ money(current.totals.creditAppliedCents) }}</dd></div>
+          }
+          <div class="grand amount-due"><dt>Net à payer</dt><dd>{{ money(current.totals.amountDueCents) }}</dd></div>
         </dl>
       </section>
     </article>

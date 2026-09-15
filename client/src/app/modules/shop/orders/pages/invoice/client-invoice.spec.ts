@@ -88,6 +88,29 @@ describe('ClientInvoicePage', () => {
       fixture.destroy();
     }
   });
+
+  it('renders zero, partial and full credit settlements without recomputing the amount due', () => {
+    for (const [credit, due, expectedCredit, expectedDue] of [
+      ['0', '1000', null, 'CHF 10.00'],
+      ['103', '897', '-CHF 1.03', 'CHF 8.97'],
+      ['1000', '0', '-CHF 10.00', 'CHF 0.00'],
+    ] as const) {
+      api.getInvoice.and.returnValue(of({
+        ...invoice(),
+        totals: { ...invoice().totals, totalTtcCents: '1000', creditAppliedCents: credit, amountDueCents: due },
+      }));
+      const fixture = TestBed.createComponent(ClientInvoicePage);
+      fixture.detectChanges();
+      const applied = fixture.nativeElement.querySelector('.credit-applied') as HTMLElement | null;
+      const amountDue = fixture.nativeElement.querySelector('.amount-due') as HTMLElement;
+      if (expectedCredit === null) expect(applied).toBeNull();
+      else expect(applied?.textContent).toContain(expectedCredit);
+      expect(amountDue.textContent).toContain(expectedDue);
+      expect(amountDue.textContent).not.toContain('CHF 8.95');
+      expect(amountDue.textContent).not.toContain('CHF 9.00');
+      fixture.destroy();
+    }
+  });
 });
 
 function invoice(): ClientInvoice {
@@ -96,6 +119,6 @@ function invoice(): ClientInvoice {
     seller: { legalName: 'FoodShop', address: 'Rue 1', postalCode: '1000', locality: 'Lausanne', country: 'CH', uid: null, vatNumber: null, email: 'seller@example.invalid', phone: '+41000', hasLogo: true },
     customer: { number: null, name: 'Client snapshot', email: null, phone: null }, billingAddress: { address: 'Rue 2', postalCode: '2000', locality: 'Neuchâtel', country: 'CH' },
     paymentMode: 'INVOICE', paymentStatus: 'PENDING', items: [{ id: '9007199254740993', productId: null, productReference: 'REF', productName: 'Snapshot', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '0.125', unitPriceCents: '6551', vatRate: '8.10', lineHtExactCents: '6551.000', totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }],
-    vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', cashRoundingCents: '0', totalTtcCents: '7082', totalTtcRoundingPolicy: 'CENT' }, hasPdf: true,
+    vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', cashRoundingCents: '0', totalTtcCents: '7082', creditAppliedCents: '0', amountDueCents: '7082', totalTtcRoundingPolicy: 'CENT' }, hasPdf: true,
   };
 }

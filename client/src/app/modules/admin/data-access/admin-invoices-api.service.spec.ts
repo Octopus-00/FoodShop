@@ -17,6 +17,8 @@ describe('AdminInvoicesApiService', () => {
         total_vat_cents: '8',
         cash_rounding_cents: '2',
         total_ttc_cents: '110',
+        credit_applied_cents: '3',
+        amount_due_cents: '107',
         total_ttc_rounding_policy: 'CASH_0_05',
       },
     });
@@ -35,10 +37,68 @@ describe('AdminInvoicesApiService', () => {
         total_vat_cents: '8',
         cash_rounding_cents: '2',
         total_ttc_cents: '110',
+        credit_applied_cents: '0',
+        amount_due_cents: '110',
         total_ttc_rounding_policy: 'CENT',
       },
     });
     expect(received).toBeInstanceOf(TypeError);
+    http.verify();
+  });
+
+  it('validates exact settlement totals, including NUMERIC(21,0)', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(AdminInvoicesApiService), http = TestBed.inject(HttpTestingController);
+    const valid = [
+      ['1000', '0', '1000'],
+      ['1000', '103', '897'],
+      ['1000', '1000', '0'],
+      ['999999999999999999999', '1', '999999999999999999998'],
+    ];
+    for (const [total, credit, due] of valid) {
+      let received: unknown;
+      service.getByOrder('7').subscribe((invoice) => (received = invoice));
+      http.expectOne('/admin/orders/7/invoice').flush({
+        totals: {
+          total_ht_cents: total,
+          total_vat_cents: '0',
+          cash_rounding_cents: '0',
+          total_ttc_cents: total,
+          credit_applied_cents: credit,
+          amount_due_cents: due,
+          total_ttc_rounding_policy: 'CENT',
+        },
+      });
+      expect(received).toBeDefined();
+    }
+    http.verify();
+  });
+
+  it('rejects malformed or inconsistent settlement totals', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(AdminInvoicesApiService), http = TestBed.inject(HttpTestingController);
+    for (const [credit, due] of [
+      ['-1', '1001'],
+      ['1.0', '999'],
+      ['1e2', '900'],
+      [' 1', '999'],
+      ['103', '898'],
+    ]) {
+      let received: unknown;
+      service.getByOrder('7').subscribe({ error: (error: unknown) => (received = error) });
+      http.expectOne('/admin/orders/7/invoice').flush({
+        totals: {
+          total_ht_cents: '1000',
+          total_vat_cents: '0',
+          cash_rounding_cents: '0',
+          total_ttc_cents: '1000',
+          credit_applied_cents: credit,
+          amount_due_cents: due,
+          total_ttc_rounding_policy: 'CENT',
+        },
+      });
+      expect(received).toBeInstanceOf(TypeError);
+    }
     http.verify();
   });
 

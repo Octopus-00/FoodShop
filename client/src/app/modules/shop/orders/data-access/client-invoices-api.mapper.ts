@@ -7,7 +7,7 @@ import {
 import { ClientPaymentMode, ClientPaymentStatus } from '../models/client-orders.models';
 
 const POSITIVE_ID = /^[1-9][0-9]*$/;
-const CENTS = /^(0|[1-9][0-9]*)$/;
+const CENTS = /^(0|[1-9][0-9]{0,20})$/;
 const DECIMAL = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -28,7 +28,13 @@ export function mapClientInvoice(value: unknown): ClientInvoice {
   }
   const cashRounding = decimal(totals['cash_rounding_cents'], CASH_ROUNDING, 'totals.cash_rounding_cents');
   const ttcPolicy = enumValue(totals['total_ttc_rounding_policy'], TTC_POLICIES, 'totals.total_ttc_rounding_policy');
+  const totalTtcCents = decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents');
+  const creditAppliedCents = decimal(totals['credit_applied_cents'], CENTS, 'totals.credit_applied_cents');
+  const amountDueCents = decimal(totals['amount_due_cents'], CENTS, 'totals.amount_due_cents');
   if (ttcPolicy === 'CENT' && cashRounding !== '0') throw new TypeError('invoice cash rounding is invalid');
+  if (BigInt(creditAppliedCents) + BigInt(amountDueCents) !== BigInt(totalTtcCents)) {
+    throw new TypeError('invoice settlement totals are invalid');
+  }
   return {
     id: decimal(dto['id'], POSITIVE_ID, 'id'),
     invoiceNumber: nonEmptyString(dto['invoice_number'], 'invoice_number'),
@@ -67,7 +73,9 @@ export function mapClientInvoice(value: unknown): ClientInvoice {
       totalHtCents: decimal(totals['total_ht_cents'], CENTS, 'totals.total_ht_cents'),
       totalVatCents: decimal(totals['total_vat_cents'], CENTS, 'totals.total_vat_cents'),
       cashRoundingCents: cashRounding,
-      totalTtcCents: decimal(totals['total_ttc_cents'], CENTS, 'totals.total_ttc_cents'),
+      totalTtcCents,
+      creditAppliedCents,
+      amountDueCents,
       totalTtcRoundingPolicy: ttcPolicy,
     },
     hasPdf: booleanValue(dto['has_pdf'], 'has_pdf'),

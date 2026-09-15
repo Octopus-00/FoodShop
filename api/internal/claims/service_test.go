@@ -3,6 +3,7 @@ package claims
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -171,7 +172,7 @@ func TestListClaimsValidatesFiltersAndDelegates(t *testing.T) {
 }
 
 func TestGetClaimLoadsDetailAndEvents(t *testing.T) {
-	reader := &readerDouble{detail: ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 9}}}, events: []ClaimEvent{{ID: 11}}}
+	reader := &readerDouble{detail: ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 9, Status: ClaimStatusOpen}}}, events: []ClaimEvent{{ID: 11}}}
 	service := NewService(&transactionDouble{}, reader)
 	if _, err := service.GetClaim(context.Background(), 0); !errors.Is(err, ErrClaimNotFound) {
 		t.Fatalf("invalid id error=%v", err)
@@ -184,6 +185,193 @@ func TestGetClaimLoadsDetailAndEvents(t *testing.T) {
 	if _, err := service.GetClaim(context.Background(), 10); !errors.Is(err, ErrClaimNotFound) || reader.eventCalls != 1 {
 		t.Fatalf("missing error/events=%v/%d", err, reader.eventCalls)
 	}
+}
+
+func TestResolveClaimRejectsInvalidCommandsBeforeTransaction(t *testing.T) {
+	tooLong := strings.Repeat("é", 1001)
+	invalidUTF8 := string([]byte{0xff})
+	tests := []struct {
+		name   string
+		accept *AcceptClaimCommand
+		refuse *RefuseClaimCommand
+		want   error
+	}{
+		{"accept admin", &AcceptClaimCommand{ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote}, nil, ErrAdminNotAllowed},
+		{"accept claim", &AcceptClaimCommand{AdminUserID: 1, OutcomeType: ClaimOutcomeCreditNote}, nil, ErrClaimNotFound},
+		{"accept outcome", &AcceptClaimCommand{AdminUserID: 1, ClaimID: 4, OutcomeType: "REFUND"}, nil, ErrInvalidOutcome},
+		{"accept comment length", &AcceptClaimCommand{AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote, DecisionComment: &tooLong}, nil, ErrInvalidDecisionComment},
+		{"refuse admin", nil, &RefuseClaimCommand{ClaimID: 4}, ErrAdminNotAllowed},
+		{"refuse claim", nil, &RefuseClaimCommand{AdminUserID: 1}, ErrClaimNotFound},
+		{"refuse comment utf8", nil, &RefuseClaimCommand{AdminUserID: 1, ClaimID: 4, DecisionComment: &invalidUTF8}, ErrInvalidDecisionComment},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			tx := &transactionDouble{store: validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)}
+			var err error
+			if test.accept != nil {
+				_, err = NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), *test.accept)
+			} else {
+				_, err = NewService(tx, &readerDouble{}).RefuseClaim(context.Background(), *test.refuse)
+			}
+			if !errors.Is(err, test.want) || tx.calls != 0 {
+				t.Fatalf("error/calls=%v/%d want %v/0", err, tx.calls, test.want)
+			}
+		})
+	}
+}
+
+func TestAcceptClaimRunsAtomicWorkflowForBothOutcomes(t *testing.T) {
+	for _, outcomeType := range []ClaimOutcomeType{ClaimOutcomeCreditNote, ClaimOutcomeReplacement} {
+		t.Run(string(outcomeType), func(t *testing.T) {
+			comment := "  décision conservée  "
+			store := validResolutionStore(t, ClaimStatusAccepted, outcomeType, &comment)
+			tx := &transactionDouble{store: store}
+			detail, err := NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), AcceptClaimCommand{
+				AdminUserID: 1, ClaimID: 4, OutcomeType: outcomeType, DecisionComment: &comment,
+			})
+			if err != nil || !tx.committed || tx.rolledBack || detail.Outcome == nil || detail.Outcome.OutcomeType != outcomeType {
+				t.Fatalf("detail/error/transaction=%+v/%v/%t/%t", detail, err, tx.committed, tx.rolledBack)
+			}
+			if got := strings.Join(store.operations, ","); got != "admin,lock-claim,resolve,outcome,event,detail" {
+				t.Fatalf("operations=%s", got)
+			}
+			stamp := *store.resolved.ResolvedAt
+			if store.resolveRecord.Status != ClaimStatusAccepted || store.resolveRecord.DecisionComment == nil ||
+				*store.resolveRecord.DecisionComment != comment || store.outcomeRecord.OutcomeType != outcomeType ||
+				!store.outcomeRecord.CreatedAt.Equal(stamp) || store.event.EventType != ClaimEventAccepted ||
+				!store.event.CreatedAt.Equal(stamp) {
+				t.Fatalf("resolve/outcome/event=%+v/%+v/%+v", store.resolveRecord, store.outcomeRecord, store.event)
+			}
+		})
+	}
+}
+
+func TestRefuseClaimRunsAtomicWorkflowAndPreservesEmptyComments(t *testing.T) {
+	for _, comment := range []string{"", "   "} {
+		t.Run(fmt.Sprintf("comment %q", comment), func(t *testing.T) {
+			store := validResolutionStore(t, ClaimStatusRefused, "", &comment)
+			tx := &transactionDouble{store: store}
+			detail, err := NewService(tx, &readerDouble{}).RefuseClaim(context.Background(), RefuseClaimCommand{
+				AdminUserID: 1, ClaimID: 4, DecisionComment: &comment,
+			})
+			if err != nil || !tx.committed || detail.Summary.Claim.Status != ClaimStatusRefused || detail.Outcome != nil {
+				t.Fatalf("detail/error=%+v/%v", detail, err)
+			}
+			if got := strings.Join(store.operations, ","); got != "admin,lock-claim,resolve,event,detail" {
+				t.Fatalf("operations=%s", got)
+			}
+			if store.resolveRecord.DecisionComment == nil || *store.resolveRecord.DecisionComment != comment ||
+				store.event.EventType != ClaimEventRefused ||
+				!store.event.CreatedAt.Equal(*store.resolved.ResolvedAt) {
+				t.Fatalf("resolve/event=%+v/%+v", store.resolveRecord, store.event)
+			}
+		})
+	}
+}
+
+func TestResolveClaimMapsAdminMissingAndTerminalFailures(t *testing.T) {
+	tests := []struct {
+		name      string
+		configure func(*creationStoreDouble)
+		want      error
+	}{
+		{"admin", func(store *creationStoreDouble) { store.adminErr = ErrAdminNotAllowed }, ErrAdminNotAllowed},
+		{"missing", func(store *creationStoreDouble) { store.lockClaimErr = ErrClaimNotFound }, ErrClaimNotFound},
+		{"accepted", func(store *creationStoreDouble) { store.lockedClaim.Status = ClaimStatusAccepted }, ErrClaimAlreadyResolved},
+		{"refused", func(store *creationStoreDouble) { store.lockedClaim.Status = ClaimStatusRefused }, ErrClaimAlreadyResolved},
+		{"conditional update", func(store *creationStoreDouble) { store.resolveErr = ErrClaimAlreadyResolved }, ErrClaimAlreadyResolved},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+			test.configure(store)
+			tx := &transactionDouble{store: store}
+			_, err := NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), AcceptClaimCommand{
+				AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote,
+			})
+			if !errors.Is(err, test.want) || tx.committed || !tx.rolledBack {
+				t.Fatalf("error/transaction=%v/%t/%t", err, tx.committed, tx.rolledBack)
+			}
+		})
+	}
+}
+
+func TestResolveClaimRollsBackEveryAtomicWriteFailure(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    ClaimStatus
+		configure func(*creationStoreDouble)
+	}{
+		{"accept outcome", ClaimStatusAccepted, func(store *creationStoreDouble) { store.outcomeErr = errors.New("outcome unavailable") }},
+		{"accept event", ClaimStatusAccepted, func(store *creationStoreDouble) { store.eventErr = errors.New("event unavailable") }},
+		{"accept detail", ClaimStatusAccepted, func(store *creationStoreDouble) { store.detailErr = errors.New("detail unavailable") }},
+		{"refuse event", ClaimStatusRefused, func(store *creationStoreDouble) { store.eventErr = errors.New("event unavailable") }},
+		{"refuse detail", ClaimStatusRefused, func(store *creationStoreDouble) { store.detailErr = errors.New("detail unavailable") }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			outcomeType := ClaimOutcomeType("")
+			if test.status == ClaimStatusAccepted {
+				outcomeType = ClaimOutcomeCreditNote
+			}
+			store := validResolutionStore(t, test.status, outcomeType, nil)
+			test.configure(store)
+			tx := &transactionDouble{store: store}
+			var err error
+			if test.status == ClaimStatusAccepted {
+				_, err = NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), AcceptClaimCommand{AdminUserID: 1, ClaimID: 4, OutcomeType: outcomeType})
+			} else {
+				_, err = NewService(tx, &readerDouble{}).RefuseClaim(context.Background(), RefuseClaimCommand{AdminUserID: 1, ClaimID: 4})
+			}
+			if err == nil || tx.committed || !tx.rolledBack {
+				t.Fatalf("error/transaction=%v/%t/%t", err, tx.committed, tx.rolledBack)
+			}
+		})
+	}
+}
+
+func TestGetClaimLoadsAndValidatesOutcome(t *testing.T) {
+	outcome := &ClaimOutcome{ID: 2, ClaimID: 9, OutcomeType: ClaimOutcomeCreditNote}
+	reader := &readerDouble{
+		detail: ClaimDetail{Summary: ClaimSummary{Claim: Claim{ID: 9, Status: ClaimStatusAccepted}}},
+		events: []ClaimEvent{}, outcome: outcome,
+	}
+	detail, err := NewService(&transactionDouble{}, reader).GetClaim(context.Background(), 9)
+	if err != nil || detail.Outcome != outcome || reader.outcomeCalls != 1 {
+		t.Fatalf("detail/error/calls=%+v/%v/%d", detail, err, reader.outcomeCalls)
+	}
+	reader.outcome = nil
+	if _, err := NewService(&transactionDouble{}, reader).GetClaim(context.Background(), 9); err == nil {
+		t.Fatal("accepted Claim without outcome must fail")
+	}
+}
+
+func validResolutionStore(t *testing.T, status ClaimStatus, outcomeType ClaimOutcomeType, comment *string) *creationStoreDouble {
+	t.Helper()
+	now := time.Date(2026, 9, 15, 13, 0, 0, 0, time.UTC)
+	claimed, err := orders.ParseQuantity("1.250")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminID := int64(1)
+	resolved := Claim{ID: 4, OrderID: 2, OrderItemID: 3, Reason: ClaimReasonQualityProblem,
+		Status: status, ClaimedQuantity: claimed, CreatedByAdminUserID: adminID, CreatedAt: now.Add(-time.Hour),
+		UpdatedAt: now, ResolvedAt: &now, ResolvedByAdminUserID: &adminID, DecisionComment: comment}
+	store := &creationStoreDouble{
+		lockedClaim: Claim{ID: 4, Status: ClaimStatusOpen}, resolved: resolved,
+		detail: ClaimDetail{Summary: ClaimSummary{Claim: resolved}, Events: []ClaimEvent{{
+			ID: 7, ClaimID: 4, CreatedByAdminUserID: adminID, CreatedAt: now,
+		}}},
+	}
+	if status == ClaimStatusAccepted {
+		outcome := ClaimOutcome{ID: 6, ClaimID: 4, OutcomeType: outcomeType, CreatedAt: now, CreatedByAdminUserID: adminID}
+		store.outcome = outcome
+		store.detail.Outcome = &outcome
+		store.detail.Events[0].EventType = ClaimEventAccepted
+	} else {
+		store.detail.Events[0].EventType = ClaimEventRefused
+	}
+	return store
 }
 
 func validCreateClaimCommand() CreateClaimCommand {
@@ -217,7 +405,7 @@ type transactionDouble struct {
 	rolledBack bool
 }
 
-func (tx *transactionDouble) WithinTransaction(ctx context.Context, fn func(CreationStore) error) error {
+func (tx *transactionDouble) WithinTransaction(ctx context.Context, fn func(TransactionStore) error) error {
 	tx.calls++
 	err := fn(tx.store)
 	if err != nil {
@@ -229,20 +417,30 @@ func (tx *transactionDouble) WithinTransaction(ctx context.Context, fn func(Crea
 }
 
 type creationStoreDouble struct {
-	operations  []string
-	adminErr    error
-	orderStatus orders.OrderStatus
-	orderErr    error
-	item        LockedOrderItem
-	itemErr     error
-	available   bool
-	capacityErr error
-	record      CreateClaimRecord
-	inserted    Claim
-	insertErr   error
-	event       CreateClaimEventRecord
-	eventCalls  int
-	eventErr    error
+	operations    []string
+	adminErr      error
+	orderStatus   orders.OrderStatus
+	orderErr      error
+	item          LockedOrderItem
+	itemErr       error
+	available     bool
+	capacityErr   error
+	record        CreateClaimRecord
+	inserted      Claim
+	insertErr     error
+	event         CreateClaimEventRecord
+	eventCalls    int
+	eventErr      error
+	lockedClaim   Claim
+	lockClaimErr  error
+	resolved      Claim
+	resolveRecord ResolveClaimRecord
+	resolveErr    error
+	outcome       ClaimOutcome
+	outcomeRecord CreateClaimOutcomeRecord
+	outcomeErr    error
+	detail        ClaimDetail
+	detailErr     error
 }
 
 func (store *creationStoreDouble) LockAdmin(context.Context, int64) error {
@@ -271,17 +469,38 @@ func (store *creationStoreDouble) InsertClaimEvent(_ context.Context, event Crea
 	store.event, store.eventCalls = event, store.eventCalls+1
 	return ClaimEvent{}, store.eventErr
 }
+func (store *creationStoreDouble) LockClaim(context.Context, int64) (Claim, error) {
+	store.operations = append(store.operations, "lock-claim")
+	return store.lockedClaim, store.lockClaimErr
+}
+func (store *creationStoreDouble) ResolveClaim(_ context.Context, record ResolveClaimRecord) (Claim, error) {
+	store.operations = append(store.operations, "resolve")
+	store.resolveRecord = record
+	return store.resolved, store.resolveErr
+}
+func (store *creationStoreDouble) InsertClaimOutcome(_ context.Context, record CreateClaimOutcomeRecord) (ClaimOutcome, error) {
+	store.operations = append(store.operations, "outcome")
+	store.outcomeRecord = record
+	return store.outcome, store.outcomeErr
+}
+func (store *creationStoreDouble) LoadClaimDetail(context.Context, int64) (ClaimDetail, error) {
+	store.operations = append(store.operations, "detail")
+	return store.detail, store.detailErr
+}
 
 type readerDouble struct {
-	page       ClaimPage
-	listErr    error
-	listCalls  int
-	detail     ClaimDetail
-	getErr     error
-	getCalls   int
-	events     []ClaimEvent
-	eventsErr  error
-	eventCalls int
+	page         ClaimPage
+	listErr      error
+	listCalls    int
+	detail       ClaimDetail
+	getErr       error
+	getCalls     int
+	events       []ClaimEvent
+	eventsErr    error
+	eventCalls   int
+	outcome      *ClaimOutcome
+	outcomeErr   error
+	outcomeCalls int
 }
 
 func (reader *readerDouble) ListClaims(context.Context, ClaimFilter) (ClaimPage, error) {
@@ -295,4 +514,8 @@ func (reader *readerDouble) GetClaim(context.Context, int64) (ClaimDetail, error
 func (reader *readerDouble) ListClaimEvents(context.Context, int64) ([]ClaimEvent, error) {
 	reader.eventCalls++
 	return reader.events, reader.eventsErr
+}
+func (reader *readerDouble) GetClaimOutcome(context.Context, int64) (*ClaimOutcome, error) {
+	reader.outcomeCalls++
+	return reader.outcome, reader.outcomeErr
 }

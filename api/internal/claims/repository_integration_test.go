@@ -222,6 +222,251 @@ func TestClaimsRepositoryAllowsDifferentItemsAndListsStableProjectionsPostgreSQL
 	}
 }
 
+func TestClaimsRepositoryResolvesClaimsAndKeepsSpecializedTablesEmptyPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "decisions", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+
+	creditClaim := fixture.createClaim(t, orderID, itemID, "1.000")
+	comment := "  avoir accordé  "
+	creditDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: creditClaim.ID,
+		OutcomeType: ClaimOutcomeCreditNote, DecisionComment: &comment,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertResolvedClaim(t, creditDetail, ClaimStatusAccepted, ClaimOutcomeCreditNote, &comment)
+
+	replacementClaim := fixture.createClaim(t, orderID, itemID, "1.000")
+	replacementDetail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: replacementClaim.ID, OutcomeType: ClaimOutcomeReplacement,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertResolvedClaim(t, replacementDetail, ClaimStatusAccepted, ClaimOutcomeReplacement, nil)
+
+	refusedClaim := fixture.createClaim(t, orderID, itemID, "1.000")
+	blank := ""
+	refusedDetail, err := fixture.service.RefuseClaim(context.Background(), RefuseClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: refusedClaim.ID, DecisionComment: &blank,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertResolvedClaim(t, refusedDetail, ClaimStatusRefused, "", &blank)
+
+	var creditNotes, replacements int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM credit_notes WHERE claim_id=$1`, creditClaim.ID).Scan(&creditNotes); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM replacements WHERE claim_id=$1`, replacementClaim.ID).Scan(&replacements); err != nil {
+		t.Fatal(err)
+	}
+	if creditNotes != 0 || replacements != 0 {
+		t.Fatalf("specialized credit notes/replacements=%d/%d", creditNotes, replacements)
+	}
+}
+
+func TestClaimsRepositoryDecisionConcurrencyPostgreSQL(t *testing.T) {
+	tests := []struct {
+		name   string
+		first  ClaimOutcomeType
+		second ClaimOutcomeType
+	}{
+		{"accept versus refuse", ClaimOutcomeCreditNote, ""},
+		{"credit note versus replacement", ClaimOutcomeCreditNote, ClaimOutcomeReplacement},
+		{"identical accept", ClaimOutcomeCreditNote, ClaimOutcomeCreditNote},
+		{"identical refuse", "", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newClaimsPostgreSQLFixture(t)
+			orderID, itemID := fixture.createOrder(t, "decision-race", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+			claim := fixture.createClaim(t, orderID, itemID, "2.000")
+			services, closeConnections := fixture.concurrentServices(t, 2)
+			defer closeConnections()
+			start := make(chan struct{})
+			errs := make(chan error, 2)
+			outcomes := []ClaimOutcomeType{test.first, test.second}
+			var wait sync.WaitGroup
+			for index, service := range services {
+				wait.Add(1)
+				go func(service *Service, outcomeType ClaimOutcomeType) {
+					defer wait.Done()
+					<-start
+					var err error
+					if outcomeType == "" {
+						_, err = service.RefuseClaim(context.Background(), RefuseClaimCommand{AdminUserID: fixture.adminID, ClaimID: claim.ID})
+					} else {
+						_, err = service.AcceptClaim(context.Background(), AcceptClaimCommand{AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: outcomeType})
+					}
+					errs <- err
+				}(service, outcomes[index])
+			}
+			close(start)
+			wait.Wait()
+			close(errs)
+			var succeeded, alreadyResolved int
+			for err := range errs {
+				switch {
+				case err == nil:
+					succeeded++
+				case errors.Is(err, ErrClaimAlreadyResolved):
+					alreadyResolved++
+				default:
+					t.Fatalf("unexpected concurrent error: %v", err)
+				}
+			}
+			if succeeded != 1 || alreadyResolved != 1 {
+				t.Fatalf("success/already resolved=%d/%d", succeeded, alreadyResolved)
+			}
+			var terminalEvents, outcomeCount int
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_events WHERE claim_id=$1 AND event_type IN ('ACCEPTED','REFUSED')`, claim.ID).Scan(&terminalEvents); err != nil {
+				t.Fatal(err)
+			}
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_outcomes WHERE claim_id=$1`, claim.ID).Scan(&outcomeCount); err != nil {
+				t.Fatal(err)
+			}
+			var status string
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT status::text FROM claims WHERE id=$1`, claim.ID).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			if terminalEvents != 1 || outcomeCount > 1 || (status == "ACCEPTED") != (outcomeCount == 1) {
+				t.Fatalf("status/events/outcomes=%s/%d/%d", status, terminalEvents, outcomeCount)
+			}
+		})
+	}
+}
+
+func TestClaimsRepositoryDecisionCapacityPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	refusedOrder, refusedItem := fixture.createOrder(t, "refused-capacity", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	refused := fixture.createClaim(t, refusedOrder, refusedItem, "10.000")
+	if _, err := fixture.service.RefuseClaim(context.Background(), RefuseClaimCommand{AdminUserID: fixture.adminID, ClaimID: refused.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{
+		AdminUserID: fixture.adminID, OrderID: refusedOrder, OrderItemID: refusedItem,
+		ClaimedQuantity: "10.000", Reason: ClaimReasonMissingProduct,
+	}); err != nil {
+		t.Fatalf("refused quantity was not released: %v", err)
+	}
+
+	acceptedOrder, acceptedItem := fixture.createOrder(t, "accepted-capacity", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	accepted := fixture.createClaim(t, acceptedOrder, acceptedItem, "10.000")
+	if _, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: accepted.ID, OutcomeType: ClaimOutcomeCreditNote,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{
+		AdminUserID: fixture.adminID, OrderID: acceptedOrder, OrderItemID: acceptedItem,
+		ClaimedQuantity: "0.001", Reason: ClaimReasonMissingProduct,
+	}); !errors.Is(err, ErrClaimQuantityExceeded) {
+		t.Fatalf("accepted quantity error=%v", err)
+	}
+}
+
+func TestClaimsRepositoryDecisionRollbacksPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "decision-rollback", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+
+	outcomeFailure := fixture.createClaim(t, orderID, itemID, "1.000")
+	if _, err := fixture.conn.Exec(context.Background(), `INSERT INTO claim_outcomes
+		(claim_id,outcome_type,created_by_admin_user_id) VALUES($1,'CREDIT_NOTE',$2)`, outcomeFailure.ID, fixture.adminID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: outcomeFailure.ID, OutcomeType: ClaimOutcomeReplacement,
+	}); err == nil {
+		t.Fatal("duplicate outcome must fail")
+	}
+	assertClaimTransactionRolledBack(t, fixture, outcomeFailure.ID, 1)
+
+	if _, err := fixture.conn.Exec(context.Background(), `CREATE FUNCTION reject_terminal_claim_event()
+		RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			IF NEW.event_type IN ('ACCEPTED','REFUSED') THEN RAISE EXCEPTION 'terminal event unavailable'; END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER reject_terminal_claim_event BEFORE INSERT ON claim_events
+		FOR EACH ROW EXECUTE FUNCTION reject_terminal_claim_event();`); err != nil {
+		t.Fatal(err)
+	}
+	acceptEventFailure := fixture.createClaim(t, orderID, itemID, "1.000")
+	if _, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: acceptEventFailure.ID, OutcomeType: ClaimOutcomeCreditNote,
+	}); err == nil {
+		t.Fatal("accepted event failure must fail")
+	}
+	assertClaimTransactionRolledBack(t, fixture, acceptEventFailure.ID, 0)
+	refuseEventFailure := fixture.createClaim(t, orderID, itemID, "1.000")
+	if _, err := fixture.service.RefuseClaim(context.Background(), RefuseClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: refuseEventFailure.ID,
+	}); err == nil {
+		t.Fatal("refused event failure must fail")
+	}
+	assertClaimTransactionRolledBack(t, fixture, refuseEventFailure.ID, 0)
+	if _, err := fixture.conn.Exec(context.Background(), `DROP TRIGGER reject_terminal_claim_event ON claim_events;
+		DROP FUNCTION reject_terminal_claim_event();`); err != nil {
+		t.Fatal(err)
+	}
+
+	detailFailure := fixture.createClaim(t, orderID, itemID, "1.000")
+	if _, err := fixture.conn.Exec(context.Background(), `INSERT INTO claim_outcomes
+		(claim_id,outcome_type,created_by_admin_user_id) VALUES($1,'REPLACEMENT',$2)`, detailFailure.ID, fixture.adminID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.RefuseClaim(context.Background(), RefuseClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: detailFailure.ID,
+	}); err == nil {
+		t.Fatal("inconsistent loaded detail must fail")
+	}
+	assertClaimTransactionRolledBack(t, fixture, detailFailure.ID, 1)
+}
+
+func assertClaimTransactionRolledBack(t *testing.T, fixture *claimsPostgreSQLFixture, claimID int64, wantOutcomes int) {
+	t.Helper()
+	var status string
+	var outcomes, terminalEvents int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT status::text FROM claims WHERE id=$1`, claimID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_outcomes WHERE claim_id=$1`, claimID).Scan(&outcomes); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_events WHERE claim_id=$1 AND event_type IN ('ACCEPTED','REFUSED')`, claimID).Scan(&terminalEvents); err != nil {
+		t.Fatal(err)
+	}
+	if status != "OPEN" || outcomes != wantOutcomes || terminalEvents != 0 {
+		t.Fatalf("rolled back status/outcomes/events=%s/%d/%d", status, outcomes, terminalEvents)
+	}
+}
+
+func assertResolvedClaim(t *testing.T, detail ClaimDetail, status ClaimStatus, outcomeType ClaimOutcomeType, comment *string) {
+	t.Helper()
+	claim := detail.Summary.Claim
+	if claim.Status != status || claim.ResolvedAt == nil || claim.ResolvedByAdminUserID == nil ||
+		*claim.ResolvedByAdminUserID <= 0 || !claim.UpdatedAt.Equal(*claim.ResolvedAt) ||
+		(comment == nil) != (claim.DecisionComment == nil) {
+		t.Fatalf("resolved Claim=%+v", claim)
+	}
+	if comment != nil && *claim.DecisionComment != *comment {
+		t.Fatalf("decision comment=%q want %q", *claim.DecisionComment, *comment)
+	}
+	if len(detail.Events) != 2 || !detail.Events[1].CreatedAt.Equal(*claim.ResolvedAt) {
+		t.Fatalf("events=%+v", detail.Events)
+	}
+	if status == ClaimStatusAccepted {
+		if detail.Outcome == nil || detail.Outcome.OutcomeType != outcomeType ||
+			detail.Outcome.ClaimID != claim.ID || !detail.Outcome.CreatedAt.Equal(*claim.ResolvedAt) {
+			t.Fatalf("outcome=%+v", detail.Outcome)
+		}
+	} else if detail.Outcome != nil {
+		t.Fatalf("refused outcome=%+v", detail.Outcome)
+	}
+}
+
 type claimsPostgreSQLFixture struct {
 	t               *testing.T
 	conn            *pgx.Conn
@@ -274,6 +519,18 @@ func (fixture *claimsPostgreSQLFixture) createCompany(t *testing.T) int64 {
 		t.Fatalf("create Company: %v", err)
 	}
 	return id
+}
+
+func (fixture *claimsPostgreSQLFixture) createClaim(t *testing.T, orderID, itemID int64, quantity string) Claim {
+	t.Helper()
+	claim, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{
+		AdminUserID: fixture.adminID, OrderID: orderID, OrderItemID: itemID,
+		ClaimedQuantity: quantity, Reason: ClaimReasonQualityProblem,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return claim
 }
 
 func (fixture *claimsPostgreSQLFixture) createOrder(

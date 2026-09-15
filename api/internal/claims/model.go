@@ -52,6 +52,22 @@ const (
 	ClaimEventRefused  ClaimEventType = "REFUSED"
 )
 
+type ClaimOutcomeType string
+
+const (
+	ClaimOutcomeCreditNote  ClaimOutcomeType = "CREDIT_NOTE"
+	ClaimOutcomeReplacement ClaimOutcomeType = "REPLACEMENT"
+)
+
+func (outcomeType ClaimOutcomeType) Valid() bool {
+	switch outcomeType {
+	case ClaimOutcomeCreditNote, ClaimOutcomeReplacement:
+		return true
+	default:
+		return false
+	}
+}
+
 type Claim struct {
 	ID                    int64
 	OrderID               int64
@@ -74,6 +90,14 @@ type ClaimEvent struct {
 	EventType            ClaimEventType
 	CreatedByAdminUserID int64
 	CreatedAt            time.Time
+}
+
+type ClaimOutcome struct {
+	ID                   int64
+	ClaimID              int64
+	OutcomeType          ClaimOutcomeType
+	CreatedAt            time.Time
+	CreatedByAdminUserID int64
 }
 
 type ClaimSummary struct {
@@ -109,6 +133,7 @@ type ClaimDetail struct {
 	Summary ClaimSummary
 	Item    ClaimOrderItemSnapshot
 	Events  []ClaimEvent
+	Outcome *ClaimOutcome
 }
 
 type CreateClaimCommand struct {
@@ -118,6 +143,19 @@ type CreateClaimCommand struct {
 	ClaimedQuantity string
 	Reason          ClaimReason
 	Description     *string
+}
+
+type AcceptClaimCommand struct {
+	AdminUserID     int64
+	ClaimID         int64
+	OutcomeType     ClaimOutcomeType
+	DecisionComment *string
+}
+
+type RefuseClaimCommand struct {
+	AdminUserID     int64
+	ClaimID         int64
+	DecisionComment *string
 }
 
 type ClaimFilter struct {

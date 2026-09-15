@@ -2,6 +2,7 @@ package claims
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -19,14 +20,27 @@ type CreationStore interface {
 	InsertClaimEvent(context.Context, CreateClaimEventRecord) (ClaimEvent, error)
 }
 
+type ResolutionStore interface {
+	LockClaim(context.Context, int64) (Claim, error)
+	ResolveClaim(context.Context, ResolveClaimRecord) (Claim, error)
+	InsertClaimOutcome(context.Context, CreateClaimOutcomeRecord) (ClaimOutcome, error)
+	LoadClaimDetail(context.Context, int64) (ClaimDetail, error)
+}
+
+type TransactionStore interface {
+	CreationStore
+	ResolutionStore
+}
+
 type Transactor interface {
-	WithinTransaction(context.Context, func(CreationStore) error) error
+	WithinTransaction(context.Context, func(TransactionStore) error) error
 }
 
 type Reader interface {
 	ListClaims(context.Context, ClaimFilter) (ClaimPage, error)
 	GetClaim(context.Context, int64) (ClaimDetail, error)
 	ListClaimEvents(context.Context, int64) ([]ClaimEvent, error)
+	GetClaimOutcome(context.Context, int64) (*ClaimOutcome, error)
 }
 
 type LockedOrderItem struct {
@@ -50,6 +64,20 @@ type CreateClaimEventRecord struct {
 	CreatedAt            time.Time
 }
 
+type ResolveClaimRecord struct {
+	ClaimID               int64
+	Status                ClaimStatus
+	ResolvedByAdminUserID int64
+	DecisionComment       *string
+}
+
+type CreateClaimOutcomeRecord struct {
+	ClaimID              int64
+	OutcomeType          ClaimOutcomeType
+	CreatedByAdminUserID int64
+	CreatedAt            time.Time
+}
+
 type Service struct {
 	transactions Transactor
 	reader       Reader
@@ -66,7 +94,7 @@ func (service *Service) CreateClaim(ctx context.Context, command CreateClaimComm
 	}
 
 	var created Claim
-	err = service.transactions.WithinTransaction(ctx, func(store CreationStore) error {
+	err = service.transactions.WithinTransaction(ctx, func(store TransactionStore) error {
 		if err := store.LockAdmin(ctx, command.AdminUserID); err != nil {
 			return err
 		}
@@ -110,6 +138,88 @@ func (service *Service) CreateClaim(ctx context.Context, command CreateClaimComm
 	return created, nil
 }
 
+func (service *Service) AcceptClaim(ctx context.Context, command AcceptClaimCommand) (ClaimDetail, error) {
+	if err := validateAcceptClaimCommand(command); err != nil {
+		return ClaimDetail{}, err
+	}
+	return service.resolveClaim(ctx, command.AdminUserID, command.ClaimID, ClaimStatusAccepted,
+		command.DecisionComment, command.OutcomeType)
+}
+
+func (service *Service) RefuseClaim(ctx context.Context, command RefuseClaimCommand) (ClaimDetail, error) {
+	if err := validateRefuseClaimCommand(command); err != nil {
+		return ClaimDetail{}, err
+	}
+	return service.resolveClaim(ctx, command.AdminUserID, command.ClaimID, ClaimStatusRefused,
+		command.DecisionComment, "")
+}
+
+func (service *Service) resolveClaim(
+	ctx context.Context,
+	adminUserID, claimID int64,
+	status ClaimStatus,
+	decisionComment *string,
+	outcomeType ClaimOutcomeType,
+) (ClaimDetail, error) {
+	var detail ClaimDetail
+	err := service.transactions.WithinTransaction(ctx, func(store TransactionStore) error {
+		if err := store.LockAdmin(ctx, adminUserID); err != nil {
+			return err
+		}
+		claim, err := store.LockClaim(ctx, claimID)
+		if err != nil {
+			return err
+		}
+		if claim.Status != ClaimStatusOpen {
+			return ErrClaimAlreadyResolved
+		}
+		resolved, err := store.ResolveClaim(ctx, ResolveClaimRecord{
+			ClaimID: claimID, Status: status, ResolvedByAdminUserID: adminUserID,
+			DecisionComment: decisionComment,
+		})
+		if err != nil {
+			return err
+		}
+		if resolved.ResolvedAt == nil {
+			return errors.New("claims service: resolved Claim has no resolution timestamp")
+		}
+		if status == ClaimStatusAccepted {
+			if _, err := store.InsertClaimOutcome(ctx, CreateClaimOutcomeRecord{
+				ClaimID: claimID, OutcomeType: outcomeType, CreatedByAdminUserID: adminUserID,
+				CreatedAt: *resolved.ResolvedAt,
+			}); err != nil {
+				return err
+			}
+		}
+		eventType := ClaimEventRefused
+		if status == ClaimStatusAccepted {
+			eventType = ClaimEventAccepted
+		}
+		if _, err := store.InsertClaimEvent(ctx, CreateClaimEventRecord{
+			ClaimID: claimID, EventType: eventType, CreatedByAdminUserID: adminUserID,
+			CreatedAt: *resolved.ResolvedAt,
+		}); err != nil {
+			return err
+		}
+		detail, err = store.LoadClaimDetail(ctx, claimID)
+		if err != nil {
+			return err
+		}
+		if err := validateClaimDetail(detail); err != nil {
+			return err
+		}
+		if detail.Summary.Claim.Status != status ||
+			(status == ClaimStatusAccepted && detail.Outcome.OutcomeType != outcomeType) {
+			return errors.New("claims service: resolved Claim detail is inconsistent")
+		}
+		return nil
+	})
+	if err != nil {
+		return ClaimDetail{}, err
+	}
+	return detail, nil
+}
+
 func (service *Service) ListClaims(ctx context.Context, filter ClaimFilter) (ClaimPage, error) {
 	if _, err := claimOffset(filter); err != nil {
 		return ClaimPage{}, err
@@ -130,7 +240,61 @@ func (service *Service) GetClaim(ctx context.Context, claimID int64) (ClaimDetai
 		return ClaimDetail{}, err
 	}
 	detail.Events = events
+	detail.Outcome, err = service.reader.GetClaimOutcome(ctx, claimID)
+	if err != nil {
+		return ClaimDetail{}, err
+	}
+	if err := validateClaimDetail(detail); err != nil {
+		return ClaimDetail{}, err
+	}
 	return detail, nil
+}
+
+func validateAcceptClaimCommand(command AcceptClaimCommand) error {
+	if command.AdminUserID <= 0 {
+		return ErrAdminNotAllowed
+	}
+	if command.ClaimID <= 0 {
+		return ErrClaimNotFound
+	}
+	if !command.OutcomeType.Valid() {
+		return ErrInvalidOutcome
+	}
+	return validateDecisionComment(command.DecisionComment)
+}
+
+func validateRefuseClaimCommand(command RefuseClaimCommand) error {
+	if command.AdminUserID <= 0 {
+		return ErrAdminNotAllowed
+	}
+	if command.ClaimID <= 0 {
+		return ErrClaimNotFound
+	}
+	return validateDecisionComment(command.DecisionComment)
+}
+
+func validateDecisionComment(comment *string) error {
+	if comment != nil && (!utf8.ValidString(*comment) || utf8.RuneCountInString(*comment) > 1000) {
+		return ErrInvalidDecisionComment
+	}
+	return nil
+}
+
+func validateClaimDetail(detail ClaimDetail) error {
+	claim := detail.Summary.Claim
+	switch claim.Status {
+	case ClaimStatusOpen, ClaimStatusRefused:
+		if detail.Outcome != nil {
+			return errors.New("claims service: non-accepted Claim has an outcome")
+		}
+	case ClaimStatusAccepted:
+		if detail.Outcome == nil || detail.Outcome.ClaimID != claim.ID || !detail.Outcome.OutcomeType.Valid() {
+			return errors.New("claims service: accepted Claim outcome is inconsistent")
+		}
+	default:
+		return errors.New("claims service: Claim status is inconsistent")
+	}
+	return nil
 }
 
 func validateCreateClaimCommand(command CreateClaimCommand) (orders.Quantity, error) {

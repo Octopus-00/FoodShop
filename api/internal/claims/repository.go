@@ -78,7 +78,8 @@ func (store *postgresTransactionStore) LockAdmin(ctx context.Context, adminUserI
 	return nil
 }
 
-const lockOrderSQL = `SELECT status::text,customer_user_id,company_id
+const lockOrderSQL = `SELECT status::text,customer_user_id,company_id,
+delivery_address,delivery_postal_code,delivery_locality,delivery_country
 FROM orders WHERE id=$1 FOR SHARE;`
 
 func (store *postgresTransactionStore) LockOrder(ctx context.Context, orderID int64) (LockedOrder, error) {
@@ -86,7 +87,8 @@ func (store *postgresTransactionStore) LockOrder(ctx context.Context, orderID in
 	var status string
 	var customerUserID int64
 	var companyID *int64
-	if err := store.db.QueryRow(ctx, lockOrderSQL, orderID).Scan(&status, &customerUserID, &companyID); err != nil {
+	if err := store.db.QueryRow(ctx, lockOrderSQL, orderID).Scan(&status, &customerUserID, &companyID,
+		&order.DeliveryAddress, &order.DeliveryPostalCode, &order.DeliveryLocality, &order.DeliveryCountry); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return LockedOrder{}, ErrOrderNotFound
 		}
@@ -121,7 +123,8 @@ func (store *postgresTransactionStore) LockCreditOwner(
 	return nil
 }
 
-const lockOrderItemSQL = `SELECT quantity::text,product_unit,unit_price_cents,vat_rate::text
+const lockOrderItemSQL = `SELECT quantity::text,product_id,product_reference,product_name,
+product_unit,unit_price_cents,vat_rate::text
 FROM order_items
 WHERE order_id=$1 AND id=$2
 FOR UPDATE;`
@@ -131,7 +134,8 @@ func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderI
 	var unitPrice int32
 	var item LockedOrderItem
 	if err := store.db.QueryRow(ctx, lockOrderItemSQL, orderID, orderItemID).Scan(
-		&quantityText, &item.ProductUnit, &unitPrice, &vatRateText,
+		&quantityText, &item.ProductID, &item.ProductReference, &item.ProductName,
+		&item.ProductUnit, &unitPrice, &vatRateText,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return LockedOrderItem{}, ErrOrderItemNotFound
@@ -152,6 +156,19 @@ func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderI
 		return LockedOrderItem{}, newRepositoryFailure("parse OrderItem VAT rate", err)
 	}
 	return item, nil
+}
+
+const lockReplacementProductSQL = `SELECT id FROM products WHERE id=$1 FOR KEY SHARE;`
+
+func (store *postgresTransactionStore) LockReplacementProduct(ctx context.Context, productID int64) error {
+	var id int64
+	if err := store.db.QueryRow(ctx, lockReplacementProductSQL, productID).Scan(&id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrReplacementProductUnavailable
+		}
+		return newRepositoryFailure("lock Replacement Product", err)
+	}
+	return nil
 }
 
 const checkClaimCapacitySQL = `SELECT
@@ -321,6 +338,46 @@ func (store *postgresTransactionStore) InsertCreditNote(ctx context.Context, rec
 		return CreditNote{}, newRepositoryFailure("insert Credit Note", err)
 	}
 	return creditNote, nil
+}
+
+const insertReplacementSQL = `INSERT INTO replacements
+    (claim_outcome_id,outcome_type,product_id,product_reference,product_name,product_unit,quantity,
+     delivery_address,delivery_postal_code,delivery_locality,delivery_country,status,
+     planned_delivery_date,created_by_admin_user_id,created_at,updated_at,
+     prepared_by_admin_user_id,prepared_at,delivered_by_admin_user_id,delivered_at)
+VALUES($1,'REPLACEMENT',$2,$3,$4,$5,$6,$7,$8,$9,$10,'PENDING',NULL,$11,$12,$12,NULL,NULL,NULL,NULL)
+RETURNING id,claim_outcome_id,product_id,product_reference,product_name,product_unit,quantity::text,
+          delivery_address,delivery_postal_code,delivery_locality,delivery_country,status::text,
+          planned_delivery_date,created_by_admin_user_id,created_at,updated_at,
+          prepared_by_admin_user_id,prepared_at,delivered_by_admin_user_id,delivered_at;`
+
+func (store *postgresTransactionStore) InsertReplacement(ctx context.Context, record CreateReplacementRecord) (Replacement, error) {
+	replacement, err := scanReplacement(store.db.QueryRow(ctx, insertReplacementSQL,
+		record.ClaimOutcomeID, record.ProductID, record.ProductReference, record.ProductName,
+		record.ProductUnit, record.Quantity.PostgreSQLString(), record.DeliveryAddress,
+		record.DeliveryPostalCode, record.DeliveryLocality, record.DeliveryCountry,
+		record.CreatedByAdminUserID, record.CreatedAt))
+	if err != nil {
+		return Replacement{}, newRepositoryFailure("insert Replacement", err)
+	}
+	return replacement, nil
+}
+
+const insertReplacementEventSQL = `INSERT INTO replacement_events
+    (replacement_id,event_type,admin_user_id,created_at)
+VALUES($1,'CREATED',$2,$3)
+RETURNING id,replacement_id,event_type::text,admin_user_id,created_at;`
+
+func (store *postgresTransactionStore) InsertReplacementEvent(
+	ctx context.Context,
+	record CreateReplacementEventRecord,
+) (ReplacementEvent, error) {
+	event, err := scanReplacementEvent(store.db.QueryRow(ctx, insertReplacementEventSQL,
+		record.ReplacementID, record.AdminUserID, record.CreatedAt))
+	if err != nil {
+		return ReplacementEvent{}, newRepositoryFailure("insert Replacement event", err)
+	}
+	return event, nil
 }
 
 func (store *postgresTransactionStore) LoadClaimDetail(ctx context.Context, claimID int64) (ClaimDetail, error) {
@@ -500,6 +557,57 @@ func (repository *PostgreSQLRepository) GetCreditNote(ctx context.Context, claim
 	return getCreditNote(ctx, repository.db, claimOutcomeID)
 }
 
+const getReplacementSQL = `SELECT id,claim_outcome_id,product_id,product_reference,product_name,
+       product_unit,quantity::text,delivery_address,delivery_postal_code,delivery_locality,
+       delivery_country,status::text,planned_delivery_date,created_by_admin_user_id,created_at,updated_at,
+       prepared_by_admin_user_id,prepared_at,delivered_by_admin_user_id,delivered_at
+FROM replacements
+WHERE claim_outcome_id=$1;`
+
+func (repository *PostgreSQLRepository) GetReplacement(ctx context.Context, claimOutcomeID int64) (*Replacement, error) {
+	return getReplacement(ctx, repository.db, claimOutcomeID)
+}
+
+func getReplacement(ctx context.Context, db claimDB, claimOutcomeID int64) (*Replacement, error) {
+	replacement, err := scanReplacement(db.QueryRow(ctx, getReplacementSQL, claimOutcomeID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, newRepositoryFailure("get Replacement", err)
+	}
+	return &replacement, nil
+}
+
+const listReplacementEventsSQL = `SELECT id,replacement_id,event_type::text,admin_user_id,created_at
+FROM replacement_events
+WHERE replacement_id=$1
+ORDER BY created_at,id;`
+
+func (repository *PostgreSQLRepository) ListReplacementEvents(ctx context.Context, replacementID int64) ([]ReplacementEvent, error) {
+	return listReplacementEvents(ctx, repository.db, replacementID)
+}
+
+func listReplacementEvents(ctx context.Context, db claimDB, replacementID int64) ([]ReplacementEvent, error) {
+	rows, err := db.Query(ctx, listReplacementEventsSQL, replacementID)
+	if err != nil {
+		return nil, newRepositoryFailure("list Replacement events", err)
+	}
+	defer rows.Close()
+	events := make([]ReplacementEvent, 0)
+	for rows.Next() {
+		event, err := scanReplacementEvent(rows)
+		if err != nil {
+			return nil, newRepositoryFailure("scan Replacement event", err)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, newRepositoryFailure("iterate Replacement events", err)
+	}
+	return events, nil
+}
+
 func getCreditNote(ctx context.Context, db claimDB, claimOutcomeID int64) (*CreditNote, error) {
 	creditNote, err := scanCreditNote(db.QueryRow(ctx, getCreditNoteSQL, claimOutcomeID))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -536,7 +644,15 @@ func loadClaimDetail(ctx context.Context, db claimDB, claimID int64) (ClaimDetai
 		return ClaimDetail{}, err
 	}
 	if detail.Outcome != nil {
-		detail.CreditNote, err = getCreditNote(ctx, db, detail.Outcome.ID)
+		switch detail.Outcome.OutcomeType {
+		case ClaimOutcomeCreditNote:
+			detail.CreditNote, err = getCreditNote(ctx, db, detail.Outcome.ID)
+		case ClaimOutcomeReplacement:
+			detail.Replacement, err = getReplacement(ctx, db, detail.Outcome.ID)
+			if err == nil && detail.Replacement != nil {
+				detail.Replacement.Events, err = listReplacementEvents(ctx, db, detail.Replacement.ID)
+			}
+		}
 		if err != nil {
 			return ClaimDetail{}, err
 		}
@@ -596,6 +712,37 @@ func scanCreditNote(scanner rowScanner) (CreditNote, error) {
 		return CreditNote{}, err
 	}
 	return creditNote, nil
+}
+
+func scanReplacement(scanner rowScanner) (Replacement, error) {
+	var replacement Replacement
+	var status, quantity string
+	if err := scanner.Scan(&replacement.ID, &replacement.ClaimOutcomeID, &replacement.ProductID,
+		&replacement.ProductReference, &replacement.ProductName, &replacement.ProductUnit, &quantity,
+		&replacement.DeliveryAddress, &replacement.DeliveryPostalCode, &replacement.DeliveryLocality,
+		&replacement.DeliveryCountry, &status, &replacement.PlannedDeliveryDate,
+		&replacement.CreatedByAdminUserID, &replacement.CreatedAt, &replacement.UpdatedAt,
+		&replacement.PreparedByAdminUserID, &replacement.PreparedAt,
+		&replacement.DeliveredByAdminUserID, &replacement.DeliveredAt); err != nil {
+		return Replacement{}, err
+	}
+	replacement.Status = ReplacementStatus(status)
+	var err error
+	replacement.Quantity, err = orders.ParseQuantity(quantity)
+	if err != nil {
+		return Replacement{}, err
+	}
+	return replacement, nil
+}
+
+func scanReplacementEvent(scanner rowScanner) (ReplacementEvent, error) {
+	var event ReplacementEvent
+	var eventType string
+	if err := scanner.Scan(&event.ID, &event.ReplacementID, &eventType, &event.AdminUserID, &event.CreatedAt); err != nil {
+		return ReplacementEvent{}, err
+	}
+	event.EventType = ReplacementEventType(eventType)
+	return event, nil
 }
 
 func scanClaimSummary(scanner rowScanner) (ClaimSummary, error) {

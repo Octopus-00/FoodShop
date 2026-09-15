@@ -23,11 +23,14 @@ type CreationStore interface {
 type ResolutionStore interface {
 	LockClaim(context.Context, int64) (Claim, error)
 	LockCreditOwner(context.Context, *int64, *int64) error
+	LockReplacementProduct(context.Context, int64) error
 	LockSourceInvoice(context.Context, int64) (int64, error)
 	LoadAcceptedCreditQuantityRange(context.Context, int64, orders.Quantity) (CreditQuantityRange, error)
 	ResolveClaim(context.Context, ResolveClaimRecord) (Claim, error)
 	InsertClaimOutcome(context.Context, CreateClaimOutcomeRecord) (ClaimOutcome, error)
 	InsertCreditNote(context.Context, CreateCreditNoteRecord) (CreditNote, error)
+	InsertReplacement(context.Context, CreateReplacementRecord) (Replacement, error)
+	InsertReplacementEvent(context.Context, CreateReplacementEventRecord) (ReplacementEvent, error)
 	LoadClaimDetail(context.Context, int64) (ClaimDetail, error)
 }
 
@@ -46,19 +49,28 @@ type Reader interface {
 	ListClaimEvents(context.Context, int64) ([]ClaimEvent, error)
 	GetClaimOutcome(context.Context, int64) (*ClaimOutcome, error)
 	GetCreditNote(context.Context, int64) (*CreditNote, error)
+	GetReplacement(context.Context, int64) (*Replacement, error)
+	ListReplacementEvents(context.Context, int64) ([]ReplacementEvent, error)
 }
 
 type LockedOrder struct {
-	Status         orders.OrderStatus
-	OwnerUserID    *int64
-	OwnerCompanyID *int64
+	Status             orders.OrderStatus
+	OwnerUserID        *int64
+	OwnerCompanyID     *int64
+	DeliveryAddress    string
+	DeliveryPostalCode string
+	DeliveryLocality   string
+	DeliveryCountry    string
 }
 
 type LockedOrderItem struct {
-	Quantity    orders.Quantity
-	ProductUnit string
-	UnitPrice   orders.UnitPriceCents
-	VATRate     orders.VATRate
+	Quantity         orders.Quantity
+	ProductID        *int64
+	ProductReference string
+	ProductName      string
+	ProductUnit      string
+	UnitPrice        orders.UnitPriceCents
+	VATRate          orders.VATRate
 }
 
 type CreditQuantityRange struct {
@@ -104,6 +116,27 @@ type CreateCreditNoteRecord struct {
 	InitialAmount        orders.Cents
 	CreatedByAdminUserID int64
 	CreatedAt            time.Time
+}
+
+type CreateReplacementRecord struct {
+	ClaimOutcomeID       int64
+	ProductID            int64
+	ProductReference     string
+	ProductName          string
+	ProductUnit          string
+	Quantity             orders.Quantity
+	DeliveryAddress      string
+	DeliveryPostalCode   string
+	DeliveryLocality     string
+	DeliveryCountry      string
+	CreatedByAdminUserID int64
+	CreatedAt            time.Time
+}
+
+type CreateReplacementEventRecord struct {
+	ReplacementID int64
+	AdminUserID   int64
+	CreatedAt     time.Time
 }
 
 type Service struct {
@@ -202,6 +235,7 @@ func (service *Service) resolveClaim(
 			return ErrClaimAlreadyResolved
 		}
 		var creditNoteRecord *CreateCreditNoteRecord
+		var replacementRecord *CreateReplacementRecord
 		if status == ClaimStatusAccepted && outcomeType == ClaimOutcomeCreditNote {
 			order, err := store.LockOrder(ctx, claim.OrderID)
 			if err != nil {
@@ -248,6 +282,34 @@ func (service *Service) resolveClaim(
 				OwnerCompanyID: order.OwnerCompanyID, InitialAmount: amount,
 				CreatedByAdminUserID: adminUserID,
 			}
+		} else if status == ClaimStatusAccepted && outcomeType == ClaimOutcomeReplacement {
+			order, err := store.LockOrder(ctx, claim.OrderID)
+			if err != nil {
+				return err
+			}
+			if order.Status != orders.OrderStatusDelivered {
+				return errors.New("claims service: Replacement Order is not delivered")
+			}
+			item, err := store.LockOrderItem(ctx, claim.OrderID, claim.OrderItemID)
+			if err != nil {
+				return err
+			}
+			if item.ProductID == nil {
+				return ErrReplacementProductUnavailable
+			}
+			if err := store.LockReplacementProduct(ctx, *item.ProductID); err != nil {
+				return err
+			}
+			if err := orders.ValidateQuantityForUnit(claim.ClaimedQuantity, item.ProductUnit); err != nil {
+				return errors.New("claims service: invalid Replacement quantity")
+			}
+			replacementRecord = &CreateReplacementRecord{
+				ProductID: *item.ProductID, ProductReference: item.ProductReference,
+				ProductName: item.ProductName, ProductUnit: item.ProductUnit,
+				Quantity: claim.ClaimedQuantity, DeliveryAddress: order.DeliveryAddress,
+				DeliveryPostalCode: order.DeliveryPostalCode, DeliveryLocality: order.DeliveryLocality,
+				DeliveryCountry: order.DeliveryCountry, CreatedByAdminUserID: adminUserID,
+			}
 		}
 		resolved, err := store.ResolveClaim(ctx, ResolveClaimRecord{
 			ClaimID: claimID, Status: status, ResolvedByAdminUserID: adminUserID,
@@ -271,6 +333,19 @@ func (service *Service) resolveClaim(
 				creditNoteRecord.ClaimOutcomeID = outcome.ID
 				creditNoteRecord.CreatedAt = *resolved.ResolvedAt
 				if _, err := store.InsertCreditNote(ctx, *creditNoteRecord); err != nil {
+					return err
+				}
+			} else if replacementRecord != nil {
+				replacementRecord.ClaimOutcomeID = outcome.ID
+				replacementRecord.CreatedAt = *resolved.ResolvedAt
+				replacement, err := store.InsertReplacement(ctx, *replacementRecord)
+				if err != nil {
+					return err
+				}
+				if _, err := store.InsertReplacementEvent(ctx, CreateReplacementEventRecord{
+					ReplacementID: replacement.ID, AdminUserID: adminUserID,
+					CreatedAt: *resolved.ResolvedAt,
+				}); err != nil {
 					return err
 				}
 			}
@@ -329,7 +404,15 @@ func (service *Service) GetClaim(ctx context.Context, claimID int64) (ClaimDetai
 		return ClaimDetail{}, err
 	}
 	if detail.Outcome != nil {
-		detail.CreditNote, err = service.reader.GetCreditNote(ctx, detail.Outcome.ID)
+		switch detail.Outcome.OutcomeType {
+		case ClaimOutcomeCreditNote:
+			detail.CreditNote, err = service.reader.GetCreditNote(ctx, detail.Outcome.ID)
+		case ClaimOutcomeReplacement:
+			detail.Replacement, err = service.reader.GetReplacement(ctx, detail.Outcome.ID)
+			if err == nil && detail.Replacement != nil {
+				detail.Replacement.Events, err = service.reader.ListReplacementEvents(ctx, detail.Replacement.ID)
+			}
+		}
 		if err != nil {
 			return ClaimDetail{}, err
 		}
@@ -374,18 +457,18 @@ func validateClaimDetail(detail ClaimDetail) error {
 	claim := detail.Summary.Claim
 	switch claim.Status {
 	case ClaimStatusOpen, ClaimStatusRefused:
-		if detail.Outcome != nil || detail.CreditNote != nil {
-			return errors.New("claims service: non-accepted Claim has an outcome or Credit Note")
+		if detail.Outcome != nil || detail.CreditNote != nil || detail.Replacement != nil {
+			return errors.New("claims service: non-accepted Claim has a materialized outcome")
 		}
 	case ClaimStatusAccepted:
 		if detail.Outcome == nil || detail.Outcome.ClaimID != claim.ID || !detail.Outcome.OutcomeType.Valid() {
 			return errors.New("claims service: accepted Claim outcome is inconsistent")
 		}
 		if detail.Outcome.OutcomeType == ClaimOutcomeReplacement {
-			if detail.CreditNote != nil {
-				return errors.New("claims service: Replacement Claim has a Credit Note")
+			if detail.CreditNote != nil || !validReplacement(detail) {
+				return errors.New("claims service: accepted Replacement is inconsistent")
 			}
-		} else if detail.CreditNote == nil || detail.CreditNote.ClaimOutcomeID != detail.Outcome.ID ||
+		} else if detail.Replacement != nil || detail.CreditNote == nil || detail.CreditNote.ClaimOutcomeID != detail.Outcome.ID ||
 			detail.CreditNote.SourceInvoiceID <= 0 || detail.CreditNote.CreatedByAdminUserID != detail.Outcome.CreatedByAdminUserID ||
 			!detail.CreditNote.CreatedAt.Equal(detail.Outcome.CreatedAt) ||
 			(detail.CreditNote.OwnerUserID == nil) == (detail.CreditNote.OwnerCompanyID == nil) ||
@@ -398,6 +481,56 @@ func validateClaimDetail(detail ClaimDetail) error {
 		return errors.New("claims service: Claim status is inconsistent")
 	}
 	return nil
+}
+
+func validReplacement(detail ClaimDetail) bool {
+	replacement, outcome := detail.Replacement, detail.Outcome
+	if replacement == nil || replacement.ID <= 0 || replacement.ClaimOutcomeID != outcome.ID ||
+		replacement.ProductReference == "" ||
+		replacement.ProductName == "" || replacement.ProductUnit == "" || replacement.DeliveryAddress == "" ||
+		replacement.DeliveryPostalCode == "" || replacement.DeliveryLocality == "" || replacement.DeliveryCountry == "" ||
+		replacement.CreatedByAdminUserID != outcome.CreatedByAdminUserID || !replacement.CreatedAt.Equal(outcome.CreatedAt) ||
+		replacement.UpdatedAt.Before(replacement.CreatedAt) || !replacement.Status.Valid() ||
+		replacement.ProductReference != detail.Item.ProductReference || replacement.ProductName != detail.Item.ProductName ||
+		replacement.ProductUnit != detail.Item.ProductUnit ||
+		replacement.Quantity.PostgreSQLString() != detail.Summary.Claim.ClaimedQuantity.PostgreSQLString() {
+		return false
+	}
+	if err := orders.ValidateQuantityForUnit(replacement.Quantity, replacement.ProductUnit); err != nil {
+		return false
+	}
+	wantEvents := []ReplacementEventType{ReplacementEventCreated}
+	switch replacement.Status {
+	case ReplacementStatusPending:
+		if replacement.ProductID == nil || replacement.PlannedDeliveryDate != nil ||
+			replacement.PreparedByAdminUserID != nil || replacement.PreparedAt != nil ||
+			replacement.DeliveredByAdminUserID != nil || replacement.DeliveredAt != nil {
+			return false
+		}
+	case ReplacementStatusPrepared:
+		wantEvents = append(wantEvents, ReplacementEventPrepared)
+		if replacement.ProductID == nil || replacement.PlannedDeliveryDate == nil ||
+			replacement.PreparedByAdminUserID == nil || replacement.PreparedAt == nil ||
+			replacement.DeliveredByAdminUserID != nil || replacement.DeliveredAt != nil {
+			return false
+		}
+	case ReplacementStatusDelivered:
+		wantEvents = append(wantEvents, ReplacementEventPrepared, ReplacementEventDelivered)
+		if replacement.PlannedDeliveryDate == nil || replacement.PreparedByAdminUserID == nil ||
+			replacement.PreparedAt == nil || replacement.DeliveredByAdminUserID == nil || replacement.DeliveredAt == nil {
+			return false
+		}
+	}
+	if len(replacement.Events) != len(wantEvents) {
+		return false
+	}
+	for index, event := range replacement.Events {
+		if event.ID <= 0 || event.AdminUserID <= 0 || event.ReplacementID != replacement.ID || event.EventType != wantEvents[index] {
+			return false
+		}
+	}
+	created := replacement.Events[0]
+	return created.AdminUserID == replacement.CreatedByAdminUserID && created.CreatedAt.Equal(replacement.CreatedAt)
 }
 
 func validateCreateClaimCommand(command CreateClaimCommand) (orders.Quantity, error) {

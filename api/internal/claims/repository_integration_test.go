@@ -13,6 +13,7 @@ import (
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/migrations"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/joho/godotenv"
 )
 
@@ -222,7 +223,7 @@ func TestClaimsRepositoryAllowsDifferentItemsAndListsStableProjectionsPostgreSQL
 	}
 }
 
-func TestClaimsRepositoryResolvesClaimsAndMaterializesOnlyCreditNotesPostgreSQL(t *testing.T) {
+func TestClaimsRepositoryResolvesClaimsAndMaterializesSpecializedOutcomesPostgreSQL(t *testing.T) {
 	fixture := newClaimsPostgreSQLFixture(t)
 	orderID, itemID := fixture.createOrder(t, "decisions", fixture.userID, nil, fixture.userID, "DELIVERED", "PIECE", "10.000")
 
@@ -267,11 +268,193 @@ func TestClaimsRepositoryResolvesClaimsAndMaterializesOnlyCreditNotesPostgreSQL(
 		JOIN claim_outcomes AS outcome ON outcome.id=note.claim_outcome_id WHERE outcome.claim_id=$1`, creditClaim.ID).Scan(&creditNotes); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM replacements WHERE claim_id=$1`, replacementClaim.ID).Scan(&replacements); err != nil {
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM replacements AS replacement
+		JOIN claim_outcomes AS outcome ON outcome.id=replacement.claim_outcome_id
+		WHERE outcome.claim_id=$1`, replacementClaim.ID).Scan(&replacements); err != nil {
 		t.Fatal(err)
 	}
-	if creditNotes != 1 || replacements != 0 || replacementDetail.CreditNote != nil || refusedDetail.CreditNote != nil {
+	if creditNotes != 1 || replacements != 1 || replacementDetail.CreditNote != nil ||
+		replacementDetail.Replacement == nil || refusedDetail.CreditNote != nil || refusedDetail.Replacement != nil {
 		t.Fatalf("specialized credit notes/replacements=%d/%d", creditNotes, replacements)
+	}
+}
+
+func TestClaimsRepositoryMaterializesPendingReplacementsFromHistoricalSnapshotsPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	companyID := fixture.createCompany(t)
+	tests := []struct {
+		name        string
+		suffix      string
+		customerID  int64
+		companyID   *int64
+		createdByID int64
+		unit        string
+		quantity    string
+	}{
+		{"Individual PIECE", "repl-ind", fixture.userID, nil, fixture.userID, "PIECE", "2.000"},
+		{"Company principal KG", "repl-company", fixture.mainUserID, &companyID, fixture.mainUserID, "KG", "1.250"},
+		{"Employee-created Company KG", "repl-employee", fixture.mainUserID, &companyID, fixture.employeeID, "KG", "0.125"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			orderID, itemID := fixture.createOrder(t, test.suffix, test.customerID,
+				test.companyID, test.createdByID, "DELIVERED", test.unit, "10.000")
+			var productID int64
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT product_id FROM order_items WHERE id=$1`, itemID).Scan(&productID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fixture.conn.Exec(context.Background(), `UPDATE orders SET
+				delivery_address='Historical Avenue 7',delivery_postal_code='8000',
+				delivery_locality='Zürich',delivery_country='CH' WHERE id=$1`, orderID); err != nil {
+				t.Fatal(err)
+			}
+			claim := fixture.createClaim(t, orderID, itemID, test.quantity)
+			var stockBefore string
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT quantity::text FROM stocks WHERE product_id=$1`, productID).Scan(&stockBefore); err != nil {
+				t.Fatal(err)
+			}
+			detail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+				AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeReplacement,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertResolvedClaim(t, detail, ClaimStatusAccepted, ClaimOutcomeReplacement, nil)
+			replacement := detail.Replacement
+			if replacement == nil || replacement.ProductID == nil || *replacement.ProductID != productID ||
+				replacement.ProductReference != fmt.Sprintf("SNAP-%d-%s", fixture.stamp, test.suffix) ||
+				replacement.ProductName != "Snapshot "+test.suffix || replacement.ProductUnit != test.unit ||
+				replacement.Quantity.PostgreSQLString() != test.quantity || replacement.Status != ReplacementStatusPending ||
+				replacement.DeliveryAddress != "Historical Avenue 7" || replacement.DeliveryPostalCode != "8000" ||
+				replacement.DeliveryLocality != "Zürich" || replacement.DeliveryCountry != "CH" ||
+				replacement.PlannedDeliveryDate != nil || replacement.PreparedByAdminUserID != nil ||
+				replacement.PreparedAt != nil || replacement.DeliveredByAdminUserID != nil || replacement.DeliveredAt != nil ||
+				len(replacement.Events) != 1 || replacement.Events[0].EventType != ReplacementEventCreated ||
+				!replacement.CreatedAt.Equal(*detail.Summary.Claim.ResolvedAt) ||
+				!replacement.UpdatedAt.Equal(*detail.Summary.Claim.ResolvedAt) ||
+				!replacement.Events[0].CreatedAt.Equal(*detail.Summary.Claim.ResolvedAt) || detail.CreditNote != nil {
+				t.Fatalf("Replacement detail=%+v", detail)
+			}
+			loaded, err := fixture.service.GetClaim(context.Background(), claim.ID)
+			if err != nil || loaded.Replacement == nil || loaded.Replacement.ID != replacement.ID || len(loaded.Replacement.Events) != 1 {
+				t.Fatalf("loaded Replacement/error=%+v/%v", loaded.Replacement, err)
+			}
+			var guards, replacementEvents, movements int
+			var stockAfter string
+			if err := fixture.conn.QueryRow(context.Background(), `SELECT
+				(SELECT COUNT(*) FROM active_replacement_products WHERE replacement_id=$1 AND product_id=$2),
+				(SELECT COUNT(*) FROM replacement_events WHERE replacement_id=$1 AND event_type='CREATED'),
+				(SELECT COUNT(*) FROM stock_movements WHERE replacement_id=$1),
+				(SELECT quantity::text FROM stocks WHERE product_id=$2)`, replacement.ID, productID).
+				Scan(&guards, &replacementEvents, &movements, &stockAfter); err != nil {
+				t.Fatal(err)
+			}
+			if guards != 1 || replacementEvents != 1 || movements != 0 || stockAfter != stockBefore {
+				t.Fatalf("guard/events/movements/stock=%d/%d/%d/%s→%s", guards, replacementEvents, movements, stockBefore, stockAfter)
+			}
+			_, deleteErr := fixture.conn.Exec(context.Background(), `DELETE FROM products WHERE id=$1`, productID)
+			assertReplacementProductDeletionBlocked(t, deleteErr)
+			if _, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+				AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeReplacement,
+			}); !errors.Is(err, ErrClaimAlreadyResolved) {
+				t.Fatalf("second acceptance error=%v", err)
+			}
+		})
+	}
+}
+
+func TestClaimsRepositoryRejectsReplacementAfterProductDeletionPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "replacement-deleted", fixture.userID, nil,
+		fixture.userID, "DELIVERED", "KG", "10.000")
+	claim := fixture.createClaim(t, orderID, itemID, "1.000")
+	var productID int64
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT product_id FROM order_items WHERE id=$1`, itemID).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.conn.Exec(context.Background(), `DELETE FROM products WHERE id=$1`, productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeReplacement,
+	}); !errors.Is(err, ErrReplacementProductUnavailable) {
+		t.Fatalf("deleted Product error=%v", err)
+	}
+	assertClaimTransactionRolledBack(t, fixture, claim.ID, 0)
+	var replacements, events, guards int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT
+		(SELECT COUNT(*) FROM replacements AS replacement JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1),
+		(SELECT COUNT(*) FROM replacement_events AS event JOIN replacements AS replacement
+		 ON replacement.id=event.replacement_id JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1),
+		(SELECT COUNT(*) FROM active_replacement_products AS guard JOIN replacements AS replacement
+		 ON replacement.id=guard.replacement_id JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1)`, claim.ID).
+		Scan(&replacements, &events, &guards); err != nil {
+		t.Fatal(err)
+	}
+	if replacements != 0 || events != 0 || guards != 0 {
+		t.Fatalf("rolled back Replacement state=%d/%d/%d", replacements, events, guards)
+	}
+}
+
+func TestClaimsRepositorySerializesReplacementAcceptanceAgainstProductDeletionPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "replacement-delete-race", fixture.userID, nil,
+		fixture.userID, "DELIVERED", "PIECE", "2.000")
+	claim := fixture.createClaim(t, orderID, itemID, "1.000")
+	var productID int64
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT product_id FROM order_items WHERE id=$1`, itemID).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+
+	inserted := make(chan struct{})
+	release := make(chan struct{})
+	transactions := &pausingReplacementTransactor{repository: NewRepository(fixture.conn), inserted: inserted, release: release}
+	service := NewService(transactions, NewRepository(fixture.conn))
+	acceptResult := make(chan error, 1)
+	go func() {
+		_, err := service.AcceptClaim(context.Background(), AcceptClaimCommand{
+			AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeReplacement,
+		})
+		acceptResult <- err
+	}()
+	<-inserted
+
+	deleteConn, err := database.Connect(fixture.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer deleteConn.Close(context.Background())
+	deleteResult := make(chan error, 1)
+	go func() {
+		_, err := deleteConn.Exec(context.Background(), `DELETE FROM products WHERE id=$1`, productID)
+		deleteResult <- err
+	}()
+	select {
+	case err := <-deleteResult:
+		t.Fatalf("Product deletion was not serialized, error=%v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-acceptResult; err != nil {
+		t.Fatalf("accept Replacement: %v", err)
+	}
+	assertReplacementProductDeletionBlocked(t, <-deleteResult)
+	var status string
+	var replacements, guards int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT status::text,
+		(SELECT COUNT(*) FROM replacements AS replacement JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=claim.id),
+		(SELECT COUNT(*) FROM active_replacement_products AS guard JOIN replacements AS replacement
+		 ON replacement.id=guard.replacement_id JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=claim.id)
+		FROM claims AS claim WHERE claim.id=$1`, claim.ID).Scan(&status, &replacements, &guards); err != nil {
+		t.Fatal(err)
+	}
+	if status != "ACCEPTED" || replacements != 1 || guards != 1 {
+		t.Fatalf("final status/Replacement/guard=%s/%d/%d", status, replacements, guards)
 	}
 }
 
@@ -447,6 +630,7 @@ func TestClaimsRepositoryDecisionConcurrencyPostgreSQL(t *testing.T) {
 		{"accept versus refuse", ClaimOutcomeCreditNote, ""},
 		{"credit note versus replacement", ClaimOutcomeCreditNote, ClaimOutcomeReplacement},
 		{"identical accept", ClaimOutcomeCreditNote, ClaimOutcomeCreditNote},
+		{"identical replacement", ClaimOutcomeReplacement, ClaimOutcomeReplacement},
 		{"identical refuse", "", ""},
 	}
 	for _, test := range tests {
@@ -504,6 +688,24 @@ func TestClaimsRepositoryDecisionConcurrencyPostgreSQL(t *testing.T) {
 			}
 			if terminalEvents != 1 || outcomeCount > 1 || (status == "ACCEPTED") != (outcomeCount == 1) {
 				t.Fatalf("status/events/outcomes=%s/%d/%d", status, terminalEvents, outcomeCount)
+			}
+			if test.first == ClaimOutcomeReplacement && test.second == ClaimOutcomeReplacement {
+				var replacements, replacementEvents, guards int
+				if err := fixture.conn.QueryRow(context.Background(), `SELECT
+					(SELECT COUNT(*) FROM replacements AS replacement JOIN claim_outcomes AS outcome
+					 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1),
+					(SELECT COUNT(*) FROM replacement_events AS event JOIN replacements AS replacement
+					 ON replacement.id=event.replacement_id JOIN claim_outcomes AS outcome
+					 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1),
+					(SELECT COUNT(*) FROM active_replacement_products AS guard JOIN replacements AS replacement
+					 ON replacement.id=guard.replacement_id JOIN claim_outcomes AS outcome
+					 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1)`, claim.ID).
+					Scan(&replacements, &replacementEvents, &guards); err != nil {
+					t.Fatal(err)
+				}
+				if replacements != 1 || replacementEvents != 1 || guards != 1 {
+					t.Fatalf("concurrent Replacement state=%d/%d/%d", replacements, replacementEvents, guards)
+				}
 			}
 		})
 	}
@@ -619,6 +821,32 @@ func assertClaimTransactionRolledBack(t *testing.T, fixture *claimsPostgreSQLFix
 	if creditNotes != 0 {
 		t.Fatalf("rolled back Credit Notes=%d", creditNotes)
 	}
+	var replacements, replacementEvents, guards int
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT
+		(SELECT COUNT(*) FROM replacements AS replacement JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1),
+		(SELECT COUNT(*) FROM replacement_events AS event JOIN replacements AS replacement
+		 ON replacement.id=event.replacement_id JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1),
+		(SELECT COUNT(*) FROM active_replacement_products AS guard JOIN replacements AS replacement
+		 ON replacement.id=guard.replacement_id JOIN claim_outcomes AS outcome
+		 ON outcome.id=replacement.claim_outcome_id WHERE outcome.claim_id=$1)`, claimID).
+		Scan(&replacements, &replacementEvents, &guards); err != nil {
+		t.Fatal(err)
+	}
+	if replacements != 0 || replacementEvents != 0 || guards != 0 {
+		t.Fatalf("rolled back Replacements/events/guards=%d/%d/%d", replacements, replacementEvents, guards)
+	}
+}
+
+func assertReplacementProductDeletionBlocked(t *testing.T, err error) {
+	t.Helper()
+	var postgresError *pgconn.PgError
+	if !errors.As(err, &postgresError) ||
+		(postgresError.ConstraintName != "chk_replacement_active_product" &&
+			postgresError.ConstraintName != "fk_active_replacement_product_product") {
+		t.Fatalf("Product deletion error=%v", err)
+	}
 }
 
 func assertResolvedClaim(t *testing.T, detail ClaimDetail, status ClaimStatus, outcomeType ClaimOutcomeType, comment *string) {
@@ -657,6 +885,52 @@ type claimsPostgreSQLFixture struct {
 	employeeID      int64
 	stamp           int64
 	orderSequence   int
+	productSequence int
+}
+
+type pausingReplacementTransactor struct {
+	repository *PostgreSQLRepository
+	inserted   chan struct{}
+	release    chan struct{}
+}
+
+func (transactor *pausingReplacementTransactor) WithinTransaction(
+	ctx context.Context,
+	fn func(TransactionStore) error,
+) error {
+	tx, err := transactor.repository.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	store := &pausingReplacementStore{
+		TransactionStore: &postgresTransactionStore{db: tx},
+		inserted:         transactor.inserted,
+		release:          transactor.release,
+	}
+	if err := fn(store); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+type pausingReplacementStore struct {
+	TransactionStore
+	inserted chan struct{}
+	release  chan struct{}
+}
+
+func (store *pausingReplacementStore) InsertReplacement(
+	ctx context.Context,
+	record CreateReplacementRecord,
+) (Replacement, error) {
+	replacement, err := store.TransactionStore.InsertReplacement(ctx, record)
+	if err != nil {
+		return Replacement{}, err
+	}
+	close(store.inserted)
+	<-store.release
+	return replacement, nil
 }
 
 func newClaimsPostgreSQLFixture(t *testing.T) *claimsPostgreSQLFixture {
@@ -764,16 +1038,45 @@ func (fixture *claimsPostgreSQLFixture) createOrderHeader(
 
 func (fixture *claimsPostgreSQLFixture) createOrderItem(t *testing.T, orderID int64, suffix, unit, quantity string) int64 {
 	t.Helper()
+	productID := fixture.createProduct(t, unit)
 	var itemID int64
 	err := fixture.conn.QueryRow(context.Background(), `INSERT INTO order_items
-        (order_id,product_reference,product_name,product_detail,product_origin,quantity,
+        (order_id,product_id,product_reference,product_name,product_detail,product_origin,quantity,
          unit_price_cents,line_total_cents,product_unit,vat_rate,line_ht_exact_cents)
-		VALUES($1,$2,$3,'Historical detail','CH',$4,125,ROUND($4::NUMERIC * 125, 0),$5,8.10,$4::NUMERIC * 125)
-        RETURNING id`, orderID, fmt.Sprintf("SNAP-%d-%s", fixture.stamp, suffix), "Snapshot "+suffix, quantity, unit).Scan(&itemID)
+		VALUES($1,$2,$3,$4,'Historical detail','CH',$5,125,ROUND($5::NUMERIC * 125, 0),$6,8.10,$5::NUMERIC * 125)
+		RETURNING id`, orderID, productID, fmt.Sprintf("SNAP-%d-%s", fixture.stamp, suffix), "Snapshot "+suffix, quantity, unit).Scan(&itemID)
 	if err != nil {
 		t.Fatalf("create OrderItem %s: %v", suffix, err)
 	}
 	return itemID
+}
+
+func (fixture *claimsPostgreSQLFixture) createProduct(t *testing.T, unit string) int64 {
+	t.Helper()
+	fixture.productSequence++
+	suffix := fmt.Sprintf("%d-%d", fixture.stamp, fixture.productSequence)
+	var categoryID, subcategoryID, taxID, productID int64
+	if err := fixture.conn.QueryRow(context.Background(), `INSERT INTO categories(name,customer_type)
+		VALUES($1,'INDIVIDUAL') RETURNING id`, "Claims category "+suffix).Scan(&categoryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `INSERT INTO subcategories(category_id,name,customer_type)
+		VALUES($1,$2,'INDIVIDUAL') RETURNING id`, categoryID, "Claims subcategory "+suffix).Scan(&subcategoryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `SELECT id FROM tax_categories WHERE rate=8.10 ORDER BY id LIMIT 1`).Scan(&taxID); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.conn.QueryRow(context.Background(), `INSERT INTO products
+		(reference,name,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock)
+		VALUES($1,$2,$3,$4,125,$5,$6,0) RETURNING id`, "CLAIM-"+suffix, "Claims product "+suffix,
+		categoryID, subcategoryID, unit, taxID).Scan(&productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.conn.Exec(context.Background(), `INSERT INTO stocks(product_id,quantity) VALUES($1,100.000)`, productID); err != nil {
+		t.Fatal(err)
+	}
+	return productID
 }
 
 func (fixture *claimsPostgreSQLFixture) concurrentServices(t *testing.T, count int) ([]*Service, func()) {

@@ -112,6 +112,63 @@ type CreditNote struct {
 	CreatedAt            time.Time
 }
 
+type ReplacementStatus string
+
+const (
+	ReplacementStatusPending   ReplacementStatus = "PENDING"
+	ReplacementStatusPrepared  ReplacementStatus = "PREPARED"
+	ReplacementStatusDelivered ReplacementStatus = "DELIVERED"
+)
+
+func (status ReplacementStatus) Valid() bool {
+	switch status {
+	case ReplacementStatusPending, ReplacementStatusPrepared, ReplacementStatusDelivered:
+		return true
+	default:
+		return false
+	}
+}
+
+type ReplacementEventType string
+
+const (
+	ReplacementEventCreated   ReplacementEventType = "CREATED"
+	ReplacementEventPrepared  ReplacementEventType = "PREPARED"
+	ReplacementEventDelivered ReplacementEventType = "DELIVERED"
+)
+
+type ReplacementEvent struct {
+	ID            int64
+	ReplacementID int64
+	EventType     ReplacementEventType
+	AdminUserID   int64
+	CreatedAt     time.Time
+}
+
+type Replacement struct {
+	ID                     int64
+	ClaimOutcomeID         int64
+	ProductID              *int64
+	ProductReference       string
+	ProductName            string
+	ProductUnit            string
+	Quantity               orders.Quantity
+	DeliveryAddress        string
+	DeliveryPostalCode     string
+	DeliveryLocality       string
+	DeliveryCountry        string
+	Status                 ReplacementStatus
+	PlannedDeliveryDate    *time.Time
+	CreatedByAdminUserID   int64
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	PreparedByAdminUserID  *int64
+	PreparedAt             *time.Time
+	DeliveredByAdminUserID *int64
+	DeliveredAt            *time.Time
+	Events                 []ReplacementEvent
+}
+
 type ClaimSummary struct {
 	Claim            Claim
 	OrderNumber      string
@@ -142,11 +199,12 @@ type ClaimOrderItemSnapshot struct {
 }
 
 type ClaimDetail struct {
-	Summary    ClaimSummary
-	Item       ClaimOrderItemSnapshot
-	Events     []ClaimEvent
-	Outcome    *ClaimOutcome
-	CreditNote *CreditNote
+	Summary     ClaimSummary
+	Item        ClaimOrderItemSnapshot
+	Events      []ClaimEvent
+	Outcome     *ClaimOutcome
+	CreditNote  *CreditNote
+	Replacement *Replacement
 }
 
 type CreateClaimCommand struct {

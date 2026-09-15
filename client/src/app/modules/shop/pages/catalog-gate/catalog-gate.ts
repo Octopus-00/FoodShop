@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router, RouterLink } from '@angular/router';
@@ -25,7 +25,7 @@ import { ShopStatusService } from '../../shell/shop-status';
   templateUrl: './catalog-gate.html',
   styleUrl: './catalog-gate.scss',
 })
-export class CatalogGatePage implements OnInit {
+export class CatalogGatePage {
   readonly session = inject(SessionState);
   readonly context = inject(ShopContextService);
   readonly shopStatus = inject(ShopStatusService);
@@ -57,10 +57,6 @@ export class CatalogGatePage implements OnInit {
         identity?.role === 'EMPLOYEE' ? this.context.selectedCompanyId() : null,
       );
     });
-  }
-
-  ngOnInit(): void {
-    if (this.session.identity()?.role === 'EMPLOYEE') this.context.initialize();
   }
 
   refresh(): void { this.shopStatus.refresh(); }

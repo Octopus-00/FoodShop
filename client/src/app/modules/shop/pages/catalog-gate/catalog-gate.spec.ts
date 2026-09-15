@@ -131,12 +131,12 @@ describe('CatalogGatePage', () => {
     expect(authSession.logout).toHaveBeenCalledTimes(2);
   });
 
-  it('initializes Employee context and forwards Company switches to catalogue state', () => {
+  it('leaves Employee context initialization to its child and forwards Company switches', () => {
     TestBed.inject(SessionState).setAuthenticated({ userId: '2', email: 'e@example.invalid', role: 'EMPLOYEE', customerType: 'INDIVIDUAL' });
     status.set('context-required');
     const fixture = TestBed.createComponent(CatalogGatePage);
     fixture.detectChanges();
-    expect(context.initialize).toHaveBeenCalledTimes(1);
+    expect(context.initialize).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
     expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
     selectedCompanyId.set('9007199254740993');
@@ -208,10 +208,9 @@ describe('CatalogGatePage Employee context composition', () => {
     context = TestBed.inject(ShopContextService);
   });
 
-  it('keeps the latest Employee Companies response authoritative across the current double initialization', () => {
-    const firstRequest = new Subject<readonly EmployeeCompany[]>();
-    const secondRequest = new Subject<readonly EmployeeCompany[]>();
-    employeeCompaniesApi.listEmployeeCompanies.and.returnValues(firstRequest, secondRequest);
+  it('initializes Employee Companies once through the real company context', () => {
+    const request = new Subject<readonly EmployeeCompany[]>();
+    employeeCompaniesApi.listEmployeeCompanies.and.returnValue(request);
     TestBed.inject(SessionState).setAuthenticated({
       userId: '42',
       email: 'employee@example.invalid',
@@ -222,16 +221,10 @@ describe('CatalogGatePage Employee context composition', () => {
 
     fixture.detectChanges();
 
-    expect(employeeCompaniesApi.listEmployeeCompanies).toHaveBeenCalledTimes(2);
+    expect(employeeCompaniesApi.listEmployeeCompanies).toHaveBeenCalledTimes(1);
 
     const companyB: EmployeeCompany = { companyId: '20', name: 'Company B' };
-    secondRequest.next([companyB]);
-    expect(context.status()).toBe('ready');
-    expect(context.companies()).toEqual([companyB]);
-    expect(context.selectedCompanyId()).toBe('20');
-    expect(context.selectedCompany()).toEqual(companyB);
-
-    firstRequest.next([{ companyId: '10', name: 'Company A' }]);
+    request.next([companyB]);
     expect(context.status()).toBe('ready');
     expect(context.companies()).toEqual([companyB]);
     expect(context.selectedCompanyId()).toBe('20');

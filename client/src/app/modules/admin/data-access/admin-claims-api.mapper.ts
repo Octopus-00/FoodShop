@@ -10,6 +10,9 @@ import {
   AdminClaimEventType,
   AdminClaimOrder,
   AdminClaimOrderDto,
+  AdminClaimOutcome,
+  AdminClaimOutcomeDto,
+  AdminClaimOutcomeType,
   AdminClaimReason,
   AdminClaimsPage,
   AdminClaimsPageDto,
@@ -30,6 +33,7 @@ const REASONS = new Set<AdminClaimReason>([
 ]);
 const STATUSES = new Set<AdminClaimStatus>(['OPEN', 'ACCEPTED', 'REFUSED']);
 const EVENTS = new Set<AdminClaimEventType>(['CREATED', 'ACCEPTED', 'REFUSED']);
+const OUTCOMES = new Set<AdminClaimOutcomeType>(['CREDIT_NOTE', 'REPLACEMENT']);
 const invalid = (): never => { throw new Error('Invalid admin claims response'); };
 
 export function mapAdminClaim(dto: AdminClaimDto): AdminClaim {
@@ -62,9 +66,15 @@ export function mapAdminClaimDetail(dto: AdminClaimDetailDto): AdminClaimDetail 
   if (!isObject(dto) || !Array.isArray(dto.events)) invalid();
   const claim = mapAdminClaim(dto.claim);
   const events = dto.events.map(mapEvent);
+  const outcome = dto.outcome === null ? null : mapOutcome(dto.outcome);
   if (events.some((event) => event.claimId !== claim.id)) invalid();
+  const unresolved = claim.resolvedAt === null && claim.resolved_by_admin_user_id === null;
+  const resolved = claim.resolvedAt !== null && claim.resolved_by_admin_user_id !== null;
+  if (claim.status === 'OPEN' && (!unresolved || outcome !== null)) invalid();
+  if (claim.status === 'REFUSED' && (!resolved || outcome !== null)) invalid();
+  if (claim.status === 'ACCEPTED' && (!resolved || outcome === null || outcome.claimId !== claim.id)) invalid();
   return Object.freeze({
-    claim, order: mapOrder(dto.order), item: mapDetailItem(dto.item), events: Object.freeze(events),
+    claim, order: mapOrder(dto.order), item: mapDetailItem(dto.item), events: Object.freeze(events), outcome,
   });
 }
 
@@ -106,6 +116,13 @@ function mapEvent(dto: AdminClaimEventDto): AdminClaimEvent {
   if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.claim_id) || !EVENTS.has(dto.event_type) ||
       !ID.test(dto.created_by_admin_user_id)) invalid();
   return Object.freeze({ id: dto.id, claimId: dto.claim_id, eventType: dto.event_type,
+    createdByAdminUserId: dto.created_by_admin_user_id, createdAt: date(dto.created_at) });
+}
+
+function mapOutcome(dto: AdminClaimOutcomeDto): AdminClaimOutcome {
+  if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.claim_id) || !OUTCOMES.has(dto.type) ||
+      !ID.test(dto.created_by_admin_user_id)) invalid();
+  return Object.freeze({ id: dto.id, claimId: dto.claim_id, type: dto.type,
     createdByAdminUserId: dto.created_by_admin_user_id, createdAt: date(dto.created_at) });
 }
 

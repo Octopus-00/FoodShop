@@ -8,6 +8,7 @@ export type AdminClaimReason =
 
 export type AdminClaimStatus = 'OPEN' | 'ACCEPTED' | 'REFUSED';
 export type AdminClaimEventType = 'CREATED' | 'ACCEPTED' | 'REFUSED';
+export type AdminClaimOutcomeType = 'CREDIT_NOTE' | 'REPLACEMENT';
 
 export interface AdminCreateClaimRequest {
   readonly order_id: string;
@@ -15,6 +16,17 @@ export interface AdminCreateClaimRequest {
   readonly claimed_quantity: string;
   readonly reason: AdminClaimReason;
   readonly description: string | null;
+}
+
+export interface AdminAcceptClaimRequest {
+  readonly outcome: {
+    readonly type: AdminClaimOutcomeType;
+  };
+  readonly decision_comment: string | null;
+}
+
+export interface AdminRefuseClaimRequest {
+  readonly decision_comment: string | null;
 }
 
 export interface AdminClaimDto {
@@ -81,11 +93,20 @@ export interface AdminClaimEventDto {
   readonly created_at: string;
 }
 
+export interface AdminClaimOutcomeDto {
+  readonly id: string;
+  readonly claim_id: string;
+  readonly type: AdminClaimOutcomeType;
+  readonly created_by_admin_user_id: string;
+  readonly created_at: string;
+}
+
 export interface AdminClaimDetailDto {
   readonly claim: AdminClaimDto;
   readonly order: AdminClaimOrderDto;
   readonly item: AdminClaimDetailItemDto;
   readonly events: readonly AdminClaimEventDto[];
+  readonly outcome: AdminClaimOutcomeDto | null;
 }
 
 export interface AdminClaim extends Omit<AdminClaimDto, 'created_at' | 'updated_at' | 'resolved_at'> {
@@ -142,11 +163,20 @@ export interface AdminClaimEvent {
   readonly createdAt: Date;
 }
 
+export interface AdminClaimOutcome {
+  readonly id: string;
+  readonly claimId: string;
+  readonly type: AdminClaimOutcomeType;
+  readonly createdByAdminUserId: string;
+  readonly createdAt: Date;
+}
+
 export interface AdminClaimDetail {
   readonly claim: AdminClaim;
   readonly order: AdminClaimOrder;
   readonly item: AdminClaimDetailItem;
   readonly events: readonly AdminClaimEvent[];
+  readonly outcome: AdminClaimOutcome | null;
 }
 
 export interface AdminClaimsQuery {

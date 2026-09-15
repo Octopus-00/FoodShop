@@ -48,3 +48,6 @@ export function adminClaimStatusLabel(status: string): string {
 export function adminClaimEventLabel(event: string): string {
   return ({ CREATED: 'Réclamation créée', ACCEPTED: 'Réclamation acceptée', REFUSED: 'Réclamation refusée' } as Record<string, string>)[event] ?? event;
 }
+export function adminClaimOutcomeLabel(outcome: string): string {
+  return ({ CREDIT_NOTE: 'Avoir', REPLACEMENT: 'Remplacement' } as Record<string, string>)[outcome] ?? outcome;
+}

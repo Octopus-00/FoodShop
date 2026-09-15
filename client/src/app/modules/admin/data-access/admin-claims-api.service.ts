@@ -3,8 +3,9 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { mapAdminClaim, mapAdminClaimDetail, mapAdminClaimsPage } from './admin-claims-api.mapper';
 import {
-  AdminClaim, AdminClaimDetail, AdminClaimDetailDto, AdminClaimDto, AdminClaimsPage,
-  AdminClaimsPageDto, AdminClaimsQuery, AdminCreateClaimRequest,
+  AdminAcceptClaimRequest, AdminClaim, AdminClaimDetail, AdminClaimDetailDto, AdminClaimDto,
+  AdminClaimsPage, AdminClaimsPageDto, AdminClaimsQuery, AdminCreateClaimRequest,
+  AdminRefuseClaimRequest,
 } from './admin-claims-api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -24,5 +25,15 @@ export class AdminClaimsApiService {
     return this.http.post<AdminClaimDto>('/admin/claims', request, {
       headers: { 'Content-Type': 'application/json' },
     }).pipe(map(mapAdminClaim));
+  }
+  acceptClaim(id: string, request: AdminAcceptClaimRequest): Observable<AdminClaimDetail> {
+    return this.http.post<AdminClaimDetailDto>(`/admin/claims/${id}/accept`, request, {
+      headers: { 'Content-Type': 'application/json' },
+    }).pipe(map(mapAdminClaimDetail));
+  }
+  refuseClaim(id: string, request: AdminRefuseClaimRequest): Observable<AdminClaimDetail> {
+    return this.http.post<AdminClaimDetailDto>(`/admin/claims/${id}/refuse`, request, {
+      headers: { 'Content-Type': 'application/json' },
+    }).pipe(map(mapAdminClaimDetail));
   }
 }

@@ -1,6 +1,256 @@
-import { HttpErrorResponse } from '@angular/common/http';import { TestBed } from '@angular/core/testing';import { ActivatedRoute, provideRouter } from '@angular/router';import { of, Subject, throwError } from 'rxjs';import { AdminClaimsApiService } from '../../data-access/admin-claims-api.service';import { AdminClaimDetail } from '../../data-access/admin-claims-api.models';import { AdminClaimDetailPage } from './admin-claim-detail';
-describe('AdminClaimDetailPage',()=>{let api:jasmine.SpyObj<AdminClaimsApiService>;async function configure(id='10'){api=jasmine.createSpyObj('AdminClaimsApiService',['getClaim']);await TestBed.configureTestingModule({imports:[AdminClaimDetailPage],providers:[provideRouter([]),{provide:AdminClaimsApiService,useValue:api},{provide:ActivatedRoute,useValue:{snapshot:{paramMap:{get:()=>id}}}}]}).compileComponents()}afterEach(()=>TestBed.resetTestingModule());
-it('shows loading then historical Company and Employee snapshots and events without outcome actions',async()=>{await configure();const pending=new Subject<AdminClaimDetail>();api.getClaim.and.returnValue(pending);const fixture=TestBed.createComponent(AdminClaimDetailPage);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Chargement');pending.next(detail());fixture.detectChanges();const text=fixture.nativeElement.textContent;expect(text).toContain('Société Test');expect(text).toContain('Auteur Employee');expect(text).toContain('8');expect(text).toContain('Détail historique');expect(text).toContain('Réclamation créée');for(const forbidden of ['Accepter','Refuser','Avoir','Remplacement'])expect(text).not.toContain(forbidden)});
-it('handles invalid ID, 404, error and retry without leaking details',async()=>{await configure('01');let fixture=TestBed.createComponent(AdminClaimDetailPage);fixture.detectChanges();expect(api.getClaim).not.toHaveBeenCalled();expect(fixture.nativeElement.textContent).toContain('introuvable');TestBed.resetTestingModule();await configure();api.getClaim.and.returnValues(throwError(()=>new Error('SECRET')),of(detail()));fixture=TestBed.createComponent(AdminClaimDetailPage);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Impossible de charger');expect(fixture.nativeElement.textContent).not.toContain('SECRET');fixture.componentInstance.retry();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Réclamation 10');api.getClaim.and.returnValue(throwError(()=>new HttpErrorResponse({status:404})));fixture.componentInstance.retry();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('introuvable')});
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+import { AdminClaimsApiService } from '../../data-access/admin-claims-api.service';
+import { AdminClaimDetail, AdminClaimOutcomeType } from '../../data-access/admin-claims-api.models';
+import { AdminClaimDetailPage } from './admin-claim-detail';
+
+describe('AdminClaimDetailPage', () => {
+  let api: jasmine.SpyObj<AdminClaimsApiService>;
+
+  async function configure(id = '10'): Promise<void> {
+    api = jasmine.createSpyObj('AdminClaimsApiService', ['getClaim', 'acceptClaim', 'refuseClaim']);
+    await TestBed.configureTestingModule({
+      imports: [AdminClaimDetailPage],
+      providers: [
+        provideRouter([]),
+        { provide: AdminClaimsApiService, useValue: api },
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => id } } } },
+      ],
+    }).compileComponents();
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('shows loading then OPEN actions with no selected outcome', async () => {
+    await configure();
+    const pending = new Subject<AdminClaimDetail>();
+    api.getClaim.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Chargement');
+    pending.next(detail());
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Société Test');
+    expect(text).toContain('Auteur Employee');
+    expect(text).toContain('Détail historique');
+    expect(text).toContain('Réclamation créée');
+    expect(button(fixture, 'Accepter').disabled).toBeTrue();
+    expect(button(fixture, 'Refuser').disabled).toBeFalse();
+    expect(fixture.componentInstance.decisionForm.controls.outcome.value).toBeNull();
+    expect(text).not.toContain('Décision accordée');
+  });
+
+  for (const type of ['CREDIT_NOTE', 'REPLACEMENT'] as const) {
+    it(`accepts with ${type}, preserves the comment and applies the response without a GET`, async () => {
+      await configure();
+      api.getClaim.and.returnValue(of(detail()));
+      api.acceptClaim.and.returnValue(of(terminal('ACCEPTED', type, '  décision exacte  ')));
+      const fixture = TestBed.createComponent(AdminClaimDetailPage);
+      fixture.detectChanges();
+      fixture.componentInstance.decisionForm.setValue({ outcome: type, comment: '  décision exacte  ' });
+      fixture.componentInstance.accept();
+      fixture.detectChanges();
+
+      expect(api.acceptClaim).toHaveBeenCalledOnceWith('10', {
+        outcome: { type }, decision_comment: '  décision exacte  ',
+      });
+      expect(api.getClaim).toHaveBeenCalledTimes(1);
+      expect(fixture.nativeElement.textContent).toContain('Acceptée');
+      expect(fixture.nativeElement.textContent).toContain(`Décision accordée : ${type === 'CREDIT_NOTE' ? 'Avoir' : 'Remplacement'}`);
+      expect(fixture.nativeElement.textContent).toContain('Réclamation acceptée');
+      expect(actions(fixture)).toEqual([]);
+    });
+  }
+
+  it('refuses without an outcome, preserves null comment and applies the terminal event', async () => {
+    await configure();
+    api.getClaim.and.returnValue(of(detail()));
+    api.refuseClaim.and.returnValue(of(terminal('REFUSED', null, null)));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.refuse();
+    fixture.detectChanges();
+
+    expect(api.refuseClaim).toHaveBeenCalledOnceWith('10', { decision_comment: null });
+    expect(api.getClaim).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).toContain('Refusée');
+    expect(fixture.nativeElement.textContent).toContain('Réclamation refusée');
+    expect(fixture.nativeElement.textContent).not.toContain('Décision accordée');
+    expect(actions(fixture)).toEqual([]);
+  });
+
+  for (const [first, second] of [
+    ['accept', 'accept'], ['refuse', 'refuse'], ['accept', 'refuse'], ['refuse', 'accept'],
+  ] as const) {
+    it(`blocks a pending ${first} followed by ${second}`, async () => {
+      await configure();
+      api.getClaim.and.returnValue(of(detail()));
+      const pending = new Subject<AdminClaimDetail>();
+      api.acceptClaim.and.returnValue(pending);
+      api.refuseClaim.and.returnValue(pending);
+      const fixture = TestBed.createComponent(AdminClaimDetailPage);
+      fixture.detectChanges();
+      fixture.componentInstance.decisionForm.controls.outcome.setValue('CREDIT_NOTE');
+
+      fixture.componentInstance[first]();
+      fixture.componentInstance[second]();
+      fixture.detectChanges();
+
+      expect(api.acceptClaim.calls.count() + api.refuseClaim.calls.count()).toBe(1);
+      expect(button(fixture, 'Accepter').disabled).toBeTrue();
+      expect(button(fixture, 'Refuser').disabled).toBeTrue();
+      expect(fixture.nativeElement.textContent).toContain('Enregistrement de la décision');
+    });
+  }
+
+  it('keeps an OPEN claim retryable after a controlled mutation error without leaking details', async () => {
+    await configure();
+    api.getClaim.and.returnValue(of(detail()));
+    api.acceptClaim.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 500, error: { secret: 'SQL SECRET' } })),
+      of(terminal('ACCEPTED', 'CREDIT_NOTE', null)),
+    );
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.decisionForm.controls.outcome.setValue('CREDIT_NOTE');
+    fixture.componentInstance.accept();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.decisionPending()).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain('Impossible d’enregistrer la décision');
+    expect(fixture.nativeElement.textContent).not.toContain('SQL SECRET');
+    expect(actions(fixture)).toEqual(['Accepter', 'Refuser']);
+
+    fixture.componentInstance.accept();
+    fixture.detectChanges();
+    expect(api.acceptClaim).toHaveBeenCalledTimes(2);
+    expect(actions(fixture)).toEqual([]);
+  });
+
+  it('reloads once after claim_already_resolved and applies the authoritative terminal detail', async () => {
+    await configure();
+    api.getClaim.and.returnValues(of(detail()), of(terminal('ACCEPTED', 'REPLACEMENT', 'déjà traité')));
+    api.refuseClaim.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { error: { code: 'claim_already_resolved', detail: 'SECRET' } },
+    })));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.refuse();
+    fixture.detectChanges();
+
+    expect(api.getClaim).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).toContain('Cette réclamation a déjà été traitée.');
+    expect(fixture.nativeElement.textContent).toContain('Décision accordée : Remplacement');
+    expect(fixture.nativeElement.textContent).not.toContain('SECRET');
+    expect(actions(fixture)).toEqual([]);
+  });
+
+  it('does not continue to present the claim as OPEN when the conflict reload fails', async () => {
+    await configure();
+    api.getClaim.and.returnValues(of(detail()), throwError(() => new HttpErrorResponse({ status: 500 })));
+    api.refuseClaim.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 409, error: { error: { code: 'claim_already_resolved' } },
+    })));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.refuse();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Cette réclamation a déjà été traitée.');
+    expect(actions(fixture)).toEqual([]);
+  });
+
+  it('classifies outcome and comment validation errors while preserving retry', async () => {
+    await configure();
+    api.getClaim.and.returnValue(of(detail()));
+    api.acceptClaim.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 400, error: { error: { code: 'invalid_outcome' } },
+    })));
+    api.refuseClaim.and.returnValue(throwError(() => new HttpErrorResponse({
+      status: 400, error: { error: { code: 'invalid_decision_comment' } },
+    })));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    fixture.componentInstance.decisionForm.controls.outcome.setValue('CREDIT_NOTE');
+    fixture.componentInstance.accept();
+    expect(fixture.componentInstance.decisionError()).toContain('Avoir ou Remplacement');
+    fixture.componentInstance.refuse();
+    expect(fixture.componentInstance.decisionError()).toContain('commentaire');
+    expect(fixture.componentInstance.decisionPending()).toBeFalse();
+  });
+
+  for (const status of ['ACCEPTED', 'REFUSED'] as const) {
+    it(`does not render decision buttons for an initially ${status} claim`, async () => {
+      await configure();
+      api.getClaim.and.returnValue(of(terminal(status, status === 'ACCEPTED' ? 'CREDIT_NOTE' : null, '')));
+      const fixture = TestBed.createComponent(AdminClaimDetailPage);
+      fixture.detectChanges();
+      expect(actions(fixture)).toEqual([]);
+      if (status === 'ACCEPTED') expect(fixture.nativeElement.textContent).toContain('Décision accordée : Avoir');
+    });
+  }
+
+  it('handles invalid ID, 404, load error and retry without leaking details', async () => {
+    await configure('01');
+    let fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    expect(api.getClaim).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('introuvable');
+
+    TestBed.resetTestingModule();
+    await configure();
+    api.getClaim.and.returnValues(throwError(() => new Error('SECRET')), of(detail()));
+    fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Impossible de charger');
+    expect(fixture.nativeElement.textContent).not.toContain('SECRET');
+    fixture.componentInstance.retry();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Réclamation 10');
+
+    api.getClaim.and.returnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    fixture.componentInstance.retry();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('introuvable');
+  });
 });
-function detail():AdminClaimDetail{return{claim:{id:'10',order_id:'20',order_item_id:'30',reason:'OTHER',description:'Description',status:'OPEN',claimed_quantity:'1.000',created_by_admin_user_id:'9',createdAt:new Date('2026-09-15T10:00:00Z'),updatedAt:new Date('2026-09-15T10:00:00Z'),resolvedAt:null,resolved_by_admin_user_id:null,decision_comment:null},order:{number:'FS-1',customerUserId:'7',companyId:'6',createdByUserId:'8',customerNumber:'C1',customerName:'Société Test',customerEmail:null,customerPhone:null},item:{productReference:'REF',productName:'Produit',productDetail:'Détail historique',productOrigin:'CH',productUnit:'PIECE',orderedQuantity:'2.000',unitPriceCents:500,vatRate:'2.60',lineHTExactCents:'1000.000',lineTotalCents:'1000'},events:[{id:'1',claimId:'10',eventType:'CREATED',createdByAdminUserId:'9',createdAt:new Date('2026-09-15T10:00:00Z')}]}}
+
+function button(fixture: ComponentFixture<AdminClaimDetailPage>, label: string): HTMLButtonElement {
+  const result = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+    .find((candidate) => candidate.textContent?.trim() === label);
+  if (!result) throw new Error(`Missing button ${label}`);
+  return result;
+}
+
+function actions(fixture: ComponentFixture<AdminClaimDetailPage>): string[] {
+  return Array.from(fixture.nativeElement.querySelectorAll('.decision-actions button') as NodeListOf<HTMLButtonElement>)
+    .map((candidate) => candidate.textContent?.trim() ?? '');
+}
+
+function detail(): AdminClaimDetail {
+  return {
+    claim: {
+      id: '10', order_id: '20', order_item_id: '30', reason: 'OTHER', description: 'Description',
+      status: 'OPEN', claimed_quantity: '1.000', created_by_admin_user_id: '9',
+      createdAt: new Date('2026-09-15T10:00:00Z'), updatedAt: new Date('2026-09-15T10:00:00Z'),
+      resolvedAt: null, resolved_by_admin_user_id: null, decision_comment: null,
+    },
+    order: { number: 'FS-1', customerUserId: '7', companyId: '6', createdByUserId: '8', customerNumber: 'C1', customerName: 'Société Test', customerEmail: null, customerPhone: null },
+    item: { productReference: 'REF', productName: 'Produit', productDetail: 'Détail historique', productOrigin: 'CH', productUnit: 'PIECE', orderedQuantity: '2.000', unitPriceCents: 500, vatRate: '2.60', lineHTExactCents: '1000.000', lineTotalCents: '1000' },
+    events: [{ id: '1', claimId: '10', eventType: 'CREATED', createdByAdminUserId: '9', createdAt: new Date('2026-09-15T10:00:00Z') }],
+    outcome: null,
+  };
+}
+
+function terminal(status: 'ACCEPTED' | 'REFUSED', type: AdminClaimOutcomeType | null, comment: string | null): AdminClaimDetail {
+  return {
+    ...detail(),
+    claim: { ...detail().claim, status, resolvedAt: new Date('2026-09-15T11:00:00Z'), resolved_by_admin_user_id: '9', decision_comment: comment },
+    events: [...detail().events, { id: '2', claimId: '10', eventType: status, createdByAdminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z') }],
+    outcome: type === null ? null : { id: '40', claimId: '10', type, createdByAdminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z') },
+  };
+}

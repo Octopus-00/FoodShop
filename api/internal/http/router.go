@@ -9,6 +9,7 @@ import (
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/claims"
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/dashboard"
 	"foodshop/api/internal/deliverydays"
@@ -31,6 +32,7 @@ import (
 // ApplicationHandlers regroupe les frontières optionnelles ajoutées après le
 // noyau historique de NewRouter.
 type ApplicationHandlers struct {
+	Claims             *claims.Handler
 	Dashboard          *dashboard.Handler
 	Stock              *stock.Handler
 	Users              *users.AdminHandler
@@ -164,6 +166,12 @@ func NewRouter(
 			requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.GeneratePDF))))
 		mux.Handle("GET /admin/orders/{id}/invoice/pdf",
 			requireAuthentication(auth.RequireAdmin(http.HandlerFunc(applicationHandlers[0].Invoices.DownloadPDF))))
+	}
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Claims != nil {
+		handler := applicationHandlers[0].Claims
+		mux.Handle("GET /admin/claims", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.List))))
+		mux.Handle("POST /admin/claims", requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Create))))
+		mux.Handle("GET /admin/claims/{id}", requireAuthentication(auth.RequireAdmin(http.HandlerFunc(handler.Get))))
 	}
 	mux.Handle("POST /admin/orders/{id}/items",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(orderHandler.AddAdminOrderItem))))

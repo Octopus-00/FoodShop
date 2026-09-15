@@ -1,0 +1,308 @@
+package claims
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"foodshop/api/internal/auth"
+	"foodshop/api/internal/orders"
+	"foodshop/api/internal/sessions"
+)
+
+type adminClaimServiceStub struct {
+	createCommand CreateClaimCommand
+	createResult  Claim
+	createError   error
+	createCalls   int
+	listFilter    ClaimFilter
+	listResult    ClaimPage
+	listError     error
+	listCalls     int
+	getID         int64
+	getResult     ClaimDetail
+	getError      error
+	getCalls      int
+}
+
+func (stub *adminClaimServiceStub) CreateClaim(_ context.Context, command CreateClaimCommand) (Claim, error) {
+	stub.createCalls++
+	stub.createCommand = command
+	return stub.createResult, stub.createError
+}
+func (stub *adminClaimServiceStub) ListClaims(_ context.Context, filter ClaimFilter) (ClaimPage, error) {
+	stub.listCalls++
+	stub.listFilter = filter
+	return stub.listResult, stub.listError
+}
+func (stub *adminClaimServiceStub) GetClaim(_ context.Context, id int64) (ClaimDetail, error) {
+	stub.getCalls++
+	stub.getID = id
+	return stub.getResult, stub.getError
+}
+
+type adminClaimIdentityValidator struct{ identity sessions.Identity }
+
+func (validator adminClaimIdentityValidator) Validate(context.Context, string) (sessions.Identity, error) {
+	return validator.identity, nil
+}
+
+func TestAdminClaimCreateStrictTransportAndCommand(t *testing.T) {
+	description := "Produit abîmé"
+	now := time.Date(2026, 9, 15, 14, 5, 6, 123, time.FixedZone("CEST", 2*60*60))
+	quantity, _ := orders.ParseQuantity("2.500")
+	stub := &adminClaimServiceStub{createResult: Claim{
+		ID: 9223372036854775807, OrderID: 19, OrderItemID: 27,
+		Reason: ClaimReasonQualityProblem, Description: &description, Status: ClaimStatusOpen,
+		ClaimedQuantity: quantity, CreatedByAdminUserID: 812, CreatedAt: now, UpdatedAt: now,
+	}}
+	response := executeAdminClaimCreate(stub, `{"order_id":"19","order_item_id":"27","claimed_quantity":"2.500","reason":"QUALITY_PROBLEM","description":"Produit abîmé"}`, "application/json; charset=UTF-8", "")
+	if response.Code != http.StatusCreated || stub.createCalls != 1 {
+		t.Fatalf("status/calls=%d/%d body=%s", response.Code, stub.createCalls, response.Body.String())
+	}
+	if stub.createCommand.AdminUserID != 812 || stub.createCommand.OrderID != 19 || stub.createCommand.OrderItemID != 27 ||
+		stub.createCommand.ClaimedQuantity != "2.500" || stub.createCommand.Reason != ClaimReasonQualityProblem ||
+		stub.createCommand.Description == nil || *stub.createCommand.Description != description {
+		t.Fatalf("command=%+v", stub.createCommand)
+	}
+	if response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Location") != "" {
+		t.Fatalf("headers=%v", response.Header())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["id"] != "9223372036854775807" || body["claimed_quantity"] != "2.500" || body["created_at"] != "2026-09-15T12:05:06.000000123Z" || body["resolved_at"] != nil {
+		t.Fatalf("body=%v", body)
+	}
+
+	nullStub := &adminClaimServiceStub{createResult: stub.createResult}
+	nullResponse := executeAdminClaimCreate(nullStub, `{"order_id":"19","order_item_id":"27","claimed_quantity":"1","reason":"MISSING_PRODUCT","description":null}`, "application/json", "")
+	if nullResponse.Code != 201 || nullStub.createCommand.Description != nil {
+		t.Fatalf("null description=%+v status=%d", nullStub.createCommand, nullResponse.Code)
+	}
+}
+
+func TestAdminClaimCreateRejectsInvalidRequests(t *testing.T) {
+	valid := `{"order_id":"19","order_item_id":"27","claimed_quantity":"2.500","reason":"QUALITY_PROBLEM"}`
+	tests := []struct {
+		name, body, contentType, query string
+		status                         int
+	}{
+		{"empty", "", "application/json", "", 400},
+		{"malformed", `{`, "application/json", "", 400},
+		{"invalid utf8", string([]byte{'{', 0xff, '}'}), "application/json", "", 400},
+		{"non object", `[]`, "application/json", "", 400},
+		{"unknown", `{"order_id":"19","order_item_id":"27","claimed_quantity":"1","reason":"QUALITY_PROBLEM","status":"OPEN"}`, "application/json", "", 400},
+		{"case variant unknown", `{"Order_ID":"19","order_item_id":"27","claimed_quantity":"1","reason":"QUALITY_PROBLEM"}`, "application/json", "", 400},
+		{"duplicate", `{"order_id":"19","order_id":"20","order_item_id":"27","claimed_quantity":"1","reason":"QUALITY_PROBLEM"}`, "application/json", "", 400},
+		{"trailing", valid + `{}`, "application/json", "", 400},
+		{"missing content type", valid, "", "", 415},
+		{"invalid content type", valid, "text/plain", "", 415},
+		{"parameter", valid, "application/json; boundary=x", "", 415},
+		{"query", valid, "application/json", "x=1", 400},
+		{"numeric order", `{"order_id":19,"order_item_id":"27","claimed_quantity":"1","reason":"QUALITY_PROBLEM"}`, "application/json", "", 400},
+		{"numeric item", `{"order_id":"19","order_item_id":27,"claimed_quantity":"1","reason":"QUALITY_PROBLEM"}`, "application/json", "", 400},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &adminClaimServiceStub{}
+			response := executeAdminClaimCreate(stub, test.body, test.contentType, test.query)
+			if response.Code != test.status || stub.createCalls != 0 || response.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("status/calls=%d/%d body=%s", response.Code, stub.createCalls, response.Body.String())
+			}
+		})
+	}
+	for _, invalid := range []string{"01", "+1", " 1", "0", "-1", "9223372036854775808"} {
+		t.Run("id "+invalid, func(t *testing.T) {
+			stub := &adminClaimServiceStub{}
+			body := strings.Replace(valid, `"19"`, strconv.Quote(invalid), 1)
+			if response := executeAdminClaimCreate(stub, body, "application/json", ""); response.Code != 400 || stub.createCalls != 0 {
+				t.Fatalf("id=%q status/calls=%d/%d", invalid, response.Code, stub.createCalls)
+			}
+		})
+	}
+	tooLarge := `{"order_id":"19","order_item_id":"27","claimed_quantity":"1","reason":"QUALITY_PROBLEM","description":"` + strings.Repeat("x", maxAdminClaimBody) + `"}`
+	if response := executeAdminClaimCreate(&adminClaimServiceStub{}, tooLarge, "application/json", ""); response.Code != 413 {
+		t.Fatalf("large status=%d", response.Code)
+	}
+	largeIDs := &adminClaimServiceStub{createResult: Claim{ID: 1, OrderID: 1, OrderItemID: 1, Status: ClaimStatusOpen, ClaimedQuantity: mustAdminClaimQuantity(t, "1"), CreatedByAdminUserID: 812}}
+	largeResponse := executeAdminClaimCreate(largeIDs, `{"order_id":"9223372036854775807","order_item_id":"9223372036854775806","claimed_quantity":"1","reason":"MISSING_PRODUCT"}`, "application/json", "")
+	if largeResponse.Code != 201 || largeIDs.createCommand.OrderID != 9223372036854775807 || largeIDs.createCommand.OrderItemID != 9223372036854775806 {
+		t.Fatalf("large IDs status/command=%d %+v", largeResponse.Code, largeIDs.createCommand)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/admin/claims", strings.NewReader(valid))
+	request.Header.Add("Content-Type", "application/json")
+	request.Header.Add("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	auth.RequireAuthentication(adminClaimIdentityValidator{sessions.Identity{UserID: 812, Role: "ADMIN"}}, auth.CookieConfig{LocalHTTP: true})(http.HandlerFunc(NewHandler(&adminClaimServiceStub{}).Create)).ServeHTTP(response, withAdminClaimCookie(request))
+	if response.Code != 415 {
+		t.Fatalf("duplicate content type status=%d", response.Code)
+	}
+}
+
+func TestAdminClaimCreateMapsServiceErrors(t *testing.T) {
+	tests := []struct {
+		err           error
+		status        int
+		code, message string
+	}{
+		{ErrInvalidQuantity, 400, "invalid_quantity", "Quantité réclamée invalide."},
+		{ErrInvalidReason, 400, "invalid_reason", "Motif de réclamation invalide."},
+		{ErrDescriptionRequired, 400, "invalid_description", "Description de réclamation invalide."},
+		{ErrDescriptionTooLong, 400, "invalid_description", "Description de réclamation invalide."},
+		{ErrAdminNotAllowed, 403, "forbidden", "Accès interdit."},
+		{ErrOrderNotFound, 404, "not_found", "Ressource introuvable."},
+		{ErrOrderItemNotFound, 404, "not_found", "Ressource introuvable."},
+		{ErrOrderNotDelivered, 409, "order_not_delivered", "La commande doit être livrée avant de créer une réclamation."},
+		{ErrClaimQuantityExceeded, 409, "claim_quantity_exceeded", "La quantité réclamée dépasse la quantité disponible."},
+		{errors.New("secret database detail"), 500, "internal_error", "Une erreur interne est survenue."},
+	}
+	for _, test := range tests {
+		stub := &adminClaimServiceStub{createError: test.err}
+		response := executeAdminClaimCreate(stub, `{"order_id":"19","order_item_id":"27","claimed_quantity":"1","reason":"QUALITY_PROBLEM"}`, "application/json", "")
+		if response.Code != test.status || !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) || !strings.Contains(response.Body.String(), test.message) || strings.Contains(response.Body.String(), "database") {
+			t.Fatalf("error=%v status/body=%d %s", test.err, response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestAdminClaimListParsesFiltersAndPreservesProjectionOrder(t *testing.T) {
+	first, second := claimSummaryFixture(t, 9223372036854775807), claimSummaryFixture(t, 8)
+	companyID, employeeID := int64(91), int64(92)
+	first.CompanyID, first.CreatedByUserID = &companyID, employeeID
+	stub := &adminClaimServiceStub{listResult: ClaimPage{Items: []ClaimSummary{first, second}, Page: 2, Limit: 3, Total: 9223372036854775807}}
+	request := httptest.NewRequest(http.MethodGet, "/admin/claims?page=2&limit=3&status=OPEN&order_id=9223372036854775807", nil)
+	response := httptest.NewRecorder()
+	NewHandler(stub).List(response, request)
+	if response.Code != 200 || stub.listCalls != 1 || stub.listFilter.Page != 2 || stub.listFilter.Limit != 3 || stub.listFilter.Status == nil || *stub.listFilter.Status != ClaimStatusOpen || stub.listFilter.OrderID == nil || *stub.listFilter.OrderID != 9223372036854775807 {
+		t.Fatalf("status/filter=%d %+v body=%s", response.Code, stub.listFilter, response.Body.String())
+	}
+	var body struct {
+		Items []adminClaimSummaryDTO `json:"items"`
+		Page  int                    `json:"page"`
+		Limit int                    `json:"limit"`
+		Total string                 `json:"total"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Total != "9223372036854775807" || len(body.Items) != 2 || body.Items[0].Claim.ID != "9223372036854775807" || body.Items[1].Claim.ID != "8" || body.Items[0].Order.CompanyID == nil || *body.Items[0].Order.CompanyID != "91" || body.Items[0].Order.CreatedByUserID != "92" || body.Items[0].Item.OrderedQuantity != "10.000" {
+		t.Fatalf("page=%+v", body)
+	}
+	defaults := &adminClaimServiceStub{listResult: ClaimPage{Items: []ClaimSummary{}, Page: 1, Limit: 40}}
+	defaultResponse := httptest.NewRecorder()
+	NewHandler(defaults).List(defaultResponse, httptest.NewRequest(http.MethodGet, "/admin/claims", nil))
+	if defaultResponse.Code != 200 || defaults.listFilter.Page != 1 || defaults.listFilter.Limit != 40 {
+		t.Fatalf("defaults=%+v status=%d", defaults.listFilter, defaultResponse.Code)
+	}
+}
+
+func TestAdminClaimListRejectsInvalidQueryAndMapsErrors(t *testing.T) {
+	for _, query := range []string{"unknown=1", "page=1&page=2", "page=", "page=01", "page=0", "page=9223372036854775808", "limit=101", "status=open", "status=PENDING", "order_id=01", "order_id=9223372036854775808"} {
+		stub := &adminClaimServiceStub{}
+		response := httptest.NewRecorder()
+		NewHandler(stub).List(response, httptest.NewRequest(http.MethodGet, "/admin/claims?"+query, nil))
+		if response.Code != 400 || stub.listCalls != 0 {
+			t.Fatalf("query=%q status/calls=%d/%d", query, response.Code, stub.listCalls)
+		}
+	}
+	for _, test := range []struct {
+		err    error
+		status int
+		code   string
+	}{{ErrInvalidClaimFilter, 400, "invalid_request"}, {errors.New("secret"), 500, "internal_error"}} {
+		response := httptest.NewRecorder()
+		NewHandler(&adminClaimServiceStub{listError: test.err}).List(response, httptest.NewRequest(http.MethodGet, "/admin/claims", nil))
+		if response.Code != test.status || !strings.Contains(response.Body.String(), test.code) || strings.Contains(response.Body.String(), "secret") {
+			t.Fatalf("status/body=%d %s", response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestAdminClaimDetailMapsHistoricalSnapshotsAndEvents(t *testing.T) {
+	summary := claimSummaryFixture(t, 9223372036854775807)
+	detailText, origin := "Détail historique", "CH"
+	price, _ := orders.NewUnitPriceCents(125)
+	vat, _ := orders.ParseVATRate("8.10")
+	detail := ClaimDetail{Summary: summary, Item: ClaimOrderItemSnapshot{
+		ProductReference: summary.ProductReference, ProductName: summary.ProductName,
+		ProductDetail: &detailText, ProductOrigin: &origin, ProductUnit: "KG", OrderedQuantity: summary.OrderedQuantity,
+		UnitPriceCents: price, VATRate: vat, LineHTExactCents: "1250.000", LineTotalCents: "1250",
+	}, Events: []ClaimEvent{{ID: 9223372036854775806, ClaimID: summary.Claim.ID, EventType: ClaimEventCreated, CreatedByAdminUserID: 99, CreatedAt: summary.Claim.CreatedAt}}}
+	stub := &adminClaimServiceStub{getResult: detail}
+	request := httptest.NewRequest(http.MethodGet, "/admin/claims/9223372036854775807", nil)
+	request.SetPathValue("id", "9223372036854775807")
+	response := httptest.NewRecorder()
+	NewHandler(stub).Get(response, request)
+	if response.Code != 200 || stub.getID != 9223372036854775807 || !strings.Contains(response.Body.String(), `"unit_price_cents":125`) || !strings.Contains(response.Body.String(), `"vat_rate":"8.10"`) || !strings.Contains(response.Body.String(), `"event_type":"CREATED"`) || !strings.Contains(response.Body.String(), `"product_detail":"Détail historique"`) {
+		t.Fatalf("status/id/body=%d/%d %s", response.Code, stub.getID, response.Body.String())
+	}
+	for _, id := range []string{"", "0", "01", "+1", "9223372036854775808"} {
+		request := httptest.NewRequest(http.MethodGet, "/admin/claims/"+id, nil)
+		request.SetPathValue("id", id)
+		response := httptest.NewRecorder()
+		NewHandler(&adminClaimServiceStub{}).Get(response, request)
+		if response.Code != 400 {
+			t.Fatalf("id=%q status=%d", id, response.Code)
+		}
+	}
+	for _, test := range []struct {
+		err    error
+		status int
+		code   string
+	}{{ErrClaimNotFound, 404, "not_found"}, {errors.New("secret"), 500, "internal_error"}} {
+		request := httptest.NewRequest(http.MethodGet, "/admin/claims/1", nil)
+		request.SetPathValue("id", "1")
+		response := httptest.NewRecorder()
+		NewHandler(&adminClaimServiceStub{getError: test.err}).Get(response, request)
+		if response.Code != test.status || !strings.Contains(response.Body.String(), test.code) || strings.Contains(response.Body.String(), "secret") {
+			t.Fatalf("status/body=%d %s", response.Code, response.Body.String())
+		}
+	}
+}
+
+func claimSummaryFixture(t *testing.T, id int64) ClaimSummary {
+	t.Helper()
+	claimed, _ := orders.ParseQuantity("2.500")
+	ordered, _ := orders.ParseQuantity("10")
+	now := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
+	number, name, email := "C-19", "Client", "client@example.invalid"
+	return ClaimSummary{
+		Claim:       Claim{ID: id, OrderID: 19, OrderItemID: 27, Reason: ClaimReasonQualityProblem, Status: ClaimStatusOpen, ClaimedQuantity: claimed, CreatedByAdminUserID: 99, CreatedAt: now, UpdatedAt: now},
+		OrderNumber: "FS-2026-19", CustomerUserID: 44, CreatedByUserID: 44,
+		CustomerNumber: &number, CustomerName: &name, CustomerEmail: &email,
+		ProductReference: "P-27", ProductName: "Produit historique", ProductUnit: "KG", OrderedQuantity: ordered,
+	}
+}
+
+func mustAdminClaimQuantity(t *testing.T, value string) orders.Quantity {
+	t.Helper()
+	quantity, err := orders.ParseQuantity(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return quantity
+}
+
+func executeAdminClaimCreate(stub *adminClaimServiceStub, body, contentType, query string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "/admin/claims?"+query, strings.NewReader(body))
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	response := httptest.NewRecorder()
+	middleware := auth.RequireAuthentication(adminClaimIdentityValidator{sessions.Identity{UserID: 812, Role: "ADMIN"}}, auth.CookieConfig{LocalHTTP: true})
+	middleware(http.HandlerFunc(NewHandler(stub).Create)).ServeHTTP(response, withAdminClaimCookie(request))
+	return response
+}
+
+func withAdminClaimCookie(request *http.Request) *http.Request {
+	request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	return request
+}

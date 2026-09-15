@@ -1,0 +1,253 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"foodshop/api/internal/auth"
+	"foodshop/api/internal/catalog"
+	"foodshop/api/internal/categories"
+	"foodshop/api/internal/claims"
+	"foodshop/api/internal/config"
+	"foodshop/api/internal/database"
+	"foodshop/api/internal/migrations"
+	"foodshop/api/internal/orders"
+	"foodshop/api/internal/products"
+	"foodshop/api/internal/promotions"
+	"foodshop/api/internal/sessions"
+	"foodshop/api/internal/subcategories"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
+)
+
+type adminClaimsIntegrationValidator struct{ adminID int64 }
+
+func (validator adminClaimsIntegrationValidator) Validate(context.Context, string) (sessions.Identity, error) {
+	return sessions.Identity{UserID: validator.adminID, Role: "ADMIN", CustomerType: "INDIVIDUAL"}, nil
+}
+func (validator adminClaimsIntegrationValidator) ValidateWithCSRF(_ context.Context, _ string, csrf string) (sessions.Identity, error) {
+	if csrf != "VALID_CSRF" {
+		return sessions.Identity{}, sessions.ErrInvalidCSRFToken
+	}
+	return sessions.Identity{UserID: validator.adminID, Role: "ADMIN", CustomerType: "INDIVIDUAL"}, nil
+}
+
+func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
+	conn := isolatedAdminClaimsHTTPDatabase(t)
+	stamp := time.Now().UnixNano()
+	adminID := insertAdminClaimsHTTPUser(t, conn, stamp, "ADMIN", "admin")
+	customerID := insertAdminClaimsHTTPUser(t, conn, stamp, "USER", "customer")
+	orderID, itemID := insertAdminClaimsHTTPOrder(t, conn, stamp, customerID)
+
+	repository := claims.NewRepository(conn)
+	handler := claims.NewHandler(claims.NewService(repository, repository))
+	cookieConfig := auth.CookieConfig{LocalHTTP: true}
+	validator := adminClaimsIntegrationValidator{adminID: adminID}
+	router := NewRouter(
+		auth.NewHandler(nil, nil, cookieConfig), catalog.NewHandler(nil, nil), categories.NewHandler(nil),
+		subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil),
+		auth.RequireAuthentication(validator, cookieConfig), auth.RequireMutationAuthentication(validator, cookieConfig),
+		ApplicationHandlers{Claims: handler},
+	)
+
+	description := "Produit abîmé pendant la livraison"
+	postBody := fmt.Sprintf(`{"order_id":%q,"order_item_id":%q,"claimed_quantity":"2.500","reason":"QUALITY_PROBLEM","description":%q}`,
+		strconv.FormatInt(orderID, 10), strconv.FormatInt(itemID, 10), description)
+	post := adminClaimsIntegrationRequest(t, router, http.MethodPost, "/admin/claims", postBody, true)
+	if post.Code != http.StatusCreated || post.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("POST status/headers/body=%d %v %s", post.Code, post.Header(), post.Body.String())
+	}
+	var created struct {
+		ID                   string  `json:"id"`
+		OrderID              string  `json:"order_id"`
+		OrderItemID          string  `json:"order_item_id"`
+		Status               string  `json:"status"`
+		ClaimedQuantity      string  `json:"claimed_quantity"`
+		CreatedByAdminUserID string  `json:"created_by_admin_user_id"`
+		Description          *string `json:"description"`
+	}
+	decodeAdminClaimsIntegration(t, post, &created)
+	if created.ID == "" || created.OrderID != strconv.FormatInt(orderID, 10) || created.OrderItemID != strconv.FormatInt(itemID, 10) || created.Status != "OPEN" || created.ClaimedQuantity != "2.500" || created.CreatedByAdminUserID != strconv.FormatInt(adminID, 10) || created.Description == nil || *created.Description != description {
+		t.Fatalf("created=%+v", created)
+	}
+
+	list := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims?status=OPEN&order_id="+strconv.FormatInt(orderID, 10), "", false)
+	if list.Code != http.StatusOK {
+		t.Fatalf("GET list status/body=%d %s", list.Code, list.Body.String())
+	}
+	var page struct {
+		Items []struct {
+			Claim struct {
+				ID              string `json:"id"`
+				Status          string `json:"status"`
+				ClaimedQuantity string `json:"claimed_quantity"`
+			} `json:"claim"`
+			Order struct {
+				Number          string `json:"number"`
+				CustomerUserID  string `json:"customer_user_id"`
+				CreatedByUserID string `json:"created_by_user_id"`
+			} `json:"order"`
+			Item struct {
+				ProductReference string `json:"product_reference"`
+				ProductName      string `json:"product_name"`
+				ProductUnit      string `json:"product_unit"`
+				OrderedQuantity  string `json:"ordered_quantity"`
+			} `json:"item"`
+		} `json:"items"`
+		Total string `json:"total"`
+	}
+	decodeAdminClaimsIntegration(t, list, &page)
+	if page.Total != "1" || len(page.Items) != 1 || page.Items[0].Claim.ID != created.ID || page.Items[0].Claim.Status != "OPEN" || page.Items[0].Claim.ClaimedQuantity != "2.500" || page.Items[0].Order.CustomerUserID != strconv.FormatInt(customerID, 10) || page.Items[0].Order.CreatedByUserID != strconv.FormatInt(customerID, 10) || page.Items[0].Item.ProductReference == "" || page.Items[0].Item.ProductName != "Snapshot HTTP" || page.Items[0].Item.ProductUnit != "KG" || page.Items[0].Item.OrderedQuantity != "10.000" {
+		t.Fatalf("page=%+v body=%s", page, list.Body.String())
+	}
+
+	detailResponse := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims/"+created.ID, "", false)
+	if detailResponse.Code != http.StatusOK {
+		t.Fatalf("GET detail status/body=%d %s", detailResponse.Code, detailResponse.Body.String())
+	}
+	var detail struct {
+		Claim struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"claim"`
+		Item struct {
+			ProductDetail    *string `json:"product_detail"`
+			ProductOrigin    *string `json:"product_origin"`
+			UnitPriceCents   int32   `json:"unit_price_cents"`
+			VATRate          string  `json:"vat_rate"`
+			LineHTExactCents string  `json:"line_ht_exact_cents"`
+			LineTotalCents   string  `json:"line_total_cents"`
+		} `json:"item"`
+		Events []struct {
+			EventType            string `json:"event_type"`
+			CreatedByAdminUserID string `json:"created_by_admin_user_id"`
+		} `json:"events"`
+	}
+	decodeAdminClaimsIntegration(t, detailResponse, &detail)
+	if detail.Claim.ID != created.ID || detail.Claim.Status != "OPEN" || detail.Item.ProductDetail == nil || *detail.Item.ProductDetail != "Historical detail" || detail.Item.ProductOrigin == nil || *detail.Item.ProductOrigin != "CH" || detail.Item.UnitPriceCents != 125 || detail.Item.VATRate != "8.10" || detail.Item.LineHTExactCents != "1250.000" || detail.Item.LineTotalCents != "1250" || len(detail.Events) != 1 || detail.Events[0].EventType != "CREATED" || detail.Events[0].CreatedByAdminUserID != strconv.FormatInt(adminID, 10) {
+		t.Fatalf("detail=%+v body=%s", detail, detailResponse.Body.String())
+	}
+
+	var outcomes int
+	if err := conn.QueryRow(context.Background(), `SELECT COUNT(*) FROM claim_outcomes WHERE claim_id=$1`, created.ID).Scan(&outcomes); err != nil || outcomes != 0 {
+		t.Fatalf("claim outcomes=%d error=%v", outcomes, err)
+	}
+}
+
+func isolatedAdminClaimsHTTPDatabase(t *testing.T) *pgx.Conn {
+	t.Helper()
+	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
+		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")
+	}
+	if err := godotenv.Load("../../.env"); err != nil {
+		t.Fatal("load PostgreSQL configuration")
+	}
+	cfg := config.Load()
+	if cfg.DBName != "foodshop" {
+		t.Fatalf("database forbidden: %q", cfg.DBName)
+	}
+	adminConn, err := database.Connect(cfg)
+	if err != nil {
+		t.Fatal("connect PostgreSQL")
+	}
+	databaseName := fmt.Sprintf("foodshop_admin_claims_http_%d", time.Now().UnixNano())
+	identifier := pgx.Identifier{databaseName}.Sanitize()
+	if _, err = adminConn.Exec(context.Background(), "CREATE DATABASE "+identifier+" TEMPLATE template0"); err != nil {
+		_ = adminConn.Close(context.Background())
+		t.Fatalf("create isolated database: %v", err)
+	}
+	cfg.DBName = databaseName
+	conn, err := database.Connect(cfg)
+	if err != nil {
+		_, _ = adminConn.Exec(context.Background(), "DROP DATABASE "+identifier+" WITH (FORCE)")
+		_ = adminConn.Close(context.Background())
+		t.Fatal("connect isolated database")
+	}
+	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+		_ = conn.Close(context.Background())
+		_, _ = adminConn.Exec(context.Background(), "DROP DATABASE "+identifier+" WITH (FORCE)")
+		_ = adminConn.Close(context.Background())
+		t.Fatalf("migrate isolated database through 066: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = conn.Close(ctx)
+		_, _ = adminConn.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier+" WITH (FORCE)")
+		_ = adminConn.Close(ctx)
+	})
+	return conn
+}
+
+func insertAdminClaimsHTTPUser(t *testing.T, conn *pgx.Conn, stamp int64, role, suffix string) int64 {
+	t.Helper()
+	var id int64
+	err := conn.QueryRow(context.Background(), `INSERT INTO users
+        (email,password_hash,first_name,last_name,customer_type,role,active,customer_number)
+        VALUES($1,'hash','Claims',$2,'INDIVIDUAL',$3,TRUE,$4) RETURNING id`,
+		fmt.Sprintf("claims-http-%s-%d@example.invalid", suffix, stamp), suffix, role,
+		fmt.Sprintf("CH-%s-%d", suffix, stamp)).Scan(&id)
+	if err != nil {
+		t.Fatalf("insert %s: %v", suffix, err)
+	}
+	return id
+}
+
+func insertAdminClaimsHTTPOrder(t *testing.T, conn *pgx.Conn, stamp, customerID int64) (int64, int64) {
+	t.Helper()
+	var orderID int64
+	err := conn.QueryRow(context.Background(), `INSERT INTO orders
+        (order_number,customer_user_id,created_by_user_id,status,payment_mode,payment_status,
+         planned_delivery_date,customer_number,customer_name,customer_email,customer_phone,
+         delivery_address,delivery_postal_code,delivery_locality,delivery_country,
+         idempotency_key,idempotency_request_hash,total_ht_exact_cents,total_ht_cents,total_vat_cents,
+         total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents)
+        VALUES($1,$2,$2,'DELIVERED','DELIVERY','PENDING',CURRENT_DATE,$3,'Customer HTTP',$4,
+               '0210000000','Street','1000','City','CH',$5,$6,1250.000,1250,101,1351,'CENT','CENT',0)
+		RETURNING id`, "FS-20260915-000001", customerID, fmt.Sprintf("C-%d", stamp),
+		fmt.Sprintf("customer-%d@example.invalid", stamp), fmt.Sprintf("claim-http-%d", stamp), make([]byte, 32)).Scan(&orderID)
+	if err != nil {
+		t.Fatalf("insert Order: %v", err)
+	}
+	var itemID int64
+	err = conn.QueryRow(context.Background(), `INSERT INTO order_items
+        (order_id,product_reference,product_name,product_detail,product_origin,quantity,
+         unit_price_cents,line_total_cents,product_unit,vat_rate,line_ht_exact_cents)
+        VALUES($1,$2,'Snapshot HTTP','Historical detail','CH',10.000,125,1250,'KG',8.10,1250.000)
+        RETURNING id`, orderID, fmt.Sprintf("HTTP-%d", stamp)).Scan(&itemID)
+	if err != nil {
+		t.Fatalf("insert OrderItem: %v", err)
+	}
+	return orderID, itemID
+}
+
+func adminClaimsIntegrationRequest(t *testing.T, router http.Handler, method, path, body string, csrf bool) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if csrf {
+		request.Header.Set("X-CSRF-Token", "VALID_CSRF")
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	return response
+}
+
+func decodeAdminClaimsIntegration(t *testing.T, response *httptest.ResponseRecorder, destination any) {
+	t.Helper()
+	if err := json.Unmarshal(response.Body.Bytes(), destination); err != nil {
+		t.Fatalf("decode response: %v body=%s", err, response.Body.String())
+	}
+}

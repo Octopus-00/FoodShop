@@ -8,6 +8,7 @@ CADDYFILE = (ROOT / "deploy" / "Caddyfile").read_text(encoding="utf-8")
 ROUTER = (ROOT / "api" / "internal" / "http" / "router.go").read_text(encoding="utf-8")
 
 API_PREFIXES = ("/auth", "/catalog", "/admin", "/orders", "/profile", "/shop")
+PRIVATE_INFRASTRUCTURE_PATHS = ("/health", "/ready", "/metrics/runtime")
 
 
 def in_api_space(path: str) -> bool:
@@ -15,7 +16,7 @@ def in_api_space(path: str) -> bool:
 
 
 def target(method: str, path: str, accept: str = "") -> str:
-    if path == "/health":
+    if path in PRIVATE_INFRASTRUCTURE_PATHS:
         return "private"
     if in_api_space(path) and method not in {"GET", "HEAD"}:
         return "api"
@@ -36,7 +37,7 @@ class CaddyConfigTest(unittest.TestCase):
         routes = re.findall(r'mux\.Handle(?:Func)?\("([A-Z]+) ([^" ]+)', ROUTER)
         self.assertGreater(len(routes), 50)
         for method, path in routes:
-            if path == "/health":
+            if path in PRIVATE_INFRASTRUCTURE_PATHS:
                 continue
             self.assertTrue(in_api_space(path), f"unclassified Go route: {method} {path}")
 
@@ -58,6 +59,8 @@ class CaddyConfigTest(unittest.TestCase):
             ("GET", "/profile", "text/html"): "spa",
             ("GET", "/profile", "application/json"): "api",
             ("GET", "/health", "application/json"): "private",
+            ("GET", "/ready", "application/json"): "private",
+            ("GET", "/metrics/runtime", "application/json"): "private",
         }
         for request, expected in cases.items():
             self.assertEqual(target(*request), expected, request)
@@ -110,7 +113,8 @@ class CaddyConfigTest(unittest.TestCase):
             "protocols h1 h2",
             "protocols tls1.2 tls1.3",
             "encode zstd gzip",
-            "handle /health",
+            "@private_infrastructure path /health /ready /metrics/runtime",
+            "handle @private_infrastructure",
             "handle_errors 502 503 504",
             'respond "Service temporairement indisponible." {err.status_code}',
         ):

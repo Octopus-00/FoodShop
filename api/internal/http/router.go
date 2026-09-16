@@ -53,6 +53,14 @@ type ApplicationHandlers struct {
 	Shop           *orders.ShopStatusHandler
 	Packaging      *packaging.Handler
 	Passwords      *passwordtokens.Handler
+	Infrastructure InfrastructureHandler
+}
+
+// InfrastructureHandler reste sans auth métier : ses routes sont réservées au
+// réseau privé et bloquées par la frontière Caddy publique.
+type InfrastructureHandler interface {
+	Ready(http.ResponseWriter, *http.Request)
+	Metrics(http.ResponseWriter, *http.Request)
 }
 
 // AdminHandlers conserve la compatibilité des appels existants.
@@ -84,6 +92,11 @@ func NewRouter(
 	// HealthHandler est définie dans api/internal/http/health.go.
 	// Le motif GET accepte aussi HEAD selon net/http ; POST recevra 405 Method Not Allowed.
 	mux.HandleFunc("GET /health", HealthHandler)
+	if len(applicationHandlers) > 0 && applicationHandlers[0].Infrastructure != nil {
+		infrastructure := applicationHandlers[0].Infrastructure
+		mux.HandleFunc("GET /ready", infrastructure.Ready)
+		mux.HandleFunc("GET /metrics/runtime", infrastructure.Metrics)
+	}
 
 	// Le motif impose POST ; ServeMux fournit 405 et Allow pour les autres méthodes.
 	mux.HandleFunc("POST /auth/login", authHandler.Login)

@@ -78,8 +78,10 @@ http://{$FOODSHOP_DOMAIN} {
 	}
 
 	route {
-		# /health est réservé au health check actif de Caddy vers l'upstream.
-		handle /health {
+		# Les endpoints d'infrastructure restent accessibles uniquement en direct
+		# sur l'API privée ; Caddy ne les publie jamais.
+		@private_infrastructure path /health /ready /metrics/runtime
+		handle @private_infrastructure {
 			respond "Ressource introuvable." 404
 		}
 

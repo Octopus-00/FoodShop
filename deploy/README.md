@@ -73,8 +73,11 @@ Le firewall expose uniquement TCP 80 et 443. Il bloque l'accès public à 8080
 et à PostgreSQL. Le stockage reste privé. Aucun port SMTP entrant n'est
 ouvert : Go initie seulement des connexions sortantes vers le fournisseur.
 
-`/health` n'est pas public. Caddy l'utilise directement comme health check de
-l'upstream loopback. Le monitoring privé peut interroger Go depuis l'hôte.
+`/health`, `/ready` et `/metrics/runtime` ne sont pas publics. Caddy utilise
+`/health` directement comme health check de l'upstream loopback. Un
+orchestrateur ou outil de monitoring local peut appeler `/ready` et
+`/metrics/runtime` directement sur l'adresse loopback de l'API, sans session
+métier FoodShop.
 
 ## Variables de production
 

@@ -42,6 +42,11 @@ dist/
 # Cache et fichiers de travail Angular ; ces règles anticipent le frontend.
 .angular/
 
+# Performance harness runtime outputs
+perf/results/
+perf/runtime/
+perf/profiles/
+
 # Migration backups
 # Sauvegardes directement dans api/migrations ; les sources .sql restent suivies.
 api/migrations/*.backup

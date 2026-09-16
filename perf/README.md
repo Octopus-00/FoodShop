@@ -57,7 +57,9 @@ Le dataset contient :
 Les tokens clairs nécessaires à k6 sont écrits avec mode `0600` dans
 `perf/runtime/sessions.json`, dossier ignoré par Git. Le stockage des images est
 exclusivement `PERF_STORAGE_ROOT`. `perf/runtime/dataset.json` fournit aussi les
-100 IDs distincts et l'ID du produit hot, sans configuration manuelle.
+100 IDs distincts et l'ID du produit hot, sans configuration manuelle. Les quatre
+premiers IDs distincts désignent les fixtures à image personnalisée utilisées
+par `images-direct.js`.
 
 Les sessions DB évitent 1 000 logins simultanés et ne modifient ni Argon2 ni le
 rate limiter `30/IP` et `10/identifiant` sur 15 minutes. Les scénarios mutation
@@ -92,6 +94,8 @@ Scénarios disponibles :
 - `idle.js` : session existante et `/auth/me`, sans connexion maintenue ;
 - `catalog.js` : catégories, page produits, images explicites et think time ;
 - `images.js` : GET froid `200`, puis ETag/`If-None-Match` `304` séparé ;
+- `images-direct.js` : quatre GET directs `200` vers quatre images personnalisées
+  issues du dataset synthétique, sans requête produits ni revalidation ETag ;
 - `orders-read.js` : liste puis détail d'une commande historique ;
 - `checkout-distinct.js` : futurs produits distincts ;
 - `checkout-hot.js` : futur produit partagé à stock abondant.
@@ -99,6 +103,11 @@ Scénarios disponibles :
 k6 n'est pas un navigateur : les images retournées par le JSON sont donc
 demandées explicitement. Les scénarios Checkout sont présents mais ne sont pas
 exécutés en C1.
+
+`images-direct.js` applique le même think time que les autres scénarios : une
+pause de `THINK_TIME_SECONDS` (1 seconde par défaut) après les quatre images.
+Ce scénario stable sert aux comparaisons avant/après d'optimisation SQL ;
+`images.js` reste le scénario distinct qui caractérise le cache HTTP `200/304`.
 
 ## Collecte et rapport
 

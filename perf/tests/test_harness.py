@@ -120,9 +120,22 @@ class ReportTests(unittest.TestCase):
 class K6ContractTests(unittest.TestCase):
     def test_scenarios_cover_auth_images_and_csrf(self):
         files = {path.name: path.read_text(encoding="utf-8") for path in (PERF_ROOT / "k6").glob("*.js")}
-        self.assertEqual(set(files), {"lib.js", "idle.js", "catalog.js", "images.js", "orders-read.js", "checkout-distinct.js", "checkout-hot.js"})
+        self.assertEqual(set(files), {"lib.js", "idle.js", "catalog.js", "images.js", "images-direct.js", "orders-read.js", "checkout-distinct.js", "checkout-hot.js"})
         self.assertIn("If-None-Match", files["images.js"])
         self.assertIn("304", files["images.js"])
+        direct = files["images-direct.js"]
+        self.assertIn("dataset.distinct_product_ids", direct)
+        self.assertIn("dataset.custom_image_count < 4", direct)
+        self.assertIn("slice(0, 4)", direct)
+        self.assertIn("directImageProductIDs.length !== 4", direct)
+        self.assertEqual(direct.count("http.get("), 1)
+        self.assertIn("for (const productID of directImageProductIDs)", direct)
+        self.assertNotIn("/catalog/products?page", direct)
+        self.assertNotIn("If-None-Match", direct)
+        self.assertIn("params.tags.route = 'image-direct'", direct)
+        self.assertIn("expect(response, 200", direct)
+        self.assertIn("candidate.headers['Content-Type'] === 'image/png'", direct)
+        self.assertIn("think();", direct)
         self.assertIn("Idempotency-Key", files["checkout-distinct.js"])
         self.assertIn("X-CSRF-Token", files["lib.js"])
         self.assertIn("PERF_ALLOW_HEAVY", files["lib.js"])

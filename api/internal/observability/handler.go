@@ -50,6 +50,7 @@ type goRuntimeMetrics struct {
 type runtimeMetricsResponse struct {
 	PostgresPool postgresPoolMetrics `json:"postgres_pool"`
 	Go           goRuntimeMetrics    `json:"go"`
+	HTTP         httpMetricsSnapshot `json:"http"`
 }
 
 type readinessResponse struct {
@@ -62,14 +63,20 @@ type Handler struct {
 	ping           func(context.Context) error
 	poolMetrics    func() postgresPoolMetrics
 	runtimeMetrics func() goRuntimeMetrics
+	httpMetrics    func() httpMetricsSnapshot
 	readyTimeout   time.Duration
 }
 
-func NewHandler(pool Pool) *Handler {
+func NewHandler(pool Pool, traffic ...*HTTPMetrics) *Handler {
+	httpSnapshot := func() httpMetricsSnapshot { return httpMetricsSnapshot{Routes: []httpRouteSnapshot{}} }
+	if len(traffic) > 0 && traffic[0] != nil {
+		httpSnapshot = traffic[0].snapshot
+	}
 	return newHandler(
 		pool.Ping,
 		func() postgresPoolMetrics { return metricsFromPoolStat(pool.Stat()) },
 		readRuntimeMetrics,
+		httpSnapshot,
 		readinessTimeout,
 	)
 }
@@ -78,9 +85,10 @@ func newHandler(
 	ping func(context.Context) error,
 	poolMetrics func() postgresPoolMetrics,
 	runtimeMetrics func() goRuntimeMetrics,
+	httpMetrics func() httpMetricsSnapshot,
 	timeout time.Duration,
 ) *Handler {
-	return &Handler{ping: ping, poolMetrics: poolMetrics, runtimeMetrics: runtimeMetrics, readyTimeout: timeout}
+	return &Handler{ping: ping, poolMetrics: poolMetrics, runtimeMetrics: runtimeMetrics, httpMetrics: httpMetrics, readyTimeout: timeout}
 }
 
 // Ready checks that PostgreSQL can be reached within a deliberately short
@@ -98,7 +106,7 @@ func (h *Handler) Ready(w http.ResponseWriter, r *http.Request) {
 // Metrics returns only pool and Go runtime measurements needed by the future
 // benchmark. It performs no SQL query and does not expose application data.
 func (h *Handler) Metrics(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, runtimeMetricsResponse{PostgresPool: h.poolMetrics(), Go: h.runtimeMetrics()})
+	writeJSON(w, http.StatusOK, runtimeMetricsResponse{PostgresPool: h.poolMetrics(), Go: h.runtimeMetrics(), HTTP: h.httpMetrics()})
 }
 
 func metricsFromPoolStat(stat *pgxpool.Stat) postgresPoolMetrics {

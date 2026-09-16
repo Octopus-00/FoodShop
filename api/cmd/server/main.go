@@ -129,7 +129,8 @@ func run() error {
 	}
 	defer pool.Close()
 	log.Println("Pool PostgreSQL HTTP : OK")
-	observabilityHandler := observability.NewHandler(pool)
+	httpMetrics := observability.NewHTTPMetrics()
+	observabilityHandler := observability.NewHandler(pool, httpMetrics)
 	userRepository := users.NewRepository(pool)
 	passwordTokenService := passwordtokens.NewService(passwordtokens.NewPostgreSQLStore(pool), auth.HashPassword)
 	passwordDeliveryService := passwordtokens.NewDeliveryService(passwordTokenService, userRepository, passwordMailer, mailerConfig.PublicURL)
@@ -291,7 +292,7 @@ func run() error {
 	} else {
 		log.Println("Cookie local explicite : foodshop_session, Secure=false")
 	}
-	server := newHTTPServer(httpAddress, router)
+	server := newHTTPServer(httpAddress, httpMetrics.Middleware(router))
 	// Listen précède le message : le port est réellement réservé à cet instant.
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {

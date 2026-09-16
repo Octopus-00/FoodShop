@@ -28,7 +28,7 @@ func TestReady(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHandler(tc.ping, func() postgresPoolMetrics { return postgresPoolMetrics{} }, func() goRuntimeMetrics { return goRuntimeMetrics{} }, tc.timeout)
+			h := newHandler(tc.ping, func() postgresPoolMetrics { return postgresPoolMetrics{} }, func() goRuntimeMetrics { return goRuntimeMetrics{} }, func() httpMetricsSnapshot { return httpMetricsSnapshot{Routes: []httpRouteSnapshot{}} }, tc.timeout)
 			w := httptest.NewRecorder()
 			h.Ready(w, httptest.NewRequest(http.MethodGet, "/ready", nil))
 			if w.Code != tc.wantStatus || w.Body.String() != tc.wantBody {
@@ -53,11 +53,12 @@ func TestMetricsStableJSON(t *testing.T) {
 		func() goRuntimeMetrics {
 			return goRuntimeMetrics{Goroutines: 12, HeapAllocBytes: 1024, HeapInuseBytes: 2048, GCCycles: 7}
 		},
+		func() httpMetricsSnapshot { return httpMetricsSnapshot{Routes: []httpRouteSnapshot{}} },
 		time.Second,
 	)
 	w := httptest.NewRecorder()
 	h.Metrics(w, httptest.NewRequest(http.MethodGet, "/metrics/runtime", nil))
-	want := `{"postgres_pool":{"max_conns":4,"total_conns":3,"acquired_conns":2,"idle_conns":1,"constructing_conns":0,"acquire_count":17,"acquire_duration_nanoseconds":123456,"empty_acquire_count":5,"canceled_acquire_count":2,"new_conns_count":8,"max_lifetime_destroy_count":3,"max_idle_destroy_count":4},"go":{"goroutines":12,"heap_alloc_bytes":1024,"heap_inuse_bytes":2048,"gc_cycles":7}}` + "\n"
+	want := `{"postgres_pool":{"max_conns":4,"total_conns":3,"acquired_conns":2,"idle_conns":1,"constructing_conns":0,"acquire_count":17,"acquire_duration_nanoseconds":123456,"empty_acquire_count":5,"canceled_acquire_count":2,"new_conns_count":8,"max_lifetime_destroy_count":3,"max_idle_destroy_count":4},"go":{"goroutines":12,"heap_alloc_bytes":1024,"heap_inuse_bytes":2048,"gc_cycles":7},"http":{"in_flight":0,"requests_total":0,"response_bytes_total":0,"routes":[]}}` + "\n"
 	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 	}
@@ -83,6 +84,7 @@ func TestMetricsConcurrentReadOnly(t *testing.T) {
 			return postgresPoolMetrics{MaxConns: 4}
 		},
 		func() goRuntimeMetrics { return goRuntimeMetrics{Goroutines: 1} },
+		func() httpMetricsSnapshot { return httpMetricsSnapshot{Routes: []httpRouteSnapshot{}} },
 		time.Second,
 	)
 	const requests = 32

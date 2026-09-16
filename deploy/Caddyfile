@@ -1,0 +1,134 @@
+{
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 5s
+			read_body 2m
+			write 3m
+			idle 1m
+		}
+		max_header_size 32KB
+	}
+}
+
+(foodshop_api) {
+	reverse_proxy 127.0.0.1:8080 {
+		# PERF-A3a accepte uniquement X-Real-IP depuis le pair Caddy fiable.
+		header_up -X-Real-IP
+		header_up -X-Forwarded-For
+		header_up -Forwarded
+		header_up X-Real-IP {remote_host}
+
+		health_uri /health
+		health_interval 30s
+		health_timeout 5s
+
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 3m
+		}
+	}
+}
+
+{$FOODSHOP_DOMAIN} {
+	root * {$FOODSHOP_ANGULAR_ROOT:/srv/foodshop/client/dist/foodshop-client/browser}
+
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	encode zstd gzip
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=86400"
+		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://fonts.gstatic.com; form-action 'self'; manifest-src 'self'; upgrade-insecure-requests"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	@uploads {
+		method PUT
+		path /admin/products/*/image /admin/settings/seller/logo
+	}
+	@api_mutation {
+		method POST PUT PATCH DELETE OPTIONS
+		path /auth /auth/* /catalog /catalog/* /contact /admin /admin/* /orders /orders/* /profile /profile/* /shop /shop/*
+	}
+	@api_read {
+		method GET HEAD
+		path /auth /auth/* /catalog /catalog/* /contact /admin /admin/* /orders /orders/* /profile /profile/* /shop /shop/*
+		not header Accept *text/html*
+	}
+	@hashed_asset path_regexp hashed ^/[A-Za-z0-9._-]+-[A-Z0-9]{8,}\.(?:js|css|woff2|png|jpe?g|webp|svg|ico)$
+	@static_file file
+	@spa_navigation {
+		method GET HEAD
+		header Accept *text/html*
+	}
+
+	route {
+		# /health est réservé au health check actif de Caddy vers l'upstream.
+		handle /health {
+			respond "Ressource introuvable." 404
+		}
+
+		handle @uploads {
+			request_body {
+				max_size 6MB
+			}
+			import foodshop_api
+		}
+
+		handle @api_mutation {
+			request_body {
+				max_size 64KB
+			}
+			import foodshop_api
+		}
+
+		handle @api_read {
+			import foodshop_api
+		}
+
+		handle @hashed_asset {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+
+		handle /index.html {
+			header Cache-Control "no-cache, must-revalidate"
+			file_server
+		}
+
+		handle / {
+			rewrite * /index.html
+			header Cache-Control "no-cache, must-revalidate"
+			file_server
+		}
+
+		handle @static_file {
+			file_server
+		}
+
+		handle @spa_navigation {
+			rewrite * /index.html
+			header Cache-Control "no-cache, must-revalidate"
+			file_server
+		}
+
+		handle {
+			respond "Ressource introuvable." 404
+		}
+	}
+
+	handle_errors 502 503 504 {
+		respond "Service temporairement indisponible." {err.status_code}
+	}
+
+	handle_errors {
+		respond "Requête impossible." {err.status_code}
+	}
+}

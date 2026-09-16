@@ -16,6 +16,15 @@ export function shouldServeAngular(request) {
 export default {
   '/auth': goApi,
   '/catalog': goApi,
+  '^/contact(?:\\?.*)?$': {
+    ...goApi,
+    bypass(request) {
+      if (request.method === 'POST') {
+        return undefined;
+      }
+      return shouldServeAngular(request) ? '/index.html' : (request.url ?? '/contact');
+    },
+  },
   '/admin': {
     ...goApi,
     bypass(request) {

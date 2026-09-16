@@ -20,6 +20,28 @@ describe('development proxy', () => {
     expect(Object.prototype.hasOwnProperty.call(proxyConfig, '/shop')).toBeFalse();
   });
 
+  it('proxies only POST /contact while keeping its document navigation in Angular', () => {
+    const context = '^/contact(?:\\?.*)?$';
+    const contact = proxyConfig[context];
+
+    expect(contact).toBeTruthy();
+    expect(contact.target).toBe('http://localhost:8080');
+    expect(new RegExp(context).test('/contact')).toBeTrue();
+    expect(new RegExp(context).test('/contact?source=footer')).toBeTrue();
+    expect(new RegExp(context).test('/contact/anything')).toBeFalse();
+    expect(contact.bypass?.({ method: 'POST', url: '/contact', headers: {} })).toBeUndefined();
+    expect(
+      contact.bypass?.({
+        method: 'GET',
+        url: '/contact',
+        headers: { accept: 'text/html,application/xhtml+xml' },
+      }),
+    ).toBe('/index.html');
+    expect(
+      contact.bypass?.({ method: 'GET', url: '/contact', headers: { accept: 'application/json' } }),
+    ).toBe('/contact');
+  });
+
   it('serves Admin document navigations through Angular without bypassing Admin API calls', () => {
     expect(shouldServeAngular({ method: 'GET', url: '/admin/inconnu', headers: { accept: 'text/html' } })).toBeTrue();
     expect(shouldServeAngular({ method: 'GET', url: '/admin/users', headers: { accept: 'application/json, text/plain, */*' } })).toBeFalse();

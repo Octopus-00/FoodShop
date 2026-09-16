@@ -64,12 +64,12 @@ class CaddyConfigTest(unittest.TestCase):
 
     def test_proxy_replaces_spoofable_client_headers(self):
         for directive in (
-            "header_up -X-Real-IP",
             "header_up -X-Forwarded-For",
             "header_up -Forwarded",
             "header_up X-Real-IP {remote_host}",
         ):
             self.assertIn(directive, CADDYFILE)
+        self.assertNotIn("header_up -X-Real-IP", CADDYFILE)
 
     def test_security_headers_and_csp(self):
         for value in (
@@ -82,9 +82,13 @@ class CaddyConfigTest(unittest.TestCase):
             "font-src 'self' https://fonts.gstatic.com",
             "connect-src 'self' https://fonts.gstatic.com",
             "style-src 'self' 'unsafe-inline'",
+            "script-src 'self' 'unsafe-hashes' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='",
         ):
             self.assertIn(value, CADDYFILE)
         self.assertNotIn("unsafe-eval", CADDYFILE)
+        self.assertEqual(CADDYFILE.count("import foodshop_security_headers"), 3)
+        self.assertIn("http://{$FOODSHOP_DOMAIN}", CADDYFILE)
+        self.assertIn("redir https://{host}{uri} 308", CADDYFILE)
 
     def test_cache_and_limits(self):
         self.assertIn('Cache-Control "public, max-age=31536000, immutable"', CADDYFILE)

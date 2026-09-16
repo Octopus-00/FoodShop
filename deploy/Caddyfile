@@ -14,7 +14,6 @@
 (foodshop_api) {
 	reverse_proxy 127.0.0.1:8080 {
 		# PERF-A3a accepte uniquement X-Real-IP depuis le pair Caddy fiable.
-		header_up -X-Real-IP
 		header_up -X-Forwarded-For
 		header_up -Forwarded
 		header_up X-Real-IP {remote_host}
@@ -30,6 +29,23 @@
 	}
 }
 
+(foodshop_security_headers) {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=86400"
+		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'unsafe-hashes' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://fonts.gstatic.com; form-action 'self'; manifest-src 'self'; upgrade-insecure-requests"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+}
+
+http://{$FOODSHOP_DOMAIN} {
+	header -Server
+	redir https://{host}{uri} 308
+}
+
 {$FOODSHOP_DOMAIN} {
 	root * {$FOODSHOP_ANGULAR_ROOT:/srv/foodshop/client/dist/foodshop-client/browser}
 
@@ -39,15 +55,7 @@
 
 	encode zstd gzip
 
-	header {
-		-Server
-		Strict-Transport-Security "max-age=86400"
-		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://fonts.gstatic.com; form-action 'self'; manifest-src 'self'; upgrade-insecure-requests"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-	}
+	import foodshop_security_headers
 
 	@uploads {
 		method PUT
@@ -125,10 +133,12 @@
 	}
 
 	handle_errors 502 503 504 {
+		import foodshop_security_headers
 		respond "Service temporairement indisponible." {err.status_code}
 	}
 
 	handle_errors {
+		import foodshop_security_headers
 		respond "Requête impossible." {err.status_code}
 	}
 }

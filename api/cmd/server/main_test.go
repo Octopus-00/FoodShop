@@ -8,9 +8,9 @@ import (
 
 func TestNewHTTPServerAppliesResourceLimits(t *testing.T) {
 	handler := http.NewServeMux()
-	server := newHTTPServer(handler)
+	server := newHTTPServer("127.0.0.1:8080", handler)
 
-	if server.Addr != ":8080" || server.Handler != handler {
+	if server.Addr != "127.0.0.1:8080" || server.Handler != handler {
 		t.Fatal("server address or handler changed")
 	}
 	if server.ReadHeaderTimeout != 5*time.Second {

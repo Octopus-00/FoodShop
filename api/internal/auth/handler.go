@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"foodshop/api/internal/clientip"
 	"foodshop/api/internal/ratelimit"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/users"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -71,13 +71,19 @@ type Handler struct {
 	cookie         CookieConfig
 	loginIPLimiter ratelimit.Limiter
 	loginIDLimiter ratelimit.Limiter
+	clientIP       clientip.Resolver
 }
 
-func NewHandler(auth Authenticator, creator SessionManager, cookie CookieConfig) *Handler {
+func NewHandler(auth Authenticator, creator SessionManager, cookie CookieConfig, resolvers ...clientip.Resolver) *Handler {
+	resolver := clientip.NewResolver(nil)
+	if len(resolvers) > 0 {
+		resolver = resolvers[0]
+	}
 	return &Handler{
 		auth: auth, sessions: creator, cookie: cookie,
 		loginIPLimiter: ratelimit.NewMemory(loginIPLimit, loginLimitWindow),
 		loginIDLimiter: ratelimit.NewMemory(loginIdentifierLimit, loginLimitWindow),
+		clientIP:       resolver,
 	}
 }
 
@@ -165,9 +171,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Les deux dimensions sont évaluées sur les valeurs canoniques avant tout
-	// accès au service et donc avant Argon2. RemoteAddr reste l'autorité directe :
-	// aucun header de proxy fourni par le client n'est considéré comme fiable.
-	if h.loginIPLimiter != nil && !h.loginIPLimiter.Allow(loginRemoteKey(r.RemoteAddr)) {
+	// accès au service et donc avant Argon2. Le resolver partagé n'accepte
+	// X-Real-IP que lorsque le pair TCP est un proxy explicitement fiable.
+	if h.loginIPLimiter != nil && !h.loginIPLimiter.Allow(h.clientIP.Key(r)) {
 		limitedLoginRequest(w)
 		return
 	}
@@ -218,15 +224,6 @@ func invalidLoginRequest(w http.ResponseWriter) {
 }
 func limitedLoginRequest(w http.ResponseWriter) {
 	writeLoginError(w, http.StatusTooManyRequests, "rate_limit_exceeded", "Trop de tentatives de connexion. Réessayez plus tard.")
-}
-func loginRemoteKey(remoteAddr string) string {
-	if host, _, err := net.SplitHostPort(remoteAddr); err == nil && host != "" {
-		return host
-	}
-	if remoteAddr == "" {
-		return "unknown"
-	}
-	return remoteAddr
 }
 func writeLoginError(w http.ResponseWriter, status int, code, message string) {
 	writeLoginJSON(w, status, loginErrorResponse{Error: loginError{Code: code, Message: message}})

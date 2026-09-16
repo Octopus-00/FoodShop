@@ -3,8 +3,10 @@ package contact
 import (
 	"context"
 	"encoding/json"
+	"foodshop/api/internal/clientip"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +100,52 @@ func TestHandlerRateLimitUsesRemoteIPAndHasDeterministicWindow(t *testing.T) {
 	now = now.Add(15 * time.Minute)
 	if status := request(t, h, validJSON(), "application/json", "192.0.2.10:1234").Code; status != 202 {
 		t.Fatal("window did not expire", status)
+	}
+}
+
+func TestHandlerRateLimitIgnoresSpoofedHeadersFromDirectClient(t *testing.T) {
+	sender := &senderStub{}
+	handler := NewHandler(sender)
+	handler.limiter = ratelimit.NewMemory(1, time.Hour)
+	for index, address := range []string{"198.51.100.1", "203.0.113.1"} {
+		r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(validJSON()))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Real-IP", address)
+		r.Header.Set("X-Forwarded-For", address)
+		r.RemoteAddr = "192.0.2.50:" + string(rune('1'+index))
+		w := httptest.NewRecorder()
+		handler.Send(w, r)
+		expected := http.StatusAccepted
+		if index == 1 {
+			expected = http.StatusTooManyRequests
+		}
+		if w.Code != expected {
+			t.Fatalf("request %d status=%d", index, w.Code)
+		}
+	}
+	if sender.calls != 1 {
+		t.Fatal(sender.calls)
+	}
+}
+
+func TestHandlerRateLimitUsesRealIPFromTrustedProxy(t *testing.T) {
+	sender := &senderStub{}
+	resolver := clientip.NewResolver([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
+	handler := NewHandler(sender, resolver)
+	handler.limiter = ratelimit.NewMemory(1, time.Hour)
+	for _, address := range []string{"198.51.100.1", "203.0.113.1"} {
+		r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(validJSON()))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Real-IP", address)
+		r.RemoteAddr = "127.0.0.1:4000"
+		w := httptest.NewRecorder()
+		handler.Send(w, r)
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Code)
+		}
+	}
+	if sender.calls != 2 {
+		t.Fatal(sender.calls)
 	}
 }
 

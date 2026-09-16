@@ -2,11 +2,28 @@ package passwordtokens
 
 import (
 	"context"
+	"foodshop/api/internal/clientip"
+	"foodshop/api/internal/ratelimit"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
+
+type forgotDeliveryStub struct {
+	calls  int
+	emails []string
+}
+
+func (s *forgotDeliveryStub) Forgot(_ context.Context, email string) {
+	s.calls++
+	s.emails = append(s.emails, email)
+}
+
+func (s *forgotDeliveryStub) AdminInvitation(context.Context, Actor, int64) error { return nil }
+func (s *forgotDeliveryStub) AdminReset(context.Context, Actor, int64) error      { return nil }
 
 func TestPasswordHTTPStrictnessAndOpaqueForgot(t *testing.T) {
 	store := &deliveryStore{}
@@ -38,6 +55,78 @@ func TestPasswordHTTPStrictnessAndOpaqueForgot(t *testing.T) {
 	if w.Code != http.StatusUnsupportedMediaType {
 		t.Fatal(w.Code)
 	}
+}
+
+func TestForgotPasswordRateLimitPolicy(t *testing.T) {
+	if forgotEmailLimit != 5 || forgotIPLimit != 30 || forgotLimitWindow != 15*time.Minute {
+		t.Fatal("forgot-password rate-limit policy changed")
+	}
+}
+
+func TestForgotPasswordLimitsManyEmailsByTrustedClientIP(t *testing.T) {
+	delivery := &forgotDeliveryStub{}
+	resolver := clientip.NewResolver([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
+	handler := NewHandler(nil, delivery, nil, resolver)
+	handler.ipLimiter = ratelimit.NewMemory(2, time.Hour)
+	handler.emailLimiter = ratelimit.NewMemory(10, time.Hour)
+	for index, email := range []string{"one@example.invalid", "two@example.invalid", "three@example.invalid"} {
+		request := forgotRequestForTest(email, "127.0.0.1:4000", "198.51.100.8")
+		response := httptest.NewRecorder()
+		handler.Forgot(response, request)
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("request %d status=%d", index, response.Code)
+		}
+	}
+	if delivery.calls != 2 {
+		t.Fatalf("delivery calls=%d", delivery.calls)
+	}
+}
+
+func TestForgotPasswordLimitsSameEmailAcrossClientIPs(t *testing.T) {
+	delivery := &forgotDeliveryStub{}
+	resolver := clientip.NewResolver([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
+	handler := NewHandler(nil, delivery, nil, resolver)
+	handler.ipLimiter = ratelimit.NewMemory(10, time.Hour)
+	handler.emailLimiter = ratelimit.NewMemory(1, time.Hour)
+	for _, address := range []string{"198.51.100.1", "203.0.113.1"} {
+		response := httptest.NewRecorder()
+		handler.Forgot(response, forgotRequestForTest("Target@Example.invalid", "127.0.0.1:4000", address))
+		if response.Code != http.StatusAccepted || response.Body.String() != "{\"message\":\"Si un compte correspond à cette adresse, un lien a été envoyé.\"}\n" {
+			t.Fatalf("status=%d body=%q", response.Code, response.Body.String())
+		}
+	}
+	if delivery.calls != 1 || len(delivery.emails) != 1 || delivery.emails[0] != "target@example.invalid" {
+		t.Fatalf("delivery=%#v", delivery)
+	}
+}
+
+func TestForgotPasswordDirectClientCannotSpoofIPLimit(t *testing.T) {
+	delivery := &forgotDeliveryStub{}
+	handler := NewHandler(nil, delivery, nil)
+	handler.ipLimiter = ratelimit.NewMemory(1, time.Hour)
+	handler.emailLimiter = ratelimit.NewMemory(10, time.Hour)
+	for _, address := range []string{"198.51.100.1", "203.0.113.1"} {
+		request := forgotRequestForTest(address+"@example.invalid", "192.0.2.50:4000", address)
+		request.Header.Set("X-Forwarded-For", address)
+		response := httptest.NewRecorder()
+		handler.Forgot(response, request)
+		if response.Code != http.StatusAccepted {
+			t.Fatal(response.Code)
+		}
+	}
+	if delivery.calls != 1 {
+		t.Fatal(delivery.calls)
+	}
+}
+
+func forgotRequestForTest(email, remoteAddr, realIP string) *http.Request {
+	request := httptest.NewRequest(http.MethodPost, "/auth/forgot-password", strings.NewReader(`{"email":"`+email+`"}`))
+	request.Header.Set("Content-Type", "application/json")
+	if realIP != "" {
+		request.Header.Set("X-Real-IP", realIP)
+	}
+	request.RemoteAddr = remoteAddr
+	return request
 }
 
 func TestSetAndResetPasswordHTTPSelectExpectedPurpose(t *testing.T) {

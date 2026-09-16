@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -121,12 +122,63 @@ func LoadCookieSecure() (bool, error) {
 	if !present {
 		return true, nil
 	}
+	var secure bool
 	switch value {
 	case "true":
-		return true, nil
+		secure = true
 	case "false":
-		return false, nil
+		secure = false
 	default:
 		return false, errors.New("COOKIE_SECURE doit valoir exactement true ou false")
 	}
+	if os.Getenv("FOODSHOP_ENV") == "production" && !secure {
+		return false, errors.New("COOKIE_SECURE doit valoir true en production")
+	}
+	return secure, nil
+}
+
+func LoadTrustedProxyCIDRs() ([]netip.Prefix, error) {
+	value := os.Getenv("TRUSTED_PROXY_CIDRS")
+	if value == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		if part == "" || part != strings.TrimSpace(part) {
+			return nil, errors.New("TRUSTED_PROXY_CIDRS invalide")
+		}
+		prefix, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, errors.New("TRUSTED_PROXY_CIDRS invalide")
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
+}
+
+func LoadHTTPAddress() (string, error) {
+	environment := os.Getenv("FOODSHOP_ENV")
+	address := os.Getenv("HTTP_ADDR")
+	if address == "" {
+		if environment == "production" {
+			return "127.0.0.1:8080", nil
+		}
+		return ":8080", nil
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || port == "" {
+		return "", errors.New("HTTP_ADDR invalide")
+	}
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || portNumber == 0 {
+		return "", errors.New("HTTP_ADDR invalide")
+	}
+	if environment == "production" {
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.Unmap().IsLoopback() {
+			return "", errors.New("HTTP_ADDR doit utiliser une adresse loopback en production")
+		}
+	}
+	return address, nil
 }

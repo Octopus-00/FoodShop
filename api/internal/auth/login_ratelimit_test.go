@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"foodshop/api/internal/clientip"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,13 +95,38 @@ func TestLoginRateLimitIgnoresUntrustedForwardedAddress(t *testing.T) {
 
 	first := loginRequestForTest(t, "first@example.invalid", "192.0.2.40:1000")
 	first.Header.Set("X-Forwarded-For", "198.51.100.1")
+	first.Header.Set("X-Real-IP", "198.51.100.2")
 	second := loginRequestForTest(t, "second@example.invalid", "192.0.2.40:2000")
 	second.Header.Set("X-Forwarded-For", "203.0.113.1")
+	second.Header.Set("X-Real-IP", "203.0.113.2")
 	firstResponse, secondResponse := httptest.NewRecorder(), httptest.NewRecorder()
 	handler.Login(firstResponse, first)
 	handler.Login(secondResponse, second)
 	if firstResponse.Code != http.StatusUnauthorized || secondResponse.Code != http.StatusTooManyRequests || authenticationCalls != 1 {
 		t.Fatal("forwarded address bypassed the RemoteAddr limit")
+	}
+}
+
+func TestLoginRateLimitUsesRealIPFromTrustedProxy(t *testing.T) {
+	var authenticationCalls int
+	resolver := clientip.NewResolver([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
+	handler := NewHandler(authenticatorFunc(func(context.Context, string, string) (AuthenticatedUser, error) {
+		authenticationCalls++
+		return AuthenticatedUser{}, ErrInvalidCredentials
+	}), rejectingSessionManager{}, CookieConfig{}, resolver)
+	handler.loginIPLimiter = ratelimit.NewMemory(1, time.Hour)
+	handler.loginIDLimiter = ratelimit.NewMemory(10, time.Hour)
+	for index, address := range []string{"198.51.100.1", "203.0.113.1"} {
+		request := loginRequestForTest(t, fmt.Sprintf("person-%d@example.invalid", index), "127.0.0.1:4000")
+		request.Header.Set("X-Real-IP", address)
+		response := httptest.NewRecorder()
+		handler.Login(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatal(response.Code)
+		}
+	}
+	if authenticationCalls != 2 {
+		t.Fatal(authenticationCalls)
 	}
 }
 

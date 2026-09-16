@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"foodshop/api/internal/clientip"
 	"io"
 	"mime"
 	"net/http"
@@ -15,18 +16,41 @@ import (
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/ratelimit"
+	"foodshop/api/internal/users"
 )
 
 type IdentityReader func(context.Context) (Actor, bool)
+type Delivery interface {
+	Forgot(context.Context, string)
+	AdminInvitation(context.Context, Actor, int64) error
+	AdminReset(context.Context, Actor, int64) error
+}
 type Handler struct {
-	tokens   *Service
-	delivery *DeliveryService
-	identity IdentityReader
-	limiter  ratelimit.Limiter
+	tokens       *Service
+	delivery     Delivery
+	identity     IdentityReader
+	emailLimiter ratelimit.Limiter
+	ipLimiter    ratelimit.Limiter
+	clientIP     clientip.Resolver
 }
 
-func NewHandler(tokens *Service, delivery *DeliveryService, identity IdentityReader) *Handler {
-	return &Handler{tokens: tokens, delivery: delivery, identity: identity, limiter: ratelimit.NewMemory(5, 15*time.Minute)}
+const (
+	forgotEmailLimit  = 5
+	forgotIPLimit     = 30
+	forgotLimitWindow = 15 * time.Minute
+)
+
+func NewHandler(tokens *Service, delivery Delivery, identity IdentityReader, resolvers ...clientip.Resolver) *Handler {
+	resolver := clientip.NewResolver(nil)
+	if len(resolvers) > 0 {
+		resolver = resolvers[0]
+	}
+	return &Handler{
+		tokens: tokens, delivery: delivery, identity: identity,
+		emailLimiter: ratelimit.NewMemory(forgotEmailLimit, forgotLimitWindow),
+		ipLimiter:    ratelimit.NewMemory(forgotIPLimit, forgotLimitWindow),
+		clientIP:     resolver,
+	}
 }
 
 type forgotRequest struct {
@@ -44,8 +68,13 @@ func (h *Handler) Forgot(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrict(w, r, &in) {
 		return
 	}
-	if h.limiter == nil || h.limiter.Allow(in.Email) {
-		h.delivery.Forgot(r.Context(), in.Email)
+	canonical, err := users.CanonicalizeEmail(in.Email)
+	if err == nil {
+		ipAllowed := h.ipLimiter == nil || h.ipLimiter.Allow(h.clientIP.Key(r))
+		emailAllowed := ipAllowed && (h.emailLimiter == nil || h.emailLimiter.Allow(canonical))
+		if emailAllowed && h.delivery != nil {
+			h.delivery.Forgot(r.Context(), canonical)
+		}
 	}
 	w.WriteHeader(202)
 	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Si un compte correspond à cette adresse, un lien a été envoyé."})

@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"foodshop/api/internal/clientip"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -22,18 +22,23 @@ type Sender interface {
 }
 
 type Handler struct {
-	sender  Sender
-	limiter ratelimit.Limiter
+	sender   Sender
+	limiter  ratelimit.Limiter
+	clientIP clientip.Resolver
 }
 
-func NewHandler(sender Sender) *Handler {
-	return &Handler{sender: sender, limiter: ratelimit.NewMemory(3, 15*time.Minute)}
+func NewHandler(sender Sender, resolvers ...clientip.Resolver) *Handler {
+	resolver := clientip.NewResolver(nil)
+	if len(resolvers) > 0 {
+		resolver = resolvers[0]
+	}
+	return &Handler{sender: sender, limiter: ratelimit.NewMemory(3, 15*time.Minute), clientIP: resolver}
 }
 
 func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if h.limiter != nil && !h.limiter.Allow(remoteKey(r.RemoteAddr)) {
+	if h.limiter != nil && !h.limiter.Allow(h.clientIP.Key(r)) {
 		writeError(w, http.StatusTooManyRequests, "rate_limit_exceeded", "Trop de demandes. Réessayez plus tard.")
 		return
 	}
@@ -52,16 +57,6 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Votre message a bien été envoyé."})
-}
-
-func remoteKey(remoteAddr string) string {
-	if host, _, err := net.SplitHostPort(remoteAddr); err == nil && host != "" {
-		return host
-	}
-	if remoteAddr == "" {
-		return "unknown"
-	}
-	return remoteAddr
 }
 
 func decodeStrict(w http.ResponseWriter, r *http.Request, destination any) bool {

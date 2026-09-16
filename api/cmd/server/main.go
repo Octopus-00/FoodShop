@@ -18,6 +18,7 @@ import (
 	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/claims"
+	"foodshop/api/internal/clientip"
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/contact"
@@ -62,9 +63,9 @@ const (
 	httpMaxHeaderBytes    = 32 * 1024
 )
 
-func newHTTPServer(handler http.Handler) *http.Server {
+func newHTTPServer(address string, handler http.Handler) *http.Server {
 	return &http.Server{
-		Addr:              ":8080",
+		Addr:              address,
 		Handler:           handler,
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 		ReadTimeout:       httpReadTimeout,
@@ -79,6 +80,19 @@ func run() error {
 		return fmt.Errorf("chargement .env : %w", err)
 	}
 	cfg := config.Load()
+	httpAddress, err := config.LoadHTTPAddress()
+	if err != nil {
+		return err
+	}
+	trustedProxies, err := config.LoadTrustedProxyCIDRs()
+	if err != nil {
+		return err
+	}
+	clientIPResolver := clientip.NewResolver(trustedProxies)
+	secure, err := config.LoadCookieSecure()
+	if err != nil {
+		return err
+	}
 	mailerConfig, err := config.LoadMailer()
 	if err != nil {
 		return fmt.Errorf("configuration mailer : %w", err)
@@ -88,11 +102,7 @@ func run() error {
 		return fmt.Errorf("initialisation mailer : %w", err)
 	}
 	contactService := contact.NewService(passwordMailer)
-	contactHandler := contact.NewHandler(contactService)
-	secure, err := config.LoadCookieSecure()
-	if err != nil {
-		return err
-	}
+	contactHandler := contact.NewHandler(contactService, clientIPResolver)
 	// NotifyContext permet de quitter proprement sur Ctrl-C ou SIGTERM.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -124,7 +134,7 @@ func run() error {
 	passwordHandler := passwordtokens.NewHandler(passwordTokenService, passwordDeliveryService, func(ctx context.Context) (passwordtokens.Actor, bool) {
 		identity, ok := auth.IdentityFromContext(ctx)
 		return passwordtokens.Actor{UserID: identity.UserID, Role: identity.Role}, ok
-	})
+	}, clientIPResolver)
 	adminUserCreateService := users.NewAdminCreateService(userRepository, auth.HashPassword).WithInvitation(passwordtokens.GenerateSecret, passwordMailer, mailerConfig.PublicURL, passwordTokenService.RevokeIssued)
 	adminUserDetailService := users.NewAdminDetailService(userRepository)
 	adminUserActivationService := users.NewAdminActivationService(users.NewPostgreSQLAdminActivationRepository(pool))
@@ -167,7 +177,7 @@ func run() error {
 	sessionRepository := sessions.NewRepository(pool)
 	sessionService := sessions.NewService(sessionRepository, nil, nil)
 	cookieConfig := auth.CookieConfig{LocalHTTP: !secure}
-	authHandler := auth.NewHandler(authService, sessionService, cookieConfig)
+	authHandler := auth.NewHandler(authService, sessionService, cookieConfig, clientIPResolver)
 	// Le même pool concurrent alimente la chaîne catégories. Chaque couche reçoit
 	// uniquement sa dépendance : persistance, règles métier, puis protocole HTTP.
 	categoryRepository := categories.NewRepository(pool)
@@ -279,7 +289,7 @@ func run() error {
 	} else {
 		log.Println("Cookie local explicite : foodshop_session, Secure=false")
 	}
-	server := newHTTPServer(router)
+	server := newHTTPServer(httpAddress, router)
 	// Listen précède le message : le port est réellement réservé à cet instant.
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
@@ -297,7 +307,7 @@ func run() error {
 	}()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	log.Println("FoodShop API : serveur HTTP démarré sur :8080")
+	log.Printf("FoodShop API : serveur HTTP démarré sur %s", server.Addr)
 	select {
 	case err := <-done:
 		if errors.Is(err, http.ErrServerClosed) {

@@ -79,6 +79,44 @@ orchestrateur ou outil de monitoring local peut appeler `/ready` et
 `/metrics/runtime` directement sur l'adresse loopback de l'API, sans session
 métier FoodShop.
 
+### Profiling privé pendant un benchmark
+
+Les handlers standard Go `net/http/pprof` sont disponibles uniquement en accès
+direct sur l'API loopback. **Ne jamais exposer `/debug/pprof` sur Internet.**
+Caddy refuse publiquement tout le préfixe `/debug` avec une réponse 404 neutre.
+Les profils contiennent des noms de fonctions, piles d'exécution et détails
+d'allocation internes ; ils ne sont pas une surface publique.
+
+Depuis l'hôte de production, où `HTTP_ADDR=127.0.0.1:8080` :
+
+```sh
+curl --fail --output /tmp/foodshop-cpu.pprof \
+  'http://127.0.0.1:8080/debug/pprof/profile?seconds=30'
+go tool pprof /tmp/foodshop-cpu.pprof
+
+curl --fail --output /tmp/foodshop-heap.pprof \
+  'http://127.0.0.1:8080/debug/pprof/heap'
+go tool pprof /tmp/foodshop-heap.pprof
+
+curl --fail \
+  'http://127.0.0.1:8080/debug/pprof/goroutine?debug=1'
+```
+
+Une trace est plus coûteuse et doit rester courte, sur une fenêtre contrôlée :
+
+```sh
+curl --fail --output /tmp/foodshop-trace.out \
+  'http://127.0.0.1:8080/debug/pprof/trace?seconds=5'
+go tool trace /tmp/foodshop-trace.out
+```
+
+Les profils `mutex` et `block` sont enregistrés, mais leur sampling n'est pas
+activé en permanence. Un diagnostic dédié pourra temporairement appeler
+`runtime.SetMutexProfileFraction` ou `runtime.SetBlockProfileRate` dans une
+version contrôlée, puis retirer cette activation. PERF-C observera séparément
+CPU processus, RSS et descripteurs ouverts avec les outils de l'hôte, ainsi que
+PostgreSQL via `pg_stat_activity`. `pg_stat_statements` reste non installé.
+
 ## Variables de production
 
 Le fichier `production.env.example` inventorie la configuration. Il s'agit

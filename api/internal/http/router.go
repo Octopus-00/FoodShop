@@ -61,6 +61,7 @@ type ApplicationHandlers struct {
 type InfrastructureHandler interface {
 	Ready(http.ResponseWriter, *http.Request)
 	Metrics(http.ResponseWriter, *http.Request)
+	RegisterPProf(*http.ServeMux)
 }
 
 // AdminHandlers conserve la compatibilité des appels existants.
@@ -96,6 +97,7 @@ func NewRouter(
 		infrastructure := applicationHandlers[0].Infrastructure
 		mux.HandleFunc("GET /ready", infrastructure.Ready)
 		mux.HandleFunc("GET /metrics/runtime", infrastructure.Metrics)
+		infrastructure.RegisterPProf(mux)
 	}
 
 	// Le motif impose POST ; ServeMux fournit 405 et Allow pour les autres méthodes.

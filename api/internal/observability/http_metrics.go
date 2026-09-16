@@ -227,6 +227,9 @@ func splitPattern(registered string) (string, string) {
 }
 
 func isInfrastructurePattern(pattern string) bool {
+	if strings.HasPrefix(pattern, "/debug/") {
+		return true
+	}
 	switch pattern {
 	case "/health", "/ready", "/metrics/runtime":
 		return true

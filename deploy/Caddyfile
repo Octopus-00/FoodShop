@@ -43,7 +43,11 @@
 
 http://{$FOODSHOP_DOMAIN} {
 	header -Server
-	redir https://{host}{uri} 308
+	route {
+		@private_infrastructure path /health /ready /metrics/runtime /debug /debug/*
+		respond @private_infrastructure "Ressource introuvable." 404
+		redir https://{host}{uri} 308
+	}
 }
 
 {$FOODSHOP_DOMAIN} {
@@ -80,7 +84,7 @@ http://{$FOODSHOP_DOMAIN} {
 	route {
 		# Les endpoints d'infrastructure restent accessibles uniquement en direct
 		# sur l'API privée ; Caddy ne les publie jamais.
-		@private_infrastructure path /health /ready /metrics/runtime
+		@private_infrastructure path /health /ready /metrics/runtime /debug /debug/*
 		handle @private_infrastructure {
 			respond "Ressource introuvable." 404
 		}

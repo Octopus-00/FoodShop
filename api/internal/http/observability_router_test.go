@@ -75,6 +75,20 @@ func TestInfrastructureRoutesMethods(t *testing.T) {
 	}
 }
 
+func TestPrivateProfilingRoutesAreAvailableOnFoodShopMux(t *testing.T) {
+	infrastructure := observability.NewHandler(unavailableObservabilityPool{})
+	router := observabilityRouter(infrastructure)
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap", "/debug/pprof/goroutine?debug=1"} {
+		t.Run(path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusOK || w.Body.Len() == 0 {
+				t.Fatalf("status=%d bytes=%d", w.Code, w.Body.Len())
+			}
+		})
+	}
+}
+
 func observabilityRouter(infrastructure InfrastructureHandler) *http.ServeMux {
 	return NewRouter(
 		auth.NewHandler(nil, nil, auth.CookieConfig{}),
@@ -95,3 +109,5 @@ func (*infrastructureHandlerDouble) Ready(w http.ResponseWriter, _ *http.Request
 func (*infrastructureHandlerDouble) Metrics(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (*infrastructureHandlerDouble) RegisterPProf(*http.ServeMux) {}

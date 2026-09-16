@@ -15,8 +15,12 @@ def in_api_space(path: str) -> bool:
     return path == "/contact" or any(path == prefix or path.startswith(prefix + "/") for prefix in API_PREFIXES)
 
 
+def in_private_infrastructure_space(path: str) -> bool:
+    return path in PRIVATE_INFRASTRUCTURE_PATHS or path == "/debug" or path.startswith("/debug/")
+
+
 def target(method: str, path: str, accept: str = "") -> str:
-    if path in PRIVATE_INFRASTRUCTURE_PATHS:
+    if in_private_infrastructure_space(path):
         return "private"
     if in_api_space(path) and method not in {"GET", "HEAD"}:
         return "api"
@@ -61,6 +65,10 @@ class CaddyConfigTest(unittest.TestCase):
             ("GET", "/health", "application/json"): "private",
             ("GET", "/ready", "application/json"): "private",
             ("GET", "/metrics/runtime", "application/json"): "private",
+        ("GET", "/debug", "text/html"): "private",
+        ("GET", "/debug/pprof", "text/html"): "private",
+        ("GET", "/debug/pprof/", "text/html"): "private",
+        ("GET", "/debug/pprof/heap", "application/octet-stream"): "private",
         }
         for request, expected in cases.items():
             self.assertEqual(target(*request), expected, request)
@@ -102,6 +110,8 @@ class CaddyConfigTest(unittest.TestCase):
         self.assertNotRegex(CADDYFILE, r"header_down\s+Cache-Control")
 
     def test_transport_boundaries_and_neutral_errors(self):
+        private_matcher = "@private_infrastructure path /health /ready /metrics/runtime /debug /debug/*"
+        self.assertEqual(CADDYFILE.count(private_matcher), 2)
         for value in (
             "read_header 5s",
             "read_body 2m",
@@ -113,7 +123,7 @@ class CaddyConfigTest(unittest.TestCase):
             "protocols h1 h2",
             "protocols tls1.2 tls1.3",
             "encode zstd gzip",
-            "@private_infrastructure path /health /ready /metrics/runtime",
+            private_matcher,
             "handle @private_infrastructure",
             "handle_errors 502 503 504",
             'respond "Service temporairement indisponible." {err.status_code}',

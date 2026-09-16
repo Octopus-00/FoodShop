@@ -240,8 +240,9 @@ func TestHTTPMetricsExcludesInfrastructureEndpoints(t *testing.T) {
 	for _, pattern := range []string{"GET /health", "GET /ready", "GET /metrics/runtime"} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	}
+	new(Handler).RegisterPProf(mux)
 	handler := metrics.Middleware(mux)
-	for _, path := range []string{"/health", "/ready", "/metrics/runtime"} {
+	for _, path := range []string{"/health", "/ready", "/metrics/runtime", "/debug/pprof/", "/debug/pprof/heap", "/debug/pprof/goroutine?debug=1"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
 	snapshot := metrics.snapshot()
@@ -282,8 +283,11 @@ func TestMetricsEndpointIncludesHTTPWithoutCountingInfrastructureTraffic(t *test
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /catalog/products", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("[]")) })
 	mux.HandleFunc("GET /metrics/runtime", h.Metrics)
+	new(Handler).RegisterPProf(mux)
 	handler := metrics.Middleware(mux)
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/catalog/products?page=1", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/debug/pprof/heap", nil))
 
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics/runtime", nil))

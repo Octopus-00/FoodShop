@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"foodshop/api/internal/ratelimit"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/users"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"strconv"
+	"time"
 	"unicode/utf8"
 )
 
@@ -63,16 +66,28 @@ func (c CookieConfig) CSRFName() string {
 }
 
 type Handler struct {
-	auth     Authenticator
-	sessions SessionManager
-	cookie   CookieConfig
+	auth           Authenticator
+	sessions       SessionManager
+	cookie         CookieConfig
+	loginIPLimiter ratelimit.Limiter
+	loginIDLimiter ratelimit.Limiter
 }
 
 func NewHandler(auth Authenticator, creator SessionManager, cookie CookieConfig) *Handler {
-	return &Handler{auth: auth, sessions: creator, cookie: cookie}
+	return &Handler{
+		auth: auth, sessions: creator, cookie: cookie,
+		loginIPLimiter: ratelimit.NewMemory(loginIPLimit, loginLimitWindow),
+		loginIDLimiter: ratelimit.NewMemory(loginIdentifierLimit, loginLimitWindow),
+	}
 }
 
 const maxLoginBody = 16 * 1024
+
+const (
+	loginIPLimit         = 30
+	loginIdentifierLimit = 10
+	loginLimitWindow     = 15 * time.Minute
+)
 
 // DTO d'entrée : les tags json nomment les champs du protocole.
 // Les valeurs absentes ou null deviennent vides et sont refusées à la validation.
@@ -149,6 +164,17 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		invalidLoginRequest(w)
 		return
 	}
+	// Les deux dimensions sont évaluées sur les valeurs canoniques avant tout
+	// accès au service et donc avant Argon2. RemoteAddr reste l'autorité directe :
+	// aucun header de proxy fourni par le client n'est considéré comme fiable.
+	if h.loginIPLimiter != nil && !h.loginIPLimiter.Allow(loginRemoteKey(r.RemoteAddr)) {
+		limitedLoginRequest(w)
+		return
+	}
+	if h.loginIDLimiter != nil && !h.loginIDLimiter.Allow(email) {
+		limitedLoginRequest(w)
+		return
+	}
 	// r.Context transmet annulation et délai au service. Aucun TrimSpace du password.
 	user, err := h.auth.Authenticate(r.Context(), email, input.Password)
 	if errors.Is(err, ErrInvalidCredentials) {
@@ -189,6 +215,18 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 // Les erreurs génériques évitent de révéler les données reçues ou l'état du compte.
 func invalidLoginRequest(w http.ResponseWriter) {
 	writeLoginError(w, http.StatusBadRequest, "invalid_request", "Requête de connexion invalide.")
+}
+func limitedLoginRequest(w http.ResponseWriter) {
+	writeLoginError(w, http.StatusTooManyRequests, "rate_limit_exceeded", "Trop de tentatives de connexion. Réessayez plus tard.")
+}
+func loginRemoteKey(remoteAddr string) string {
+	if host, _, err := net.SplitHostPort(remoteAddr); err == nil && host != "" {
+		return host
+	}
+	if remoteAddr == "" {
+		return "unknown"
+	}
+	return remoteAddr
 }
 func writeLoginError(w http.ResponseWriter, status int, code, message string) {
 	writeLoginJSON(w, status, loginErrorResponse{Error: loginError{Code: code, Message: message}})

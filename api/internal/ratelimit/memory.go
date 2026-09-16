@@ -12,19 +12,23 @@ type Limiter interface {
 }
 
 type Memory struct {
-	mu     sync.Mutex
-	limit  int
-	window time.Duration
-	hits   map[[32]byte][]time.Time
-	now    func() time.Time
+	mu        sync.Mutex
+	limit     int
+	window    time.Duration
+	maxKeys   int
+	hits      map[[32]byte][]time.Time
+	now       func() time.Time
+	lastSweep time.Time
 }
+
+const defaultMaxKeys = 10_000
 
 func NewMemory(limit int, window time.Duration) *Memory {
 	return NewMemoryWithClock(limit, window, time.Now)
 }
 
 func NewMemoryWithClock(limit int, window time.Duration, now func() time.Time) *Memory {
-	return &Memory{limit: limit, window: window, hits: make(map[[32]byte][]time.Time), now: now}
+	return newMemoryWithClock(limit, window, defaultMaxKeys, now)
 }
 
 func (l *Memory) Allow(key string) bool {
@@ -32,16 +36,55 @@ func (l *Memory) Allow(key string) bool {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	values := l.hits[sum][:0]
-	for _, at := range l.hits[sum] {
-		if now.Sub(at) < l.window {
-			values = append(values, at)
-		}
+	if l.limit <= 0 || l.maxKeys <= 0 {
+		return false
 	}
+	if l.lastSweep.IsZero() || now.Before(l.lastSweep) || now.Sub(l.lastSweep) >= l.window {
+		l.sweep(now)
+		l.lastSweep = now
+	}
+	values := activeHits(l.hits[sum], now, l.window)
 	if len(values) >= l.limit {
 		l.hits[sum] = values
 		return false
 	}
+	if len(values) == 0 {
+		delete(l.hits, sum)
+		if len(l.hits) >= l.maxKeys {
+			l.sweep(now)
+		}
+		if len(l.hits) >= l.maxKeys {
+			// La capacité bornée évite qu'une rotation de clés transforme le
+			// limiteur lui-même en vecteur d'épuisement mémoire. À saturation,
+			// une clé inconnue échoue de façon sûre jusqu'à expiration d'une entrée.
+			return false
+		}
+	}
 	l.hits[sum] = append(values, now)
 	return true
+}
+
+func newMemoryWithClock(limit int, window time.Duration, maxKeys int, now func() time.Time) *Memory {
+	return &Memory{limit: limit, window: window, maxKeys: maxKeys, hits: make(map[[32]byte][]time.Time), now: now}
+}
+
+func (l *Memory) sweep(now time.Time) {
+	for key, values := range l.hits {
+		values = activeHits(values, now, l.window)
+		if len(values) == 0 {
+			delete(l.hits, key)
+			continue
+		}
+		l.hits[key] = values
+	}
+}
+
+func activeHits(values []time.Time, now time.Time, window time.Duration) []time.Time {
+	active := values[:0]
+	for _, at := range values {
+		if now.Sub(at) < window {
+			active = append(active, at)
+		}
+	}
+	return active
 }

@@ -290,7 +290,8 @@ func TestSessionFields(t *testing.T) {
 
 func TestTouchIfValid(t *testing.T) {
 	now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
-	cutoff := now.Add(-30 * time.Minute)
+	idleCutoff := now.Add(-30 * time.Minute)
+	touchCutoff := now.Add(-30 * time.Second)
 	hash := bytes.Repeat([]byte{0x41}, 32)
 	for _, tc := range []struct {
 		tag         string
@@ -302,17 +303,17 @@ func TestTouchIfValid(t *testing.T) {
 			db := &execDouble{tag: pgconn.NewCommandTag(tc.tag)}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			ok, err := sessions.NewRepository(db).TouchIfValid(ctx, hash, now, cutoff)
+			ok, err := sessions.NewRepository(db).TouchIfValid(ctx, hash, now, idleCutoff, touchCutoff)
 			if ok != tc.ok || (err != nil) != tc.failure {
 				t.Fatal("RowsAffected mal interprété")
 			}
 			// La normalisation tolère le formatage ; les opérateurs stricts et GREATEST
 			// doivent rester exacts. Aucun RETURNING ni changement de expires_at.
-			wantSQL := "UPDATE sessions AS s SET last_seen_at = GREATEST(s.last_seen_at, $2) WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND $2 >= s.created_at AND $2 < s.expires_at AND s.last_seen_at > $3 AND EXISTS ( SELECT 1 FROM users AS u WHERE u.id = s.user_id AND u.active = TRUE );"
+			wantSQL := "UPDATE sessions AS s SET last_seen_at = GREATEST(s.last_seen_at, $2) WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND $2 >= s.created_at AND $2 < s.expires_at AND s.last_seen_at > $3 AND s.last_seen_at <= $4 AND EXISTS ( SELECT 1 FROM users AS u WHERE u.id = s.user_id AND u.active = TRUE );"
 			if strings.Join(strings.Fields(db.sql), " ") != wantSQL {
 				t.Fatal("conditions UPDATE incorrectes")
 			}
-			if !reflect.DeepEqual(db.args, []any{hash, now, cutoff}) || strings.Contains(db.sql, string(hash)) {
+			if !reflect.DeepEqual(db.args, []any{hash, now, idleCutoff, touchCutoff}) || strings.Contains(db.sql, string(hash)) {
 				t.Fatal("paramètres incorrects")
 			}
 			if db.ctx != ctx || db.calls != 1 {
@@ -325,7 +326,7 @@ func TestTouchIfValid(t *testing.T) {
 func TestTouchIfValidErrors(t *testing.T) {
 	cause := &pgconn.PgError{Code: "08006", Message: "SENTINEL_PRIVATE_DETAIL"}
 	db := &execDouble{tag: pgconn.NewCommandTag("UPDATE 1"), err: cause}
-	ok, err := sessions.NewRepository(db).TouchIfValid(context.Background(), []byte{1}, time.Time{}, time.Time{})
+	ok, err := sessions.NewRepository(db).TouchIfValid(context.Background(), []byte{1}, time.Time{}, time.Time{}, time.Time{})
 	var pgErr *pgconn.PgError
 	if ok || err == cause || !errors.Is(err, cause) || !errors.As(err, &pgErr) || pgErr != cause {
 		t.Fatal("erreur SQL perdue")

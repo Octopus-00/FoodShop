@@ -17,7 +17,7 @@ type SessionRepository interface {
 	SessionFinder
 	Create(context.Context, Session) error
 	RevokeByTokenHash(context.Context, []byte, time.Time) error
-	TouchIfValid(context.Context, []byte, time.Time, time.Time) (bool, error)
+	TouchIfValid(context.Context, []byte, time.Time, time.Time, time.Time) (bool, error)
 }
 
 // SessionFinder exprime uniquement la lecture nécessaire à Validate.
@@ -48,6 +48,7 @@ var ErrInvalidSession = errors.New("invalid session")
 var errInconsistentSession = errors.New("inconsistent session record")
 
 const idleTimeout = 30 * time.Minute
+const sessionTouchInterval = 30 * time.Second
 const tokenBytes = 32
 const absoluteLifetime = 8 * time.Hour
 
@@ -171,7 +172,7 @@ func (s *Service) Validate(ctx context.Context, token string) (Identity, error) 
 	if err != nil {
 		return Identity{}, err
 	}
-	return s.touchValidatedSession(ctx, hash, now, record.Identity)
+	return s.touchValidatedSession(ctx, hash, now, record)
 }
 
 // ValidateWithCSRF conserve les mêmes règles et le même instant logique que
@@ -189,7 +190,7 @@ func (s *Service) ValidateWithCSRF(ctx context.Context, sessionToken string, csr
 		}
 		return Identity{}, sessionServiceError("validate CSRF", err)
 	}
-	return s.touchValidatedSession(ctx, hash, now, record.Identity)
+	return s.touchValidatedSession(ctx, hash, now, record)
 }
 
 // validatedSession partage lecture et contrôles sans écriture ni lecture
@@ -207,6 +208,18 @@ func (s *Service) validatedSession(ctx context.Context, token string, now time.T
 		// La cause technique reste accessible avec errors.Is/As, son texte est masqué.
 		return SessionRecord{}, [32]byte{}, sessionServiceError("validate", err)
 	}
+	if err := validateSessionRecord(record, now); err != nil {
+		if errors.Is(err, errInconsistentSession) {
+			return SessionRecord{}, [32]byte{}, sessionServiceError("validate", err)
+		}
+		return SessionRecord{}, [32]byte{}, err
+	}
+	return record, hash, nil
+}
+
+// validateSessionRecord applique les mêmes contrôles au SELECT initial et à la
+// relecture défensive après une course de touch, avec le même instant logique.
+func validateSessionRecord(record SessionRecord, now time.Time) error {
 	session := record.Session
 	// Ces invariants sont normalement garantis par SQL et le mapping repository.
 	// Leur violation est une erreur interne, pas une invalidité normale de session.
@@ -214,43 +227,66 @@ func (s *Service) validatedSession(ctx context.Context, token string, now time.T
 		!session.ExpiresAt.After(session.CreatedAt) ||
 		session.LastSeenAt.Before(session.CreatedAt) ||
 		!session.LastSeenAt.Before(session.ExpiresAt) {
-		return SessionRecord{}, [32]byte{}, sessionServiceError("validate", errInconsistentSession)
+		return errInconsistentSession
 	}
 	if session.RevokedAt != nil {
-		return SessionRecord{}, [32]byte{}, ErrInvalidSession
+		return ErrInvalidSession
 	}
 	// La limite absolue reste fixe depuis le login ; l'inactivité se mesure depuis
 	// la dernière activité. Before exclut exactement les deux instants limites.
-	if !now.Before(session.ExpiresAt) {
-		return SessionRecord{}, [32]byte{}, ErrInvalidSession
+	if now.Before(session.CreatedAt) || !now.Before(session.ExpiresAt) {
+		return ErrInvalidSession
 	}
 	idleDeadline := session.LastSeenAt.Add(idleTimeout)
 	if !now.Before(idleDeadline) {
-		return SessionRecord{}, [32]byte{}, ErrInvalidSession
+		return ErrInvalidSession
 	}
 	if !record.UserActive {
-		return SessionRecord{}, [32]byte{}, ErrInvalidSession
+		return ErrInvalidSession
 	}
-	return record, hash, nil
+	return nil
 }
 
-// touchValidatedSession ne reçoit que l'identité publique et le hash de session.
-// Les appelants doivent avoir terminé leurs contrôles avant cette écriture.
-func (s *Service) touchValidatedSession(ctx context.Context, hash [32]byte, now time.Time, identity Identity) (Identity, error) {
+// touchValidatedSession évite toute seconde acquisition durant la fenêtre
+// récente. Au seuil, le cutoff SQL arbitre les appels concurrents multi-instance.
+func (s *Service) touchValidatedSession(ctx context.Context, hash [32]byte, now time.Time, record SessionRecord) (Identity, error) {
+	touchCutoff := now.Add(-sessionTouchInterval)
+	if record.Session.LastSeenAt.After(touchCutoff) {
+		return record.Identity, nil
+	}
 	// Le SELECT fournit identité et contrôles lisibles ; l'UPDATE vérifie à nouveau
 	// les conditions critiques pour couvrir un changement entre ces deux opérations.
 	// Le même now sert aux contrôles et à l'écriture, sans relire l'horloge.
 	idleCutoff := now.Add(-idleTimeout)
-	ok, err := s.repo.TouchIfValid(ctx, hash[:], now, idleCutoff)
+	ok, err := s.repo.TouchIfValid(ctx, hash[:], now, idleCutoff, touchCutoff)
 	if err != nil {
 		// Une panne SQL reste technique et conserve sa cause, sans exposer son texte.
 		return Identity{}, sessionServiceError("touch", err)
 	}
-	if !ok {
-		// Absente, révoquée, expirée ou utilisateur inactif : même erreur métier.
+	if ok {
+		return record.Identity, nil
+	}
+
+	// Zéro ligne peut signifier qu'une requête concurrente a gagné la fenêtre.
+	// Une relecture reste obligatoire : révocation, expiration et désactivation ne
+	// doivent jamais être converties aveuglément en succès.
+	latest, err := s.repo.FindByTokenHash(ctx, hash[:])
+	if errors.Is(err, ErrSessionNotFound) {
 		return Identity{}, ErrInvalidSession
 	}
-	return identity, nil
+	if err != nil {
+		return Identity{}, sessionServiceError("reread after touch", err)
+	}
+	if err := validateSessionRecord(latest, now); err != nil {
+		if errors.Is(err, errInconsistentSession) {
+			return Identity{}, sessionServiceError("reread after touch", err)
+		}
+		return Identity{}, err
+	}
+	if !latest.Session.LastSeenAt.After(touchCutoff) {
+		return Identity{}, ErrInvalidSession
+	}
+	return latest.Identity, nil
 }
 
 // Masquer le texte des dépendances évite de recopier des secrets dans Error().

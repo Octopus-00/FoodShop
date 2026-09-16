@@ -16,20 +16,22 @@ import (
 
 // Faux repository : aucune connexion, les arguments reçus restent inspectables.
 type sessionRepoDouble struct {
-	session               Session
-	ctx                   context.Context
-	hash                  []byte
-	revoked               time.Time
-	creates, revokes      int
-	err                   error
-	record                SessionRecord
-	finds                 int
-	touches               int
-	touchOK               bool
-	touchErr              error
-	touchCtx              context.Context
-	touchHash             []byte
-	touchNow, touchCutoff time.Time
+	session                                Session
+	ctx                                    context.Context
+	hash                                   []byte
+	revoked                                time.Time
+	creates, revokes                       int
+	err                                    error
+	record                                 SessionRecord
+	findRecords                            []SessionRecord
+	findErrors                             []error
+	finds                                  int
+	touches                                int
+	touchOK                                bool
+	touchErr                               error
+	touchCtx                               context.Context
+	touchHash                              []byte
+	touchNow, touchIdleCutoff, touchCutoff time.Time
 }
 
 func (d *sessionRepoDouble) Create(ctx context.Context, s Session) error {
@@ -48,15 +50,24 @@ func (d *sessionRepoDouble) RevokeByTokenHash(ctx context.Context, h []byte, at 
 
 // FindByTokenHash simule uniquement une lecture et capture contexte et digest.
 func (d *sessionRepoDouble) FindByTokenHash(ctx context.Context, hash []byte) (SessionRecord, error) {
+	index := d.finds
 	d.finds++
 	d.ctx, d.hash = ctx, hash
+	if index < len(d.findRecords) {
+		var err error
+		if index < len(d.findErrors) {
+			err = d.findErrors[index]
+		}
+		return d.findRecords[index], err
+	}
 	return d.record, d.err
 }
 
 // Les résultats du Touch sont indépendants du SELECT, pour simuler un état changé.
-func (d *sessionRepoDouble) TouchIfValid(ctx context.Context, hash []byte, now, cutoff time.Time) (bool, error) {
+func (d *sessionRepoDouble) TouchIfValid(ctx context.Context, hash []byte, now, idleCutoff, touchCutoff time.Time) (bool, error) {
 	d.touches++
-	d.touchCtx, d.touchHash, d.touchNow, d.touchCutoff = ctx, hash, now, cutoff
+	d.touchCtx, d.touchHash, d.touchNow = ctx, hash, now
+	d.touchIdleCutoff, d.touchCutoff = idleCutoff, touchCutoff
 	return d.touchOK, d.touchErr
 }
 
@@ -212,6 +223,10 @@ func TestServiceValidate(t *testing.T) {
 		{name: "L_inactivite_exacte", change: func(r *SessionRecord) { r.Session.LastSeenAt = now.Add(-30 * time.Minute) }, wantErr: ErrInvalidSession},
 		{name: "inactivite_depassee", change: func(r *SessionRecord) { r.Session.LastSeenAt = now.Add(-31 * time.Minute) }, wantErr: ErrInvalidSession},
 		{name: "M_inactif", change: func(r *SessionRecord) { r.UserActive = false }, wantErr: ErrInvalidSession},
+		{name: "creation_future", change: func(r *SessionRecord) {
+			r.Session.CreatedAt = now.Add(time.Nanosecond)
+			r.Session.LastSeenAt = r.Session.CreatedAt
+		}, wantErr: ErrInvalidSession},
 		{name: "N_technique", repoErr: technical, wantErr: technical},
 		{name: "O_annulation", repoErr: context.Canceled, wantErr: context.Canceled},
 		{name: "P_delai", repoErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded},
@@ -271,13 +286,62 @@ func TestServiceValidate(t *testing.T) {
 			if db.touches != wantTouches {
 				t.Fatal("Touch appelé avant la fin des contrôles")
 			}
-			if wantTouches == 1 && (db.touchCtx != ctx || !bytes.Equal(db.touchHash, digest[:]) || db.touchNow != now || db.touchCutoff != now.Add(-30*time.Minute)) {
+			if wantTouches == 1 && (db.touchCtx != ctx || !bytes.Equal(db.touchHash, digest[:]) || db.touchNow != now || db.touchIdleCutoff != now.Add(-30*time.Minute) || db.touchCutoff != now.Add(-30*time.Second)) {
 				t.Fatal("contexte, hash, instant ou cutoff du Touch incorrect")
 			}
 			if db.creates != 0 || db.revokes != 0 || !reflect.DeepEqual(db.record, record) {
 				t.Fatal("Create/Revoke inattendu ou projection modifiée")
 			}
 		})
+	}
+}
+
+func TestServiceValidateTouchIntervalBoundaries(t *testing.T) {
+	now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+	raw := bytes.Repeat([]byte{0x31}, 32)
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	for _, test := range []struct {
+		name      string
+		lastSeen  time.Time
+		wantTouch int
+	}{
+		{name: "recent_29_999999999_seconds", lastSeen: now.Add(-30*time.Second + time.Nanosecond)},
+		{name: "boundary_30_seconds", lastSeen: now.Add(-30 * time.Second), wantTouch: 1},
+		{name: "older_than_30_seconds", lastSeen: now.Add(-30*time.Second - time.Nanosecond), wantTouch: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := SessionRecord{
+				Session:  Session{UserID: 42, CreatedAt: now.Add(-time.Hour), LastSeenAt: test.lastSeen, ExpiresAt: now.Add(time.Hour)},
+				Identity: Identity{UserID: 42, Email: "test@example.invalid"}, UserActive: true,
+			}
+			repo := &sessionRepoDouble{record: record, touchOK: true}
+			clocks := 0
+			got, err := NewService(repo, func() time.Time { clocks++; return now }, nil).Validate(context.Background(), token)
+			if err != nil || got != record.Identity || clocks != 1 || repo.finds != 1 || repo.touches != test.wantTouch {
+				t.Fatalf("frontière touch incorrecte: err=%v finds=%d touches=%d", err, repo.finds, repo.touches)
+			}
+		})
+	}
+}
+
+func TestServiceValidateRecentSessionSkipsAllTouches(t *testing.T) {
+	now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+	raw := bytes.Repeat([]byte{0x32}, 32)
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	record := SessionRecord{
+		Session:  Session{UserID: 42, CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-10 * time.Second), ExpiresAt: now.Add(time.Hour)},
+		Identity: Identity{UserID: 42, Email: "test@example.invalid"}, UserActive: true,
+	}
+	repo := &sessionRepoDouble{record: record}
+	clockCalls := 0
+	service := NewService(repo, func() time.Time { clockCalls++; return now }, nil)
+	for range 20 {
+		if got, err := service.Validate(context.Background(), token); err != nil || got != record.Identity {
+			t.Fatal("session récente refusée")
+		}
+	}
+	if repo.finds != 20 || repo.touches != 0 || clockCalls != 20 {
+		t.Fatalf("chemin récent inattendu: finds=%d touches=%d clocks=%d", repo.finds, repo.touches, clockCalls)
 	}
 }
 
@@ -310,27 +374,54 @@ func TestServiceValidateTouchResults(t *testing.T) {
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	hash := sha256.Sum256(raw)
 	technical := &validationFailure{}
-	// Les refus simulent une ligne devenue inéligible entre SELECT et UPDATE.
-	// Ils ne prétendent pas reproduire les verrous ou snapshots de PostgreSQL.
+	initial := SessionRecord{
+		Session:  Session{UserID: 42, CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
+		Identity: Identity{UserID: 42, Email: "initial@example.invalid"}, UserActive: true,
+	}
+	recent := initial
+	recent.Session.LastSeenAt = now
+	recent.Identity.Email = "latest@example.invalid"
+	revoked := recent
+	revoked.Session.RevokedAt = &now
+	inactive := recent
+	inactive.UserActive = false
+	stale := initial
+	inconsistent := recent
+	inconsistent.Identity.UserID++
 	for _, tc := range []struct {
-		name      string
-		ok        bool
-		err, want error
+		name         string
+		touchOK      bool
+		touchErr     error
+		reread       *SessionRecord
+		rereadErr    error
+		want         error
+		wantFinds    int
+		wantIdentity Identity
 	}{
-		{"activite_actualisee", true, nil, nil},
-		{"activite_deja_avancee", true, nil, nil},
-		{"revoquee_entre_lectures", false, nil, ErrInvalidSession},
-		{"compte_desactive", false, nil, ErrInvalidSession},
-		{"inactivite_refusee", false, nil, ErrInvalidSession},
-		{"erreur_sql", false, technical, technical},
-		{"annulation", false, context.Canceled, context.Canceled},
-		{"delai", false, context.DeadlineExceeded, context.DeadlineExceeded},
+		{name: "activite_actualisee", touchOK: true, wantFinds: 1, wantIdentity: initial.Identity},
+		{name: "course_gagnee_par_autre_requete", reread: &recent, wantFinds: 2, wantIdentity: recent.Identity},
+		{name: "revoquee_avant_relecture", reread: &revoked, want: ErrInvalidSession, wantFinds: 2},
+		{name: "compte_desactive_avant_relecture", reread: &inactive, want: ErrInvalidSession, wantFinds: 2},
+		{name: "activite_toujours_ancienne", reread: &stale, want: ErrInvalidSession, wantFinds: 2},
+		{name: "relecture_incoherente", reread: &inconsistent, want: errInconsistentSession, wantFinds: 2},
+		{name: "relecture_absente", rereadErr: ErrSessionNotFound, want: ErrInvalidSession, wantFinds: 2},
+		{name: "relecture_technique", rereadErr: technical, want: technical, wantFinds: 2},
+		{name: "erreur_sql", touchErr: technical, want: technical, wantFinds: 1},
+		{name: "annulation", touchErr: context.Canceled, want: context.Canceled, wantFinds: 1},
+		{name: "delai", touchErr: context.DeadlineExceeded, want: context.DeadlineExceeded, wantFinds: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := &sessionRepoDouble{record: SessionRecord{
-				Session:  Session{UserID: 42, CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour)},
-				Identity: Identity{UserID: 42, Email: "test@example.invalid"}, UserActive: true,
-			}, touchOK: tc.ok, touchErr: tc.err}
+			records := []SessionRecord{initial}
+			findErrors := []error{nil}
+			if tc.reread != nil || tc.rereadErr != nil {
+				if tc.reread != nil {
+					records = append(records, *tc.reread)
+				} else {
+					records = append(records, SessionRecord{})
+				}
+				findErrors = append(findErrors, tc.rereadErr)
+			}
+			db := &sessionRepoDouble{findRecords: records, findErrors: findErrors, touchOK: tc.touchOK, touchErr: tc.touchErr}
 			clocks := 0
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -338,22 +429,22 @@ func TestServiceValidateTouchResults(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatal("résultat Touch mal traduit")
 			}
-			if tc.want == nil && got != db.record.Identity {
+			if tc.want == nil && got != tc.wantIdentity {
 				t.Fatal("identité perdue")
 			}
 			if tc.want != nil && got != (Identity{}) {
 				t.Fatal("identité retournée après échec")
 			}
-			if tc.err != nil && (errors.Is(err, ErrInvalidSession) || err == tc.err) {
+			if (tc.touchErr != nil || tc.rereadErr != nil) && tc.want != ErrInvalidSession && (errors.Is(err, ErrInvalidSession) || err == tc.want) {
 				t.Fatal("erreur technique mal encapsulée")
 			}
-			if tc.err == technical {
+			if tc.want == technical {
 				var cause *validationFailure
 				if !errors.As(err, &cause) || cause != technical || strings.Contains(err.Error(), technical.Error()) {
 					t.Fatal("cause perdue ou sensible exposé")
 				}
 			}
-			if clocks != 1 || db.finds != 1 || db.touches != 1 || db.touchCtx != ctx || !bytes.Equal(db.touchHash, hash[:]) || db.touchNow != now || db.touchCutoff != now.Add(-30*time.Minute) {
+			if clocks != 1 || db.finds != tc.wantFinds || db.touches != 1 || db.touchCtx != ctx || !bytes.Equal(db.touchHash, hash[:]) || db.touchNow != now || db.touchIdleCutoff != now.Add(-30*time.Minute) || db.touchCutoff != now.Add(-30*time.Second) {
 				t.Fatal("appels ou arguments incorrects")
 			}
 			if db.creates != 0 || db.revokes != 0 {
@@ -375,9 +466,9 @@ func (d *csrfValidationRepo) FindByTokenHash(ctx context.Context, hash []byte) (
 	return d.sessionRepoDouble.FindByTokenHash(ctx, hash)
 }
 
-func (d *csrfValidationRepo) TouchIfValid(ctx context.Context, hash []byte, now, cutoff time.Time) (bool, error) {
+func (d *csrfValidationRepo) TouchIfValid(ctx context.Context, hash []byte, now, idleCutoff, touchCutoff time.Time) (bool, error) {
 	*d.events = append(*d.events, "touch")
-	return d.sessionRepoDouble.TouchIfValid(ctx, hash, now, cutoff)
+	return d.sessionRepoDouble.TouchIfValid(ctx, hash, now, idleCutoff, touchCutoff)
 }
 
 func TestServiceValidateWithCSRF(t *testing.T) {
@@ -414,7 +505,7 @@ func TestServiceValidateWithCSRF(t *testing.T) {
 		{name: "N_revoked", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.Session.RevokedAt = &now }, finds: 1, wantErr: ErrInvalidSession},
 		{name: "O_user_inactive", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.UserActive = false }, finds: 1, wantErr: ErrInvalidSession},
 		{name: "P_find_error", sessionToken: sessionToken, csrfToken: "!", findErr: technical, finds: 1, wantErr: technical},
-		{name: "Q_concurrent_change", sessionToken: sessionToken, csrfToken: csrfToken, finds: 1, touches: 1, wantErr: ErrInvalidSession},
+		{name: "Q_concurrent_change", sessionToken: sessionToken, csrfToken: csrfToken, finds: 2, touches: 1, wantErr: ErrInvalidSession},
 		{name: "R_touch_error", sessionToken: sessionToken, csrfToken: csrfToken, finds: 1, touches: 1, touchErr: technical, wantErr: technical},
 		{name: "inconsistent_session_before_csrf", sessionToken: sessionToken, csrfToken: "!", change: func(r *SessionRecord) { r.Identity.UserID++ }, finds: 1, wantErr: errInconsistentSession},
 		{name: "inactive_before_invalid_hash", sessionToken: sessionToken, change: func(r *SessionRecord) { r.UserActive = false; r.Session.CSRFTokenHash = nil }, finds: 1, wantErr: ErrInvalidSession},
@@ -470,19 +561,22 @@ func TestServiceValidateWithCSRF(t *testing.T) {
 				}
 			}
 			wantEvents := []string{"clock"}
-			if tc.finds == 1 {
+			if tc.finds >= 1 {
 				wantEvents = append(wantEvents, "find")
 			}
 			if tc.touches == 1 {
 				wantEvents = append(wantEvents, "touch")
 			}
+			if tc.finds == 2 {
+				wantEvents = append(wantEvents, "find")
+			}
 			if clocks != 1 || !reflect.DeepEqual(events, wantEvents) || db.finds != tc.finds || db.touches != tc.touches {
 				t.Fatal("ordre ou nombre d'appels incorrect")
 			}
-			if tc.finds == 1 && (db.ctx != ctx || !bytes.Equal(db.hash, sessionHash[:])) {
+			if tc.finds >= 1 && (db.ctx != ctx || !bytes.Equal(db.hash, sessionHash[:])) {
 				t.Fatal("lecture avec mauvais contexte/hash")
 			}
-			if tc.touches == 1 && (db.touchCtx != ctx || !bytes.Equal(db.touchHash, sessionHash[:]) || db.touchNow != now || db.touchCutoff != now.Add(-30*time.Minute)) {
+			if tc.touches == 1 && (db.touchCtx != ctx || !bytes.Equal(db.touchHash, sessionHash[:]) || db.touchNow != now || db.touchIdleCutoff != now.Add(-30*time.Minute) || db.touchCutoff != now.Add(-30*time.Second)) {
 				t.Fatal("Touch avec mauvais contexte/hash/instant")
 			}
 			if db.creates != 0 || db.revokes != 0 || !reflect.DeepEqual(db.record, record) {

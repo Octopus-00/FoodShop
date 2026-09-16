@@ -173,6 +173,7 @@ func (r *Repository) RevokeByTokenHash(ctx context.Context, tokenHash []byte, re
 // GREATEST garde la date la plus récente : si B écrit 12:00:06 avant A (12:00:05),
 // A ne ramène pas last_seen_at à 12:00:05. expires_at reste inchangé.
 // > exclut exactement la limite d'inactivité ; >= created_at protège un now ancien.
+// <= $4 réserve une seule écriture par fenêtre de touch, y compris entre instances.
 // EXISTS exige un utilisateur actif visible par cette instruction SQL.
 const touchIfValidSQL = `UPDATE sessions AS s
 SET last_seen_at = GREATEST(s.last_seen_at, $2)
@@ -181,6 +182,7 @@ WHERE s.token_hash = $1
   AND $2 >= s.created_at
   AND $2 < s.expires_at
   AND s.last_seen_at > $3
+  AND s.last_seen_at <= $4
   AND EXISTS (
       SELECT 1
       FROM users AS u
@@ -188,12 +190,14 @@ WHERE s.token_hash = $1
         AND u.active = TRUE
   );`
 
-// TouchIfValid reçoit le hash, l'instant de validation et sa limite d'inactivité.
+// TouchIfValid reçoit le hash, l'instant de validation, la limite d'inactivité
+// et la limite de fréquence. Zéro ligne est un résultat concurrent possible ;
+// le service doit alors relire avant de conclure.
 // Exec suffit : RowsAffected vaut 0 si aucune session ne satisfait les contrôles,
 // et 1 si son activité a été conservée/actualisée. Plus d'une ligne contredirait
 // l'unicité de token_hash : c'est une erreur interne, jamais un succès.
-func (r *Repository) TouchIfValid(ctx context.Context, tokenHash []byte, now, idleCutoff time.Time) (bool, error) {
-	tag, err := r.db.Exec(ctx, touchIfValidSQL, tokenHash, now, idleCutoff)
+func (r *Repository) TouchIfValid(ctx context.Context, tokenHash []byte, now, idleCutoff, touchCutoff time.Time) (bool, error) {
+	tag, err := r.db.Exec(ctx, touchIfValidSQL, tokenHash, now, idleCutoff, touchCutoff)
 	if err != nil {
 		return false, repositoryError("touch", err)
 	}

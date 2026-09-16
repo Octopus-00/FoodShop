@@ -7,6 +7,11 @@ const sessionPath = __ENV.PERF_SESSION_FILE || '../runtime/sessions.json';
 export const fixture = JSON.parse(open(sessionPath));
 export const dataset = JSON.parse(open(__ENV.PERF_DATASET_FILE || '../runtime/dataset.json'));
 export const sessions = new SharedArray('synthetic sessions', () => fixture.sessions);
+const sessionsByKind = {
+  individual: sessions.filter((entry) => entry.kind === 'individual'),
+  company: sessions.filter((entry) => entry.kind === 'company'),
+  employee: sessions.filter((entry) => entry.kind === 'employee'),
+};
 
 export function guardedOptions(thresholds = {}) {
   const vus = Number(__ENV.VUS || 1);
@@ -24,13 +29,20 @@ export function guardedOptions(thresholds = {}) {
   };
 }
 
-export function identity(kind) {
-  const ranges = { individual: [0, 700], company: [700, 200], employee: [900, 100] };
-  const range = ranges[kind];
-  if (!range) fail(`unknown synthetic identity kind: ${kind}`);
-  const entry = sessions[range[0] + ((__VU - 1) % range[1])];
+export function identityForVU(kind, vu) {
+  const candidates = sessionsByKind[kind];
+  if (!candidates) fail(`unknown synthetic identity kind: ${kind}`);
+  if (!Number.isInteger(vu) || vu < 1) fail(`invalid VU number: ${vu}`);
+  if (vu > candidates.length) {
+    fail(`requested VU ${vu} exceeds ${candidates.length} ${kind} identities`);
+  }
+  const entry = candidates[vu - 1];
   if (!entry || entry.kind !== kind) fail(`invalid ${kind} session fixture`);
   return entry;
+}
+
+export function identity(kind) {
+  return identityForVU(kind, __VU);
 }
 
 export function authParams(session, mutation = false) {

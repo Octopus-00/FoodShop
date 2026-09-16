@@ -4,13 +4,18 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from collections import Counter
 
 PERF_ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PERF_ROOT / "scripts"))
 
 from harness import PerfConfig, bucket_percentile, deterministic_session, http_route_deltas, latest_migration, pool_delta
 from report import build_report, human_summary
-from seed import ACCOUNT_COUNT, COMPANIES, EMPLOYEES, INDIVIDUALS, build_seed
+from seed import (
+    ACCOUNT_COUNT, ADDITIONAL_INDIVIDUALS, BASE_ACCOUNT_COUNT, BASE_INDIVIDUALS,
+    COMPANIES, EMPLOYEES, INDIVIDUALS, build_seed,
+    validate_sessions,
+)
 
 
 def config_env(**overrides):
@@ -62,13 +67,48 @@ class GuardTests(unittest.TestCase):
 class SeedTests(unittest.TestCase):
     def test_seed_is_synthetic_and_complete(self):
         sql, sessions = build_seed()
-        self.assertEqual(ACCOUNT_COUNT, 1000)
+        self.assertEqual(BASE_ACCOUNT_COUNT, 1000)
+        self.assertEqual(BASE_INDIVIDUALS, 700)
+        self.assertEqual(ADDITIONAL_INDIVIDUALS, 300)
+        self.assertEqual(ACCOUNT_COUNT, 1300)
+        self.assertEqual(INDIVIDUALS, 1000)
         self.assertEqual(INDIVIDUALS + COMPANIES + EMPLOYEES, ACCOUNT_COUNT)
         self.assertEqual(len(sessions), ACCOUNT_COUNT)
+        self.assertEqual(Counter(session["kind"] for session in sessions), {
+            "individual": 1000, "company": 200, "employee": 100,
+        })
         self.assertIn("@foodshop.perf.invalid", sql)
         self.assertIn("DEV-VOL-000001", sql)
         self.assertIn("perf-history-", sql)
         self.assertNotIn("@gmail.", sql)
+
+    def test_seed_adds_individuals_without_replacing_existing_populations(self):
+        _, sessions = build_seed()
+        by_email = {session["email"]: session for session in sessions}
+        self.assertEqual(by_email["perf-individual-0700@foodshop.perf.invalid"]["kind"], "individual")
+        self.assertEqual(by_email["perf-company-0701@foodshop.perf.invalid"]["kind"], "company")
+        self.assertEqual(by_email["perf-company-0900@foodshop.perf.invalid"]["kind"], "company")
+        self.assertEqual(by_email["perf-employee-0901@foodshop.perf.invalid"]["kind"], "employee")
+        self.assertEqual(by_email["perf-employee-1000@foodshop.perf.invalid"]["kind"], "employee")
+        self.assertEqual(by_email["perf-individual-1001@foodshop.perf.invalid"]["kind"], "individual")
+        self.assertEqual(by_email["perf-individual-1300@foodshop.perf.invalid"]["kind"], "individual")
+
+    def test_seeded_identities_and_tokens_are_unique(self):
+        _, sessions = build_seed()
+        validate_sessions(sessions)
+        individuals = [session for session in sessions if session["kind"] == "individual"]
+        self.assertEqual(len(individuals), 1000)
+        self.assertEqual(len({session["index"] for session in individuals}), 1000)
+        self.assertEqual(len({session["email"] for session in individuals}), 1000)
+        self.assertEqual(len({session["session"] for session in individuals}), 1000)
+        self.assertEqual(len({session["csrf"] for session in individuals}), 1000)
+        self.assertEqual(len({session["session"] for session in sessions}), 1300)
+
+    def test_seed_validation_rejects_duplicate_sessions(self):
+        _, sessions = build_seed()
+        sessions[-1]["session"] = sessions[0]["session"]
+        with self.assertRaisesRegex(ValueError, "duplicate session"):
+            validate_sessions(sessions)
 
     def test_seeded_session_tokens_match_database_hashes(self):
         first = deterministic_session(1)
@@ -139,6 +179,10 @@ class K6ContractTests(unittest.TestCase):
         self.assertIn("Idempotency-Key", files["checkout-distinct.js"])
         self.assertIn("X-CSRF-Token", files["lib.js"])
         self.assertIn("PERF_ALLOW_HEAVY", files["lib.js"])
+        self.assertIn("sessions.filter((entry) => entry.kind === 'individual')", files["lib.js"])
+        self.assertIn("requested VU ${vu} exceeds ${candidates.length} ${kind} identities", files["lib.js"])
+        self.assertIn("return identityForVU(kind, __VU)", files["lib.js"])
+        self.assertNotIn("% range", files["lib.js"])
 
 
 if __name__ == "__main__":

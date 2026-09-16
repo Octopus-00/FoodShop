@@ -46,9 +46,9 @@ storage dédié.
 Le dataset contient :
 
 - 1 200 produits, 10 catégories et 40 sous-catégories pour chaque audience ;
-- 700 Individuals, 200 comptes Company et 100 Employees (`*.perf.invalid`) ;
+- 1 000 Individuals, 200 comptes Company et 100 Employees (`*.foodshop.perf.invalid`) ;
 - 200 sociétés et une permission Company par Employee ;
-- 1 000 sessions valides préparées directement dans la DB isolée ;
+- 1 300 sessions valides préparées directement dans la DB isolée, dont 1 000 sessions Individual distinctes ;
 - un hash Argon2id synthétique commun et reproductible, jamais utilisé en prod ;
 - 300 commandes historiques individuelles pour liste/détail ;
 - trois produits « hot » avec stock `1 000 000` ;
@@ -65,6 +65,12 @@ Les sessions DB évitent 1 000 logins simultanés et ne modifient ni Argon2 ni l
 rate limiter `30/IP` et `10/identifiant` sur 15 minutes. Les scénarios mutation
 envoient le cookie session, le cookie CSRF et `X-CSRF-Token` réels. Les clés
 `Idempotency-Key` Checkout sont uniques par commande.
+
+Les scénarios refusent un numéro de VU supérieur au nombre d'identités du type
+demandé. Ils ne réutilisent jamais silencieusement une session avec un modulo.
+Le dataset C4 ajoute 300 Individuals aux populations historiques C1–D3 ; les
+produits, images, commandes historiques, comptes Company et Employees restent
+inchangés.
 
 ## Topologie et lancement
 

@@ -4,12 +4,16 @@
 from __future__ import annotations
 
 import base64
+import collections
 import pathlib
 
 from harness import PerfConfig, deterministic_session, run, write_json
 
-ACCOUNT_COUNT = 1000
-INDIVIDUALS = 700
+BASE_ACCOUNT_COUNT = 1000
+BASE_INDIVIDUALS = 700
+ADDITIONAL_INDIVIDUALS = 300
+ACCOUNT_COUNT = BASE_ACCOUNT_COUNT + ADDITIONAL_INDIVIDUALS
+INDIVIDUALS = BASE_INDIVIDUALS + ADDITIONAL_INDIVIDUALS
 COMPANIES = 200
 EMPLOYEES = 100
 HISTORICAL_ORDERS = 300
@@ -23,14 +27,25 @@ def quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def validate_sessions(sessions: list[dict[str, str]]) -> None:
+    expected = {"individual": INDIVIDUALS, "company": COMPANIES, "employee": EMPLOYEES}
+    actual = collections.Counter(session["kind"] for session in sessions)
+    if actual != expected:
+        raise ValueError(f"invalid synthetic identity distribution: {dict(actual)}")
+    for field in ("index", "email", "session", "csrf"):
+        values = [session[field] for session in sessions]
+        if len(set(values)) != ACCOUNT_COUNT:
+            raise ValueError(f"synthetic sessions contain duplicate {field} values")
+
+
 def build_seed() -> tuple[str, list[dict[str, str]]]:
     users = []
     sessions = []
     statements = ["BEGIN;", "SET LOCAL lock_timeout = '10s';"]
     for index in range(1, ACCOUNT_COUNT + 1):
-        if index <= INDIVIDUALS:
+        if index <= BASE_INDIVIDUALS or index > BASE_ACCOUNT_COUNT:
             role, customer, kind = "USER", "INDIVIDUAL", "individual"
-        elif index <= INDIVIDUALS + COMPANIES:
+        elif index <= BASE_INDIVIDUALS + COMPANIES:
             role, customer, kind = "USER", "COMPANY", "company"
         else:
             role, customer, kind = "EMPLOYEE", "INDIVIDUAL", "employee"
@@ -114,6 +129,7 @@ def main() -> int:
     config = PerfConfig.from_env()
     config.assert_destructive_reset_safe()
     sql, sessions = build_seed()
+    validate_sessions(sessions)
     run(config.psql_args(), env=config.db_env(), input_text=sql)
 
     result = run(config.psql_args() + ["-At", "-c", "SELECT id FROM products WHERE image_path IS NOT NULL ORDER BY id"],

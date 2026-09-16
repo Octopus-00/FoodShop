@@ -54,6 +54,26 @@ func main() {
 	}
 }
 
+const (
+	httpReadHeaderTimeout = 5 * time.Second
+	httpReadTimeout       = 2 * time.Minute
+	httpWriteTimeout      = 3 * time.Minute
+	httpIdleTimeout       = 60 * time.Second
+	httpMaxHeaderBytes    = 32 * 1024
+)
+
+func newHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              ":8080",
+		Handler:           handler,
+		ReadHeaderTimeout: httpReadHeaderTimeout,
+		ReadTimeout:       httpReadTimeout,
+		WriteTimeout:      httpWriteTimeout,
+		IdleTimeout:       httpIdleTimeout,
+		MaxHeaderBytes:    httpMaxHeaderBytes,
+	}
+}
+
 func run() error {
 	if err := godotenv.Load(); err != nil {
 		return fmt.Errorf("chargement .env : %w", err)
@@ -259,7 +279,7 @@ func run() error {
 	} else {
 		log.Println("Cookie local explicite : foodshop_session, Secure=false")
 	}
-	server := &http.Server{Addr: ":8080", Handler: router, ReadHeaderTimeout: 5 * time.Second}
+	server := newHTTPServer(router)
 	// Listen précède le message : le port est réellement réservé à cet instant.
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {

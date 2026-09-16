@@ -124,6 +124,14 @@ d'un modèle sans secret et il ne doit pas être chargé avant remplacement de
 tous les placeholders. Les mots de passe PostgreSQL et SMTP appartiennent au
 gestionnaire de secrets de l'hébergement.
 
+`DB_MAX_CONNS` est optionnelle. Lorsqu'elle est absente, pgxpool conserve son
+dimensionnement par défaut. Lorsqu'elle est présente, elle fixe le maximum du
+pool PostgreSQL principal de chaque instance et doit être un entier décimal
+strictement positif compatible avec `int32`. La valeur opérationnelle doit
+respecter le budget PostgreSQL global : avec l'architecture actuelle, `N`
+instances peuvent consommer jusqu'à `N × (DB_MAX_CONNS + 1)`, car chaque
+instance conserve également une connexion dédiée aux migrations.
+
 La politique HSTS initiale est `max-age=86400`, sans `includeSubDomains` ni
 `preload`. Après validation durable de TLS et inventaire des sous-domaines,
 elle pourra passer à `max-age=31536000`.

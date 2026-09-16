@@ -29,6 +29,10 @@ type Config struct {
 	// Nom de la base et mode de connexion SSL transmis au pilote PostgreSQL.
 	DBName    string
 	DBSSLMode string
+	// DBMaxConns distingue une variable absente (nil), qui conserve le
+	// comportement par défaut de pgxpool, d'une valeur explicitement fournie.
+	// La validation numérique appartient à la frontière database.
+	DBMaxConns *string
 	// StorageRoot est un chemin propre à l'hébergement. Seules des clés portables,
 	// jamais cette racine, seront conservées dans PostgreSQL.
 	StorageRoot string
@@ -100,6 +104,12 @@ func isLoopbackHost(host string) bool {
 // Elle ne charge pas elle-même .env : les exécutables appellent godotenv.Load avant elle.
 // Aucune validation ni erreur n’est retournée ici.
 func Load() Config {
+	dbMaxConns, dbMaxConnsPresent := os.LookupEnv("DB_MAX_CONNS")
+	var optionalDBMaxConns *string
+	if dbMaxConnsPresent {
+		optionalDBMaxConns = &dbMaxConns
+	}
+
 	// return renvoie une structure construite avec des paires Champ: valeur.
 	// os.Getenv reçoit le nom d’une variable et retourne son texte, ou "" si elle manque.
 	// Le point sélectionne Getenv dans os ; les virgules séparent les champs du littéral.
@@ -110,6 +120,7 @@ func Load() Config {
 		DBPassword:  os.Getenv("DB_PASSWORD"),
 		DBName:      os.Getenv("DB_NAME"),
 		DBSSLMode:   os.Getenv("DB_SSLMODE"),
+		DBMaxConns:  optionalDBMaxConns,
 		StorageRoot: os.Getenv("STORAGE_ROOT"),
 	}
 }

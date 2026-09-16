@@ -27,6 +27,7 @@ type catalogFixture struct {
 	activeSubcategory, secondSubcategory   int64
 	inactiveSubcategory, hiddenSubcategory int64
 	visible                                []int64
+	individualVisibleBefore                int64
 	companyOnly                            int64
 	inactiveProduct, hiddenCategoryProduct int64
 	hiddenSubcategoryProduct               int64
@@ -126,6 +127,40 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		mismatch, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{CategoryID: &fixture.emptyCategory, SubcategoryID: &fixture.activeSubcategory, Query: fixture.marker, Page: 1, Limit: 100})
 		if err != nil || mismatch.Total != 0 || mismatch.Items == nil || len(mismatch.Items) != 0 {
 			t.Fatalf("mismatched filters=%+v, %v", mismatch, err)
+		}
+	})
+
+	t.Run("all specialized filter forms preserve totals and identifiers", func(t *testing.T) {
+		unfiltered, err := repository.ListProducts(ctx, catalogaudience.Individual, ProductFilter{Page: 1, Limit: 100})
+		if err != nil || unfiltered.Total != fixture.individualVisibleBefore+int64(len(fixture.visible)) {
+			t.Fatalf("unfiltered total=%d want=%d err=%v", unfiltered.Total, fixture.individualVisibleBefore+int64(len(fixture.visible)), err)
+		}
+		tests := []struct {
+			name   string
+			filter ProductFilter
+			want   []int64
+		}{
+			{"category", ProductFilter{CategoryID: &fixture.activeCategory}, fixture.visible},
+			{"subcategory", ProductFilter{SubcategoryID: &fixture.activeSubcategory}, fixture.visible[:6]},
+			{"search", ProductFilter{Query: fixture.marker}, fixture.visible},
+			{"category subcategory", ProductFilter{CategoryID: &fixture.activeCategory, SubcategoryID: &fixture.activeSubcategory}, fixture.visible[:6]},
+			{"category search", ProductFilter{CategoryID: &fixture.activeCategory, Query: fixture.marker}, fixture.visible},
+			{"subcategory search", ProductFilter{SubcategoryID: &fixture.activeSubcategory, Query: fixture.marker}, fixture.visible[:6]},
+			{"all", ProductFilter{CategoryID: &fixture.activeCategory, SubcategoryID: &fixture.activeSubcategory, Query: fixture.marker}, fixture.visible[:6]},
+		}
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				test.filter.Page, test.filter.Limit = 1, 100
+				page, err := repository.ListProducts(ctx, catalogaudience.Individual, test.filter)
+				if err != nil || page.Total != int64(len(test.want)) || len(page.Items) != len(test.want) {
+					t.Fatalf("page total/items=%d/%d want=%d err=%v", page.Total, len(page.Items), len(test.want), err)
+				}
+				for _, id := range test.want {
+					if productByID(page.Items, id) == nil {
+						t.Fatalf("product %d missing from %+v", id, page.Items)
+					}
+				}
+			})
 		}
 	})
 
@@ -332,6 +367,20 @@ func newCatalogFixture(t *testing.T) catalogFixture {
 
 	var taxID int64
 	catalogScan(t, pool, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, &taxID, marker+" tax")
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*)
+        FROM products AS p
+        JOIN catalog_product_publications AS publication ON publication.product_id = p.id
+        JOIN categories AS c ON c.id = publication.category_id
+        JOIN subcategories AS sc
+          ON sc.id = publication.subcategory_id
+         AND sc.category_id = publication.category_id
+         AND sc.customer_type = publication.customer_type
+        WHERE publication.customer_type = 'INDIVIDUAL'
+          AND publication.active = TRUE
+          AND c.active = TRUE
+          AND sc.active = TRUE`).Scan(&f.individualVisibleBefore); err != nil {
+		t.Fatal(err)
+	}
 	insertProduct := func(reference, name string, categoryID, subcategoryID int64, active bool, detail, origin *string, exact bool) int64 {
 		var id int64
 		price := int32(1200)

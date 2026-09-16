@@ -2,9 +2,84 @@ package catalog
 
 import (
 	"errors"
+	"fmt"
 	"math"
+	"reflect"
+	"strings"
 	"testing"
+
+	"foodshop/api/internal/catalogaudience"
 )
+
+func TestBuildProductWhereSpecializesAllFilterForms(t *testing.T) {
+	categoryID, subcategoryID := int64(7), int64(9)
+	search := `special%_\' arbitrary`
+	searchSQL := `(LOWER(p.reference) LIKE LOWER($%d) || '%%' ESCAPE '\'
+      OR LOWER(p.name) LIKE '%%' || LOWER($%d) || '%%' ESCAPE '\'
+      OR LOWER(COALESCE(p.detail, '')) LIKE '%%' || LOWER($%d) || '%%' ESCAPE '\'
+      OR LOWER(COALESCE(p.origin, '')) LIKE '%%' || LOWER($%d) || '%%' ESCAPE '\')`
+	tests := []struct {
+		name   string
+		filter ProductFilter
+		want   string
+		args   []any
+	}{
+		{"none", ProductFilter{}, visibleProductBaseWhere, []any{catalogaudience.Individual}},
+		{"category", ProductFilter{CategoryID: &categoryID}, visibleProductBaseWhere + "\n  AND publication.category_id = $2", []any{catalogaudience.Individual, &categoryID}},
+		{"subcategory", ProductFilter{SubcategoryID: &subcategoryID}, visibleProductBaseWhere + "\n  AND publication.subcategory_id = $2", []any{catalogaudience.Individual, &subcategoryID}},
+		{"search", ProductFilter{Query: search}, visibleProductBaseWhere + "\n  AND " + fmt.Sprintf(searchSQL, 2, 2, 2, 2), []any{catalogaudience.Individual, escapeLikePattern(search)}},
+		{"category subcategory", ProductFilter{CategoryID: &categoryID, SubcategoryID: &subcategoryID}, visibleProductBaseWhere + "\n  AND publication.category_id = $2\n  AND publication.subcategory_id = $3", []any{catalogaudience.Individual, &categoryID, &subcategoryID}},
+		{"category search", ProductFilter{CategoryID: &categoryID, Query: search}, visibleProductBaseWhere + "\n  AND publication.category_id = $2\n  AND " + fmt.Sprintf(searchSQL, 3, 3, 3, 3), []any{catalogaudience.Individual, &categoryID, escapeLikePattern(search)}},
+		{"subcategory search", ProductFilter{SubcategoryID: &subcategoryID, Query: search}, visibleProductBaseWhere + "\n  AND publication.subcategory_id = $2\n  AND " + fmt.Sprintf(searchSQL, 3, 3, 3, 3), []any{catalogaudience.Individual, &subcategoryID, escapeLikePattern(search)}},
+		{"all", ProductFilter{CategoryID: &categoryID, SubcategoryID: &subcategoryID, Query: search}, visibleProductBaseWhere + "\n  AND publication.category_id = $2\n  AND publication.subcategory_id = $3\n  AND " + fmt.Sprintf(searchSQL, 4, 4, 4, 4), []any{catalogaudience.Individual, &categoryID, &subcategoryID, escapeLikePattern(search)}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := buildProductWhere(catalogaudience.Individual, test.filter)
+			if got.sql != test.want || !reflect.DeepEqual(got.args, test.args) {
+				t.Fatalf("where/args mismatch\ngot SQL:\n%s\nwant SQL:\n%s\ngot args=%#v\nwant args=%#v", got.sql, test.want, got.args, test.args)
+			}
+			if strings.Contains(got.sql, "IS NULL OR") || strings.Contains(got.sql, "$4 = ''") || strings.Contains(got.sql, search) || strings.Contains(got.sql, escapeLikePattern(search)) {
+				t.Fatalf("optional branch or user value leaked into SQL:\n%s", got.sql)
+			}
+		})
+	}
+}
+
+func TestBuildProductWhereTreatsAbsentAndEmptySearchEqually(t *testing.T) {
+	absent := buildProductWhere(catalogaudience.Company, ProductFilter{})
+	empty := buildProductWhere(catalogaudience.Company, ProductFilter{Query: ""})
+	if absent.sql != empty.sql || !reflect.DeepEqual(absent.args, empty.args) {
+		t.Fatalf("absent=%+v empty=%+v", absent, empty)
+	}
+}
+
+func TestBuildProductQueriesSharesPredicatesAndNumbersPaginationAfterFilters(t *testing.T) {
+	c2 := buildProductQueries(catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40}, 0)
+	if c2.countSQL != countProductsBaseSQL+visibleProductBaseWhere+";" ||
+		c2.listSQL != listProductsBaseSQL+visibleProductBaseWhere+"\nORDER BY LOWER(p.name) ASC, p.id ASC\nOFFSET $2 LIMIT $3;" ||
+		!reflect.DeepEqual(c2.countArgs, []any{catalogaudience.Individual}) ||
+		!reflect.DeepEqual(c2.listArgs, []any{catalogaudience.Individual, int64(0), 40}) ||
+		strings.Contains(c2.countSQL+c2.listSQL, "AND p.active") {
+		t.Fatalf("unexpected C2 queries: count=%q args=%#v list=%q args=%#v", c2.countSQL, c2.countArgs, c2.listSQL, c2.listArgs)
+	}
+
+	categoryID, subcategoryID := int64(7), int64(9)
+	filter := ProductFilter{CategoryID: &categoryID, SubcategoryID: &subcategoryID, Query: "needle", Page: 3, Limit: 40}
+	queries := buildProductQueries(catalogaudience.Individual, filter, 80)
+	countWhere := strings.TrimSuffix(strings.TrimPrefix(queries.countSQL, countProductsBaseSQL), ";")
+	listTail := strings.TrimPrefix(queries.listSQL, listProductsBaseSQL)
+	listWhere, pagination, found := strings.Cut(listTail, "\nORDER BY")
+	if !found || countWhere != listWhere {
+		t.Fatalf("COUNT/LIST predicates diverged\nCOUNT:\n%s\nLIST:\n%s", countWhere, listWhere)
+	}
+	if pagination != " LOWER(p.name) ASC, p.id ASC\nOFFSET $5 LIMIT $6;" {
+		t.Fatalf("pagination=%q", pagination)
+	}
+	if !reflect.DeepEqual(queries.countArgs, queries.listArgs[:len(queries.countArgs)]) || !reflect.DeepEqual(queries.listArgs[len(queries.countArgs):], []any{int64(80), 40}) {
+		t.Fatalf("count args=%#v list args=%#v", queries.countArgs, queries.listArgs)
+	}
+}
 
 func TestEscapeLikePattern(t *testing.T) {
 	tests := map[string]string{

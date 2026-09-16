@@ -73,22 +73,12 @@ func (r *Repository) ListCategories(ctx context.Context, audience catalogaudienc
 	return categories, nil
 }
 
-const visibleProductWhere = `
-WHERE publication.customer_type = $1
+const visibleProductBaseWhere = `WHERE publication.customer_type = $1
   AND publication.active = TRUE
   AND c.active = TRUE
-  AND sc.active = TRUE
-  AND ($2::bigint IS NULL OR publication.category_id = $2)
-  AND ($3::bigint IS NULL OR publication.subcategory_id = $3)
-  AND (
-      $4 = ''
-      OR LOWER(p.reference) LIKE LOWER($4) || '%' ESCAPE '\'
-      OR LOWER(p.name) LIKE '%' || LOWER($4) || '%' ESCAPE '\'
-      OR LOWER(COALESCE(p.detail, '')) LIKE '%' || LOWER($4) || '%' ESCAPE '\'
-      OR LOWER(COALESCE(p.origin, '')) LIKE '%' || LOWER($4) || '%' ESCAPE '\'
-  )`
+  AND sc.active = TRUE`
 
-const countProductsSQL = `SELECT COUNT(*)
+const countProductsBaseSQL = `SELECT COUNT(*)
 FROM products AS p
 JOIN catalog_product_publications AS publication ON publication.product_id = p.id
 JOIN categories AS c ON c.id = publication.category_id
@@ -96,9 +86,9 @@ JOIN subcategories AS sc
   ON sc.id = publication.subcategory_id
  AND sc.category_id = publication.category_id
  AND sc.customer_type = publication.customer_type
-` + visibleProductWhere + `;`
+`
 
-const listProductsSQL = `SELECT
+const listProductsBaseSQL = `SELECT
     p.id, p.reference, p.name, p.detail, publication.category_id, publication.subcategory_id,
     publication.price_cents, p.unit::text, p.unit_quantity::text,
     p.unit_content_value::text, p.unit_content_unit::text,
@@ -116,9 +106,64 @@ JOIN subcategories AS sc
 JOIN tax_categories AS tc ON tc.id = p.tax_category_id
 LEFT JOIN stocks AS st ON st.product_id = p.id
 LEFT JOIN catalog_product_promotions AS pp ON pp.publication_id = publication.id
-` + visibleProductWhere + `
+`
+
+type productWhere struct {
+	sql  string
+	args []any
+}
+
+type productQueries struct {
+	countSQL  string
+	countArgs []any
+	listSQL   string
+	listArgs  []any
+}
+
+// buildProductWhere ne concatène que des fragments SQL constants. Les valeurs
+// issues de la requête restent exclusivement dans args, y compris la recherche
+// après son échappement LIKE métier.
+func buildProductWhere(audience catalogaudience.Audience, filter ProductFilter) productWhere {
+	args := []any{audience}
+	predicates := make([]string, 0, 3)
+	placeholder := func(value any) string {
+		args = append(args, value)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	if filter.CategoryID != nil {
+		predicates = append(predicates, "publication.category_id = "+placeholder(filter.CategoryID))
+	}
+	if filter.SubcategoryID != nil {
+		predicates = append(predicates, "publication.subcategory_id = "+placeholder(filter.SubcategoryID))
+	}
+	if filter.Query != "" {
+		query := placeholder(escapeLikePattern(filter.Query))
+		predicates = append(predicates, `(LOWER(p.reference) LIKE LOWER(`+query+`) || '%' ESCAPE '\'
+      OR LOWER(p.name) LIKE '%' || LOWER(`+query+`) || '%' ESCAPE '\'
+      OR LOWER(COALESCE(p.detail, '')) LIKE '%' || LOWER(`+query+`) || '%' ESCAPE '\'
+      OR LOWER(COALESCE(p.origin, '')) LIKE '%' || LOWER(`+query+`) || '%' ESCAPE '\')`)
+	}
+	whereSQL := visibleProductBaseWhere
+	for _, predicate := range predicates {
+		whereSQL += "\n  AND " + predicate
+	}
+	return productWhere{sql: whereSQL, args: args}
+}
+
+func buildProductQueries(audience catalogaudience.Audience, filter ProductFilter, offset int64) productQueries {
+	where := buildProductWhere(audience, filter)
+	countArgs := append([]any(nil), where.args...)
+	listArgs := append(append([]any(nil), where.args...), offset, filter.Limit)
+	offsetPlaceholder, limitPlaceholder := len(where.args)+1, len(where.args)+2
+	return productQueries{
+		countSQL:  countProductsBaseSQL + where.sql + ";",
+		countArgs: countArgs,
+		listSQL: listProductsBaseSQL + where.sql + fmt.Sprintf(`
 ORDER BY LOWER(p.name) ASC, p.id ASC
-OFFSET $5 LIMIT $6;`
+OFFSET $%d LIMIT $%d;`, offsetPlaceholder, limitPlaceholder),
+		listArgs: listArgs,
+	}
+}
 
 // ListProducts exécute un COUNT puis une lecture paginée. Sous concurrence, ces
 // deux requêtes peuvent observer deux snapshots Read Committed légèrement
@@ -128,14 +173,13 @@ func (r *Repository) ListProducts(ctx context.Context, audience catalogaudience.
 	if err != nil {
 		return ProductPage{}, err
 	}
-	query := escapeLikePattern(filter.Query)
-	args := []any{audience, filter.CategoryID, filter.SubcategoryID, query}
+	queries := buildProductQueries(audience, filter, offset)
 
 	var total int64
-	if err := r.db.QueryRow(ctx, countProductsSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, queries.countSQL, queries.countArgs...).Scan(&total); err != nil {
 		return ProductPage{}, repositoryError("count products", err)
 	}
-	rows, err := r.db.Query(ctx, listProductsSQL, audience, filter.CategoryID, filter.SubcategoryID, query, offset, filter.Limit)
+	rows, err := r.db.Query(ctx, queries.listSQL, queries.listArgs...)
 	if err != nil {
 		return ProductPage{}, repositoryError("list products", err)
 	}

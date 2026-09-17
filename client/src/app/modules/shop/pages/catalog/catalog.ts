@@ -111,7 +111,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
       this.documentScroll.enable();
     } else {
       this.documentScroll.disable();
-      this.mobileCategoriesTrigger?.nativeElement.focus();
+      this.mobileCategoriesTrigger?.nativeElement.focus({ preventScroll: true });
     }
   }
 

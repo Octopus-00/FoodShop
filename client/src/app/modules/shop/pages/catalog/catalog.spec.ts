@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { MatDrawer } from '@angular/material/sidenav';
 import { provideRouter } from '@angular/router';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
@@ -158,6 +159,52 @@ describe('CatalogPage', () => {
     expect(document.documentElement.classList).toContain('cdk-global-scrollblock');
   });
 
+  it('enables the CDK scroll block before opening the drawer', () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const operations: string[] = [];
+    const documentScroll = scrollStrategy(fixture.componentInstance);
+    spyOn(documentScroll, 'enable').and.callFake(() => operations.push('enable'));
+    const drawer = jasmine.createSpyObj<MatDrawer>('MatDrawer', ['open']);
+    drawer.open.and.callFake(() => {
+      operations.push('open');
+      return Promise.resolve('open');
+    });
+
+    fixture.componentInstance.openMobileCategories(drawer);
+
+    expect(operations).toEqual(['enable', 'open']);
+  });
+
+  for (const scrollTop of [0, 1200]) {
+    it(`restores the captured ${scrollTop}px scroll position before focusing the trigger`, () => {
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
+      const trigger = fixture.nativeElement.querySelector(
+        '.mobile-categories-button',
+      ) as HTMLButtonElement;
+      const operations: string[] = [];
+      let simulatedScrollTop = 0;
+      const documentScroll = scrollStrategy(fixture.componentInstance);
+      spyOn(documentScroll, 'disable').and.callFake(() => {
+        simulatedScrollTop = scrollTop;
+        operations.push('disable-and-restore');
+      });
+      const focusTrigger = spyOn(trigger, 'focus').and.callFake((options?: FocusOptions) => {
+        operations.push('focus');
+        if (!options?.preventScroll) {
+          simulatedScrollTop = 0;
+        }
+      });
+
+      fixture.componentInstance.handleMobileCategoriesOpened(false);
+
+      expect(operations).toEqual(['disable-and-restore', 'focus']);
+      expect(simulatedScrollTop).toBe(scrollTop);
+      expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
+    });
+  }
+
   it('focuses the full-screen drawer close action and restores the trigger focus', async () => {
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
@@ -184,7 +231,7 @@ describe('CatalogPage', () => {
 
     expect(drawer.classList).not.toContain('mat-drawer-opened');
     expect(document.documentElement.classList).not.toContain('cdk-global-scrollblock');
-    expect(focusTrigger).toHaveBeenCalled();
+    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
   });
 
   it('closes the drawer on Escape and restores focus without resetting catalog state', async () => {
@@ -210,7 +257,7 @@ describe('CatalogPage', () => {
     fixture.detectChanges();
 
     expect(drawer.classList).not.toContain('mat-drawer-opened');
-    expect(focusTrigger).toHaveBeenCalled();
+    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
     expect(fixture.componentInstance.searchInput()).toBe('tomate');
     expect(state.selectedCategoryId()).toBe('10');
     expect(state.products().map(({ id }) => id)).toEqual(['80']);
@@ -226,18 +273,24 @@ describe('CatalogPage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
 
     findButton(drawer, 'Fruits').click();
     fixture.detectChanges();
     expect(state.selectCategory).toHaveBeenCalledWith('10');
     expect(drawer.classList).toContain('mat-drawer-opened');
     expect(findButton(drawer, 'Fruits').getAttribute('aria-expanded')).toBe('true');
+    expect(focusTrigger).not.toHaveBeenCalled();
 
     findButton(drawer, 'Pommes').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(state.selectSubcategory).toHaveBeenCalledWith('11');
     expect(drawer.classList).not.toContain('mat-drawer-opened');
+    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
   });
 
   it('closes the drawer after selecting a category without subcategories', async () => {
@@ -248,6 +301,10 @@ describe('CatalogPage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
 
     findButton(drawer, 'Pain').click();
     await fixture.whenStable();
@@ -255,6 +312,51 @@ describe('CatalogPage', () => {
 
     expect(state.selectCategory).toHaveBeenCalledWith('20');
     expect(drawer.classList).not.toContain('mat-drawer-opened');
+    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
+  });
+
+  it('restores focus without scrolling after a backdrop close', async () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+    const backdrop = fixture.nativeElement.querySelector('.mat-drawer-backdrop') as HTMLElement;
+
+    backdrop.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.mobile-categories').classList).not.toContain(
+      'mat-drawer-opened',
+    );
+    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
+  });
+
+  it('restores focus without scrolling after selecting all products', async () => {
+    state.selectedCategoryId.set('10');
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+
+    findButton(drawer, 'Tous les produits').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(state.selectCategory).toHaveBeenCalledWith(null);
+    expect(drawer.classList).not.toContain('mat-drawer-opened');
+    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
   });
 
   it('renders one accessible category accordion and forwards category and subcategory selection', () => {
@@ -650,6 +752,14 @@ function enterQuantity(
 
 function cartIndicator(element: HTMLElement): string {
   return element.querySelector('.cart-badge')?.textContent?.trim() ?? '';
+}
+
+function scrollStrategy(component: CatalogPage): { enable(): void; disable(): void } {
+  return (
+    component as unknown as {
+      documentScroll: { enable(): void; disable(): void };
+    }
+  ).documentScroll;
 }
 
 function findButton(element: HTMLElement, text: string): HTMLButtonElement {

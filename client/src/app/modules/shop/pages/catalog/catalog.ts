@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
+import { Overlay } from '@angular/cdk/overlay';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDrawer, MatSidenavModule } from '@angular/material/sidenav';
@@ -51,7 +52,11 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('loadMoreSentinel', { static: true })
   private readonly loadMoreSentinel?: ElementRef<HTMLElement>;
 
+  @ViewChild('mobileCategoriesTrigger', { static: true, read: ElementRef })
+  private readonly mobileCategoriesTrigger?: ElementRef<HTMLButtonElement>;
+
   private observer: IntersectionObserver | null = null;
+  private readonly documentScroll = inject(Overlay).scrollStrategies.block();
 
   readonly searchInput = signal('');
   readonly expandedCategoryId = signal<string | null>(null);
@@ -93,6 +98,21 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.observer?.disconnect();
+    this.documentScroll.disable();
+  }
+
+  openMobileCategories(drawer: MatDrawer): void {
+    this.documentScroll.enable();
+    void drawer.open('mouse');
+  }
+
+  handleMobileCategoriesOpened(opened: boolean): void {
+    if (opened) {
+      this.documentScroll.enable();
+    } else {
+      this.documentScroll.disable();
+      this.mobileCategoriesTrigger?.nativeElement.focus();
+    }
   }
 
   updateSearch(event: Event): void {
@@ -111,9 +131,12 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
     void drawer?.close();
   }
 
-  selectCategory(id: string): void {
+  selectCategory(id: string, hasSubcategories = false, drawer?: MatDrawer): void {
     this.expandedCategoryId.update((current) => (current === id ? null : id));
     this.state.selectCategory(id);
+    if (!hasSubcategories) {
+      void drawer?.close();
+    }
   }
 
   selectSubcategory(categoryId: string, id: string, drawer?: MatDrawer): void {

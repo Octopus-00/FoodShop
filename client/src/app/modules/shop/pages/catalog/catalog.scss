@@ -84,12 +84,14 @@ h2 {
   color: #254e31;
   font-weight: 700;
 }
+.categories-icon,
+.drawer-close-icon {
+  fill: none;
+  stroke: currentcolor;
+}
 .categories-icon {
   width: 1.1rem;
   height: 1.1rem;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
   stroke-width: 1.8;
 }
 .error-panel {
@@ -107,12 +109,22 @@ h2 {
   padding: 1rem;
   background: #fffef9;
 }
+.drawer-shell {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .drawer-heading,
 .products-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+}
+.category-scroll-region {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .catalog-layout {
   width: min(100% - 1rem, 110rem);
@@ -363,6 +375,24 @@ input:focus-visible {
 }
 
 @media (max-width: 32rem) {
+  .catalog-drawer-container.drawer-open {
+    z-index: 30;
+  }
+  .mobile-categories {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    padding: 0;
+  }
+  .drawer-heading {
+    padding: calc(0.6rem + env(safe-area-inset-top)) 1rem 0.6rem;
+    border-bottom: 1px solid #d5ddd6;
+  }
+  .category-scroll-region {
+    padding: 0.65rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  }
   .catalog-layout {
     padding-bottom: calc(
       var(--shop-mobile-nav-height) + env(safe-area-inset-bottom) + 1rem

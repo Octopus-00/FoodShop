@@ -31,11 +31,14 @@
   <h1 id="catalog-title" class="visually-hidden">Catalogue</h1>
   <ng-content />
   <button
+    #mobileCategoriesTrigger
     class="mobile-categories-button"
     mat-stroked-button
     type="button"
     aria-label="Ouvrir les catégories"
-    (click)="mobileCategories.toggle()"
+    aria-controls="mobile-categories-panel"
+    [attr.aria-expanded]="mobileCategories.opened"
+    (click)="openMobileCategories(mobileCategories)"
   >
     <svg
       class="categories-icon"
@@ -53,22 +56,49 @@
     [class.drawer-open]="mobileCategories.opened"
     [hasBackdrop]="true"
   >
-    <mat-drawer #mobileCategories class="mobile-categories" mode="over" position="start">
-      <div class="drawer-heading">
-        <h2>Catégories</h2>
-        <button
-          mat-button
-          type="button"
-          aria-label="Fermer les catégories"
-          (click)="mobileCategories.close()"
-        >
-          Fermer
-        </button>
+    <mat-drawer
+      #mobileCategories
+      id="mobile-categories-panel"
+      class="mobile-categories"
+      mode="over"
+      position="start"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mobile-categories-title"
+      autoFocus="first-tabbable"
+      (openedChange)="handleMobileCategoriesOpened($event)"
+    >
+      <div class="drawer-shell">
+        <div class="drawer-heading">
+          <h2 id="mobile-categories-title">Catégories</h2>
+          <button
+            class="drawer-close-button"
+            mat-icon-button
+            color="primary"
+            type="button"
+            aria-label="Fermer les catégories"
+            (click)="mobileCategories.close()"
+          >
+            <svg
+              class="drawer-close-icon"
+              viewBox="0 0 24 24"
+              width="24"
+              height="24"
+              stroke-width="2"
+              focusable="false"
+              aria-hidden="true"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <div class="category-scroll-region">
+          <ng-container
+            [ngTemplateOutlet]="categoryNavigation"
+            [ngTemplateOutletContext]="{ drawer: mobileCategories, navigationId: 'mobile' }"
+          />
+        </div>
       </div>
-      <ng-container
-        [ngTemplateOutlet]="categoryNavigation"
-        [ngTemplateOutletContext]="{ drawer: mobileCategories, navigationId: 'mobile' }"
-      />
     </mat-drawer>
     <mat-drawer-content>
       <div class="catalog-layout">
@@ -259,7 +289,7 @@
                 ? 'subcategory-' + navigationId + '-' + category.id
                 : null
             "
-            (click)="selectCategory(category.id)"
+            (click)="selectCategory(category.id, category.subcategories.length > 0, drawer)"
           >
             <span>{{ category.name }}</span>
             @if (category.subcategories.length) {

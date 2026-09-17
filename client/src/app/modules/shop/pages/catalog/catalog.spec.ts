@@ -141,6 +141,8 @@ describe('CatalogPage', () => {
     ) as HTMLElement;
     expect(trigger.textContent?.trim()).toBe('Catégories');
     expect(trigger.getAttribute('aria-label')).toBe('Ouvrir les catégories');
+    expect(trigger.getAttribute('aria-controls')).toBe('mobile-categories-panel');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(icon).toBeTruthy();
     expect(icon.getAttribute('aria-hidden')).toBe('true');
     expect(icon.getAttribute('focusable')).toBe('false');
@@ -151,7 +153,108 @@ describe('CatalogPage', () => {
     fixture.detectChanges();
 
     expect(container.classList).toContain('drawer-open');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(getComputedStyle(container).zIndex).toBe('11');
+    expect(document.documentElement.classList).toContain('cdk-global-scrollblock');
+  });
+
+  it('focuses the full-screen drawer close action and restores the trigger focus', async () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+    const close = drawer.querySelector('.drawer-close-button') as HTMLButtonElement;
+    expect(drawer.getAttribute('role')).toBe('dialog');
+    expect(drawer.getAttribute('aria-modal')).toBe('true');
+    expect(close.getAttribute('aria-label')).toBe('Fermer les catégories');
+    expect(close.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).toBe(close);
+    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+
+    close.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(drawer.classList).not.toContain('mat-drawer-opened');
+    expect(document.documentElement.classList).not.toContain('cdk-global-scrollblock');
+    expect(focusTrigger).toHaveBeenCalled();
+  });
+
+  it('closes the drawer on Escape and restores focus without resetting catalog state', async () => {
+    state.searchQuery.set('tomate');
+    state.selectedCategoryId.set('10');
+    state.products.set([product({ id: '80' })]);
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+
+    drawer.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(drawer.classList).not.toContain('mat-drawer-opened');
+    expect(focusTrigger).toHaveBeenCalled();
+    expect(fixture.componentInstance.searchInput()).toBe('tomate');
+    expect(state.selectedCategoryId()).toBe('10');
+    expect(state.products().map(({ id }) => id)).toEqual(['80']);
+  });
+
+  it('keeps category expansion open and closes after a subcategory selection', async () => {
+    state.categories.set([
+      { id: '10', name: 'Fruits', subcategories: [{ id: '11', name: 'Pommes' }] },
+    ]);
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.mobile-categories-button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+
+    findButton(drawer, 'Fruits').click();
+    fixture.detectChanges();
+    expect(state.selectCategory).toHaveBeenCalledWith('10');
+    expect(drawer.classList).toContain('mat-drawer-opened');
+    expect(findButton(drawer, 'Fruits').getAttribute('aria-expanded')).toBe('true');
+
+    findButton(drawer, 'Pommes').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(state.selectSubcategory).toHaveBeenCalledWith('11');
+    expect(drawer.classList).not.toContain('mat-drawer-opened');
+  });
+
+  it('closes the drawer after selecting a category without subcategories', async () => {
+    state.categories.set([{ id: '20', name: 'Pain', subcategories: [] }]);
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.mobile-categories-button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+
+    findButton(drawer, 'Pain').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(state.selectCategory).toHaveBeenCalledWith('20');
+    expect(drawer.classList).not.toContain('mat-drawer-opened');
   });
 
   it('renders one accessible category accordion and forwards category and subcategory selection', () => {

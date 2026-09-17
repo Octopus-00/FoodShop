@@ -28,6 +28,9 @@ export class ShopHeader {
   });
   readonly cartAccessibleName = computed(() => {
     const count = this.cart.lineCount();
+    if (count === 0) {
+      return 'Ouvrir le panier, aucune référence';
+    }
     return `Ouvrir le panier, ${count} ${count === 1 ? 'référence' : 'références'}`;
   });
 }

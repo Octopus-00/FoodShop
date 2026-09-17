@@ -69,15 +69,19 @@ describe('ShopHeader', () => {
   });
 
   for (const testCase of [
-    { count: 0, label: 'Ouvrir le panier, 0 références' },
+    { count: 0, label: 'Ouvrir le panier, aucune référence' },
     { count: 1, label: 'Ouvrir le panier, 1 référence' },
-    { count: 4, label: 'Ouvrir le panier, 4 références' },
+    { count: 3, label: 'Ouvrir le panier, 3 références' },
+    { count: 12, label: 'Ouvrir le panier, 12 références' },
   ]) {
-    it(`renders the cart count and accessible name for ${testCase.count} reference(s)`, () => {
+    it(`renders the cart icon, badge and accessible name for ${testCase.count} reference(s)`, () => {
       lineCount.set(testCase.count);
       fixture.detectChanges();
       const cart = fixture.nativeElement.querySelector('.cart-link') as HTMLAnchorElement;
-      expect(cart.textContent?.replace(/\s/g, '')).toBe(`Panier·${testCase.count}`);
+      expect(cart.querySelector('svg.cart-icon')).toBeTruthy();
+      expect(cart.querySelector('.cart-badge')?.textContent?.trim()).toBe(`${testCase.count}`);
+      expect(cart.querySelector('.cart-visual')?.getAttribute('aria-hidden')).toBe('true');
+      expect(cart.textContent).not.toContain('Panier ·');
       expect(cart.getAttribute('href')).toBe('/shop/cart');
       expect(cart.getAttribute('aria-label')).toBe(testCase.label);
     });
@@ -104,12 +108,20 @@ describe('ShopHeader', () => {
     expect(cart.tagName).toBe('SPAN');
     expect(cart.getAttribute('aria-disabled')).toBe('true');
     expect(cart.getAttribute('aria-label')).toContain('indisponible sans entreprise sélectionnée');
+    expect(cart.querySelector('svg.cart-icon')).toBeTruthy();
+    expect(cart.querySelector('.cart-badge')?.textContent?.trim()).toBe('0');
 
     selectedCompanyId.set('9007199254740993');
     fixture.detectChanges();
     cart = fixture.nativeElement.querySelector('.cart-link') as HTMLElement;
     expect(cart.tagName).toBe('A');
     expect(cart.getAttribute('href')).toBe('/shop/cart');
+  });
+
+  it('keeps a visible keyboard focus target on the cart link', () => {
+    const cart = fixture.nativeElement.querySelector('.cart-link') as HTMLAnchorElement;
+    cart.focus();
+    expect(document.activeElement).toBe(cart);
   });
 
   it('keeps the compact header landmarks available to responsive layouts', () => {

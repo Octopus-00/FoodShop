@@ -1,3 +1,4 @@
+.gate-sticky { position: sticky; z-index: 20; top: 0; background: #fffffc; }
 .shop-gate { min-height: 50vh; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 2rem 1rem; text-align: center; }
 .shop-gate h1, .shop-gate p { margin: 0; }
 .gate-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }

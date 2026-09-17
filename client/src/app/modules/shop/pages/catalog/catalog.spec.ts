@@ -82,12 +82,41 @@ describe('CatalogPage', () => {
     expect(fixture.debugElement.query(By.directive(ShopUserMenu))).toBeTruthy();
   });
 
-  it('can hide its header when CatalogGate owns the shared shell', () => {
+  it('keeps ShopHeader and search together in the sticky region before catalog content', () => {
+    state.products.set(
+      Array.from({ length: 40 }, (_, index) => product({ id: `${index + 1}` })),
+    );
+    state.total.set('133');
     const fixture = TestBed.createComponent(CatalogPage);
-    fixture.componentRef.setInput('headerVisible', false);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-shop-header')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.search-field')).toBeTruthy();
+    const sticky = fixture.nativeElement.querySelector('.catalog-sticky') as HTMLElement;
+    const header = sticky.querySelector('app-shop-header') as HTMLElement;
+    const search = sticky.querySelector('.search-field') as HTMLElement;
+    const tools = sticky.querySelector('.catalog-tools') as HTMLElement;
+    const count = tools.querySelector('.catalog-count') as HTMLElement;
+    const content = fixture.nativeElement.querySelector('.catalog-drawer-container') as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(search).toBeTruthy();
+    expect(header.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sticky.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sticky.contains(fixture.nativeElement.querySelector('.mobile-categories-button'))).toBeFalse();
+    expect(tools.contains(search)).toBeTrue();
+    expect(count.textContent?.replace(/\s+/g, ' ').trim()).toBe('Affiché 40 sur 133 produits');
+    expect(count.textContent).not.toContain('40 / 133');
+    expect(fixture.nativeElement.querySelectorAll('.catalog-count').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('.products-heading .catalog-count')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Commande rapide');
+    expect(fixture.nativeElement.querySelector('#products-title')?.textContent).toContain('Produits');
+    state.products.set([product({ id: '1' })]);
+    state.total.set('1');
+    fixture.detectChanges();
+    expect(count.textContent?.replace(/\s+/g, ' ').trim()).toBe('Affiché 1 sur 1 produit');
+    state.total.set('133');
+    fixture.detectChanges();
+    expect(count.textContent?.replace(/\s+/g, ' ').trim()).toBe('Affiché 1 sur 133 produits');
+    const stickyStyle = getComputedStyle(sticky);
+    expect(stickyStyle.position).toBe('sticky');
+    expect(stickyStyle.top).toBe('0px');
   });
 
   it('renders one accessible category accordion and forwards category and subcategory selection', () => {
@@ -155,7 +184,7 @@ describe('CatalogPage', () => {
     enterQuantity(quantity, '3', fixture);
     expect(cart.lineFor('1')?.quantity).toBe('3');
     expect(cart.lineCount()).toBe(1);
-    expect(cartIndicator(fixture.nativeElement)).toContain('Panier·1');
+    expect(cartIndicator(fixture.nativeElement)).toBe('1');
     expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('aria-label')).toBe(
       'Ouvrir le panier, 1 référence',
     );
@@ -166,11 +195,14 @@ describe('CatalogPage', () => {
     enterQuantity(quantity, '5', fixture);
     expect(cart.lineFor('1')?.quantity).toBe('5');
     expect(cart.lineCount()).toBe(1);
-    expect(cartIndicator(fixture.nativeElement)).toContain('Panier·1');
+    expect(cartIndicator(fixture.nativeElement)).toBe('1');
 
     enterQuantity(quantity, '0', fixture);
     expect(cart.isEmpty()).toBeTrue();
-    expect(cartIndicator(fixture.nativeElement)).toContain('Panier·0');
+    expect(cartIndicator(fixture.nativeElement)).toBe('0');
+    expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('aria-label')).toBe(
+      'Ouvrir le panier, aucune référence',
+    );
   });
 
   it('counts two product references and preserves quantities across list replacement and pagination', () => {
@@ -182,7 +214,7 @@ describe('CatalogPage', () => {
     state.total.set('2');
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
-    expect(cartIndicator(fixture.nativeElement)).toContain('Panier·2');
+    expect(cartIndicator(fixture.nativeElement)).toBe('2');
     expect(
       (fixture.nativeElement.querySelector('.quantity-cell input') as HTMLInputElement).value,
     ).toBe('1');
@@ -234,7 +266,9 @@ describe('CatalogPage', () => {
     expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8.10 %');
     expect(element.textContent).toContain('Suisse');
     expect(element.textContent).toContain('Indisponible');
-    expect(element.querySelector('.catalog-count')?.textContent).toContain('1 / 1');
+    expect(element.querySelector('.catalog-count')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Affiché 1 sur 1 produit',
+    );
     expect(element.querySelector('img')?.getAttribute('src')).toBe('/catalog/products/1/image');
     expect(element.querySelector('img')?.getAttribute('loading')).toBe('lazy');
   });
@@ -477,7 +511,7 @@ function enterQuantity(
 }
 
 function cartIndicator(element: HTMLElement): string {
-  return element.querySelector('.cart-link')?.textContent?.replace(/\s/g, '') ?? '';
+  return element.querySelector('.cart-badge')?.textContent?.trim() ?? '';
 }
 
 function findButton(element: HTMLElement, text: string): HTMLButtonElement {

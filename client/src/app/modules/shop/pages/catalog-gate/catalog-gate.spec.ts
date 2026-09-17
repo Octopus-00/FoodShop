@@ -1,4 +1,4 @@
-import { Component, input, signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
@@ -12,15 +12,18 @@ import { EmployeeCompanyContext } from '../../shell/employee-company-context/emp
 import { CatalogState } from '../../state/catalog-state';
 import { CartState } from '../../state/cart-state';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { ShopStatusService, ShopStatusState } from '../../shell/shop-status';
 import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CatalogPage } from '../catalog/catalog';
 import { CatalogGatePage } from './catalog-gate';
 
-@Component({ selector: 'app-catalog', template: '<p data-testid="catalog">Catalogue</p>' })
-class CatalogStub {
-  readonly headerVisible = input(true);
-}
+@Component({
+  selector: 'app-catalog',
+  imports: [ShopHeader],
+  template: '<app-shop-header /><ng-content /><p data-testid="catalog">Catalogue</p>',
+})
+class CatalogStub {}
 
 @Component({ selector: 'app-employee-company-context', template: '<p>Company selector</p>' })
 class EmployeeCompanyContextStub {}
@@ -85,6 +88,7 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.querySelector('a[href="/shop/cart"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-shop-header')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.gate-sticky')).toBeTruthy();
   });
 
   it('offers retry and logout while Company Shop status is unavailable', () => {
@@ -107,6 +111,7 @@ describe('CatalogGatePage', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelectorAll('app-shop-header').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('.gate-sticky')).toBeNull();
   });
 
   it('logs out once, resets the Shop context and navigates to login', async () => {

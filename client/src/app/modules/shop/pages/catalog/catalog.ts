@@ -4,7 +4,6 @@ import {
   computed,
   ElementRef,
   inject,
-  input,
   OnDestroy,
   OnInit,
   signal,
@@ -48,7 +47,6 @@ interface CatalogProductView {
 export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly state = inject(CatalogState);
   readonly cart = inject(CartState);
-  readonly headerVisible = input(true);
 
   @ViewChild('loadMoreSentinel', { static: true })
   private readonly loadMoreSentinel?: ElementRef<HTMLElement>;

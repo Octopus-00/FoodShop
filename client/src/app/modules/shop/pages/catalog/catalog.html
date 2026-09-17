@@ -1,36 +1,44 @@
 <main class="catalog-shell" aria-labelledby="catalog-title">
-  @if (headerVisible()) {
+  <div class="catalog-sticky">
     <app-shop-header />
-  }
-  <h1 id="catalog-title" class="visually-hidden">Catalogue</h1>
-  <div class="catalog-tools">
-    <button
-      class="mobile-categories-button"
-      mat-stroked-button
-      type="button"
-      aria-label="Ouvrir les catégories"
-      (click)="mobileCategories.toggle()"
-    >
-      Catégories
-    </button>
-    <label class="search-field">
-      <span class="visually-hidden">Rechercher des produits</span>
-      <span class="search-control"
-        ><span aria-hidden="true">⌕</span>
-        <input
-          matInput
-          type="search"
-          autocomplete="off"
-          placeholder="Rechercher un produit, une référence…"
-          [value]="searchInput()"
-          (input)="updateSearch($event)"
-        />
-        @if (searchInput()) {
-          <button type="button" aria-label="Effacer la recherche" (click)="clearSearch()">×</button>
-        }
-      </span>
-    </label>
+    <div class="catalog-tools">
+      <label class="search-field">
+        <span class="visually-hidden">Rechercher des produits</span>
+        <span class="search-control"
+          ><span aria-hidden="true">⌕</span>
+          <input
+            matInput
+            type="search"
+            autocomplete="off"
+            placeholder="Rechercher un produit, une référence…"
+            [value]="searchInput()"
+            (input)="updateSearch($event)"
+          />
+          @if (searchInput()) {
+            <button type="button" aria-label="Effacer la recherche" (click)="clearSearch()">
+              ×
+            </button>
+          }
+        </span>
+      </label>
+      <div class="catalog-count" aria-live="polite">
+        Affiché <strong>{{ state.products().length }}</strong> sur
+        <strong>{{ state.total() }}</strong>
+        {{ state.total() === '1' ? 'produit' : 'produits' }}
+      </div>
+    </div>
   </div>
+  <h1 id="catalog-title" class="visually-hidden">Catalogue</h1>
+  <ng-content />
+  <button
+    class="mobile-categories-button"
+    mat-stroked-button
+    type="button"
+    aria-label="Ouvrir les catégories"
+    (click)="mobileCategories.toggle()"
+  >
+    Catégories
+  </button>
 
   <mat-drawer-container class="catalog-drawer-container" [hasBackdrop]="true">
     <mat-drawer #mobileCategories class="mobile-categories" mode="over" position="start">
@@ -66,23 +74,14 @@
           [attr.aria-busy]="state.initialLoading()"
         >
           <div class="products-heading">
-            <div>
-              <p class="section-kicker">Commande rapide</p>
-              <h2 id="products-title">Produits</h2>
-            </div>
-            <div class="products-heading-actions">
-              <div class="catalog-count" aria-live="polite">
-                <span class="visually-hidden">Produits chargés :</span>
-                <strong>{{ state.products().length }} / {{ state.total() }}</strong>
-              </div>
-              @if (
-                state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
-              ) {
-                <button mat-button type="button" (click)="resetFilters()">
-                  Effacer les filtres
-                </button>
-              }
-            </div>
+            <h2 id="products-title">Produits</h2>
+            @if (
+              state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
+            ) {
+              <button mat-button type="button" (click)="resetFilters()">
+                Effacer les filtres
+              </button>
+            }
           </div>
 
           @if (state.initialLoading()) {

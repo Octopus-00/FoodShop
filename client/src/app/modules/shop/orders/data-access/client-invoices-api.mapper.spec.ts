@@ -60,6 +60,7 @@ describe('client invoice mapper', () => {
     expect(() => mapClientInvoice({ ...fixture(), payment_mode: 'CARD' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), payment_status: 'REFUNDED' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), invoice_date: '08.09.2026' })).toThrowError(TypeError);
+    expect(() => mapClientInvoice({ ...fixture(), invoice_date: '2026-02-29' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), has_pdf: 'true' })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), totals: { total_ht_cents: 7002, total_vat_cents: '568', cash_rounding_cents: '0', total_ttc_cents: '7570', credit_applied_cents: '103', amount_due_cents: '7467', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);
     expect(() => mapClientInvoice({ ...fixture(), totals: { ...fixture().totals, cash_rounding_cents: '2', total_ttc_rounding_policy: 'CENT' } })).toThrowError(TypeError);

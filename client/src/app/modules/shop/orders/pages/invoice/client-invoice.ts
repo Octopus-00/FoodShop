@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,12 +6,12 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientInvoicesApiService } from '../../data-access/client-invoices-api.service';
-import { clientCashRounding, clientLinePrice, clientLineQuantity, clientMoney, clientPackageWeight, clientQuantity, clientTotalWeight } from '../../models/client-order-formatters';
+import { clientCashRounding, clientCivilDate, clientLinePrice, clientLineQuantity, clientMoney, clientPackageWeight, clientQuantity, clientTotalWeight } from '../../models/client-order-formatters';
 import { ClientInvoice } from '../../models/client-invoices.models';
 
 @Component({
   selector: 'app-client-invoice',
-  imports: [DatePipe, MatButtonModule, MatProgressSpinnerModule, RouterLink, ShopHeader],
+  imports: [MatButtonModule, MatProgressSpinnerModule, RouterLink, ShopHeader],
   templateUrl: './client-invoice.html',
   styleUrl: './client-invoice.scss',
 })
@@ -25,6 +24,7 @@ export class ClientInvoicePage {
   readonly error = signal(false);
   readonly logoFailed = signal(false);
   readonly money = clientMoney;
+  readonly civilDate = clientCivilDate;
   readonly cashRounding = clientCashRounding;
   readonly quantity = clientQuantity;
   readonly lineQuantity = clientLineQuantity;

@@ -50,7 +50,7 @@
         <h1 id="invoice-page-title">FACTURE</h1>
         <dl>
           <div><dt>N° :</dt><dd>{{ current.invoiceNumber }}</dd></div>
-          <div><dt>Date :</dt><dd>{{ current.invoiceDate | date:'dd.MM.yyyy':'UTC' }}</dd></div>
+          <div><dt>Date :</dt><dd>{{ civilDate(current.invoiceDate) }}</dd></div>
           <div><dt>Commande :</dt><dd>{{ current.orderNumber }}</dd></div>
         </dl>
       </header>

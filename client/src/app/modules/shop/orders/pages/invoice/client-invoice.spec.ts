@@ -65,6 +65,7 @@ describe('ClientInvoicePage', () => {
     fixture.detectChanges();
     expect(api.getInvoice).toHaveBeenCalledWith('9007199254740993');
     expect(fixture.nativeElement.textContent).toContain('Client snapshot');
+    expect(fixture.nativeElement.textContent).toContain('08.09.2026');
     expect(fixture.nativeElement.textContent).toContain('0.125 kg');
     expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
     expect(fixture.nativeElement.querySelector('img').getAttribute('src')).toBe('/orders/9007199254740993/invoice/logo');

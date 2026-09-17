@@ -1,4 +1,4 @@
-import { clientCashRounding, clientLinePrice, clientLineQuantity, clientMoney, clientOrderStatusLabel, clientPackageWeight, clientPaymentLabel, clientQuantity, clientTotalWeight, publicOrderEventLabel } from './client-order-formatters';
+import { clientCashRounding, clientCivilDate, clientLinePrice, clientLineQuantity, clientMoney, clientOrderStatusLabel, clientPackageWeight, clientPaymentLabel, clientQuantity, clientTotalWeight, publicOrderEventLabel } from './client-order-formatters';
 
 describe('client order formatters', () => {
   it('formats exact cents without floating point', () => {
@@ -6,6 +6,14 @@ describe('client order formatters', () => {
   });
   it('formats exact quantities without parsing them as numbers', () => {
     expect(['2.000', '2.500', '0.125'].map(clientQuantity)).toEqual(['2', '2.5', '0.125']);
+  });
+  it('formats civil dates without timezone conversion', () => {
+    expect(['2026-09-17', '2026-01-01', '2026-12-31'].map(clientCivilDate)).toEqual([
+      '17.09.2026', '01.01.2026', '31.12.2026',
+    ]);
+    for (const invalid of ['2026-02-29', '2026-13-01', '2026-01-32', '17.09.2026']) {
+      expect(() => clientCivilDate(invalid)).toThrowError(TypeError);
+    }
   });
   it('formats signed cash rounding without floating point', () => {
     expect(['2', '-2', '0'].map(clientCashRounding)).toEqual(['+0.02 CHF', '-0.02 CHF', '0.00 CHF']);

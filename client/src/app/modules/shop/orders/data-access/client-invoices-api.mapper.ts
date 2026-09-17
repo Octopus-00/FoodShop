@@ -6,6 +6,7 @@ import {
 } from '../models/client-invoices.models';
 import { ClientPaymentMode, ClientPaymentStatus } from '../models/client-orders.models';
 import { ClientLinePricingModel } from '../models/client-orders.models';
+import { clientCivilDate } from '../models/client-order-formatters';
 
 const POSITIVE_ID = /^[1-9][0-9]*$/;
 const CENTS = /^(0|[1-9][0-9]{0,20})$/;
@@ -189,6 +190,11 @@ function timestamp(value: unknown, name: string): Date {
 
 function dateOnly(value: unknown, name: string): string {
   const text = nonEmptyString(value, name);
-  if (!DATE_ONLY.test(text) || Number.isNaN(new Date(`${text}T00:00:00Z`).getTime())) throw new TypeError(`${name} is invalid`);
+  if (!DATE_ONLY.test(text)) throw new TypeError(`${name} is invalid`);
+  try {
+    clientCivilDate(text);
+  } catch {
+    throw new TypeError(`${name} is invalid`);
+  }
   return text;
 }

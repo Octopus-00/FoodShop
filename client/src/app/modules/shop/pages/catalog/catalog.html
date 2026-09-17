@@ -37,10 +37,22 @@
     aria-label="Ouvrir les catégories"
     (click)="mobileCategories.toggle()"
   >
+    <svg
+      class="categories-icon"
+      viewBox="0 0 24 24"
+      focusable="false"
+      aria-hidden="true"
+    >
+      <path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11" />
+    </svg>
     Catégories
   </button>
 
-  <mat-drawer-container class="catalog-drawer-container" [hasBackdrop]="true">
+  <mat-drawer-container
+    class="catalog-drawer-container"
+    [class.drawer-open]="mobileCategories.opened"
+    [hasBackdrop]="true"
+  >
     <mat-drawer #mobileCategories class="mobile-categories" mode="over" position="start">
       <div class="drawer-heading">
         <h2>Catégories</h2>

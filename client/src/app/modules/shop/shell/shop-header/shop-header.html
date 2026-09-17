@@ -12,38 +12,5 @@
     <span class="catalog-label">Catalogue</span>
   </a>
 
-  <nav class="shop-navigation" aria-label="Navigation principale du Shop">
-    @if (cartAvailable()) {
-      <a
-        class="cart-link"
-        routerLink="/shop/cart"
-        [attr.aria-label]="cartAccessibleName()"
-      >
-        <span class="cart-visual" aria-hidden="true">
-          <svg class="cart-icon" viewBox="0 0 24 24" focusable="false">
-            <path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 1.9-1.4L21 7H6" />
-            <circle cx="10" cy="19" r="1.5" />
-            <circle cx="18" cy="19" r="1.5" />
-          </svg>
-          <strong class="cart-badge">{{ cart.lineCount() }}</strong>
-        </span>
-      </a>
-    } @else {
-      <span
-        class="cart-link cart-link-disabled"
-        aria-disabled="true"
-        [attr.aria-label]="cartAccessibleName() + ', indisponible sans entreprise sélectionnée'"
-      >
-        <span class="cart-visual" aria-hidden="true">
-          <svg class="cart-icon" viewBox="0 0 24 24" focusable="false">
-            <path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 1.9-1.4L21 7H6" />
-            <circle cx="10" cy="19" r="1.5" />
-            <circle cx="18" cy="19" r="1.5" />
-          </svg>
-          <strong class="cart-badge">{{ cart.lineCount() }}</strong>
-        </span>
-      </span>
-    }
-    <app-shop-user-menu [logoutDisabled]="logoutDisabled()" />
-  </nav>
+  <app-shop-primary-navigation [logoutDisabled]="logoutDisabled()" />
 </header>

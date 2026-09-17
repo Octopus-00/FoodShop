@@ -7,6 +7,8 @@
 @use '@angular/material' as mat;
 
 html {
+  --shop-mobile-nav-height: 4.5rem;
+
   @include mat.theme((
     color: (
       primary: mat.$azure-palette,

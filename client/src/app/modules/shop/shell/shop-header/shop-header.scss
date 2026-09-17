@@ -49,101 +49,17 @@
   white-space: nowrap;
 }
 
-.catalog-link:hover .catalog-label,
-.cart-link:hover {
+.catalog-link:hover .catalog-label {
   text-decoration: underline;
 }
 
-.catalog-link:focus-visible,
-.cart-link:focus-visible {
+.catalog-link:focus-visible {
   outline: 3px solid rgb(50 112 68 / 28%);
   outline-offset: 3px;
-}
-
-.shop-navigation,
-.cart-link {
-  display: flex;
-  align-items: center;
-}
-
-.shop-navigation {
-  min-width: 0;
-  gap: 0.75rem;
-}
-
-.cart-link {
-  position: relative;
-  justify-content: center;
-  width: 2.9rem;
-  min-width: 2.9rem;
-  min-height: 2.75rem;
-  padding: 0.45rem;
-  border: 1px solid #aebcaf;
-  border-radius: 0.45rem;
-  background: #fffffc;
-  flex: 0 0 auto;
-  color: #254e31;
-  text-decoration: none;
-}
-
-.cart-visual {
-  position: relative;
-  display: block;
-  width: 1.65rem;
-  height: 1.65rem;
-}
-
-.cart-icon {
-  display: block;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
-.cart-badge {
-  position: absolute;
-  z-index: 1;
-  top: -0.55rem;
-  right: -0.65rem;
-  min-width: 1.15rem;
-  height: 1.15rem;
-  padding: 0 0.22rem;
-  border: 2px solid #fffffc;
-  border-radius: 999px;
-  background: #235d35;
-  color: #fff;
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 0.95rem;
-  text-align: center;
-}
-
-.cart-link-disabled {
-  background: #f3f5f1;
-  color: #78827a;
-  cursor: not-allowed;
-}
-
-.cart-link-disabled:hover {
-  text-decoration: none;
 }
 
 @media (max-width: 32rem) {
   .shop-header {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.6rem;
-  }
-
-  .shop-navigation {
-    justify-content: space-between;
-  }
-
-  app-shop-user-menu {
-    min-width: 0;
-    max-width: calc(100vw - 8.5rem);
   }
 }

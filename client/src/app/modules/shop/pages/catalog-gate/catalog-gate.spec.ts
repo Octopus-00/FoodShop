@@ -13,6 +13,7 @@ import { CatalogState } from '../../state/catalog-state';
 import { CartState } from '../../state/cart-state';
 import { ShopContextService } from '../../shell/shop-context';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
+import { ShopPrimaryNavigation } from '../../shell/shop-primary-navigation/shop-primary-navigation';
 import { ShopStatusService, ShopStatusState } from '../../shell/shop-status';
 import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CatalogPage } from '../catalog/catalog';
@@ -87,8 +88,11 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.textContent).toContain("Vous pourrez consulter le catalogue pendant les horaires d'ouverture.");
     expect(fixture.nativeElement.querySelector('a[href="/shop/cart"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-shop-header')).toBeTruthy();
+    expect(fixture.nativeElement.querySelectorAll('app-shop-primary-navigation')).toHaveSize(1);
     expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.gate-sticky')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.catalog-gate-shell')).toBeTruthy();
+    expect(fixture.debugElement.query(By.directive(ShopPrimaryNavigation))).toBeTruthy();
   });
 
   it('offers retry and logout while Company Shop status is unavailable', () => {
@@ -163,7 +167,7 @@ describe('CatalogGatePage', () => {
     expect(context.initialize).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.cart-link').getAttribute('aria-disabled')).toBe(
+    expect(fixture.nativeElement.querySelector('.cart-action').getAttribute('aria-disabled')).toBe(
       'true',
     );
     selectedCompanyId.set('9007199254740993');

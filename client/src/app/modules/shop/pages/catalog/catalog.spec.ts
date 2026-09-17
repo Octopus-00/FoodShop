@@ -8,6 +8,7 @@ import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CatalogCategory, CatalogProduct } from '../../models/catalog.models';
+import { ShopPrimaryNavigation } from '../../shell/shop-primary-navigation/shop-primary-navigation';
 import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
@@ -71,15 +72,17 @@ describe('CatalogPage', () => {
     ).toBeTruthy();
   });
 
-  it('renders one ShopHeader account menu without the former local account actions', () => {
+  it('renders one ShopHeader primary navigation without the former local account actions', () => {
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('app-shop-header').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('app-shop-primary-navigation').length).toBe(1);
     expect(fixture.nativeElement.querySelectorAll('app-shop-user-menu').length).toBe(1);
     expect(fixture.nativeElement.querySelector('a[href="/shop/profile"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('a[href="/shop/orders"]')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('a[href="/shop/orders"]')).toHaveSize(1);
     expect(fixture.nativeElement.querySelector('.logout-button')).toBeNull();
     expect(fixture.debugElement.query(By.directive(ShopUserMenu))).toBeTruthy();
+    expect(fixture.debugElement.query(By.directive(ShopPrimaryNavigation))).toBeTruthy();
   });
 
   it('keeps ShopHeader and search together in the sticky region before catalog content', () => {
@@ -107,6 +110,13 @@ describe('CatalogPage', () => {
     expect(fixture.nativeElement.querySelector('.products-heading .catalog-count')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Commande rapide');
     expect(fixture.nativeElement.querySelector('#products-title')?.textContent).toContain('Produits');
+    expect(fixture.nativeElement.querySelector('.catalog-layout')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('.catalog-layout .load-more-sentinel'),
+    ).toBeTruthy();
+    expect(
+      getComputedStyle(document.documentElement).getPropertyValue('--shop-mobile-nav-height').trim(),
+    ).toBe('4.5rem');
     state.products.set([product({ id: '1' })]);
     state.total.set('1');
     fixture.detectChanges();
@@ -117,6 +127,31 @@ describe('CatalogPage', () => {
     const stickyStyle = getComputedStyle(sticky);
     expect(stickyStyle.position).toBe('sticky');
     expect(stickyStyle.top).toBe('0px');
+  });
+
+  it('raises the Material drawer layer above the bottom navigation only while it is open', async () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector(
+      '.mobile-categories-button',
+    ) as HTMLButtonElement;
+    const icon = trigger.querySelector('svg.categories-icon') as SVGElement;
+    const container = fixture.nativeElement.querySelector(
+      '.catalog-drawer-container',
+    ) as HTMLElement;
+    expect(trigger.textContent?.trim()).toBe('Catégories');
+    expect(trigger.getAttribute('aria-label')).toBe('Ouvrir les catégories');
+    expect(icon).toBeTruthy();
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
+    expect(icon.getAttribute('focusable')).toBe('false');
+    expect(container.classList).not.toContain('drawer-open');
+
+    trigger.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(container.classList).toContain('drawer-open');
+    expect(getComputedStyle(container).zIndex).toBe('11');
   });
 
   it('renders one accessible category accordion and forwards category and subcategory selection', () => {
@@ -185,10 +220,10 @@ describe('CatalogPage', () => {
     expect(cart.lineFor('1')?.quantity).toBe('3');
     expect(cart.lineCount()).toBe(1);
     expect(cartIndicator(fixture.nativeElement)).toBe('1');
-    expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('aria-label')).toBe(
+    expect(fixture.nativeElement.querySelector('.cart-action')?.getAttribute('aria-label')).toBe(
       'Ouvrir le panier, 1 référence',
     );
-    expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('href')).toBe(
+    expect(fixture.nativeElement.querySelector('.cart-action')?.getAttribute('href')).toBe(
       '/shop/cart',
     );
 
@@ -200,7 +235,7 @@ describe('CatalogPage', () => {
     enterQuantity(quantity, '0', fixture);
     expect(cart.isEmpty()).toBeTrue();
     expect(cartIndicator(fixture.nativeElement)).toBe('0');
-    expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('aria-label')).toBe(
+    expect(fixture.nativeElement.querySelector('.cart-action')?.getAttribute('aria-label')).toBe(
       'Ouvrir le panier, aucune référence',
     );
   });

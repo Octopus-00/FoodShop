@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 
@@ -11,6 +12,7 @@ import { SessionState } from './core/session/session-state';
 import { EmployeeCompaniesApiService } from './modules/shop/data-access/employee-companies-api.service';
 import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
 import { ShopContextService } from './modules/shop/shell/shop-context';
+import { ShopUserMenu } from './modules/shop/shell/shop-user-menu/shop-user-menu';
 import { ADMIN_ROUTES } from './modules/admin/admin.routes';
 import { SHOP_ROUTES } from './modules/shop/shop.routes';
 
@@ -198,10 +200,16 @@ describe('application routes', () => {
 
       await router.navigateByUrl(scenario.route);
       fixture.detectChanges();
-      const logoutButton = [...fixture.nativeElement.querySelectorAll('button')].find(
-        (button) => button.textContent?.toLocaleLowerCase('fr').includes('déconnecter'),
-      ) as HTMLButtonElement | undefined;
-      logoutButton?.click();
+      if (scenario.route === '/shop') {
+        const menu = fixture.debugElement.query(By.directive(ShopUserMenu))
+          .componentInstance as ShopUserMenu;
+        menu.logout(new MouseEvent('click'));
+      } else {
+        const logoutButton = [...fixture.nativeElement.querySelectorAll('button')].find(
+          (button) => button.textContent?.toLocaleLowerCase('fr').includes('déconnecter'),
+        ) as HTMLButtonElement | undefined;
+        logoutButton?.click();
+      }
       await fixture.whenStable();
       fixture.detectChanges();
 

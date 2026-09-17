@@ -1,9 +1,9 @@
 <main class="catalog-shell" aria-labelledby="catalog-title">
-  <header class="catalog-toolbar">
-    <div class="brand-block">
-      <p class="brand">FoodShop</p>
-      <h1 id="catalog-title">Catalogue</h1>
-    </div>
+  @if (headerVisible()) {
+    <app-shop-header />
+  }
+  <h1 id="catalog-title" class="visually-hidden">Catalogue</h1>
+  <div class="catalog-tools">
     <button
       class="mobile-categories-button"
       mat-stroked-button
@@ -30,37 +30,7 @@
         }
       </span>
     </label>
-    <div class="toolbar-meta">
-      @if (isIndividual()) { <a mat-stroked-button routerLink="/shop/profile">Mon profil</a> }
-      <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
-      <div class="catalog-count" aria-live="polite">
-        <span>Produits</span><strong>{{ state.products().length }} / {{ state.total() }}</strong>
-      </div>
-      <a
-        class="cart-indicator"
-        routerLink="/shop/cart"
-        [attr.aria-label]="
-          'Ouvrir le panier, ' +
-          cart.lineCount() +
-          (cart.lineCount() === 1 ? ' référence' : ' références')
-        "
-      >
-        <span>Panier ·</span><strong>{{ cart.lineCount() }}</strong>
-      </a>
-      <button
-        class="logout-button"
-        mat-stroked-button
-        type="button"
-        [disabled]="logoutPending()"
-        (click)="logout()"
-      >
-        {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
-      </button>
-    </div>
-    @if (logoutError(); as message) {
-      <p class="logout-error" role="alert">{{ message }}</p>
-    }
-  </header>
+  </div>
 
   <mat-drawer-container class="catalog-drawer-container" [hasBackdrop]="true">
     <mat-drawer #mobileCategories class="mobile-categories" mode="over" position="start">
@@ -100,11 +70,19 @@
               <p class="section-kicker">Commande rapide</p>
               <h2 id="products-title">Produits</h2>
             </div>
-            @if (
-              state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
-            ) {
-              <button mat-button type="button" (click)="resetFilters()">Effacer les filtres</button>
-            }
+            <div class="products-heading-actions">
+              <div class="catalog-count" aria-live="polite">
+                <span class="visually-hidden">Produits chargés :</span>
+                <strong>{{ state.products().length }} / {{ state.total() }}</strong>
+              </div>
+              @if (
+                state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
+              ) {
+                <button mat-button type="button" (click)="resetFilters()">
+                  Effacer les filtres
+                </button>
+              }
+            </div>
           </div>
 
           @if (state.initialLoading()) {

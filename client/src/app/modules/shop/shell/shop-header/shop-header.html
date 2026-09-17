@@ -1,0 +1,35 @@
+<header class="shop-header">
+  <a
+    class="catalog-link"
+    routerLink="/shop"
+    routerLinkActive="active"
+    ariaCurrentWhenActive="page"
+    [routerLinkActiveOptions]="{ exact: true }"
+    aria-label="FoodShop, Catalogue"
+  >
+    <span class="brand">FoodShop</span>
+    <span class="separator" aria-hidden="true">/</span>
+    <span class="catalog-label">Catalogue</span>
+  </a>
+
+  <nav class="shop-navigation" aria-label="Navigation principale du Shop">
+    @if (cartAvailable()) {
+      <a
+        class="cart-link"
+        routerLink="/shop/cart"
+        [attr.aria-label]="cartAccessibleName()"
+      >
+        <span>Panier ·</span><strong>{{ cart.lineCount() }}</strong>
+      </a>
+    } @else {
+      <span
+        class="cart-link cart-link-disabled"
+        aria-disabled="true"
+        [attr.aria-label]="cartAccessibleName() + ', indisponible sans entreprise sélectionnée'"
+      >
+        <span>Panier ·</span><strong>{{ cart.lineCount() }}</strong>
+      </span>
+    }
+    <app-shop-user-menu [logoutDisabled]="logoutDisabled()" />
+  </nav>
+</header>

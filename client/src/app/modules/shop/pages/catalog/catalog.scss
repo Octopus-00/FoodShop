@@ -7,36 +7,14 @@
 * {
   box-sizing: border-box;
 }
-.catalog-toolbar {
-  position: sticky;
-  z-index: 10;
-  top: 0;
+.catalog-tools {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 0.65rem 1rem;
   align-items: center;
   padding: 0.7rem 1rem;
-  border-bottom: 1px solid #ccd5cd;
-  background: rgb(255 255 252 / 97%);
-  box-shadow: 0 2px 12px rgb(28 55 35 / 6%);
-}
-.brand-block {
-  min-width: 0;
-}
-.brand {
-  margin: 0;
-  color: #235d35;
-  font:
-    800 0.8rem/1.1 system-ui,
-    sans-serif;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-h1 {
-  margin: 0.1rem 0 0;
-  font:
-    600 clamp(1.35rem, 5vw, 1.8rem)/1 Georgia,
-    serif;
+  border-bottom: 1px solid #dce3dc;
+  background: #f9faf7;
 }
 h2 {
   margin: 0;
@@ -75,25 +53,6 @@ h2 {
   cursor: pointer;
   font-size: 1.4rem;
 }
-.toolbar-meta {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-.cart-indicator {
-  display: flex;
-  gap: 0.3rem;
-  color: #254e31;
-  font-size: 0.78rem;
-  font-weight: 750;
-  text-decoration: none;
-}
-.cart-indicator:hover {
-  text-decoration: underline;
-}
 .catalog-count {
   display: flex;
   gap: 0.4rem;
@@ -103,13 +62,8 @@ h2 {
 .catalog-count strong {
   color: #254e31;
 }
-.logout-error,
 .error-panel {
   color: #8d2c27;
-}
-.logout-error {
-  grid-column: 1 / -1;
-  margin: 0;
 }
 .catalog-drawer-container {
   overflow: visible;
@@ -126,6 +80,13 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+}
+.products-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
 }
 .catalog-layout {
   width: min(100% - 1rem, 110rem);
@@ -384,14 +345,11 @@ input:focus-visible {
 }
 
 @media (min-width: 48rem) {
-  .catalog-toolbar {
+  .catalog-tools {
     grid-template-columns: auto minmax(18rem, 1fr) auto;
     padding: 0.6rem 1.25rem;
   }
   .search-field {
-    grid-column: auto;
-  }
-  .toolbar-meta {
     grid-column: auto;
   }
   .mobile-categories-button {

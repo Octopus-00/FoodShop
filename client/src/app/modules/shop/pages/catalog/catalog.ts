@@ -4,6 +4,7 @@ import {
   computed,
   ElementRef,
   inject,
+  input,
   OnDestroy,
   OnInit,
   signal,
@@ -14,14 +15,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDrawer, MatSidenavModule } from '@angular/material/sidenav';
-import { Router, RouterLink } from '@angular/router';
-
-import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { QuantityTarget } from '../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
 import { formatCHF, unitLabel } from '../../shared/shop-formatters';
-import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
+import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
 
@@ -42,7 +40,7 @@ interface CatalogProductView {
     MatProgressSpinnerModule,
     MatSidenavModule,
     QuantityInput,
-    RouterLink,
+    ShopHeader,
   ],
   templateUrl: './catalog.html',
   styleUrl: './catalog.scss',
@@ -50,24 +48,15 @@ interface CatalogProductView {
 export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly state = inject(CatalogState);
   readonly cart = inject(CartState);
-  private readonly shopSession = inject(ShopSessionCoordinator);
-  private readonly session = inject(SessionState);
-  private readonly router = inject(Router);
+  readonly headerVisible = input(true);
 
   @ViewChild('loadMoreSentinel', { static: true })
   private readonly loadMoreSentinel?: ElementRef<HTMLElement>;
 
   private observer: IntersectionObserver | null = null;
 
-  readonly logoutPending = signal(false);
-  readonly logoutError = signal<string | null>(null);
   readonly searchInput = signal('');
   readonly expandedCategoryId = signal<string | null>(null);
-  readonly isIndividual = computed(
-    () =>
-      this.session.identity()?.role === 'USER' &&
-      this.session.identity()?.customerType === 'INDIVIDUAL',
-  );
   readonly displayedProducts = computed<readonly CatalogProductView[]>(() =>
     this.state.products().map((product) => ({
       product,
@@ -156,28 +145,6 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
     return { id: product.id, name: product.name, unit: product.unit, enabled: product.available };
   }
 
-  logout(): void {
-    if (this.logoutPending()) {
-      return;
-    }
-    this.logoutPending.set(true);
-    this.logoutError.set(null);
-    this.shopSession.logout().subscribe({
-      next: () => {
-        void this.router.navigateByUrl('/login').then((navigated) => {
-          if (!navigated) {
-            this.logoutError.set(
-              'Déconnexion effectuée. Impossible d’afficher la page de connexion.',
-            );
-          }
-        });
-      },
-      error: () => {
-        this.logoutPending.set(false);
-        this.logoutError.set('Impossible de vous déconnecter. Réessayez.');
-      },
-    });
-  }
 }
 
 function commercialMetadata(product: CatalogProduct): string | null {

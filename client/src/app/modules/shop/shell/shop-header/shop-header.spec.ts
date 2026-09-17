@@ -1,0 +1,124 @@
+import { Component, input, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideRouter, Router } from '@angular/router';
+
+import { SessionState } from '../../../../core/session/session-state';
+import { CartState } from '../../state/cart-state';
+import { ShopContextService } from '../shop-context';
+import { ShopUserMenu } from '../shop-user-menu/shop-user-menu';
+import { ShopHeader } from './shop-header';
+
+@Component({ selector: 'app-shop-user-menu', template: '<span data-testid="user-menu">Compte</span>' })
+class ShopUserMenuStub {
+  readonly logoutDisabled = input(false);
+}
+
+@Component({ template: '' })
+class DestinationStub {}
+
+describe('ShopHeader', () => {
+  let fixture: ComponentFixture<ShopHeader>;
+  let lineCount: ReturnType<typeof signal<number>>;
+  let selectedCompanyId: ReturnType<typeof signal<string | null>>;
+  let session: SessionState;
+
+  beforeEach(async () => {
+    lineCount = signal(0);
+    selectedCompanyId = signal<string | null>(null);
+    await TestBed.configureTestingModule({
+      imports: [ShopHeader],
+      providers: [
+        provideRouter([
+          { path: 'shop', component: DestinationStub },
+          { path: 'shop/cart', component: DestinationStub },
+        ]),
+        { provide: CartState, useValue: { lineCount: lineCount.asReadonly() } },
+        {
+          provide: ShopContextService,
+          useValue: { selectedCompanyId: selectedCompanyId.asReadonly() },
+        },
+      ],
+    })
+      .overrideComponent(ShopHeader, {
+        remove: { imports: [ShopUserMenu] },
+        add: { imports: [ShopUserMenuStub] },
+      })
+      .compileComponents();
+    session = TestBed.inject(SessionState);
+    session.setAuthenticated({
+      userId: '42',
+      email: 'user@example.invalid',
+      role: 'USER',
+      customerType: 'INDIVIDUAL',
+    });
+    fixture = TestBed.createComponent(ShopHeader);
+    fixture.detectChanges();
+  });
+
+  it('renders the FoodShop Catalogue link and marks only the exact catalogue route current', async () => {
+    const link = fixture.nativeElement.querySelector('.catalog-link') as HTMLAnchorElement;
+    expect(link.textContent).toContain('FoodShop');
+    expect(link.textContent).toContain('Catalogue');
+    expect(link.getAttribute('href')).toBe('/shop');
+    expect(link.getAttribute('aria-label')).toBe('FoodShop, Catalogue');
+
+    await TestBed.inject(Router).navigateByUrl('/shop');
+    fixture.detectChanges();
+    expect(link.getAttribute('aria-current')).toBe('page');
+  });
+
+  for (const testCase of [
+    { count: 0, label: 'Ouvrir le panier, 0 références' },
+    { count: 1, label: 'Ouvrir le panier, 1 référence' },
+    { count: 4, label: 'Ouvrir le panier, 4 références' },
+  ]) {
+    it(`renders the cart count and accessible name for ${testCase.count} reference(s)`, () => {
+      lineCount.set(testCase.count);
+      fixture.detectChanges();
+      const cart = fixture.nativeElement.querySelector('.cart-link') as HTMLAnchorElement;
+      expect(cart.textContent?.replace(/\s/g, '')).toBe(`Panier·${testCase.count}`);
+      expect(cart.getAttribute('href')).toBe('/shop/cart');
+      expect(cart.getAttribute('aria-label')).toBe(testCase.label);
+    });
+  }
+
+  it('renders the user menu and forwards logoutDisabled', () => {
+    fixture.componentRef.setInput('logoutDisabled', true);
+    fixture.detectChanges();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenuStub));
+    expect(menu).toBeTruthy();
+    expect(menu.componentInstance.logoutDisabled()).toBeTrue();
+    expect(fixture.nativeElement.querySelector('[data-testid="user-menu"]')).toBeTruthy();
+  });
+
+  it('does not offer an invalid cart navigation to an Employee without a Company', () => {
+    session.setAuthenticated({
+      userId: '43',
+      email: 'employee@example.invalid',
+      role: 'EMPLOYEE',
+      customerType: 'INDIVIDUAL',
+    });
+    fixture.detectChanges();
+    let cart = fixture.nativeElement.querySelector('.cart-link') as HTMLElement;
+    expect(cart.tagName).toBe('SPAN');
+    expect(cart.getAttribute('aria-disabled')).toBe('true');
+    expect(cart.getAttribute('aria-label')).toContain('indisponible sans entreprise sélectionnée');
+
+    selectedCompanyId.set('9007199254740993');
+    fixture.detectChanges();
+    cart = fixture.nativeElement.querySelector('.cart-link') as HTMLElement;
+    expect(cart.tagName).toBe('A');
+    expect(cart.getAttribute('href')).toBe('/shop/cart');
+  });
+
+  it('keeps the compact header landmarks available to responsive layouts', () => {
+    expect(fixture.nativeElement.querySelector('header.shop-header')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('nav[aria-label="Navigation principale du Shop"]'),
+    ).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.catalog-link')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.cart-link')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
+  });
+});

@@ -1,9 +1,11 @@
+<app-shop-header />
+
 @if (session.identity()?.role === 'EMPLOYEE') {
   <app-employee-company-context />
 }
 
 @if (isIndividual() || isEmployeeReady() || shopStatus.state() === 'open') {
-  <app-catalog />
+  <app-catalog [headerVisible]="false" />
 } @else if (shopStatus.state() === 'loading') {
   <main class="shop-gate"><mat-spinner diameter="36" /><p role="status">Vérification des horaires du Shop…</p></main>
 } @else if (shopStatus.state() === 'closed') {
@@ -13,14 +15,12 @@
     <a mat-stroked-button routerLink="/shop/cart">Voir mon panier</a>
     <div class="gate-actions">
       <button mat-button type="button" (click)="refresh()">Actualiser</button>
-      <ng-container [ngTemplateOutlet]="logoutAction" />
     </div>
   </main>
 } @else if (shopStatus.state() === 'context-required') {
   <main class="shop-gate">
     <h1>Choisissez une entreprise</h1>
     <p role="status">Sélectionnez une entreprise pour consulter son Shop.</p>
-    <ng-container [ngTemplateOutlet]="logoutAction" />
   </main>
 } @else if (shopStatus.state() === 'error') {
   <main class="shop-gate">
@@ -28,21 +28,6 @@
     <p role="alert">Impossible de vérifier les horaires du Shop.</p>
     <div class="gate-actions">
       <button mat-stroked-button type="button" (click)="refresh()">Réessayer</button>
-      <ng-container [ngTemplateOutlet]="logoutAction" />
     </div>
   </main>
 }
-
-<ng-template #logoutAction>
-  <button
-    mat-stroked-button
-    type="button"
-    [disabled]="logoutPending()"
-    (click)="logout()"
-  >
-    {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
-  </button>
-  @if (logoutError(); as message) {
-    <p class="logout-error" role="alert">{{ message }}</p>
-  }
-</ng-template>

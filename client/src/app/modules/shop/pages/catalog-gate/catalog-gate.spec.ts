@@ -1,5 +1,6 @@
-import { Component, signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -12,11 +13,14 @@ import { CatalogState } from '../../state/catalog-state';
 import { CartState } from '../../state/cart-state';
 import { ShopContextService } from '../../shell/shop-context';
 import { ShopStatusService, ShopStatusState } from '../../shell/shop-status';
+import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CatalogPage } from '../catalog/catalog';
 import { CatalogGatePage } from './catalog-gate';
 
 @Component({ selector: 'app-catalog', template: '<p data-testid="catalog">Catalogue</p>' })
-class CatalogStub {}
+class CatalogStub {
+  readonly headerVisible = input(true);
+}
 
 @Component({ selector: 'app-employee-company-context', template: '<p>Company selector</p>' })
 class EmployeeCompanyContextStub {}
@@ -24,10 +28,19 @@ class EmployeeCompanyContextStub {}
 describe('CatalogGatePage', () => {
   const status = signal<ShopStatusState>('closed');
   const selectedCompanyId = signal<string | null>(null);
+  const selectedCompany = signal<EmployeeCompany | null>(null);
+  const contextStatus = signal<'idle' | 'loading' | 'ready' | 'error'>('ready');
   const context = {
     selectedCompanyId,
+    selectedCompany,
+    status: contextStatus,
     initialize: jasmine.createSpy('initialize'),
     reset: jasmine.createSpy('reset'),
+  };
+  const cart = {
+    lineCount: signal(0),
+    attachUser: jasmine.createSpy('attachUser'),
+    detachUser: jasmine.createSpy('detachUser'),
   };
   const shopStatus = { state: status, refresh: jasmine.createSpy('refresh') };
   const catalog = { setSessionContext: jasmine.createSpy('setSessionContext') };
@@ -36,6 +49,8 @@ describe('CatalogGatePage', () => {
   beforeEach(async () => {
     status.set('closed');
     selectedCompanyId.set(null);
+    selectedCompany.set(null);
+    contextStatus.set('ready');
     context.initialize.calls.reset();
     context.reset.calls.reset();
     shopStatus.refresh.calls.reset();
@@ -49,6 +64,7 @@ describe('CatalogGatePage', () => {
         { provide: ShopContextService, useValue: context },
         { provide: ShopStatusService, useValue: shopStatus },
         { provide: CatalogState, useValue: catalog },
+        { provide: CartState, useValue: cart },
         { provide: AuthSessionCoordinator, useValue: authSession },
       ],
     })
@@ -67,7 +83,8 @@ describe('CatalogGatePage', () => {
     expect(fixture.nativeElement.textContent).toContain('Le Shop Company est actuellement fermé.');
     expect(fixture.nativeElement.textContent).toContain("Vous pourrez consulter le catalogue pendant les horaires d'ouverture.");
     expect(fixture.nativeElement.querySelector('a[href="/shop/cart"]')).toBeTruthy();
-    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-shop-header')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
   });
 
   it('offers retry and logout while Company Shop status is unavailable', () => {
@@ -77,7 +94,7 @@ describe('CatalogGatePage', () => {
     fixture.detectChanges();
     buttonWithText(fixture.nativeElement, 'Réessayer').click();
     expect(shopStatus.refresh).toHaveBeenCalledTimes(1);
-    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
   });
 
@@ -89,7 +106,7 @@ describe('CatalogGatePage', () => {
     status.set('open');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeTruthy();
-    expect(fixture.nativeElement.textContent).not.toContain('Se déconnecter');
+    expect(fixture.nativeElement.querySelectorAll('app-shop-header').length).toBe(1);
   });
 
   it('logs out once, resets the Shop context and navigates to login', async () => {
@@ -100,12 +117,12 @@ describe('CatalogGatePage', () => {
     const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(CatalogGatePage);
     fixture.detectChanges();
-    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
-    logout.click();
-    logout.click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu))
+      .componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
+    menu.logout(new MouseEvent('click'));
     expect(authSession.logout).toHaveBeenCalledTimes(1);
-    fixture.detectChanges();
-    expect(buttonWithText(fixture.nativeElement, 'Déconnexion…').disabled).toBeTrue();
+    expect(menu.logoutPending()).toBeTrue();
     pending.next();
     await fixture.whenStable();
     expect(context.reset).toHaveBeenCalledOnceWith();
@@ -119,15 +136,17 @@ describe('CatalogGatePage', () => {
     const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(CatalogGatePage);
     fixture.detectChanges();
-    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu))
+      .componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
+    expect(menu.logoutError()).toContain(
       'Impossible de vous déconnecter. Réessayez.',
     );
     expect(context.reset).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.logoutPending()).toBeFalse();
-    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    expect(menu.logoutPending()).toBeFalse();
+    menu.logout(new MouseEvent('click'));
     expect(authSession.logout).toHaveBeenCalledTimes(2);
   });
 
@@ -138,7 +157,10 @@ describe('CatalogGatePage', () => {
     fixture.detectChanges();
     expect(context.initialize).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
-    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.cart-link').getAttribute('aria-disabled')).toBe(
+      'true',
+    );
     selectedCompanyId.set('9007199254740993');
     fixture.detectChanges();
     expect(catalog.setSessionContext).toHaveBeenCalledWith(
@@ -184,7 +206,11 @@ describe('CatalogGatePage Employee context composition', () => {
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         {
           provide: CartState,
-          useValue: jasmine.createSpyObj<CartState>('CartState', ['attachUser', 'detachUser']),
+          useValue: {
+            lineCount: signal(0),
+            attachUser: jasmine.createSpy('attachUser'),
+            detachUser: jasmine.createSpy('detachUser'),
+          },
         },
         {
           provide: ShopStatusService,

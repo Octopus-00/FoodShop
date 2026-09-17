@@ -1,15 +1,14 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CatalogCategory, CatalogProduct } from '../../models/catalog.models';
-import { ShopContextService } from '../../shell/shop-context';
-import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
+import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
 import { CatalogPage } from './catalog';
@@ -17,13 +16,9 @@ import { CatalogPage } from './catalog';
 describe('CatalogPage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
-  let router: Router;
   let state: FakeCatalogState;
   let cart: CartState;
-  let shopSession: ShopSessionCoordinator;
-  let shopContext: ShopContextService;
   let session: SessionState;
-  let browserStorage: MemoryStorage;
   let originalIntersectionObserver: typeof IntersectionObserver;
 
   beforeEach(async () => {
@@ -37,7 +32,6 @@ describe('CatalogPage', () => {
       ['listEmployeeCompanies'],
     );
     state = new FakeCatalogState();
-    browserStorage = new MemoryStorage();
     await TestBed.configureTestingModule({
       imports: [CatalogPage],
       providers: [
@@ -45,13 +39,10 @@ describe('CatalogPage', () => {
         { provide: AuthApiService, useValue: authApi },
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CatalogState, useValue: state },
-        { provide: CART_LOCAL_STORAGE, useValue: browserStorage },
+        { provide: CART_LOCAL_STORAGE, useValue: new MemoryStorage() },
       ],
     }).compileComponents();
-    router = TestBed.inject(Router);
     cart = TestBed.inject(CartState);
-    shopSession = TestBed.inject(ShopSessionCoordinator);
-    shopContext = TestBed.inject(ShopContextService);
     session = TestBed.inject(SessionState);
     session.setAuthenticated({
       userId: '42',
@@ -80,19 +71,23 @@ describe('CatalogPage', () => {
     ).toBeTruthy();
   });
 
-  it('shows Mon profil only to an Individual customer', () => {
+  it('renders one ShopHeader account menu without the former local account actions', () => {
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('a[href="/shop/profile"]')).toBeTruthy();
-
-    TestBed.inject(SessionState).setAuthenticated({
-      userId: '43',
-      email: 'company@example.invalid',
-      role: 'USER',
-      customerType: 'COMPANY',
-    });
-    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('app-shop-header').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('app-shop-user-menu').length).toBe(1);
     expect(fixture.nativeElement.querySelector('a[href="/shop/profile"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/shop/orders"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.logout-button')).toBeNull();
+    expect(fixture.debugElement.query(By.directive(ShopUserMenu))).toBeTruthy();
+  });
+
+  it('can hide its header when CatalogGate owns the shared shell', () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.componentRef.setInput('headerVisible', false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-shop-header')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.search-field')).toBeTruthy();
   });
 
   it('renders one accessible category accordion and forwards category and subcategory selection', () => {
@@ -161,10 +156,10 @@ describe('CatalogPage', () => {
     expect(cart.lineFor('1')?.quantity).toBe('3');
     expect(cart.lineCount()).toBe(1);
     expect(cartIndicator(fixture.nativeElement)).toContain('Panier·1');
-    expect(fixture.nativeElement.querySelector('.cart-indicator')?.getAttribute('aria-label')).toBe(
+    expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('aria-label')).toBe(
       'Ouvrir le panier, 1 référence',
     );
-    expect(fixture.nativeElement.querySelector('.cart-indicator')?.getAttribute('href')).toBe(
+    expect(fixture.nativeElement.querySelector('.cart-link')?.getAttribute('href')).toBe(
       '/shop/cart',
     );
 
@@ -375,69 +370,6 @@ describe('CatalogPage', () => {
     expect(observer?.disconnect).toHaveBeenCalled();
   });
 
-  it('logs out once, resets the Shop context, preserves the cart and navigates to login', async () => {
-    const identity = session.identity();
-    cart.setQuantity(product({}), '1');
-    const logoutResponse = new Subject<void>();
-    authApi.logout.and.returnValue(logoutResponse);
-    const reset = spyOn(shopContext, 'reset').and.callThrough();
-    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
-    clickLogout(fixture.nativeElement);
-    fixture.detectChanges();
-    clickLogout(fixture.nativeElement);
-
-    expect(authApi.logout).toHaveBeenCalledTimes(1);
-    expect(fixture.componentInstance.logoutPending()).toBeTrue();
-
-    logoutResponse.next();
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(session.status()).toBe('anonymous');
-    expect(session.identity()).toBeNull();
-    expect(reset).toHaveBeenCalledOnceWith();
-    expect(navigate).toHaveBeenCalledOnceWith('/login');
-    expect(cart.isEmpty()).toBeTrue();
-    expect(cart.activeCompanyId()).toBeNull();
-    expect(browserStorage.getItem('foodshop_cart:v1:42')).not.toBeNull();
-
-    if (identity === null) {
-      fail('Expected an authenticated identity');
-      return;
-    }
-    session.setAuthenticated(identity);
-    TestBed.flushEffects();
-    expect(cart.lineFor('1')?.quantity).toBe('1');
-  });
-
-  it('keeps the authenticated session and attached cart when logout fails', () => {
-    const identity = session.identity();
-    authApi.logout.and.returnValue(throwError(() => new Error('SENSITIVE_DETAIL')));
-    const reset = spyOn(shopContext, 'reset').and.callThrough();
-    const navigate = spyOn(router, 'navigateByUrl').and.resolveTo(true);
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
-    cart.setQuantity(product({}), '2');
-    clickLogout(fixture.nativeElement);
-    fixture.detectChanges();
-
-    expect(authApi.logout).toHaveBeenCalledTimes(1);
-    expect(reset).not.toHaveBeenCalled();
-    expect(session.status()).toBe('authenticated');
-    expect(session.identity()).toEqual(identity);
-    expect(cart.activeCompanyId()).toBeNull();
-    expect(cart.lineFor('1')?.quantity).toBe('2');
-    expect(browserStorage.getItem('foodshop_cart:v1:42')).not.toBeNull();
-    expect(navigate).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.logoutPending()).toBeFalse();
-    expect(fixture.componentInstance.logoutError()).toBe(
-      'Impossible de vous déconnecter. Réessayez.',
-    );
-    expect(fixture.nativeElement.textContent).toContain('Impossible de vous déconnecter');
-    expect(fixture.nativeElement.textContent).not.toContain('SENSITIVE_DETAIL');
-  });
 });
 
 class FakeCatalogState {
@@ -545,14 +477,7 @@ function enterQuantity(
 }
 
 function cartIndicator(element: HTMLElement): string {
-  return element.querySelector('.cart-indicator')?.textContent?.replace(/\s/g, '') ?? '';
-}
-
-function clickLogout(element: HTMLElement): void {
-  const button = [...element.querySelectorAll('button')].find((candidate) =>
-    candidate.textContent?.includes('déconnecter'),
-  );
-  button?.click();
+  return element.querySelector('.cart-link')?.textContent?.replace(/\s/g, '') ?? '';
 }
 
 function findButton(element: HTMLElement, text: string): HTMLButtonElement {

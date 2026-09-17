@@ -12,6 +12,7 @@ describe('AdminInvoicesApiService', () => {
     expect(request.request.method).toBe('GET');
     request.flush({
       id: '9007199254740995',
+      items: [],
       totals: {
         total_ht_cents: '100',
         total_vat_cents: '8',
@@ -59,6 +60,7 @@ describe('AdminInvoicesApiService', () => {
       let received: unknown;
       service.getByOrder('7').subscribe((invoice) => (received = invoice));
       http.expectOne('/admin/orders/7/invoice').flush({
+        items: [],
         totals: {
           total_ht_cents: total,
           total_vat_cents: '0',
@@ -70,6 +72,34 @@ describe('AdminInvoicesApiService', () => {
         },
       });
       expect(received).toBeDefined();
+    }
+    http.verify();
+  });
+
+  it('accepts known pricing models and positive integer PACKAGE_V2 quantities', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(AdminInvoicesApiService), http = TestBed.inject(HttpTestingController);
+    let received: unknown;
+    service.getByOrder('7').subscribe((invoice) => (received = invoice));
+    http.expectOne('/admin/orders/7/invoice').flush(invoiceResponse([
+      { pricing_model: 'PACKAGE_V2', quantity: '3.000' },
+      { pricing_model: 'LEGACY', quantity: '1.500' },
+    ]));
+    expect(received).toBeDefined();
+    http.verify();
+  });
+
+  it('rejects an unknown pricing model or a fractional PACKAGE_V2 quantity', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(AdminInvoicesApiService), http = TestBed.inject(HttpTestingController);
+    for (const item of [
+      { pricing_model: 'UNKNOWN', quantity: '3.000' },
+      { pricing_model: 'PACKAGE_V2', quantity: '3.500' },
+    ]) {
+      let received: unknown;
+      service.getByOrder('7').subscribe({ error: (error: unknown) => (received = error) });
+      http.expectOne('/admin/orders/7/invoice').flush(invoiceResponse([item]));
+      expect(received).toBeInstanceOf(TypeError);
     }
     http.verify();
   });
@@ -115,3 +145,14 @@ describe('AdminInvoicesApiService', () => {
     http.verify();
   });
 });
+
+function invoiceResponse(items: readonly object[]) {
+  return {
+    items,
+    totals: {
+      total_ht_cents: '1000', total_vat_cents: '0', cash_rounding_cents: '0',
+      total_ttc_cents: '1000', credit_applied_cents: '0', amount_due_cents: '1000',
+      total_ttc_rounding_policy: 'CENT',
+    },
+  };
+}

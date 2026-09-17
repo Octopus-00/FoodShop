@@ -16,5 +16,6 @@ export interface AdminInvoice {
   readonly has_pdf: boolean;
   readonly pdf_status: 'AVAILABLE' | 'READY_TO_GENERATE' | 'NOT_READY';
 }
-export interface AdminInvoiceItem { readonly id:string; readonly product_id:string|null; readonly product_reference:string; readonly product_name:string; readonly product_detail:string|null; readonly product_origin:string|null; readonly product_unit:string; readonly quantity:string; readonly unit_price_cents:string; readonly vat_rate:string; readonly line_ht_exact_cents:string; readonly total_ht_cents:string; readonly total_vat_cents:string; readonly total_ttc_cents:string }
+export type AdminInvoicePricingModel = 'LEGACY' | 'PACKAGE_V2';
+export interface AdminInvoiceItem { readonly id:string; readonly product_id:string|null; readonly product_reference:string; readonly product_name:string; readonly product_detail:string|null; readonly product_origin:string|null; readonly product_unit:string; readonly quantity:string; readonly unit_price_cents:string; readonly vat_rate:string; readonly line_ht_exact_cents:string; readonly total_ht_cents:string; readonly total_vat_cents:string; readonly total_ttc_cents:string; readonly pricing_model:AdminInvoicePricingModel }
 export interface AdminInvoiceVAT { readonly vat_rate:string; readonly taxable_base_exact_cents:string; readonly taxable_base_cents:string; readonly vat_amount_cents:string }

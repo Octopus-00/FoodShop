@@ -3,7 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { formatAdminCashRounding, formatAdminCHF } from '../../shared/admin-formatters';
-import { AdminInvoice } from '../../data-access/admin-invoices-api.models';
+import { AdminInvoice, AdminInvoiceItem } from '../../data-access/admin-invoices-api.models';
 import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.service';
 import { formatCivilDate } from '../../../../shared/civil-date';
 
@@ -20,6 +20,7 @@ export class AdminInvoicePage implements OnInit {
   readonly formatCHF=formatAdminCHF;
   readonly formatCashRounding=formatAdminCashRounding;
   readonly civilDate=formatCivilDate;
+  readonly formatQuantity=formatAdminInvoiceQuantity;
   ngOnInit():void { this.api.getByOrder(this.orderId).subscribe({next:value=>{this.invoice.set(value);this.loading.set(false)},error:failure=>{this.loading.set(false);this.error.set(failure.status===404?'Facture introuvable.':'Impossible de charger la facture.')}}); }
 
   generatePdf(): void {
@@ -41,4 +42,8 @@ export class AdminInvoicePage implements OnInit {
   }
 
   pdfUrl(): string { return this.api.pdfUrl(this.orderId); }
+}
+
+export function formatAdminInvoiceQuantity(item: Pick<AdminInvoiceItem, 'pricing_model' | 'quantity'>): string {
+  return item.pricing_model === 'PACKAGE_V2' ? item.quantity.replace(/\.0+$/, '') : item.quantity;
 }

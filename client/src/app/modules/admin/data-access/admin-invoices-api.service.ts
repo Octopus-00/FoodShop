@@ -20,6 +20,7 @@ export class AdminInvoicesApiService {
 }
 
 const CENTS = /^(0|[1-9][0-9]{0,20})$/;
+const PACKAGE_QUANTITY = /^[1-9][0-9]*(?:\.0+)?$/;
 
 function validateInvoice(invoice: AdminInvoice): AdminInvoice {
   const delta = invoice.totals?.cash_rounding_cents;
@@ -41,6 +42,15 @@ function validateInvoice(invoice: AdminInvoice): AdminInvoice {
     BigInt(credit) + BigInt(due) !== BigInt(total)
   ) {
     throw new TypeError('Invalid admin invoice totals');
+  }
+  if (!Array.isArray(invoice.items)) throw new TypeError('Invalid admin invoice items');
+  for (const item of invoice.items) {
+    if (item.pricing_model !== 'LEGACY' && item.pricing_model !== 'PACKAGE_V2') {
+      throw new TypeError('Invalid admin invoice pricing model');
+    }
+    if (typeof item.quantity !== 'string' || (item.pricing_model === 'PACKAGE_V2' && !PACKAGE_QUANTITY.test(item.quantity))) {
+      throw new TypeError('Invalid admin invoice quantity');
+    }
   }
   return invoice;
 }

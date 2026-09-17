@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +90,28 @@ func TestInvoiceDTOExposesExactAggregateCreditSettlement(t *testing.T) {
 				t.Fatalf("totals=%#v", totals)
 			}
 		})
+	}
+}
+
+func TestHandlerExposesInvoiceItemPricingModels(t *testing.T) {
+	value := Invoice{Items: []Item{
+		{ID: "1", ProductReference: "PACKAGE", ProductName: "Conditionnement", PricingModel: "PACKAGE_V2"},
+		{ID: "2", ProductReference: "LEGACY", ProductName: "Historique", PricingModel: "LEGACY"},
+	}}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/admin/orders/7/invoice", nil)
+	request.SetPathValue("id", "7")
+	NewHandler(readerStub{invoice: value}, nil).Get(response, request)
+	var body struct {
+		Items []struct {
+			ProductReference string `json:"product_reference"`
+			PricingModel     string `json:"pricing_model"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != http.StatusOK || len(body.Items) != 2 ||
+		body.Items[0].ProductReference != "PACKAGE" || body.Items[0].PricingModel != "PACKAGE_V2" ||
+		body.Items[1].ProductReference != "LEGACY" || body.Items[1].PricingModel != "LEGACY" {
+		t.Fatalf("code=%d items=%+v err=%v", response.Code, body.Items, err)
 	}
 }
 

@@ -223,7 +223,7 @@ func invoiceDTO(invoice Invoice) map[string]any {
 			"product_name": item.ProductName, "product_detail": item.ProductDetail, "product_origin": item.ProductOrigin,
 			"product_unit": item.ProductUnit, "quantity": item.Quantity, "unit_price_cents": item.UnitPriceCents,
 			"vat_rate": item.VATRate, "line_ht_exact_cents": item.LineHTExactCents, "total_ht_cents": item.TotalHTCents,
-			"total_vat_cents": item.TotalVATCents, "total_ttc_cents": item.TotalTTCCents})
+			"total_vat_cents": item.TotalVATCents, "total_ttc_cents": item.TotalTTCCents, "pricing_model": item.PricingModel})
 	}
 	vat := make([]map[string]string, 0, len(invoice.VAT))
 	for _, group := range invoice.VAT {

@@ -1,6 +1,6 @@
-import { ClientPaymentMode, ClientPaymentStatus } from './client-orders.models';
+import { ClientLinePricingModel, ClientPaymentMode, ClientPaymentStatus, HistoricalProductUnit } from './client-orders.models';
 
-export type ClientInvoiceProductUnit = 'KG' | 'G' | 'L' | 'ML' | 'PIECE' | 'BOUTEILLE' | 'COLIS';
+export type ClientInvoiceProductUnit = HistoricalProductUnit;
 
 export interface ClientInvoice {
   readonly id: string;
@@ -61,6 +61,8 @@ export interface ClientInvoiceItem {
   readonly totalHtCents: string;
   readonly totalVatCents: string;
   readonly totalTtcCents: string;
+  readonly pricingModel: ClientLinePricingModel;
+  readonly packageWeightKg: string | null;
 }
 
 export interface ClientInvoiceVATSummary {

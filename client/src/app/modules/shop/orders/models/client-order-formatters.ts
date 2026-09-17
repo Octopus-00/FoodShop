@@ -1,7 +1,9 @@
 import {
+  ClientLinePricingModel,
   ClientOrderStatus,
   ClientPaymentMode,
   ClientPaymentStatus,
+  HistoricalProductUnit,
   PublicOrderEventType,
 } from './client-orders.models';
 import { formatBigIntCHF } from '../../shared/shop-formatters';
@@ -42,4 +44,53 @@ export function clientQuantity(value: string): string {
   const [whole, fraction = ''] = value.split('.');
   const trimmed = fraction.replace(/0+$/, '');
   return trimmed === '' ? whole : `${whole}.${trimmed}`;
+}
+
+export interface ClientLineSnapshot {
+  readonly pricingModel: ClientLinePricingModel;
+  readonly productUnit: HistoricalProductUnit;
+  readonly quantity: string;
+  readonly unitPriceCents: string | number;
+  readonly packageWeightKg: string | null;
+}
+
+export function clientLineQuantity(item: ClientLineSnapshot): string {
+  const quantity = clientQuantity(item.quantity);
+  return item.pricingModel === 'PACKAGE_V2' ? quantity : `${quantity} ${clientProductUnit(item.productUnit)}`;
+}
+
+export function clientLinePrice(item: ClientLineSnapshot): string {
+  const money = clientMoney(item.unitPriceCents.toString());
+  if (item.pricingModel !== 'PACKAGE_V2') return money;
+  return `${money}/${clientProductUnit(item.productUnit)}`;
+}
+
+export function clientPackageWeight(item: ClientLineSnapshot): string | null {
+  return isPackageV2KG(item) ? `${clientQuantity(item.packageWeightKg)} kg` : null;
+}
+
+export function clientTotalWeight(item: ClientLineSnapshot): string | null {
+  if (!isPackageV2KG(item)) return null;
+  const quantity = decimalMilliUnits(item.quantity);
+  const weight = decimalMilliUnits(item.packageWeightKg);
+  return `${formatMilliUnits(quantity * weight / 1000n)} kg`;
+}
+
+function isPackageV2KG(item: ClientLineSnapshot): item is ClientLineSnapshot & { packageWeightKg: string } {
+  return item.pricingModel === 'PACKAGE_V2' && item.productUnit === 'KG' && item.packageWeightKg !== null;
+}
+
+function clientProductUnit(unit: HistoricalProductUnit): string {
+  return { KG: 'kg', G: 'g', L: 'l', ML: 'ml', PIECE: 'pièce', COLIS: 'colis', BOUTEILLE: 'bouteille' }[unit];
+}
+
+function decimalMilliUnits(value: string): bigint {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * 1000n + BigInt((fraction + '000').slice(0, 3));
+}
+
+function formatMilliUnits(value: bigint): string {
+  const whole = value / 1000n;
+  const fraction = (value % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
+  return fraction === '' ? whole.toString() : `${whole}.${fraction}`;
 }

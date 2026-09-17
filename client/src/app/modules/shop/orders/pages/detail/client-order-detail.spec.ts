@@ -185,6 +185,30 @@ describe('ClientOrderDetailPage', () => {
       fixture.destroy();
     }
   });
+
+  it('renders PACKAGE_V2 KG from immutable line snapshots and keeps discrete and LEGACY semantics distinct', () => {
+    const current = detail();
+    api.getOrder.and.returnValue(of({
+      ...current,
+      items: [
+        { ...current.items[0], productName: 'Ail AGLIONE x7', pricingModel: 'PACKAGE_V2', productUnit: 'KG', quantity: '2.000', packageWeightKg: '1.500', unitPriceCents: 3500, lineTotalCents: '10500' },
+        { ...current.items[0], productName: 'Colis snapshot', pricingModel: 'PACKAGE_V2', productUnit: 'COLIS', quantity: '2.000', packageWeightKg: null, unitPriceCents: 2500, lineTotalCents: '5000' },
+        { ...current.items[0], productName: 'Ancien KG', pricingModel: 'LEGACY', productUnit: 'KG', quantity: '1.500', packageWeightKg: null, unitPriceCents: 3500, lineTotalCents: '5250' },
+      ],
+    }));
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+    const articles = fixture.nativeElement.querySelectorAll('.items article') as NodeListOf<HTMLElement>;
+    expect(articles[0].textContent).toContain('Quantité2');
+    expect(articles[0].textContent).toContain('Poids1.5 kg');
+    expect(articles[0].textContent).toContain('Poids total3 kg');
+    expect(articles[0].textContent).toContain('PrixCHF 35.00/kg');
+    expect(articles[0].textContent).toContain('Total HTCHF 105.00');
+    expect(articles[1].textContent).toContain('PrixCHF 25.00/colis');
+    expect(articles[1].textContent).not.toContain('Poids');
+    expect(articles[2].textContent).toContain('Quantité1.5 kg');
+    expect(articles[2].textContent).not.toContain('Poids total');
+  });
 });
 
 function detail(): ClientOrderDetail {
@@ -192,7 +216,7 @@ function detail(): ClientOrderDetail {
     id: '9007199254740993', orderNumber: 'FS-48B-DETAIL', createdAt: new Date('2026-09-08T10:00:00Z'), status: 'DELIVERED', paymentMode: 'DELIVERY', paymentStatus: 'PAID', totalTtcCents: '6551',
     customer: { number: null, name: 'Client snapshot', email: null, phone: null },
     deliveryAddress: { address: 'Rue historique 1', postalCode: '1000', locality: 'Lausanne', country: 'CH' },
-    items: [{ productReference: 'OLD-1', productName: 'Produit snapshot supprimé', productDetail: null, productOrigin: null, productUnit: 'kg', quantity: '2.500', unitPriceCents: 450, vatRate: '8.10', lineHtExactCents: '6060.000', lineTotalCents: '6060' }],
+    items: [{ productReference: 'OLD-1', productName: 'Produit snapshot supprimé', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '2.500', unitPriceCents: 450, vatRate: '8.10', lineHtExactCents: '6060.000', lineTotalCents: '6060', pricingModel: 'LEGACY', packageWeightKg: null }],
     totals: { totalHtExactCents: '6060.000', totalHtCents: '6060', totalVatCents: '491', cashRoundingCents: '0', totalTtcCents: '6551', totalTtcRoundingPolicy: 'CENT' },
     timeline: [{ eventType: 'CREATED', createdAt: new Date('2026-09-08T10:00:00Z') }, { eventType: 'DELIVERED', createdAt: new Date('2026-09-09T10:00:00Z') }],
   };

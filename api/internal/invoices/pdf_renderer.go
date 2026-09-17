@@ -24,6 +24,7 @@ const (
 	PDFTemplateVersionV2 = "invoice-v2"
 	PDFTemplateVersionV3 = "invoice-v3"
 	PDFTemplateVersionV4 = "invoice-v4"
+	PDFTemplateVersionV5 = "invoice-v5"
 )
 
 //go:embed assets/fonts/NotoSans-Regular.ttf
@@ -112,10 +113,15 @@ func layoutInvoicePDF(invoice Invoice, logoData []byte, logoWidth, logoHeight fl
 		if splitErr != nil {
 			return nil, splitErr
 		}
+		display, displayErr := invoiceItemPDFDisplay(item)
+		if displayErr != nil {
+			return nil, displayErr
+		}
 		productLines, splitErr := pdf.SplitTextWithWordWrap(item.ProductName, 172)
 		if splitErr != nil {
 			return nil, splitErr
 		}
+		productLines = append(productLines, display.details...)
 		lineCount := max(1, len(referenceLines), len(productLines))
 		rowHeight := 8 + float64(lineCount)*11
 		if y+rowHeight > 782 {
@@ -126,7 +132,7 @@ func layoutInvoicePDF(invoice Invoice, logoData []byte, logoWidth, logoHeight fl
 			}
 			y += 22
 		}
-		if err = drawItemRow(pdf, y, rowHeight, item, referenceLines, productLines); err != nil {
+		if err = drawItemRow(pdf, y, rowHeight, item, display, referenceLines, productLines); err != nil {
 			return nil, err
 		}
 		y += rowHeight
@@ -281,9 +287,9 @@ func drawTableHeader(pdf *gopdf.GoPdf, y float64) error {
 	return nil
 }
 
-func drawItemRow(pdf *gopdf.GoPdf, y, height float64, item Item, referenceLines, productLines []string) error {
-	values := [][]string{referenceLines, productLines, {formatQuantity(item.Quantity) + " " + item.ProductUnit},
-		{formatMoney(item.UnitPriceCents)}, {formatVAT(item.VATRate)}, {formatMoney(item.TotalHTCents)}}
+func drawItemRow(pdf *gopdf.GoPdf, y, height float64, item Item, display invoiceItemDisplay, referenceLines, productLines []string) error {
+	values := [][]string{referenceLines, productLines, {display.quantity},
+		{display.price}, {formatVAT(item.VATRate)}, {formatMoney(item.TotalHTCents)}}
 	x := 42.0
 	for index, column := range tableColumns {
 		if err := pdf.Rectangle(x, y, x+column.width, y+height, "D", 0, 0); err != nil {
@@ -301,6 +307,86 @@ func drawItemRow(pdf *gopdf.GoPdf, y, height float64, item Item, referenceLines,
 		x += column.width
 	}
 	return nil
+}
+
+type invoiceItemDisplay struct {
+	quantity string
+	price    string
+	details  []string
+}
+
+func invoiceItemPDFDisplay(item Item) (invoiceItemDisplay, error) {
+	quantity := formatQuantity(item.Quantity)
+	if item.PricingModel == "LEGACY" {
+		return invoiceItemDisplay{quantity: quantity + " " + strings.ToLower(item.ProductUnit), price: formatMoney(item.UnitPriceCents)}, nil
+	}
+	if item.PricingModel != "PACKAGE_V2" || !isPositiveIntegerDecimal(item.Quantity) {
+		return invoiceItemDisplay{}, ErrPDFInvariant
+	}
+	unit := map[string]string{"KG": "kg", "PIECE": "pièce", "COLIS": "colis", "BOUTEILLE": "bouteille"}[item.ProductUnit]
+	if unit == "" {
+		return invoiceItemDisplay{}, ErrPDFInvariant
+	}
+	display := invoiceItemDisplay{quantity: quantity, price: formatMoney(item.UnitPriceCents) + "/" + unit}
+	if item.ProductUnit != "KG" {
+		if item.PackageWeightKG != nil {
+			return invoiceItemDisplay{}, ErrPDFInvariant
+		}
+		return display, nil
+	}
+	if item.PackageWeightKG == nil {
+		return invoiceItemDisplay{}, ErrPDFInvariant
+	}
+	weight, ok := decimalMilliUnits(*item.PackageWeightKG)
+	if !ok || weight.Sign() <= 0 {
+		return invoiceItemDisplay{}, ErrPDFInvariant
+	}
+	count, ok := decimalMilliUnits(item.Quantity)
+	if !ok {
+		return invoiceItemDisplay{}, ErrPDFInvariant
+	}
+	total := new(big.Int).Mul(count, weight)
+	total.Quo(total, big.NewInt(1000))
+	display.details = []string{"Poids : " + formatMilliUnits(weight) + " kg", "Poids total : " + formatMilliUnits(total) + " kg"}
+	return display, nil
+}
+
+func isPositiveIntegerDecimal(value string) bool {
+	parts := strings.SplitN(value, ".", 2)
+	whole, ok := new(big.Int).SetString(parts[0], 10)
+	if !ok || whole.Sign() <= 0 {
+		return false
+	}
+	return len(parts) == 1 || strings.Trim(parts[1], "0") == ""
+}
+
+func decimalMilliUnits(value string) (*big.Int, bool) {
+	parts := strings.SplitN(value, ".", 2)
+	if len(parts) == 0 || parts[0] == "" {
+		return nil, false
+	}
+	fraction := ""
+	if len(parts) == 2 {
+		fraction = parts[1]
+	}
+	if len(fraction) > 3 {
+		return nil, false
+	}
+	for len(fraction) < 3 {
+		fraction += "0"
+	}
+	result, ok := new(big.Int).SetString(parts[0]+fraction, 10)
+	return result, ok
+}
+
+func formatMilliUnits(value *big.Int) string {
+	whole, fraction := new(big.Int), new(big.Int)
+	whole.QuoRem(new(big.Int).Set(value), big.NewInt(1000), fraction)
+	fractionText := strings.TrimRight(fmt.Sprintf("%03d", fraction.Int64()), "0")
+	if fractionText == "" {
+		return whole.String()
+	}
+	return whole.String() + "." + fractionText
 }
 
 var packagingColumns = []struct {

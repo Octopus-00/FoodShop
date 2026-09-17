@@ -65,7 +65,7 @@ describe('ClientInvoicePage', () => {
     fixture.detectChanges();
     expect(api.getInvoice).toHaveBeenCalledWith('9007199254740993');
     expect(fixture.nativeElement.textContent).toContain('Client snapshot');
-    expect(fixture.nativeElement.textContent).toContain('0.125 KG');
+    expect(fixture.nativeElement.textContent).toContain('0.125 kg');
     expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
     expect(fixture.nativeElement.querySelector('img').getAttribute('src')).toBe('/orders/9007199254740993/invoice/logo');
     const download = fixture.nativeElement.querySelector('.pdf-actions a');
@@ -144,6 +144,30 @@ describe('ClientInvoicePage', () => {
       fixture.destroy();
     }
   });
+
+  it('renders PACKAGE_V2 KG snapshots and keeps discrete and LEGACY invoice lines distinct', () => {
+    const current = invoice();
+    api.getInvoice.and.returnValue(of({
+      ...current,
+      items: [
+        { ...current.items[0], id: '1', productName: 'Ail AGLIONE x7', pricingModel: 'PACKAGE_V2', productUnit: 'KG', quantity: '2.000', packageWeightKg: '1.500', unitPriceCents: '3500', totalHtCents: '10500' },
+        { ...current.items[0], id: '2', productName: 'Colis snapshot', pricingModel: 'PACKAGE_V2', productUnit: 'COLIS', quantity: '2.000', packageWeightKg: null, unitPriceCents: '2500', totalHtCents: '5000' },
+        { ...current.items[0], id: '3', productName: 'Ancien KG', pricingModel: 'LEGACY', productUnit: 'KG', quantity: '1.500', packageWeightKg: null, unitPriceCents: '3500', totalHtCents: '5250' },
+      ],
+    }));
+    const fixture = TestBed.createComponent(ClientInvoicePage);
+    fixture.detectChanges();
+    const rows = fixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLElement>;
+    expect(rows[0].textContent).toContain('2');
+    expect(rows[0].textContent).toContain('Poids : 1.5 kg');
+    expect(rows[0].textContent).toContain('Poids total : 3 kg');
+    expect(rows[0].textContent).toContain('CHF 35.00/kg');
+    expect(rows[0].textContent).toContain('CHF 105.00');
+    expect(rows[1].textContent).toContain('CHF 25.00/colis');
+    expect(rows[1].textContent).not.toContain('Poids');
+    expect(rows[2].textContent).toContain('1.5 kg');
+    expect(rows[2].textContent).not.toContain('Poids total');
+  });
 });
 
 function invoice(): ClientInvoice {
@@ -151,7 +175,7 @@ function invoice(): ClientInvoice {
     id: '9223372036854775807', invoiceNumber: 'INV-20260908-A1B2C3', invoiceDate: '2026-09-08', issuedAt: new Date('2026-09-08T10:00:00Z'), orderNumber: 'FS-48C',
     seller: { legalName: 'FoodShop', address: 'Rue 1', postalCode: '1000', locality: 'Lausanne', country: 'CH', uid: null, vatNumber: null, email: 'seller@example.invalid', phone: '+41000', hasLogo: true },
     customer: { number: null, name: 'Client snapshot', email: null, phone: null }, billingAddress: { address: 'Rue 2', postalCode: '2000', locality: 'Neuchâtel', country: 'CH' },
-    paymentMode: 'INVOICE', paymentStatus: 'PENDING', items: [{ id: '9007199254740993', productId: null, productReference: 'REF', productName: 'Snapshot', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '0.125', unitPriceCents: '6551', vatRate: '8.10', lineHtExactCents: '6551.000', totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }],
+    paymentMode: 'INVOICE', paymentStatus: 'PENDING', items: [{ id: '9007199254740993', productId: null, productReference: 'REF', productName: 'Snapshot', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '0.125', unitPriceCents: '6551', vatRate: '8.10', lineHtExactCents: '6551.000', totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082', pricingModel: 'LEGACY', packageWeightKg: null }],
     vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', cashRoundingCents: '0', totalTtcCents: '7082', creditAppliedCents: '0', amountDueCents: '7082', totalTtcRoundingPolicy: 'CENT' }, hasPdf: true,
   };
 }

@@ -8,7 +8,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SessionState } from '../../../../../core/session/session-state';
 import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
-import { clientCashRounding, clientMoney, clientOrderStatusLabel, clientPaymentLabel, clientQuantity, publicOrderEventLabel } from '../../models/client-order-formatters';
+import { clientCashRounding, clientLinePrice, clientLineQuantity, clientMoney, clientOrderStatusLabel, clientPackageWeight, clientPaymentLabel, clientQuantity, clientTotalWeight, publicOrderEventLabel } from '../../models/client-order-formatters';
 import { ClientOrderDetail } from '../../models/client-orders.models';
 
 @Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink,ShopHeader],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
@@ -26,6 +26,10 @@ export class ClientOrderDetailPage {
   readonly money=clientMoney;
   readonly cashRounding=clientCashRounding;
   readonly quantity=clientQuantity;
+  readonly lineQuantity=clientLineQuantity;
+  readonly linePrice=clientLinePrice;
+  readonly packageWeight=clientPackageWeight;
+  readonly totalWeight=clientTotalWeight;
   readonly eventLabel=publicOrderEventLabel;
   readonly title=computed(()=>this.order()?.orderNumber ?? 'Commande');
   readonly canViewInvoice=computed(()=>{

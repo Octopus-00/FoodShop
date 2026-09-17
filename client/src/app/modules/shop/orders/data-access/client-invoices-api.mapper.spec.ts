@@ -12,6 +12,33 @@ describe('client invoice mapper', () => {
     expect(invoice.totals.creditAppliedCents).toBe('103');
     expect(invoice.totals.amountDueCents).toBe('7467');
     expect(invoice.issuedAt.toISOString()).toBe('2026-09-08T10:00:00.000Z');
+    expect(invoice.items[0]).toEqual(jasmine.objectContaining({ pricingModel: 'LEGACY', packageWeightKg: null }));
+  });
+
+  it('maps strict PACKAGE_V2 snapshots while preserving historical G, L and ML lines', () => {
+    const value = fixture();
+    const base = value.items[0];
+    const invoice = mapClientInvoice({
+      ...value,
+      items: [
+        { ...base, pricing_model: 'PACKAGE_V2', product_unit: 'KG', quantity: '2.000', package_weight_kg: '1.500' },
+        { ...base, pricing_model: 'PACKAGE_V2', product_unit: 'PIECE', quantity: '2.000', package_weight_kg: null },
+        ...['G', 'L', 'ML'].map((product_unit) => ({ ...base, pricing_model: 'LEGACY', product_unit })),
+      ],
+    });
+    expect(invoice.items[0]).toEqual(jasmine.objectContaining({ pricingModel: 'PACKAGE_V2', packageWeightKg: '1.500' }));
+    expect(invoice.items.slice(2).map((item) => item.productUnit)).toEqual(['G', 'L', 'ML']);
+  });
+
+  it('rejects unknown or incoherent pricing snapshots', () => {
+    const value = fixture();
+    const base = value.items[0];
+    for (const item of [
+      { ...base, pricing_model: 'FUTURE' },
+      { ...base, pricing_model: 'PACKAGE_V2', product_unit: 'KG', package_weight_kg: null },
+      { ...base, pricing_model: 'PACKAGE_V2', product_unit: 'KG', quantity: '1.500', package_weight_kg: '1.500' },
+      { ...base, pricing_model: 'LEGACY', package_weight_kg: '1.500' },
+    ]) expect(() => mapClientInvoice({ ...value, items: [item] })).toThrowError(TypeError);
   });
 
   it('accepts only the real payment enums and nullable snapshots', () => {
@@ -78,6 +105,7 @@ export function fixture() {
     id, product_id: null, product_reference: 'REF', product_name: 'Snapshot', product_detail: null,
     product_origin: null, product_unit: 'KG', quantity, unit_price_cents: price, vat_rate: '8.10',
     line_ht_exact_cents: `${total}.000`, total_ht_cents: total, total_vat_cents: '1', total_ttc_cents: `${BigInt(total) + 1n}`,
+    pricing_model: 'LEGACY', package_weight_kg: null,
   });
   return {
     id: '9223372036854775807', invoice_number: 'INV-20260908-A1B2C3', invoice_date: '2026-09-08',

@@ -63,6 +63,8 @@ type clientOrderItemDTO struct {
 	VATRate          string  `json:"vat_rate"`
 	LineHTExactCents string  `json:"line_ht_exact_cents"`
 	LineTotalCents   string  `json:"line_total_cents"`
+	PricingModel     string  `json:"pricing_model"`
+	PackageWeightKG  *string `json:"package_weight_kg"`
 }
 
 type clientOrderEventDTO struct {
@@ -179,7 +181,8 @@ func clientOrderDetailFromDomain(detail ClientOrderDetail) clientOrderDetailDTO 
 			ProductDetail: copyCheckoutString(item.ProductDetail), ProductOrigin: copyCheckoutString(item.ProductOrigin),
 			ProductUnit: item.ProductUnit, Quantity: item.Quantity.PostgreSQLString(), UnitPriceCents: int32(item.UnitPrice),
 			VATRate: item.VATRate.PostgreSQLString(), LineHTExactCents: item.LineHTExact.PostgreSQLString(),
-			LineTotalCents: item.LineTotal.PostgreSQLString()}
+			LineTotalCents: item.LineTotal.PostgreSQLString(), PricingModel: string(item.PricingModel),
+			PackageWeightKG: copyCheckoutString(item.PackageWeightKG)}
 	}
 	timeline := make([]clientOrderEventDTO, len(detail.Events))
 	for index, event := range detail.Events {

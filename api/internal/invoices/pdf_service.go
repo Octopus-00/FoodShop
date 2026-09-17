@@ -99,7 +99,7 @@ func templateVersionForInvoice(invoice Invoice) (string, error) {
 	default:
 		return "", ErrPDFInvariant
 	}
-	return PDFTemplateVersionV4, nil
+	return PDFTemplateVersionV5, nil
 }
 
 func (service *PDFService) Open(ctx context.Context, orderID int64) (Invoice, storage.OpenedDocument, error) {

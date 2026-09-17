@@ -5,15 +5,18 @@ import {
   ClientInvoiceVATSummary,
 } from '../models/client-invoices.models';
 import { ClientPaymentMode, ClientPaymentStatus } from '../models/client-orders.models';
+import { ClientLinePricingModel } from '../models/client-orders.models';
 
 const POSITIVE_ID = /^[1-9][0-9]*$/;
 const CENTS = /^(0|[1-9][0-9]{0,20})$/;
 const DECIMAL = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
+const PACKAGE_WEIGHT = /^(0|[1-9][0-9]*)(\.[0-9]{1,3})?$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const PAYMENT_MODES: readonly ClientPaymentMode[] = ['INVOICE', 'DELIVERY'];
 const PAYMENT_STATUSES: readonly ClientPaymentStatus[] = ['PENDING', 'PAID', 'OVERDUE'];
 const PRODUCT_UNITS: readonly ClientInvoiceProductUnit[] = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'];
+const PRICING_MODELS: readonly ClientLinePricingModel[] = ['LEGACY', 'PACKAGE_V2'];
 const CASH_ROUNDING = /^-?[0-2]$/;
 const TTC_POLICIES = ['CENT', 'CASH_0_05'] as const;
 
@@ -84,6 +87,11 @@ export function mapClientInvoice(value: unknown): ClientInvoice {
 
 function mapItem(value: unknown): ClientInvoiceItem {
   const dto = record(value, 'invoice item');
+  const productUnit = enumValue(dto['product_unit'], PRODUCT_UNITS, 'item.product_unit');
+  const quantity = decimal(dto['quantity'], DECIMAL, 'item.quantity');
+  const pricingModel = enumValue(dto['pricing_model'], PRICING_MODELS, 'item.pricing_model');
+  const packageWeightKg = nullableDecimal(dto['package_weight_kg'], PACKAGE_WEIGHT, 'item.package_weight_kg');
+  validateLinePricing(pricingModel, productUnit, quantity, packageWeightKg);
   return {
     id: decimal(dto['id'], POSITIVE_ID, 'item.id'),
     productId: nullableID(dto['product_id'], 'item.product_id'),
@@ -91,15 +99,40 @@ function mapItem(value: unknown): ClientInvoiceItem {
     productName: nonEmptyString(dto['product_name'], 'item.product_name'),
     productDetail: nullableString(dto['product_detail'], 'item.product_detail'),
     productOrigin: nullableString(dto['product_origin'], 'item.product_origin'),
-    productUnit: enumValue(dto['product_unit'], PRODUCT_UNITS, 'item.product_unit'),
-    quantity: decimal(dto['quantity'], DECIMAL, 'item.quantity'),
+    productUnit,
+    quantity,
     unitPriceCents: decimal(dto['unit_price_cents'], CENTS, 'item.unit_price_cents'),
     vatRate: decimal(dto['vat_rate'], DECIMAL, 'item.vat_rate'),
     lineHtExactCents: decimal(dto['line_ht_exact_cents'], DECIMAL, 'item.line_ht_exact_cents'),
     totalHtCents: decimal(dto['total_ht_cents'], CENTS, 'item.total_ht_cents'),
     totalVatCents: decimal(dto['total_vat_cents'], CENTS, 'item.total_vat_cents'),
     totalTtcCents: decimal(dto['total_ttc_cents'], CENTS, 'item.total_ttc_cents'),
+    pricingModel,
+    packageWeightKg,
   };
+}
+
+function nullableDecimal(value: unknown, pattern: RegExp, name: string): string | null {
+  return value === null ? null : decimal(value, pattern, name);
+}
+
+function validateLinePricing(
+  pricingModel: ClientLinePricingModel,
+  unit: ClientInvoiceProductUnit,
+  quantity: string,
+  packageWeightKg: string | null,
+): void {
+  if (pricingModel === 'LEGACY') {
+    if (packageWeightKg !== null) throw new TypeError('legacy package weight is invalid');
+    return;
+  }
+  if (!['KG', 'PIECE', 'COLIS', 'BOUTEILLE'].includes(unit)) throw new TypeError('package v2 unit is invalid');
+  if (!/^([1-9][0-9]*)(?:\.0+)?$/.test(quantity)) throw new TypeError('package v2 quantity is invalid');
+  if (unit === 'KG') {
+    if (packageWeightKg === null || !/[1-9]/.test(packageWeightKg)) throw new TypeError('package v2 weight is invalid');
+  } else if (packageWeightKg !== null) {
+    throw new TypeError('discrete package weight is invalid');
+  }
 }
 
 function mapVAT(value: unknown): ClientInvoiceVATSummary {

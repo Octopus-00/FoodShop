@@ -94,3 +94,17 @@ func TestClientInvoiceDTOExposesExactAggregateCreditSettlement(t *testing.T) {
 		})
 	}
 }
+
+func TestClientInvoiceDTOExposesLinePricingSnapshots(t *testing.T) {
+	weight := "1.500"
+	dto := clientInvoiceDTOFromDomain(Invoice{Items: []Item{
+		{ID: "1", ProductUnit: "KG", PricingModel: "PACKAGE_V2", PackageWeightKG: &weight},
+		{ID: "2", ProductUnit: "G", PricingModel: "LEGACY"},
+	}})
+	if len(dto.Items) != 2 || dto.Items[0].PricingModel != "PACKAGE_V2" || dto.Items[0].PackageWeightKG == nil || *dto.Items[0].PackageWeightKG != "1.500" {
+		t.Fatalf("PACKAGE_V2 item=%+v", dto.Items[0])
+	}
+	if dto.Items[1].PricingModel != "LEGACY" || dto.Items[1].PackageWeightKG != nil {
+		t.Fatalf("LEGACY item=%+v", dto.Items[1])
+	}
+}

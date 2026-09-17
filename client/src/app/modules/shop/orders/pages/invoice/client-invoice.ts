@@ -7,7 +7,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientInvoicesApiService } from '../../data-access/client-invoices-api.service';
-import { clientCashRounding, clientMoney, clientQuantity } from '../../models/client-order-formatters';
+import { clientCashRounding, clientLinePrice, clientLineQuantity, clientMoney, clientPackageWeight, clientQuantity, clientTotalWeight } from '../../models/client-order-formatters';
 import { ClientInvoice } from '../../models/client-invoices.models';
 
 @Component({
@@ -27,6 +27,10 @@ export class ClientInvoicePage {
   readonly money = clientMoney;
   readonly cashRounding = clientCashRounding;
   readonly quantity = clientQuantity;
+  readonly lineQuantity = clientLineQuantity;
+  readonly linePrice = clientLinePrice;
+  readonly packageWeight = clientPackageWeight;
+  readonly totalWeight = clientTotalWeight;
 
   constructor() {
     this.load();

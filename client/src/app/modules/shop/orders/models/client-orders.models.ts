@@ -8,6 +8,8 @@ export type ClientOrderStatus =
 
 export type ClientPaymentMode = 'INVOICE' | 'DELIVERY';
 export type ClientPaymentStatus = 'PENDING' | 'PAID' | 'OVERDUE';
+export type ClientLinePricingModel = 'LEGACY' | 'PACKAGE_V2';
+export type HistoricalProductUnit = 'KG' | 'G' | 'L' | 'ML' | 'PIECE' | 'BOUTEILLE' | 'COLIS';
 export type PublicOrderEventType =
   | 'CREATED'
   | 'VALIDATED'
@@ -38,12 +40,14 @@ export interface ClientOrderItem {
   readonly productName: string;
   readonly productDetail: string | null;
   readonly productOrigin: string | null;
-  readonly productUnit: string;
+  readonly productUnit: HistoricalProductUnit;
   readonly quantity: string;
   readonly unitPriceCents: number;
   readonly vatRate: string;
   readonly lineHtExactCents: string;
   readonly lineTotalCents: string;
+  readonly pricingModel: ClientLinePricingModel;
+  readonly packageWeightKg: string | null;
 }
 
 export interface PublicOrderEvent {

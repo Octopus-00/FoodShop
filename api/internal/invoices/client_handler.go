@@ -174,6 +174,8 @@ type clientInvoiceItemDTO struct {
 	TotalHTCents     string  `json:"total_ht_cents"`
 	TotalVATCents    string  `json:"total_vat_cents"`
 	TotalTTCCents    string  `json:"total_ttc_cents"`
+	PricingModel     string  `json:"pricing_model"`
+	PackageWeightKG  *string `json:"package_weight_kg"`
 }
 
 type clientInvoiceVATDTO struct {
@@ -205,7 +207,8 @@ func clientInvoiceDTOFromDomain(invoice Invoice) clientInvoiceDTO {
 			ProductReference: item.ProductReference, ProductName: item.ProductName, ProductDetail: item.ProductDetail,
 			ProductOrigin: item.ProductOrigin, ProductUnit: item.ProductUnit, Quantity: item.Quantity,
 			UnitPriceCents: item.UnitPriceCents, VATRate: item.VATRate, LineHTExactCents: item.LineHTExactCents,
-			TotalHTCents: item.TotalHTCents, TotalVATCents: item.TotalVATCents, TotalTTCCents: item.TotalTTCCents}
+			TotalHTCents: item.TotalHTCents, TotalVATCents: item.TotalVATCents, TotalTTCCents: item.TotalTTCCents,
+			PricingModel: item.PricingModel, PackageWeightKG: item.PackageWeightKG}
 	}
 	vat := make([]clientInvoiceVATDTO, len(invoice.VAT))
 	for index, group := range invoice.VAT {

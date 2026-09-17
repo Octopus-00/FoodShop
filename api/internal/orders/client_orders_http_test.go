@@ -24,17 +24,22 @@ func TestClientOrderQueryStrictness(t *testing.T) {
 func TestClientOrderDetailDTOExactAndPrivate(t *testing.T) {
 	now := time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC)
 	quantity, _ := ParseQuantity("0.125")
+	packageQuantity, _ := ParseQuantity("2.000")
 	vatRate, _ := ParseVATRate("8.10")
 	exact, _ := parsePersistedExactAmount("1.000", maxTotalMilliCents)
 	cent, _ := parsePersistedCents("1")
 	name := "Snapshot Company"
+	weight := "1.500"
 	dto := clientOrderDetailFromDomain(ClientOrderDetail{
-		Order:  Order{ID: math.MaxInt64, CustomerUserID: 2, CreatedByUserID: 3, OrderNumber: "FS-20260908-ABC123", Status: OrderStatusCancelled, PaymentMode: PaymentModeInvoice, PaymentStatus: PaymentStatusPending, PlannedDeliveryDate: now, CustomerName: &name, DeliveryAddress: "Rue 1", DeliveryPostalCode: "1000", DeliveryLocality: "Lausanne", DeliveryCountry: "CH", CreatedAt: now, TotalHTExact: exact, TotalHT: cent, TotalVAT: cent, CashRounding: 0, TotalTTC: cent, TTCRoundingPolicy: TTCRoundingPolicyCent},
-		Items:  []OrderItem{{ID: 99, ProductID: nil, ProductReference: "OLD", ProductName: "Produit supprimé", ProductUnit: "KG", Quantity: quantity, UnitPrice: 1, VATRate: vatRate, LineHTExact: exact, LineTotal: cent}},
+		Order: Order{ID: math.MaxInt64, CustomerUserID: 2, CreatedByUserID: 3, OrderNumber: "FS-20260908-ABC123", Status: OrderStatusCancelled, PaymentMode: PaymentModeInvoice, PaymentStatus: PaymentStatusPending, PlannedDeliveryDate: now, CustomerName: &name, DeliveryAddress: "Rue 1", DeliveryPostalCode: "1000", DeliveryLocality: "Lausanne", DeliveryCountry: "CH", CreatedAt: now, TotalHTExact: exact, TotalHT: cent, TotalVAT: cent, CashRounding: 0, TotalTTC: cent, TTCRoundingPolicy: TTCRoundingPolicyCent},
+		Items: []OrderItem{
+			{ID: 99, ProductID: nil, ProductReference: "OLD", ProductName: "Produit supprimé", ProductUnit: "KG", Quantity: quantity, UnitPrice: 1, VATRate: vatRate, LineHTExact: exact, LineTotal: cent, PricingModel: LinePricingModelLegacy},
+			{ID: 100, ProductID: nil, ProductReference: "NEW", ProductName: "Ail", ProductUnit: "KG", Quantity: packageQuantity, UnitPrice: 3500, VATRate: vatRate, LineHTExact: exact, LineTotal: cent, PricingModel: LinePricingModelPackageV2, PackageWeightKG: &weight},
+		},
 		Events: []PublicOrderEvent{{EventType: OrderEventCreated, CreatedAt: now}, {EventType: OrderEventCancelled, CreatedAt: now}},
 	})
 	encoded := mustJSON(t, dto)
-	for _, expected := range []string{`"id":"9223372036854775807"`, `"quantity":"0.125"`, `"cash_rounding_cents":"0"`, `"total_ttc_cents":"1"`, `"total_ttc_rounding_policy":"CENT"`, `"event_type":"CANCELLED"`} {
+	for _, expected := range []string{`"id":"9223372036854775807"`, `"quantity":"0.125"`, `"pricing_model":"LEGACY"`, `"package_weight_kg":null`, `"pricing_model":"PACKAGE_V2"`, `"package_weight_kg":"1.500"`, `"cash_rounding_cents":"0"`, `"total_ttc_cents":"1"`, `"total_ttc_rounding_policy":"CENT"`, `"event_type":"CANCELLED"`} {
 		if !strings.Contains(encoded, expected) {
 			t.Fatalf("missing %s in %s", expected, encoded)
 		}

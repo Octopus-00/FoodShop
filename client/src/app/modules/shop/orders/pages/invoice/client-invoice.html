@@ -65,8 +65,14 @@
               <tr>
                 <td data-label="Référence">{{ item.productReference }}</td>
                 <td data-label="Produit">{{ item.productName }}</td>
-                <td data-label="Quantité">{{ quantity(item.quantity) }} {{ item.productUnit }}</td>
-                <td data-label="Prix HT">{{ money(item.unitPriceCents) }}</td>
+                <td data-label="Quantité">
+                  <span>{{ lineQuantity(item) }}</span>
+                  @if (packageWeight(item); as weight) {
+                    <span class="item-weight"><strong>Poids :</strong> {{ weight }}</span>
+                    <span class="item-weight"><strong>Poids total :</strong> {{ totalWeight(item) }}</span>
+                  }
+                </td>
+                <td data-label="Prix HT">{{ linePrice(item) }}</td>
                 <td data-label="TVA">{{ quantity(item.vatRate) }} %</td>
                 <td data-label="Montant HT">{{ money(item.totalHtCents) }}</td>
               </tr>

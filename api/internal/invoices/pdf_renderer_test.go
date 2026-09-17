@@ -210,6 +210,37 @@ func TestPDFFormattersStayExact(t *testing.T) {
 	}
 }
 
+func TestPDFItemDisplayPreservesLegacyAndExplainsPackageV2(t *testing.T) {
+	weight := "1.500"
+	kg, err := invoiceItemPDFDisplay(Item{PricingModel: "PACKAGE_V2", ProductUnit: "KG", Quantity: "2.000", UnitPriceCents: "3500", PackageWeightKG: &weight})
+	if err != nil || kg.quantity != "2" || kg.price != "CHF 35.00/kg" || !reflect.DeepEqual(kg.details, []string{"Poids : 1.5 kg", "Poids total : 3 kg"}) {
+		t.Fatalf("PACKAGE_V2 KG display=%+v err=%v", kg, err)
+	}
+	discrete, err := invoiceItemPDFDisplay(Item{PricingModel: "PACKAGE_V2", ProductUnit: "COLIS", Quantity: "2.000", UnitPriceCents: "2500"})
+	if err != nil || discrete.quantity != "2" || discrete.price != "CHF 25.00/colis" || len(discrete.details) != 0 {
+		t.Fatalf("PACKAGE_V2 COLIS display=%+v err=%v", discrete, err)
+	}
+	legacy, err := invoiceItemPDFDisplay(Item{PricingModel: "LEGACY", ProductUnit: "KG", Quantity: "1.500", UnitPriceCents: "3500"})
+	if err != nil || legacy.quantity != "1.5 kg" || legacy.price != "CHF 35.00" || len(legacy.details) != 0 {
+		t.Fatalf("LEGACY display=%+v err=%v", legacy, err)
+	}
+}
+
+func TestPDFRendererUsesPackageV2SnapshotsWithoutChangingAuthoritativeTotal(t *testing.T) {
+	invoice := rendererInvoice(1)
+	weight := "1.500"
+	invoice.Items[0] = Item{ID: "1", ProductReference: "AIL", ProductName: "Ail AGLIONE x7", ProductUnit: "KG",
+		Quantity: "2.000", UnitPriceCents: "3500", VATRate: "8.10", TotalHTCents: "10500",
+		PricingModel: "PACKAGE_V2", PackageWeightKG: &weight}
+	data, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+	if err != nil || !bytes.HasPrefix(data, []byte("%PDF")) {
+		t.Fatalf("PACKAGE_V2 PDF invalid: bytes=%d err=%v", len(data), err)
+	}
+	if invoice.Items[0].TotalHTCents != "10500" {
+		t.Fatal("renderer changed the authoritative line total")
+	}
+}
+
 func TestInvoiceTotalLinesExposeAuthoritativeSettlementAmounts(t *testing.T) {
 	tests := []struct {
 		name                  string
@@ -328,7 +359,8 @@ func rendererInvoice(itemCount int) Invoice {
 	for index := range itemCount {
 		invoice.Items = append(invoice.Items, Item{ID: fmt.Sprint(index + 1), ProductReference: fmt.Sprintf("REF-%03d", index+1),
 			ProductName: fmt.Sprintf("Produit %03d", index+1), ProductUnit: "PIECE", Quantity: "2.500",
-			UnitPriceCents: "450", VATRate: "8.10", TotalHTCents: "1125", TotalVATCents: "91", TotalTTCCents: "1216"})
+			UnitPriceCents: "450", VATRate: "8.10", TotalHTCents: "1125", TotalVATCents: "91", TotalTTCCents: "1216",
+			PricingModel: "LEGACY"})
 	}
 	return invoice
 }

@@ -39,6 +39,8 @@ export interface ClientOrderDetailDto extends Omit<ClientOrderSummaryDto, 'total
     readonly vat_rate: string;
     readonly line_ht_exact_cents: string;
     readonly line_total_cents: string;
+    readonly pricing_model: string;
+    readonly package_weight_kg: string | null;
   }[];
   readonly totals: {
     readonly total_ht_exact_cents: string;

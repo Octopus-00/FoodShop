@@ -1,4 +1,6 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -8,7 +10,10 @@ import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopHeader } from '../../shell/shop-header/shop-header';
+import { ShopPrimaryNavigation } from '../../shell/shop-primary-navigation/shop-primary-navigation';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
+import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CartState } from '../../state/cart-state';
 import { CatalogProduct } from '../../models/catalog.models';
 import { ProfileApiService } from '../data-access/profile-api.service';
@@ -20,7 +25,6 @@ describe('ProfilePage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let session: SessionState;
-  let shopSession: ShopSessionCoordinator;
   let shopContext: ShopContextService;
   let cart: CartState;
   let storage: MemoryStorage;
@@ -37,15 +41,15 @@ describe('ProfilePage', () => {
     await TestBed.configureTestingModule({
       imports: [ProfilePage],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '**', component: RouteStub }]),
         { provide: ProfileApiService, useValue: api },
         { provide: AuthApiService, useValue: authApi },
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
+    TestBed.inject(ShopSessionCoordinator);
     session = TestBed.inject(SessionState);
-    shopSession = TestBed.inject(ShopSessionCoordinator);
     shopContext = TestBed.inject(ShopContextService);
     cart = TestBed.inject(CartState);
     router = TestBed.inject(Router);
@@ -97,15 +101,21 @@ describe('ProfilePage', () => {
     expect(fixture.nativeElement.textContent).toContain('Ada');
   });
 
-  it('keeps the existing client navigation available', () => {
+  it('renders the common Shop shell with Account active and no Catalog-only controls', async () => {
     api.getProfile.and.returnValue(of(profile()));
+    await router.navigateByUrl('/shop/profile');
     const fixture = TestBed.createComponent(ProfilePage);
     fixture.detectChanges();
-    const links = [...fixture.nativeElement.querySelectorAll('a')].map((link: HTMLAnchorElement) => link.getAttribute('href'));
-    expect(links).toContain('/shop');
-    expect(links).toContain('/shop/cart');
-    expect(links).toContain('/shop/orders');
-    expect(fixture.nativeElement.textContent).toContain('Se déconnecter');
+
+    expect(fixture.debugElement.queryAll(By.directive(ShopHeader))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopPrimaryNavigation))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopUserMenu))).toHaveSize(1);
+    expect(fixture.nativeElement.querySelector('.profile-toolbar')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.search-field')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.mobile-categories-button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.account-action')?.getAttribute('aria-current')).toBe(
+      'page',
+    );
   });
 
   it('logs out, detaches the in-memory cart, preserves its persisted value and navigates to login', async () => {
@@ -122,13 +132,13 @@ describe('ProfilePage', () => {
     const fixture = TestBed.createComponent(ProfilePage);
     fixture.detectChanges();
 
-    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
-    logout.click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
-    logout.click();
+    menu.logout(new MouseEvent('click'));
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
-    expect(fixture.componentInstance.logoutPending()).toBeTrue();
+    expect(menu.logoutPending()).toBeTrue();
 
     logoutResponse.next();
     fixture.detectChanges();
@@ -161,7 +171,8 @@ describe('ProfilePage', () => {
     const fixture = TestBed.createComponent(ProfilePage);
     fixture.detectChanges();
 
-    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
@@ -172,18 +183,16 @@ describe('ProfilePage', () => {
     expect(cart.lineFor('7')?.quantity).toBe('3');
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
     expect(navigate).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.logoutPending()).toBeFalse();
-    expect(fixture.componentInstance.logoutError()).toBeTrue();
-    const alert = fixture.nativeElement.querySelector('[role="alert"]');
-    expect(alert.textContent).toContain('Impossible de vous déconnecter. Réessayez.');
-    expect(alert.textContent).not.toContain('SENSITIVE_DETAIL');
+    expect(menu.logoutPending()).toBeFalse();
+    expect(menu.logoutError()).toBe('Impossible de vous déconnecter. Réessayez.');
+    expect(menu.logoutError()).not.toContain('SENSITIVE_DETAIL');
   });
 
   it('keeps the profile structure within common mobile and desktop widths', () => {
     api.getProfile.and.returnValue(of(profile()));
     const originalWidth = window.innerWidth;
     const originalHeight = window.innerHeight;
-    for (const width of [320, 375, 390, 768, 1024]) {
+    for (const width of [320, 390, 512, 513, 768]) {
       window.resizeTo(width, 800);
       const fixture = TestBed.createComponent(ProfilePage);
       fixture.detectChanges();
@@ -194,6 +203,9 @@ describe('ProfilePage', () => {
     window.resizeTo(originalWidth, originalHeight);
   });
 });
+
+@Component({ template: '' })
+class RouteStub {}
 
 function profile(): IndividualProfile {
   return {
@@ -243,14 +255,6 @@ function cartProduct(id: string): CatalogProduct {
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
   };
-}
-
-function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
-  const button = [...root.querySelectorAll('button')].find((candidate) =>
-    candidate.textContent?.includes(text),
-  );
-  if (!(button instanceof HTMLButtonElement)) throw new Error(`Button not found: ${text}`);
-  return button;
 }
 
 class MemoryStorage implements Storage {

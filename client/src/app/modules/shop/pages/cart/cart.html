@@ -1,32 +1,11 @@
 <main class="cart-shell" aria-labelledby="cart-title">
-  <header class="cart-toolbar">
-    <div>
-      <p class="brand">FoodShop</p>
-      <h1 id="cart-title">Panier</h1>
-      <p class="reference-count" aria-live="polite">
-        {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
-      </p>
-    </div>
-    <div class="toolbar-actions">
-      @if (isIndividual()) { <a mat-stroked-button routerLink="/shop/profile">Mon profil</a> }
-      <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
-      @if (checkoutPending()) {
-        <button mat-stroked-button type="button" disabled>Retour au catalogue</button>
-      } @else {
-        <a mat-stroked-button routerLink="/shop">Retour au catalogue</a>
-      }
-      <button
-        mat-stroked-button
-        type="button"
-        [disabled]="logoutPending() || checkoutPending()"
-        (click)="logout()"
-      >
-        {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
-      </button>
-    </div>
-    @if (logoutError(); as message) {
-      <p class="logout-error" role="alert">{{ message }}</p>
-    }
+  <app-shop-header [logoutDisabled]="checkoutPending()" />
+
+  <header class="cart-heading">
+    <h1 id="cart-title">Panier</h1>
+    <p class="reference-count" aria-live="polite">
+      {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
+    </p>
   </header>
 
   <section class="cart-content" aria-label="Contenu du panier">

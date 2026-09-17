@@ -5,7 +5,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
-import { SessionState } from '../../../../core/session/session-state';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
 import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
@@ -13,12 +12,13 @@ import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
 import { formatBigIntCHF, unitLabel } from '../../shared/shop-formatters';
+import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 
 @Component({
   selector: 'app-cart',
-  imports: [MatButtonModule, QuantityInput, RouterLink],
+  imports: [MatButtonModule, QuantityInput, RouterLink, ShopHeader],
   templateUrl: './cart.html',
   styleUrl: './cart.scss',
 })
@@ -28,23 +28,15 @@ export class CartPage implements OnInit {
   private readonly checkoutApi = inject(CheckoutApiService);
   private readonly cartValidationApi = inject(CartValidationApiService);
   private readonly router = inject(Router);
-  private readonly session = inject(SessionState);
   private readonly destroyRef = inject(DestroyRef);
   private retryAttempt: CheckoutAttempt | null = null;
   private validationGeneration = 0;
 
-  readonly logoutPending = signal(false);
-  readonly logoutError = signal<string | null>(null);
   readonly checkoutPending = signal(false);
   readonly checkoutError = signal<string | null>(null);
   readonly validationStatus = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
   readonly validationError = signal<string | null>(null);
   readonly unavailableProductIds = signal<ReadonlySet<string>>(new Set());
-  readonly isIndividual = computed(
-    () =>
-      this.session.identity()?.role === 'USER' &&
-      this.session.identity()?.customerType === 'INDIVIDUAL',
-  );
   readonly formattedTotalNet = computed(() => formatBigIntCHF(this.cart.totalNetCents()));
   readonly pricesReady = computed(() => this.validationStatus() === 'ready');
   readonly canCheckout = computed(
@@ -180,29 +172,6 @@ export class CartPage implements OnInit {
       });
   }
 
-  logout(): void {
-    if (this.logoutPending() || this.checkoutPending()) {
-      return;
-    }
-    this.logoutPending.set(true);
-    this.logoutError.set(null);
-    this.shopSession.logout().subscribe({
-      next: () => {
-        this.validationGeneration += 1;
-        void this.router.navigateByUrl('/login').then((navigated) => {
-          if (!navigated) {
-            this.logoutError.set(
-              'Déconnexion effectuée. Impossible d’afficher la page de connexion.',
-            );
-          }
-        });
-      },
-      error: () => {
-        this.logoutPending.set(false);
-        this.logoutError.set('Impossible de vous déconnecter. Réessayez.');
-      },
-    });
-  }
 }
 
 interface CheckoutAttempt {

@@ -1,5 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -12,7 +14,10 @@ import { CartValidationApiService } from '../../data-access/cart-validation-api.
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { CatalogProduct } from '../../models/catalog.models';
 import { ShopContextService } from '../../shell/shop-context';
+import { ShopHeader } from '../../shell/shop-header/shop-header';
+import { ShopPrimaryNavigation } from '../../shell/shop-primary-navigation/shop-primary-navigation';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
+import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CartState } from '../../state/cart-state';
 import { CartPage } from './cart';
 
@@ -49,7 +54,7 @@ describe('CartPage', () => {
     await TestBed.configureTestingModule({
       imports: [CartPage],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '**', component: RouteStub }]),
         { provide: AuthApiService, useValue: authApi },
         { provide: CheckoutApiService, useValue: checkoutApi },
         { provide: CartValidationApiService, useValue: cartValidationApi },
@@ -83,6 +88,69 @@ describe('CartPage', () => {
     expect(linkTo(fixture.nativeElement, '/shop')).toBeTruthy();
     expect(fixture.nativeElement.textContent).not.toContain('Vider le panier');
     expect(fixture.nativeElement.textContent).not.toContain('Commander');
+  });
+
+  it('renders the common Shop shell with Cart active and no Catalog-only controls', async () => {
+    await router.navigateByUrl('/shop/cart');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.queryAll(By.directive(ShopHeader))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopPrimaryNavigation))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopUserMenu))).toHaveSize(1);
+    expect(fixture.nativeElement.querySelector('.cart-toolbar')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.search-field')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.mobile-categories-button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.cart-action')?.getAttribute('aria-current')).toBe(
+      'page',
+    );
+    expect(fixture.nativeElement.querySelector('.profile-content')).toBeNull();
+  });
+
+  it('forwards checkoutPending dynamically to the single user menu logout guard', () => {
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const header = fixture.debugElement.query(By.directive(ShopHeader)).componentInstance as ShopHeader;
+    const navigation = fixture.debugElement.query(
+      By.directive(ShopPrimaryNavigation),
+    ).componentInstance as ShopPrimaryNavigation;
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+
+    expect(header.logoutDisabled()).toBeFalse();
+    expect(navigation.logoutDisabled()).toBeFalse();
+    expect(menu.logoutDisabled()).toBeFalse();
+
+    fixture.componentInstance.checkoutPending.set(true);
+    fixture.detectChanges();
+    expect(header.logoutDisabled()).toBeTrue();
+    expect(navigation.logoutDisabled()).toBeTrue();
+    expect(menu.logoutDisabled()).toBeTrue();
+    menu.logout(new MouseEvent('click'));
+    expect(authApi.logout).not.toHaveBeenCalled();
+
+    fixture.componentInstance.checkoutPending.set(false);
+    fixture.detectChanges();
+    expect(header.logoutDisabled()).toBeFalse();
+    expect(navigation.logoutDisabled()).toBeFalse();
+    expect(menu.logoutDisabled()).toBeFalse();
+  });
+
+  it('keeps the Cart content usable across mobile and desktop shell widths', () => {
+    cart.setQuantity(product('1'), '2');
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    for (const width of [320, 390, 512, 513, 768]) {
+      window.resizeTo(width, 800);
+      const fixture = TestBed.createComponent(CartPage);
+      fixture.detectChanges();
+      const shell = fixture.nativeElement.querySelector('.cart-shell') as HTMLElement;
+      const content = fixture.nativeElement.querySelector('.cart-content') as HTMLElement;
+      expect(shell.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+      expect(content).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.cart-summary')).toBeTruthy();
+      fixture.destroy();
+    }
+    window.resizeTo(originalWidth, originalHeight);
   });
 
   it('restores the persisted cart before the initial revalidation', () => {
@@ -430,8 +498,9 @@ describe('CartPage', () => {
     expect(buttonWithText(fixture.nativeElement, 'Vider le panier').disabled).toBeTrue();
     expect(buttonWithText(fixture.nativeElement, 'Supprimer').disabled).toBeTrue();
     expect((fixture.nativeElement.querySelector('input') as HTMLInputElement).disabled).toBeTrue();
-    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter').disabled).toBeTrue();
-    expect(linkTo(fixture.nativeElement, '/shop')).toBeUndefined();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    expect(menu.logoutDisabled()).toBeTrue();
+    expect(linkTo(fixture.nativeElement, '/shop')).toBeTruthy();
     expect(cart.lineFor('1')?.quantity).toBe('2');
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
   });
@@ -598,12 +667,12 @@ describe('CartPage', () => {
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
-    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
-    logout.click();
-    logout.click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
+    menu.logout(new MouseEvent('click'));
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
-    expect(fixture.componentInstance.logoutPending()).toBeTrue();
+    expect(menu.logoutPending()).toBeTrue();
 
     logoutResponse.next();
     fixture.detectChanges();
@@ -641,7 +710,8 @@ describe('CartPage', () => {
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
 
-    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
@@ -652,14 +722,16 @@ describe('CartPage', () => {
     expect(cart.lineCount()).toBe(1);
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
     expect(navigate).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.logoutPending()).toBeFalse();
-    expect(fixture.componentInstance.logoutError()).toBe(
+    expect(menu.logoutPending()).toBeFalse();
+    expect(menu.logoutError()).toBe(
       'Impossible de vous déconnecter. Réessayez.',
     );
-    expect(fixture.nativeElement.textContent).toContain('Impossible de vous déconnecter');
-    expect(fixture.nativeElement.textContent).not.toContain('SENSITIVE_DETAIL');
+    expect(menu.logoutError()).not.toContain('SENSITIVE_DETAIL');
   });
 });
+
+@Component({ template: '' })
+class RouteStub {}
 
 function product(
   id: string,

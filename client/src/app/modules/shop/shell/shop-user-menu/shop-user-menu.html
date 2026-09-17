@@ -1,0 +1,59 @@
+<button
+  class="account-trigger"
+  mat-stroked-button
+  type="button"
+  [matMenuTriggerFor]="accountMenu"
+  [attr.aria-label]="'Ouvrir le menu du compte : ' + triggerLabel()"
+>
+  <span class="trigger-label">{{ triggerLabel() }}</span>
+  <span aria-hidden="true">▾</span>
+</button>
+
+<mat-menu #accountMenu="matMenu" class="shop-user-menu-panel">
+  <div class="identity" role="presentation">
+    <strong class="identity-title">{{ triggerLabel() }}</strong>
+    @if (contextLabel(); as label) {
+      <span class="identity-context">{{ label }}</span>
+    }
+    @if (identity()?.email; as email) {
+      <span class="identity-email">{{ email }}</span>
+    }
+  </div>
+
+  @if (isIndividual() || canViewOrders()) {
+    <mat-divider />
+    @if (isIndividual()) {
+      <a
+        mat-menu-item
+        routerLink="/shop/profile"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+      >
+        Mon profil
+      </a>
+    }
+    @if (canViewOrders()) {
+      <a
+        mat-menu-item
+        routerLink="/shop/orders"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+      >
+        Mes commandes
+      </a>
+    }
+  }
+
+  <mat-divider />
+  <button
+    mat-menu-item
+    type="button"
+    [disabled]="logoutPending() || logoutDisabled()"
+    (click)="logout($event)"
+  >
+    {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
+  </button>
+  @if (logoutError(); as message) {
+    <p class="logout-error" role="alert">{{ message }}</p>
+  }
+</mat-menu>

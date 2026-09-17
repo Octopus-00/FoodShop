@@ -109,7 +109,7 @@ VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, compa
 	}
 	start := time.Date(2026, 9, 10, 6, 0, 0, 123456000, time.UTC)
 	end := start.Add(2 * time.Hour)
-	created, err := repository.Upsert(ctx, activeProduct, 800, &start, &end, true)
+	created, err := repository.Upsert(ctx, activeProduct, 800, nil, &start, &end, true)
 	if err != nil || created.ID <= 0 || created.ProductID != activeProduct || created.PromotionalPriceCents != 800 ||
 		created.StartsAt == nil || !created.StartsAt.Equal(start) || created.EndsAt == nil || !created.EndsAt.Equal(end) ||
 		!created.Active || created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
@@ -120,14 +120,14 @@ VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, compa
 		t.Fatal("lecture PostgreSQL incorrecte")
 	}
 
-	updated, err := repository.Upsert(ctx, activeProduct, 700, nil, nil, false)
+	updated, err := repository.Upsert(ctx, activeProduct, 700, nil, nil, nil, false)
 	if err != nil || updated.ID != created.ID || updated.CreatedAt != created.CreatedAt || updated.UpdatedAt.Before(created.UpdatedAt) ||
 		updated.PromotionalPriceCents != 700 || updated.StartsAt != nil || updated.EndsAt != nil || updated.Active {
 		t.Fatal("mise à jour PostgreSQL incorrecte")
 	}
 
 	for _, price := range []int32{1000, 1100} {
-		if _, err := repository.Upsert(ctx, inactiveProduct, price, nil, nil, true); !errors.Is(err, promotions.ErrPromotionPriceConflict) {
+		if _, err := repository.Upsert(ctx, inactiveProduct, price, nil, nil, nil, true); !errors.Is(err, promotions.ErrPromotionPriceConflict) {
 			t.Fatalf("conflit prix %d non mappé", price)
 		}
 	}
@@ -138,12 +138,12 @@ VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, compa
 		{price: 0},
 		{price: 800, start: &end, end: &start},
 	} {
-		_, err := repository.Upsert(ctx, inactiveProduct, tc.price, tc.start, tc.end, true)
+		_, err := repository.Upsert(ctx, inactiveProduct, tc.price, nil, tc.start, tc.end, true)
 		if err == nil || errors.Is(err, promotions.ErrPromotionPriceConflict) || errors.Is(err, promotions.ErrProductNotFound) {
 			t.Fatal("CHECK technique incorrectement classé")
 		}
 	}
-	inactivePromotion, err := repository.Upsert(ctx, inactiveProduct, 800, nil, nil, true)
+	inactivePromotion, err := repository.Upsert(ctx, inactiveProduct, 800, nil, nil, nil, true)
 	if err != nil || !inactivePromotion.Active {
 		t.Fatal("produit inactif refusé")
 	}
@@ -161,7 +161,7 @@ VALUES($1,'COMPANY',$2,$3,1500,TRUE)`, audienceProduct, companyCategoryID, compa
 		t.Fatal("produit absent Delete incorrect")
 	}
 
-	if _, err := repository.Upsert(ctx, cascadeProduct, 800, nil, nil, false); err != nil {
+	if _, err := repository.Upsert(ctx, cascadeProduct, 800, nil, nil, nil, false); err != nil {
 		t.Fatal("préparation cascade impossible")
 	}
 	if _, err := pool.Exec(ctx, "DELETE FROM products WHERE id=$1", cascadeProduct); err != nil {

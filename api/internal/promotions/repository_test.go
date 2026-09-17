@@ -98,7 +98,7 @@ func assign(dest []any, values ...any) {
 func promotionRow(value promotions.Promotion) pgx.Row {
 	return rowDouble(func(dest ...any) error {
 		assign(dest, value.ID, value.ProductID, value.PromotionalPriceCents,
-			value.StartsAt, value.EndsAt, value.Active, value.CreatedAt, value.UpdatedAt)
+			value.MinimumQuantity, value.StartsAt, value.EndsAt, value.Active, value.CreatedAt, value.UpdatedAt)
 		return nil
 	})
 }
@@ -120,7 +120,7 @@ func TestGetByProductID(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) || db.ctx != ctx || db.queries != 1 {
 		t.Fatal("GetByProductID incorrect")
 	}
-	if normalized(db.sql) != "SELECT id, product_id, promotional_price_cents, starts_at, ends_at, active, created_at, updated_at FROM product_promotions WHERE product_id = $1;" || !reflect.DeepEqual(db.args, []any{want.ProductID}) {
+	if normalized(db.sql) != "SELECT id, product_id, promotional_price_cents, minimum_quantity, starts_at, ends_at, active, created_at, updated_at FROM product_promotions WHERE product_id = $1;" || !reflect.DeepEqual(db.args, []any{want.ProductID}) {
 		t.Fatal("SQL ou argument GetByProductID incorrect")
 	}
 }
@@ -143,12 +143,13 @@ func TestUpsertCreateAndUpdate(t *testing.T) {
 	base := time.Date(2026, 9, 10, 6, 0, 0, 0, time.UTC)
 	for _, active := range []bool{true, false} {
 		start, end := base, base.Add(time.Hour)
+		minimumQuantity := int32(3)
 		want := promotions.Promotion{ID: 7, ProductID: 42, PromotionalPriceCents: 800,
-			StartsAt: &start, EndsAt: &end, Active: active, CreatedAt: base.Add(-time.Hour), UpdatedAt: base}
+			MinimumQuantity: &minimumQuantity, StartsAt: &start, EndsAt: &end, Active: active, CreatedAt: base.Add(-time.Hour), UpdatedAt: base}
 		tx := &txDouble{rows: []pgx.Row{lockRow(), promotionRow(want)}}
 		db := &dbDouble{tx: tx}
 		ctx := context.WithValue(context.Background(), struct{}{}, active)
-		got, err := promotions.NewRepository(db).Upsert(ctx, 42, 800, &start, &end, active)
+		got, err := promotions.NewRepository(db).Upsert(ctx, 42, 800, &minimumQuantity, &start, &end, active)
 		if err != nil || !reflect.DeepEqual(got, want) || db.ctx != ctx || db.begin != 1 || tx.commit != 1 || tx.rollback != 1 {
 			t.Fatal("transaction Upsert incorrecte")
 		}
@@ -157,7 +158,7 @@ func TestUpsertCreateAndUpdate(t *testing.T) {
 		}
 		if !strings.Contains(normalized(tx.rowSQL[1]), "ON CONFLICT (product_id) DO UPDATE SET") ||
 			!strings.Contains(normalized(tx.rowSQL[1]), "updated_at = NOW()") ||
-			!reflect.DeepEqual(tx.rowArgs[1], []any{int64(42), int32(800), &start, &end, active}) {
+			!reflect.DeepEqual(tx.rowArgs[1], []any{int64(42), int32(800), &minimumQuantity, &start, &end, active}) {
 			t.Fatal("SQL ou arguments Upsert incorrects")
 		}
 		for _, seen := range tx.contexts {
@@ -194,7 +195,7 @@ func TestUpsertErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tx := &txDouble{rows: tc.rows, commitErr: tc.commitErr}
 			db := &dbDouble{tx: tx, beginErr: tc.beginErr}
-			got, err := promotions.NewRepository(db).Upsert(context.Background(), 42, 800, nil, nil, true)
+			got, err := promotions.NewRepository(db).Upsert(context.Background(), 42, 800, nil, nil, nil, true)
 			if got != (promotions.Promotion{}) || err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
 				t.Fatal("mapping erreur Upsert incorrect")
 			}

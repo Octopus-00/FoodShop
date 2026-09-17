@@ -74,7 +74,7 @@ func (s *AdminService) List(ctx context.Context, input AdminListInput) (AdminLis
 
 func (s *AdminService) Create(ctx context.Context, input AdminCreateInput) (AdminPromotion, error) {
 	if err := validateUpsert(UpsertInput{ProductID: input.ProductID,
-		PromotionalPriceCents: input.PromotionalPriceCents, StartsAt: input.StartsAt,
+		PromotionalPriceCents: input.PromotionalPriceCents, MinimumQuantity: input.MinimumQuantity, StartsAt: input.StartsAt,
 		EndsAt: input.EndsAt, Active: input.Active}); err != nil {
 		return AdminPromotion{}, err
 	}
@@ -113,7 +113,8 @@ func (s *AdminService) Update(ctx context.Context, id int64, input AdminUpdateIn
 	if id <= 0 {
 		return AdminPromotion{}, ErrInvalidPromotion
 	}
-	if input.PromotionalPriceCents <= 0 || input.StartsAt != nil && input.EndsAt != nil && !input.EndsAt.After(*input.StartsAt) {
+	if input.PromotionalPriceCents <= 0 || input.MinimumQuantity != nil && *input.MinimumQuantity <= 0 ||
+		input.StartsAt != nil && input.EndsAt != nil && !input.EndsAt.After(*input.StartsAt) {
 		return AdminPromotion{}, ErrInvalidPromotion
 	}
 	if input.Audience != "" {

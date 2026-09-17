@@ -95,6 +95,16 @@ func TestEffectivePriceComparesInstantsAcrossTimezones(t *testing.T) {
 	}
 }
 
+func TestEffectivePriceDoesNotInterpretMinimumQuantityBeforeQuantityAwarePricing(t *testing.T) {
+	minimumQuantity := int32(3)
+	promotion := promotionForPrice(800, true, nil, nil)
+	promotion.MinimumQuantity = &minimumQuantity
+
+	if got := EffectivePrice(1000, true, promotion, time.Now()); got != (EffectivePriceResult{PriceCents: 800, PromotionApplied: true}) {
+		t.Fatalf("EffectivePrice changed during storage-only foundation: %+v", got)
+	}
+}
+
 func promotionForPrice(price int32, active bool, startsAt, endsAt *time.Time) *Promotion {
 	return &Promotion{PromotionalPriceCents: price, StartsAt: startsAt, EndsAt: endsAt, Active: active}
 }

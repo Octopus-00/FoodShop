@@ -9,9 +9,12 @@ type Promotion struct {
 	ID                    int64
 	ProductID             int64
 	PromotionalPriceCents int32
-	StartsAt              *time.Time
-	EndsAt                *time.Time
-	Active                bool
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// MinimumQuantity nil désigne une promotion standard ; une valeur positive
+	// désigne le nombre minimal de conditionnements d'une promotion threshold.
+	MinimumQuantity *int32
+	StartsAt        *time.Time
+	EndsAt          *time.Time
+	Active          bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }

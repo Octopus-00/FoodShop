@@ -27,7 +27,7 @@ const countAdminPromotionsSQL = `SELECT COUNT(*)
 FROM product_promotions pp JOIN products p ON p.id = pp.product_id
 ` + adminPromotionWhere
 
-const listAdminPromotionsSQL = `SELECT pp.id, pp.product_id, pp.promotional_price_cents,
+const listAdminPromotionsSQL = `SELECT pp.id, pp.product_id, pp.promotional_price_cents, pp.minimum_quantity,
  pp.starts_at, pp.ends_at, pp.active, pp.created_at, pp.updated_at,
  p.reference, p.name, p.price_cents,
  CASE WHEN NOT pp.active THEN 'INACTIVE'
@@ -55,7 +55,7 @@ func (r *Repository) ListAdmin(ctx context.Context, input AdminListInput) (Admin
 	defer rows.Close()
 	for rows.Next() {
 		var item AdminPromotion
-		if err := rows.Scan(&item.ID, &item.ProductID, &item.PromotionalPriceCents, &item.StartsAt, &item.EndsAt,
+		if err := rows.Scan(&item.ID, &item.ProductID, &item.PromotionalPriceCents, &item.MinimumQuantity, &item.StartsAt, &item.EndsAt,
 			&item.Active, &item.CreatedAt, &item.UpdatedAt, &item.ProductReference, &item.ProductName,
 			&item.NormalPriceCents, &item.Status); err != nil {
 			return result, repositoryError("list scan", err)
@@ -71,7 +71,7 @@ func (r *Repository) ListAdmin(ctx context.Context, input AdminListInput) (Admin
 	return result, nil
 }
 
-const getAdminPromotionSQL = `SELECT pp.id, pp.product_id, pp.promotional_price_cents,
+const getAdminPromotionSQL = `SELECT pp.id, pp.product_id, pp.promotional_price_cents, pp.minimum_quantity,
  pp.starts_at, pp.ends_at, pp.active, pp.created_at, pp.updated_at,
  p.reference, p.name, p.price_cents, ''
 FROM product_promotions pp JOIN products p ON p.id=pp.product_id WHERE pp.id=$1`
@@ -79,7 +79,7 @@ FROM product_promotions pp JOIN products p ON p.id=pp.product_id WHERE pp.id=$1`
 func (r *Repository) GetAdmin(ctx context.Context, id int64) (AdminPromotion, error) {
 	var item AdminPromotion
 	err := r.db.QueryRow(ctx, getAdminPromotionSQL, id).Scan(&item.ID, &item.ProductID, &item.PromotionalPriceCents,
-		&item.StartsAt, &item.EndsAt, &item.Active, &item.CreatedAt, &item.UpdatedAt,
+		&item.MinimumQuantity, &item.StartsAt, &item.EndsAt, &item.Active, &item.CreatedAt, &item.UpdatedAt,
 		&item.ProductReference, &item.ProductName, &item.NormalPriceCents, &item.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, ErrPromotionNotFound
@@ -97,8 +97,8 @@ func escapePromotionLike(value string) string {
 }
 
 const createAdminPromotionSQL = `INSERT INTO product_promotions
-(product_id, promotional_price_cents, starts_at, ends_at, active)
-VALUES ($1,$2,$3,$4,$5) RETURNING id, product_id, promotional_price_cents, starts_at, ends_at, active, created_at, updated_at`
+(product_id, promotional_price_cents, minimum_quantity, starts_at, ends_at, active)
+VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, product_id, promotional_price_cents, minimum_quantity, starts_at, ends_at, active, created_at, updated_at`
 
 func (r *Repository) CreateAdmin(ctx context.Context, input AdminCreateInput) (Promotion, error) {
 	tx, err := r.db.Begin(ctx)
@@ -112,7 +112,7 @@ func (r *Repository) CreateAdmin(ctx context.Context, input AdminCreateInput) (P
 		}
 		return Promotion{}, repositoryError("create admin lock product", err)
 	}
-	p, err := scanPromotion(tx.QueryRow(ctx, createAdminPromotionSQL, input.ProductID, input.PromotionalPriceCents, input.StartsAt, input.EndsAt, input.Active))
+	p, err := scanPromotion(tx.QueryRow(ctx, createAdminPromotionSQL, input.ProductID, input.PromotionalPriceCents, input.MinimumQuantity, input.StartsAt, input.EndsAt, input.Active))
 	if err != nil {
 		if isConstraint(err, "23505", "uq_product_promotions_product_id") {
 			return Promotion{}, ErrPromotionExists
@@ -125,8 +125,8 @@ func (r *Repository) CreateAdmin(ctx context.Context, input AdminCreateInput) (P
 	return p, nil
 }
 
-const updateAdminPromotionSQL = `UPDATE product_promotions SET promotional_price_cents=$2, starts_at=$3, ends_at=$4, active=$5, updated_at=NOW()
-WHERE id=$1 RETURNING id, product_id, promotional_price_cents, starts_at, ends_at, active, created_at, updated_at`
+const updateAdminPromotionSQL = `UPDATE product_promotions SET promotional_price_cents=$2, minimum_quantity=$3, starts_at=$4, ends_at=$5, active=$6, updated_at=NOW()
+WHERE id=$1 RETURNING id, product_id, promotional_price_cents, minimum_quantity, starts_at, ends_at, active, created_at, updated_at`
 
 func (r *Repository) UpdateAdmin(ctx context.Context, id int64, input AdminUpdateInput) (Promotion, error) {
 	tx, err := r.db.Begin(ctx)
@@ -143,7 +143,7 @@ func (r *Repository) UpdateAdmin(ctx context.Context, id int64, input AdminUpdat
 	if err = lockProduct(ctx, tx, productID); err != nil {
 		return Promotion{}, repositoryError("update admin lock product", err)
 	}
-	p, err := scanPromotion(tx.QueryRow(ctx, updateAdminPromotionSQL, id, input.PromotionalPriceCents, input.StartsAt, input.EndsAt, input.Active))
+	p, err := scanPromotion(tx.QueryRow(ctx, updateAdminPromotionSQL, id, input.PromotionalPriceCents, input.MinimumQuantity, input.StartsAt, input.EndsAt, input.Active))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Promotion{}, ErrPromotionNotFound
 	}

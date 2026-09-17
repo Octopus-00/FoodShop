@@ -31,6 +31,7 @@ const promotionColumns = `
     id,
     product_id,
     promotional_price_cents,
+    minimum_quantity,
     starts_at,
     ends_at,
     active,
@@ -62,14 +63,16 @@ FOR UPDATE;`
 const upsertSQL = `INSERT INTO product_promotions (
     product_id,
     promotional_price_cents,
+    minimum_quantity,
     starts_at,
     ends_at,
     active
 )
-VALUES ($1, $2, $3, $4, $5)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (product_id)
 DO UPDATE SET
     promotional_price_cents = EXCLUDED.promotional_price_cents,
+    minimum_quantity = EXCLUDED.minimum_quantity,
     starts_at = EXCLUDED.starts_at,
     ends_at = EXCLUDED.ends_at,
     active = EXCLUDED.active,
@@ -81,7 +84,7 @@ RETURNING` + promotionColumns + `;`
 // triggers 042 restent la dernière barrière, y compris pour du SQL direct.
 // Le Repository transmet les valeurs sans refaire les validations du futur Service.
 func (r *Repository) Upsert(ctx context.Context, productID int64, promotionalPriceCents int32,
-	startsAt, endsAt *time.Time, active bool) (Promotion, error) {
+	minimumQuantity *int32, startsAt, endsAt *time.Time, active bool) (Promotion, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return Promotion{}, repositoryError("upsert begin", err)
@@ -96,7 +99,7 @@ func (r *Repository) Upsert(ctx context.Context, productID int64, promotionalPri
 	}
 
 	promotion, err := scanPromotion(tx.QueryRow(ctx, upsertSQL,
-		productID, promotionalPriceCents, startsAt, endsAt, active))
+		productID, promotionalPriceCents, minimumQuantity, startsAt, endsAt, active))
 	if err != nil {
 		return Promotion{}, mapWriteError("upsert", err)
 	}
@@ -151,7 +154,7 @@ type scanner interface{ Scan(...any) error }
 func scanPromotion(row scanner) (Promotion, error) {
 	var promotion Promotion
 	err := row.Scan(&promotion.ID, &promotion.ProductID,
-		&promotion.PromotionalPriceCents, &promotion.StartsAt, &promotion.EndsAt,
+		&promotion.PromotionalPriceCents, &promotion.MinimumQuantity, &promotion.StartsAt, &promotion.EndsAt,
 		&promotion.Active, &promotion.CreatedAt, &promotion.UpdatedAt)
 	if err != nil {
 		return Promotion{}, err

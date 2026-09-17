@@ -36,7 +36,7 @@ AND ($4='' OR ` + audiencePromotionStatus + `=$4)`
 	}
 	rows, err := queryDB.Query(ctx, `SELECT publication.product_id,product.reference,product.name,
 category.name,subcategory.name,publication.price_cents,promotion.id,promotion.promotional_price_cents,
-promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,`+audiencePromotionStatus+where+`
+promotion.minimum_quantity,promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,`+audiencePromotionStatus+where+`
 ORDER BY COALESCE(promotion.updated_at,publication.updated_at) DESC,publication.id DESC LIMIT $5 OFFSET $6`, input.Audience, search, input.Now, input.Status, input.Limit, (input.Page-1)*input.Limit)
 	if err != nil {
 		return result, repositoryError("audience list rows", err)
@@ -47,16 +47,17 @@ ORDER BY COALESCE(promotion.updated_at,publication.updated_at) DESC,publication.
 		var item AdminPromotionListItem
 		var promotionID *int64
 		var price *int32
+		var minimumQuantity *int32
 		var startsAt, endsAt, createdAt, updatedAt *time.Time
 		var active *bool
 		if err := rows.Scan(&item.ProductID, &item.ProductReference, &item.ProductName, &item.CategoryName,
-			&item.SubcategoryName, &item.NormalPriceCents, &promotionID, &price, &startsAt, &endsAt,
+			&item.SubcategoryName, &item.NormalPriceCents, &promotionID, &price, &minimumQuantity, &startsAt, &endsAt,
 			&active, &createdAt, &updatedAt, &item.Status); err != nil {
 			return result, repositoryError("audience list scan", err)
 		}
 		if promotionID != nil {
 			item.Promotion = &Promotion{ID: *promotionID, ProductID: item.ProductID, PromotionalPriceCents: *price,
-				StartsAt: startsAt, EndsAt: endsAt, Active: *active, CreatedAt: *createdAt, UpdatedAt: *updatedAt}
+				MinimumQuantity: minimumQuantity, StartsAt: startsAt, EndsAt: endsAt, Active: *active, CreatedAt: *createdAt, UpdatedAt: *updatedAt}
 		}
 		result.Items = append(result.Items, item)
 	}
@@ -84,10 +85,10 @@ WHERE publication.product_id=$1 AND publication.customer_type=$2 FOR UPDATE OF p
 		return AdminPromotion{}, ErrPromotionPriceConflict
 	}
 	var item AdminPromotion
-	err = tx.QueryRow(ctx, `INSERT INTO catalog_product_promotions(publication_id,promotional_price_cents,starts_at,ends_at,active)
-VALUES($1,$2,$3,$4,$5) RETURNING id,$6::bigint,promotional_price_cents,starts_at,ends_at,active,created_at,updated_at`,
-		publicationID, input.PromotionalPriceCents, input.StartsAt, input.EndsAt, input.Active, input.ProductID).
-		Scan(&item.ID, &item.ProductID, &item.PromotionalPriceCents, &item.StartsAt, &item.EndsAt, &item.Active, &item.CreatedAt, &item.UpdatedAt)
+	err = tx.QueryRow(ctx, `INSERT INTO catalog_product_promotions(publication_id,promotional_price_cents,minimum_quantity,starts_at,ends_at,active)
+VALUES($1,$2,$3,$4,$5,$6) RETURNING id,$7::bigint,promotional_price_cents,minimum_quantity,starts_at,ends_at,active,created_at,updated_at`,
+		publicationID, input.PromotionalPriceCents, input.MinimumQuantity, input.StartsAt, input.EndsAt, input.Active, input.ProductID).
+		Scan(&item.ID, &item.ProductID, &item.PromotionalPriceCents, &item.MinimumQuantity, &item.StartsAt, &item.EndsAt, &item.Active, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		if isConstraint(err, "23505", "uq_catalog_product_promotions_publication") {
 			return AdminPromotion{}, ErrPromotionExists
@@ -109,14 +110,14 @@ func (r *Repository) UpdateAdminForAudience(ctx context.Context, audience catalo
 	defer tx.Rollback(ctx)
 	var item AdminPromotion
 	var publicationID int64
-	if err = tx.QueryRow(ctx, `SELECT promotion.id,publication.id,publication.product_id,promotion.promotional_price_cents,
+	if err = tx.QueryRow(ctx, `SELECT promotion.id,publication.id,publication.product_id,promotion.promotional_price_cents,promotion.minimum_quantity,
 promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,
 product.reference,product.name,publication.price_cents
 FROM catalog_product_promotions promotion
 JOIN catalog_product_publications publication ON publication.id=promotion.publication_id
 JOIN products product ON product.id=publication.product_id
 WHERE promotion.id=$1 AND publication.customer_type=$2 FOR UPDATE OF publication,promotion`, id, audience).
-		Scan(&item.ID, &publicationID, &item.ProductID, &item.PromotionalPriceCents, &item.StartsAt, &item.EndsAt,
+		Scan(&item.ID, &publicationID, &item.ProductID, &item.PromotionalPriceCents, &item.MinimumQuantity, &item.StartsAt, &item.EndsAt,
 			&item.Active, &item.CreatedAt, &item.UpdatedAt, &item.ProductReference, &item.ProductName, &item.NormalPriceCents); errors.Is(err, pgx.ErrNoRows) {
 		return AdminPromotion{}, ErrPromotionNotFound
 	} else if err != nil {
@@ -125,10 +126,10 @@ WHERE promotion.id=$1 AND publication.customer_type=$2 FOR UPDATE OF publication
 	if input.PromotionalPriceCents >= item.NormalPriceCents {
 		return AdminPromotion{}, ErrPromotionPriceConflict
 	}
-	if err = tx.QueryRow(ctx, `UPDATE catalog_product_promotions SET promotional_price_cents=$2,starts_at=$3,ends_at=$4,active=$5,
+	if err = tx.QueryRow(ctx, `UPDATE catalog_product_promotions SET promotional_price_cents=$2,minimum_quantity=$3,starts_at=$4,ends_at=$5,active=$6,
 updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond') WHERE id=$1
-RETURNING promotional_price_cents,starts_at,ends_at,active,created_at,updated_at`, id, input.PromotionalPriceCents, input.StartsAt, input.EndsAt, input.Active).
-		Scan(&item.PromotionalPriceCents, &item.StartsAt, &item.EndsAt, &item.Active, &item.CreatedAt, &item.UpdatedAt); err != nil {
+RETURNING promotional_price_cents,minimum_quantity,starts_at,ends_at,active,created_at,updated_at`, id, input.PromotionalPriceCents, input.MinimumQuantity, input.StartsAt, input.EndsAt, input.Active).
+		Scan(&item.PromotionalPriceCents, &item.MinimumQuantity, &item.StartsAt, &item.EndsAt, &item.Active, &item.CreatedAt, &item.UpdatedAt); err != nil {
 		return AdminPromotion{}, mapWriteError("audience update", err)
 	}
 	if err = tx.Commit(ctx); err != nil {

@@ -22,7 +22,7 @@ func (e ValidationError) Unwrap() error { return ErrInvalidPromotion }
 // seules lectures et écritures dont il a besoin. Aucun détail pgx ne remonte ici.
 type PromotionRepository interface {
 	GetByProductID(context.Context, int64) (Promotion, error)
-	Upsert(context.Context, int64, int32, *time.Time, *time.Time, bool) (Promotion, error)
+	Upsert(context.Context, int64, int32, *int32, *time.Time, *time.Time, bool) (Promotion, error)
 	DeleteByProductID(context.Context, int64) error
 }
 
@@ -49,6 +49,7 @@ func newServiceWithClock(repository PromotionRepository, products ProductReader,
 type UpsertInput struct {
 	ProductID             int64
 	PromotionalPriceCents int32
+	MinimumQuantity       *int32
 	StartsAt              *time.Time
 	EndsAt                *time.Time
 	Active                bool
@@ -93,7 +94,7 @@ func (s *Service) Upsert(ctx context.Context, input UpsertInput) (PromotionState
 	// Cette vérification rapide améliore le retour métier, mais ne remplace pas le
 	// verrou Product et le trigger : eux seuls arbitrent un changement concurrent.
 	promotion, err := s.repository.Upsert(ctx, input.ProductID, input.PromotionalPriceCents,
-		input.StartsAt, input.EndsAt, input.Active)
+		input.MinimumQuantity, input.StartsAt, input.EndsAt, input.Active)
 	if err != nil {
 		return PromotionState{}, mapServiceError("upsert", err)
 	}
@@ -128,6 +129,9 @@ func validateUpsert(input UpsertInput) error {
 	}
 	if input.PromotionalPriceCents <= 0 {
 		return ValidationError{Field: "promotional_price_cents", Reason: "must be greater than zero"}
+	}
+	if input.MinimumQuantity != nil && *input.MinimumQuantity <= 0 {
+		return ValidationError{Field: "minimum_quantity", Reason: "must be greater than zero"}
 	}
 	if input.StartsAt != nil && input.EndsAt != nil && !input.EndsAt.After(*input.StartsAt) {
 		return ValidationError{Field: "ends_at", Reason: "must be after starts_at"}

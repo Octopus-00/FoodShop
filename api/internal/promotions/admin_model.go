@@ -49,6 +49,7 @@ type AdminCreateInput struct {
 	Audience              catalogaudience.Audience
 	ProductID             int64
 	PromotionalPriceCents int32
+	MinimumQuantity       *int32
 	Active                bool
 	StartsAt, EndsAt      *time.Time
 }
@@ -56,6 +57,7 @@ type AdminCreateInput struct {
 type AdminUpdateInput struct {
 	Audience              catalogaudience.Audience
 	PromotionalPriceCents int32
+	MinimumQuantity       *int32
 	Active                bool
 	StartsAt, EndsAt      *time.Time
 }

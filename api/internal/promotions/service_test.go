@@ -28,9 +28,9 @@ func (r *promotionRepositoryDouble) GetByProductID(ctx context.Context, productI
 	return r.getPromotion, r.getErr
 }
 
-func (r *promotionRepositoryDouble) Upsert(ctx context.Context, productID int64, price int32, startsAt, endsAt *time.Time, active bool) (Promotion, error) {
+func (r *promotionRepositoryDouble) Upsert(ctx context.Context, productID int64, price int32, minimumQuantity *int32, startsAt, endsAt *time.Time, active bool) (Promotion, error) {
 	r.ctx, r.upsertCalls = ctx, r.upsertCalls+1
-	r.input = UpsertInput{ProductID: productID, PromotionalPriceCents: price, StartsAt: startsAt, EndsAt: endsAt, Active: active}
+	r.input = UpsertInput{ProductID: productID, PromotionalPriceCents: price, MinimumQuantity: minimumQuantity, StartsAt: startsAt, EndsAt: endsAt, Active: active}
 	return r.upsertResult, r.upsertErr
 }
 
@@ -178,6 +178,8 @@ func TestUpsertIntrinsicValidation(t *testing.T) {
 	for _, input := range []UpsertInput{
 		{ProductID: 42, PromotionalPriceCents: 0},
 		{ProductID: 42, PromotionalPriceCents: -1},
+		{ProductID: 42, PromotionalPriceCents: 800, MinimumQuantity: int32Pointer(0)},
+		{ProductID: 42, PromotionalPriceCents: 800, MinimumQuantity: int32Pointer(-1)},
 		{ProductID: 42, PromotionalPriceCents: 800, StartsAt: &now, EndsAt: &now},
 		{ProductID: 42, PromotionalPriceCents: 800, StartsAt: &now, EndsAt: &before},
 	} {
@@ -191,6 +193,8 @@ func TestUpsertIntrinsicValidation(t *testing.T) {
 		}
 	}
 }
+
+func int32Pointer(value int32) *int32 { return &value }
 
 func TestUpsertAcceptsValidDateForms(t *testing.T) {
 	now := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)

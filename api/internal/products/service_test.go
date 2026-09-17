@@ -222,6 +222,111 @@ func TestServiceCreateAdminForAudienceLeavesReferenceToRepository(t *testing.T) 
 	}
 }
 
+func TestServiceAdminProductWriteContract(t *testing.T) {
+	weight := "1.500"
+	contentValue, contentUnit := "1.000", "L"
+	for _, unit := range []string{"PIECE", "COLIS", "BOUTEILLE", "KG"} {
+		t.Run("create_"+unit, func(t *testing.T) {
+			input := validCreate()
+			input.Unit, input.PriceCents = unit, 3500
+			if unit == "KG" || unit == "COLIS" {
+				input.WeightKg = &weight
+			}
+			if unit == "BOUTEILLE" {
+				input.UnitContentValue, input.UnitContentUnit = &contentValue, &contentUnit
+			}
+			repository := &productRepoDouble{taxOut: products.TaxCategory{ID: 3, Active: true}, createOut: product()}
+			productService := products.NewProductService(repository,
+				categoryReader{values: []categories.Category{{ID: 1, Active: true}}},
+				subcategoryReader{values: []subcategories.Subcategory{{ID: 2, CategoryID: 1, Active: true}}})
+			if _, err := productService.CreateAdminProductForAudience(context.Background(), catalogaudience.Individual, input); err != nil || repository.createCalls != 1 {
+				t.Fatalf("unité vendable %s refusée: err=%v calls=%d", unit, err, repository.createCalls)
+			}
+			if unit == "KG" && (repository.createIn.WeightKg == nil || *repository.createIn.WeightKg != "1.500" || repository.createIn.PriceCents != 3500) {
+				t.Fatalf("contrat Ail KG altéré: %+v", repository.createIn)
+			}
+		})
+	}
+
+	for _, unit := range []string{"G", "L", "ML"} {
+		t.Run("reject_create_"+unit, func(t *testing.T) {
+			input := validCreate()
+			input.Unit = unit
+			repository := &productRepoDouble{}
+			_, err := service(repository).CreateAdminProductForAudience(context.Background(), catalogaudience.Individual, input)
+			if !errors.Is(err, products.ErrValidation) || repository.createCalls != 0 || repository.taxCalls != 0 {
+				t.Fatalf("unité historique %s acceptée ou écrite: err=%v create=%d tax=%d", unit, err, repository.createCalls, repository.taxCalls)
+			}
+		})
+	}
+
+	for _, test := range []struct {
+		name   string
+		weight *string
+	}{
+		{"missing", nil},
+		{"zero", productStringPointer("0")},
+		{"negative", productStringPointer("-1")},
+	} {
+		t.Run("reject_kg_weight_"+test.name, func(t *testing.T) {
+			input := validCreate()
+			input.Unit, input.WeightKg = "KG", test.weight
+			repository := &productRepoDouble{}
+			_, err := service(repository).CreateAdminProductForAudience(context.Background(), catalogaudience.Individual, input)
+			if !errors.Is(err, products.ErrValidation) || repository.createCalls != 0 || repository.taxCalls != 0 {
+				t.Fatalf("poids KG invalide accepté ou écrit: err=%v create=%d tax=%d", err, repository.createCalls, repository.taxCalls)
+			}
+		})
+	}
+}
+
+func TestServiceAdminProductUpdateContract(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	weight := "0.750"
+	validInput := func(unit string, weight *string) products.AdminUpdateInput {
+		return products.AdminUpdateInput{Name: "Nom", CategoryID: 1, SubcategoryID: 2, PriceCents: 3500,
+			Unit: unit, WeightKg: weight, TaxCategoryID: 3, MinimumStock: "0", ExpectedUpdatedAt: now}
+	}
+	newRepository := func() *productRepoDouble {
+		return &productRepoDouble{getOut: products.AdminProduct{Product: products.Product{ID: 7, CategoryID: 1, SubcategoryID: 2, TaxCategoryID: 3, Active: true, UpdatedAt: now}}, updateOut: product()}
+	}
+	for _, unit := range []string{"PIECE", "COLIS", "BOUTEILLE", "KG"} {
+		t.Run("update_"+unit, func(t *testing.T) {
+			repository := newRepository()
+			var value *string
+			if unit == "KG" {
+				value = &weight
+			}
+			if _, err := service(repository).UpdateAdminProductForAudience(context.Background(), catalogaudience.Individual, 7, validInput(unit, value)); err != nil || repository.updateCalls != 1 {
+				t.Fatalf("update %s refusé: err=%v calls=%d", unit, err, repository.updateCalls)
+			}
+		})
+	}
+	for _, unit := range []string{"G", "L", "ML"} {
+		t.Run("reject_update_"+unit, func(t *testing.T) {
+			repository := newRepository()
+			_, err := service(repository).UpdateAdminProductForAudience(context.Background(), catalogaudience.Individual, 7, validInput(unit, nil))
+			if !errors.Is(err, products.ErrValidation) || repository.updateCalls != 0 {
+				t.Fatalf("update historique %s accepté ou écrit: err=%v calls=%d", unit, err, repository.updateCalls)
+			}
+		})
+	}
+	for _, test := range []struct {
+		name   string
+		weight *string
+	}{{"missing", nil}, {"zero", productStringPointer("0")}, {"negative", productStringPointer("-1")}} {
+		t.Run("reject_update_kg_weight_"+test.name, func(t *testing.T) {
+			repository := newRepository()
+			_, err := service(repository).UpdateAdminProductForAudience(context.Background(), catalogaudience.Individual, 7, validInput("KG", test.weight))
+			if !errors.Is(err, products.ErrValidation) || repository.updateCalls != 0 {
+				t.Fatalf("update KG invalide accepté ou écrit: err=%v calls=%d", err, repository.updateCalls)
+			}
+		})
+	}
+}
+
+func productStringPointer(value string) *string { return &value }
+
 func TestServiceCreateNormalizes(t *testing.T) {
 	detail, origin, quantity, content, contentUnit, weight := "  detail  ", "  Suisse  ", "24.000", "330", " ML ", "0.001"
 	in := validCreate()

@@ -436,7 +436,7 @@ func validateCommon(name string, detail *string, categoryID, subcategoryID int64
 		return UpdateParams{}, err
 	}
 	unit = strings.Trim(unit, " ")
-	if !validUnit(unit) {
+	if !validProductUnit(unit) {
 		return UpdateParams{}, invalid("unit", "is not supported")
 	}
 	if price <= 0 {
@@ -453,6 +453,12 @@ func validateCommon(name string, detail *string, categoryID, subcategoryID int64
 	weight, err = optionalDecimal("weight_kg", weight, true)
 	if err != nil {
 		return UpdateParams{}, err
+	}
+	// Pour un produit vendu au kg, weight_kg est le poids exact en kg d'un
+	// conditionnement. Il participe au pricing PACKAGE_V2. Pour les unités
+	// discrètes, il reste une caractéristique logistique facultative.
+	if unit == "KG" && weight == nil {
+		return UpdateParams{}, invalid("weight_kg", "is required for KG products")
 	}
 	contentUnit, err = optionalUnit("unit_content_unit", contentUnit)
 	if err != nil {
@@ -503,13 +509,24 @@ func optionalText(field string, value *string, max int) (*string, error) {
 	return &result, nil
 }
 
-func validUnit(value string) bool {
+func validProductUnit(value string) bool {
 	switch value {
-	case "KG", "G", "L", "ML", "PIECE", "BOUTEILLE", "COLIS":
+	case "PIECE", "COLIS", "BOUTEILLE", "KG":
 		return true
 	}
 	return false
 }
+
+// Les unités de contenu décrivent un conditionnement (par exemple 1 L ou
+// 500 G). Elles restent distinctes de l'unité principale vendable.
+func validContentUnit(value string) bool {
+	switch value {
+	case "PIECE", "COLIS", "BOUTEILLE", "KG", "G", "L", "ML":
+		return true
+	}
+	return false
+}
+
 func optionalUnit(field string, value *string) (*string, error) {
 	if value == nil {
 		return nil, nil
@@ -518,7 +535,7 @@ func optionalUnit(field string, value *string) (*string, error) {
 	if normalized == "" {
 		return nil, nil
 	}
-	if !utf8.ValidString(normalized) || !validUnit(normalized) {
+	if !utf8.ValidString(normalized) || !validContentUnit(normalized) {
 		return nil, invalid(field, "is not supported")
 	}
 	return &normalized, nil

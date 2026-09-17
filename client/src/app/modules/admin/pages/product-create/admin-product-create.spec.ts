@@ -41,6 +41,37 @@ describe('AdminProductCreatePage', () => {
     expect(body.weight_kg).toBe('2.125');
     expect(body.minimum_stock).toBe('0.125');
   });
+  it('offers only PACKAGE_V2 sellable units while retaining descriptive content units', () => {
+    const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const unitOptions = Array.from(element.querySelectorAll<HTMLOptionElement>('#unit option')).map((option) => option.value);
+    const contentOptions = Array.from(element.querySelectorAll<HTMLOptionElement>('#contentUnit option')).map((option) => option.value);
+    expect(unitOptions).toEqual(['', 'PIECE', 'COLIS', 'BOUTEILLE', 'KG']);
+    expect(contentOptions).toEqual(['', 'PIECE', 'COLIS', 'BOUTEILLE', 'KG', 'G', 'L', 'ML']);
+  });
+  it('requires a package weight only for KG and updates the price label without clearing it', () => {
+    const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.form.controls.unit.setValue('PIECE'); fixture.detectChanges();
+    expect(component.form.controls.weightKg.valid).toBeTrue();
+    expect(fixture.nativeElement.querySelector('label[for="price"]').textContent).toContain('par pièce');
+
+    component.form.controls.unit.setValue('KG'); fixture.detectChanges();
+    expect(component.form.controls.weightKg.hasError('required')).toBeTrue();
+    const weight = fixture.nativeElement.querySelector('#weight') as HTMLInputElement;
+    expect(weight.required).toBeTrue();
+    expect(weight.getAttribute('aria-describedby')).toBe('weight-help weight-error');
+    expect(fixture.nativeElement.textContent).toContain('Prix HT par kg');
+    expect(fixture.nativeElement.textContent).toContain('Utilisé pour calculer le prix des produits vendus au kg.');
+
+    component.form.controls.weightKg.setValue('1.5');
+    expect(component.form.controls.weightKg.valid).toBeTrue();
+    component.form.controls.unit.setValue('COLIS'); fixture.detectChanges();
+    expect(component.form.controls.weightKg.value).toBe('1.5');
+    expect(component.form.controls.weightKg.valid).toBeTrue();
+    expect(weight.required).toBeFalse();
+    expect(fixture.nativeElement.querySelector('label[for="price"]').textContent).toContain('par colis');
+  });
   it('keeps validation actionable and explains every invalid field without an HTTP call', fakeAsync(() => {
     const fixture = TestBed.createComponent(AdminProductCreatePage); fixture.detectChanges();
     fixture.componentInstance.form.patchValue({ detail: 'x'.repeat(256), origin: 'x'.repeat(101), unitQuantity: '0', unitContentValue: '0', weightKg: '-1', minimumStock: '-1' });

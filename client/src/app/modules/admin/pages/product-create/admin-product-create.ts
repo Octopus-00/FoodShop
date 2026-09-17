@@ -8,6 +8,9 @@ import { AdminCreateProductRequest, AdminTaxonomy, AdminTaxCategory } from '../.
 import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
 
+export const PRODUCT_SELLABLE_UNITS = ['PIECE', 'COLIS', 'BOUTEILLE', 'KG'] as const;
+export const PRODUCT_CONTENT_UNITS = ['PIECE', 'COLIS', 'BOUTEILLE', 'KG', 'G', 'L', 'ML'] as const;
+
 @Component({ selector: 'app-admin-product-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-product-create.html', styleUrl: './admin-product-create.scss' })
 export class AdminProductCreatePage implements OnInit {
   private readonly api = inject(AdminProductsApiService);
@@ -19,7 +22,8 @@ export class AdminProductCreatePage implements OnInit {
   readonly error = signal('');
   readonly taxonomy = signal<AdminTaxonomy>({ categories: [], subcategories: [] });
   readonly taxes = signal<AdminTaxCategory[]>([]);
-  readonly units = ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'];
+  readonly units = PRODUCT_SELLABLE_UNITS;
+  readonly contentUnits = PRODUCT_CONTENT_UNITS;
   readonly audience = signal<CatalogAudience>('INDIVIDUAL');
   readonly audienceLabel = () => catalogAudienceLabel(this.audience());
   readonly form = new FormGroup({
@@ -30,7 +34,7 @@ export class AdminProductCreatePage implements OnInit {
     subcategoryId: new FormControl('', { nonNullable: true, validators: Validators.required }),
     price: new FormControl('', { nonNullable: true, validators: [Validators.required, exactPriceValidator] }),
     taxCategoryId: new FormControl('', { nonNullable: true, validators: Validators.required }),
-    unit: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    unit: new FormControl('', { nonNullable: true, validators: [Validators.required, supportedProductUnitValidator] }),
     unitQuantity: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
     unitContentValue: new FormControl('', { nonNullable: true, validators: exactPositiveDecimalValidator }),
     unitContentUnit: new FormControl('', { nonNullable: true }),
@@ -50,10 +54,22 @@ export class AdminProductCreatePage implements OnInit {
       error: () => { this.loading.set(false); this.error.set('Impossible de charger les données du formulaire.'); },
     });
     this.form.controls.categoryId.valueChanges.subscribe(() => this.form.controls.subcategoryId.setValue(''));
+    this.form.controls.unit.valueChanges.subscribe((unit) => this.updateWeightValidation(unit));
+    this.updateWeightValidation(this.form.controls.unit.value);
   }
   activeCategories() { return this.taxonomy().categories.filter((x) => x.active); }
   activeSubcategories() { const id = this.form.controls.categoryId.value; return this.taxonomy().subcategories.filter((x) => x.active && x.categoryId === id); }
   activeTaxes() { return this.taxes().filter((x) => x.active); }
+  isKg(): boolean { return this.form.controls.unit.value === 'KG'; }
+  priceLabel(): string {
+    switch (this.form.controls.unit.value) {
+      case 'KG': return 'Prix HT par kg (CHF)';
+      case 'PIECE': return 'Prix HT par pièce (CHF)';
+      case 'COLIS': return 'Prix HT par colis (CHF)';
+      case 'BOUTEILLE': return 'Prix HT par bouteille (CHF)';
+      default: return 'Prix HT (CHF)';
+    }
+  }
   submit(): void {
     if (this.saving()) return;
     this.error.set('');
@@ -75,6 +91,10 @@ export class AdminProductCreatePage implements OnInit {
     });
   }
   validContentPair(): boolean { const v = this.form.getRawValue(); return Boolean(v.unitContentValue) === Boolean(v.unitContentUnit); }
+  private updateWeightValidation(unit: string): void {
+    this.form.controls.weightKg.setValidators(unit === 'KG' ? [Validators.required, exactPositiveDecimalValidator] : exactPositiveDecimalValidator);
+    this.form.controls.weightKg.updateValueAndValidity({ emitEvent: false });
+  }
   private focusFirstInvalid(): void { const target = this.fields.toArray().map((x) => x.nativeElement).find((x) => x.getAttribute('aria-invalid') === 'true'); target?.focus(); }
 }
 
@@ -87,5 +107,6 @@ export function parseExactCHFCents(value: string): number | null {
   return Number.isSafeInteger(cents) && cents > 0 && cents <= 2147483647 ? cents : null;
 }
 function exactPriceValidator(control: { value: string }) { return parseExactCHFCents(control.value) === null ? { price: true } : null; }
+function supportedProductUnitValidator(control: { value: string }) { return control.value === '' || PRODUCT_SELLABLE_UNITS.includes(control.value as typeof PRODUCT_SELLABLE_UNITS[number]) ? null : { unit: true }; }
 function exactPositiveDecimalValidator(control: { value: string }) { return control.value === '' || /^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/.test(control.value) ? null : { decimal: true }; }
 function exactNonNegativeDecimalValidator(control: { value: string }) { return /^\d{1,9}(?:\.\d{1,3})?$/.test(control.value) ? null : { decimal: true }; }

@@ -18,11 +18,11 @@ describe('CartValidationApiService', () => {
   afterEach(() => http.verify());
 
   it('posts only product IDs and quantities for an Individual', () => {
-    service.validate([line('9007199254740993', '2.125')], null).subscribe();
+    service.validate([line('9007199254740993', '2')], null).subscribe();
     const pending = http.expectOne('/catalog/cart/validate');
     expect(pending.request.method).toBe('POST');
     expect(pending.request.body).toEqual({
-      items: [{ product_id: '9007199254740993', quantity: '2.125' }],
+      items: [{ product_id: '9007199254740993', quantity: '2' }],
     });
     expect(pending.request.params.keys()).toEqual([]);
     pending.flush({ items: [], unavailable_product_ids: ['9007199254740993'] });
@@ -40,7 +40,7 @@ describe('CartValidationApiService', () => {
 
 function line(productId: string, quantity: string): CartLine {
   return {
-    productId, reference: 'P', name: 'Produit', unit: 'KG', quantity, imageUrl: '',
+    productId, reference: 'P', name: 'Produit', unit: 'KG', weightKg: '1.000', quantity, imageUrl: '',
     effectiveNetCents: 100, effectiveGrossCents: 103, isPromotional: false,
   };
 }

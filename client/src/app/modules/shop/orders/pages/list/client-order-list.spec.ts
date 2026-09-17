@@ -282,7 +282,7 @@ function product(id: string): CatalogProduct {
     unitQuantity: null,
     unitContentValue: null,
     unitContentUnit: null,
-    weightKg: null,
+    weightKg: '1.000',
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,

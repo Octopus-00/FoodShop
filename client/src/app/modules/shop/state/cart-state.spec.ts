@@ -71,6 +71,7 @@ describe('CartState', () => {
         reference: 'REF-9007199254740993',
         name: 'Produit 9007199254740993',
         unit: 'KG',
+        weightKg: '1.000',
         quantity: '12',
         imageUrl: '/catalog/products/9007199254740993/image',
         effectiveNetCents: 450,
@@ -160,28 +161,34 @@ describe('CartState', () => {
     }
   });
 
-  it('accepts integers for every product unit', () => {
-    for (const unit of ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'] as const) {
+  it('accepts integers for every PACKAGE_V2 product unit', () => {
+    for (const unit of ['KG', 'PIECE', 'BOUTEILLE', 'COLIS'] as const) {
       expect(cart.setQuantity(product(unit, unit), '3')).toEqual({ ok: true });
       expect(cart.lineFor(unit)?.quantity).toBe('3');
     }
   });
 
-  it('accepts decimal quantities for mass and volume units', () => {
-    for (const unit of ['KG', 'G', 'L', 'ML'] as const) {
-      expect(cart.setQuantity(product(unit, unit), '3.125')).toEqual({ ok: true });
-      expect(cart.lineFor(unit)?.quantity).toBe('3.125');
-    }
-  });
-
-  it('rejects fractional quantities for countable units', () => {
-    for (const unit of ['PIECE', 'BOUTEILLE', 'COLIS'] as const) {
+  it('rejects fractional quantities for every PACKAGE_V2 unit', () => {
+    for (const unit of ['KG', 'PIECE', 'BOUTEILLE', 'COLIS'] as const) {
       expect(cart.setQuantity(product(unit, unit), '3.5')).toEqual({
         ok: false,
         reason: 'invalid_quantity',
       });
       expect(cart.lineFor(unit)).toBeNull();
     }
+  });
+
+  it('rejects legacy units and KG products without a package weight', () => {
+    for (const unit of ['G', 'L', 'ML'] as const) {
+      expect(cart.setQuantity(product(unit, unit), '1')).toEqual({
+        ok: false,
+        reason: 'invalid_quantity',
+      });
+    }
+    expect(cart.setQuantity({ ...product('KG'), weightKg: null }, '1')).toEqual({
+      ok: false,
+      reason: 'unavailable_product',
+    });
   });
 
   it('refuses a positive quantity for an unavailable product without throwing', () => {
@@ -203,6 +210,16 @@ describe('CartState', () => {
     expect(cart.lineFor('1')?.effectiveNetCents).toBe(450);
     expect(cart.lineFor('1')?.effectiveGrossCents).toBe(486);
     expect(cart.lineFor('1')?.isPromotional).toBeTrue();
+  });
+
+  it('refreshes stale KG package weight from the authoritative validation product', () => {
+    const stale = { ...product('1'), weightKg: '1.400' };
+    cart.setQuantity(stale, '2');
+    const fingerprint = cart.validationFingerprint();
+
+    expect(cart.applyValidation([{ ...stale, weightKg: '1.500' }], fingerprint)).toBeTrue();
+    expect(cart.lineFor('1')?.weightKg).toBe('1.500');
+    expect(cart.totalNetCents()).toBe(1350n);
   });
 
   it('keeps a snapshot independent from later source-object mutations', () => {
@@ -392,7 +409,7 @@ function product(
     unitQuantity: null,
     unitContentValue: null,
     unitContentUnit: null,
-    weightKg: null,
+    weightKg: unit === 'KG' ? '1.000' : null,
     origin: null,
     available,
     imageUrl: `/catalog/products/${id}/image`,

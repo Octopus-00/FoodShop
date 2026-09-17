@@ -26,14 +26,14 @@ describe('QuantityInput', () => {
     expect(inputOf(fixture).value).toBe('2');
   });
 
-  for (const unit of ['KG', 'G', 'L', 'ML', 'PIECE', 'BOUTEILLE', 'COLIS'] as const) {
-    it(`commits an integer with the appropriate keyboard for ${unit}`, () => {
+  for (const unit of ['KG', 'PIECE', 'BOUTEILLE', 'COLIS'] as const) {
+    it(`commits an integer with the numeric keyboard for ${unit}`, () => {
       const fixture = createComponent(product('1', unit));
       enterValue(fixture, '3');
       expect(cart.lineFor('1')?.quantity).toBe('3');
-      expect(inputOf(fixture).getAttribute('inputmode')).toBe(
-        ['KG', 'G', 'L', 'ML'].includes(unit) ? 'decimal' : 'numeric',
-      );
+      expect(inputOf(fixture).getAttribute('inputmode')).toBe('numeric');
+      expect(inputOf(fixture).getAttribute('step')).toBe('1');
+      expect(inputOf(fixture).getAttribute('min')).toBe('0');
     });
   }
 
@@ -88,7 +88,6 @@ describe('QuantityInput', () => {
     'abc',
     '3a',
     'a3',
-    '3,5',
     '+3',
     '-3',
     '1e2',
@@ -111,26 +110,34 @@ describe('QuantityInput', () => {
     });
   }
 
-  it('accepts and canonicalizes an exact decimal quantity for mass and volume', () => {
-    const source = product('1', 'KG');
-    const fixture = createComponent(source);
-    focus(fixture);
-    enterValue(fixture, '0002.375');
+  for (const invalid of ['0.5', '1.5', '2.25']) {
+    it(`rejects fractional quantity ${invalid} for KG`, () => {
+      const source = product('1', 'KG');
+      cart.setQuantity(source, '2');
+      const fixture = createComponent(source);
+      enterValue(fixture, invalid);
+      expect(cart.lineFor('1')?.quantity).toBe('2');
+      expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
+    });
+  }
 
-    expect(cart.lineFor('1')?.quantity).toBe('2.375');
-    expect(inputOf(fixture).value).toBe('0002.375');
-    blur(fixture);
-    expect(inputOf(fixture).value).toBe('2.375');
+  it('uses only an input and accepts representative integer quantities', () => {
+    const fixture = createComponent(product('1'));
+    expect(fixture.nativeElement.querySelectorAll('button').length).toBe(0);
+    for (const quantity of ['1', '2', '10']) {
+      enterValue(fixture, quantity);
+      expect(cart.lineFor('1')?.quantity).toBe(quantity);
+    }
   });
 
-  it('explains that countable product quantities must be integral', () => {
-    const source = product('1', 'PIECE');
-    cart.setQuantity(source, '2');
-    const fixture = createComponent(source);
-    enterValue(fixture, '3.5');
-
-    expect(cart.lineFor('1')?.quantity).toBe('2');
-    expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
+  it('keeps an active line at a minimum of one', () => {
+    const source = product('1');
+    cart.setQuantity(source, '1');
+    const fixture = createComponent(source, false);
+    expect(inputOf(fixture).getAttribute('min')).toBe('1');
+    enterValue(fixture, '0');
+    expect(cart.lineFor('1')?.quantity).toBe('1');
+    expect(fixture.nativeElement.textContent).toContain('Quantité minimale : 1.');
   });
 
   it('keeps leading zeros while editing and shows the canonical integer on blur', () => {
@@ -194,7 +201,7 @@ describe('QuantityInput', () => {
     expect(inputOf(fixture).value).toBe('7');
   });
 
-  function createComponent(source: CatalogProduct): ComponentFixture<QuantityInput> {
+  function createComponent(source: CatalogProduct, allowZero = true): ComponentFixture<QuantityInput> {
     const fixture = TestBed.createComponent(QuantityInput);
     fixture.componentRef.setInput('target', {
       id: source.id,
@@ -203,6 +210,7 @@ describe('QuantityInput', () => {
       enabled: source.available,
     });
     fixture.componentRef.setInput('quantity', cart.lineFor(source.id)?.quantity ?? '0');
+    fixture.componentRef.setInput('allowZero', allowZero);
     fixture.componentInstance.quantityChange.subscribe((quantity) => {
       cart.setQuantity(source, quantity);
       fixture.componentRef.setInput('quantity', cart.lineFor(source.id)?.quantity ?? '0');
@@ -253,7 +261,7 @@ function product(id: string, unit: CatalogProductUnit = 'KG', available = true):
     unitQuantity: null,
     unitContentValue: null,
     unitContentUnit: null,
-    weightKg: null,
+    weightKg: unit === 'KG' ? '1.000' : null,
     origin: null,
     available,
     imageUrl: `/catalog/products/${id}/image`,

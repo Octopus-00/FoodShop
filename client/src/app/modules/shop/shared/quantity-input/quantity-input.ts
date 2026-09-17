@@ -1,7 +1,7 @@
 import { Component, computed, effect, input, output, signal } from '@angular/core';
 
 import { QuantityTarget } from '../../models/cart.models';
-import { parseCartQuantity, unitAcceptsDecimalQuantity } from '../../models/cart-quantity';
+import { parseCartQuantity } from '../../models/cart-quantity';
 
 @Component({
   selector: 'app-quantity-input',
@@ -12,15 +12,14 @@ export class QuantityInput {
   private static nextId = 0;
   readonly target = input.required<QuantityTarget>();
   readonly quantity = input.required<string>();
+  readonly allowZero = input(false);
   readonly quantityChange = output<string>();
   readonly draftValue = signal('0');
   readonly errorMessage = signal<string | null>(null);
   readonly editing = signal(false);
   readonly errorId = `quantity-error-${QuantityInput.nextId++}`;
   readonly ariaLabel = computed(() => `Quantité pour ${this.target().name}`);
-  readonly inputMode = computed(() =>
-    unitAcceptsDecimalQuantity(this.target().unit) ? 'decimal' : 'numeric',
-  );
+  readonly minimum = computed(() => (this.allowZero() ? 0 : 1));
 
   constructor() {
     effect(() => {
@@ -40,21 +39,26 @@ export class QuantityInput {
     this.draftValue.set(value);
 
     if (value === '') {
-      this.quantityChange.emit('0');
-      this.errorMessage.set(null);
+      if (this.allowZero()) {
+        this.quantityChange.emit('0');
+        this.errorMessage.set(null);
+      } else {
+        this.errorMessage.set('Quantité invalide.');
+      }
       return;
     }
     const parsed = parseCartQuantity(value, this.target().unit);
-    if (parsed !== null) {
+    if (parsed !== null && (this.allowZero() || parsed.milliUnits > 0n)) {
       this.quantityChange.emit(parsed.canonical);
       this.errorMessage.set(null);
       return;
     }
     this.errorMessage.set(
-      !unitAcceptsDecimalQuantity(this.target().unit) &&
-        (value.includes('.') || value.includes(','))
+      value.includes('.') || value.includes(',')
         ? 'Quantité entière requise.'
-        : 'Quantité invalide.',
+        : parsed?.milliUnits === 0n
+          ? 'Quantité minimale : 1.'
+          : 'Quantité invalide.',
     );
   }
 

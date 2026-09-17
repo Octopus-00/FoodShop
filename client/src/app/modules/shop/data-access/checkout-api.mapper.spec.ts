@@ -18,14 +18,15 @@ describe('checkoutRequestFromCart', () => {
     });
   });
 
-  it('sends an exact decimal quantity and no client financial total', () => {
-    const request = checkoutRequestFromCart([line('7', '2.375')]);
+  it('sends an integer package quantity without weight or client financial totals', () => {
+    const request = checkoutRequestFromCart([line('7', '2')]);
     expect(request).toEqual({
       company_id: null,
-      items: [{ product_id: '7', quantity: '2.375' }],
+      items: [{ product_id: '7', quantity: '2' }],
     });
     expect('total_ht_cents' in request).toBeFalse();
     expect('total_ttc_cents' in request).toBeFalse();
+    expect('weight_kg' in request.items[0]).toBeFalse();
   });
 });
 
@@ -35,6 +36,7 @@ function line(productId: string, quantity: string): CartLine {
     reference: `REF-${productId}`,
     name: `Produit ${productId}`,
     unit: 'KG',
+    weightKg: '1.500',
     quantity,
     imageUrl: `/catalog/products/${productId}/image`,
     effectiveNetCents: 450,

@@ -35,18 +35,17 @@ describe('cart money', () => {
     expect(cartNetCents([line('1', 17372, '1')])).toBe(17370n);
   });
 
-  it('uses the effective promotional HT price and supports decimal quantities exactly', () => {
-    const promotional = line('1', 1200, '2.375');
-    expect(lineNetExactMilliCents(promotional)).toBe(2_850_000n);
-    expect(lineNetCents(promotional)).toBe(2850n);
-    expect(cartNetCents([promotional])).toBe(2850n);
+  it('prices countable PACKAGE_V2 units as integer quantities', () => {
+    expect(lineNetCents(line('1', 400, '3', 'PIECE'))).toBe(1200n);
+    expect(lineNetCents(line('2', 2500, '2', 'COLIS'))).toBe(5000n);
+    expect(lineNetCents(line('3', 350, '6', 'BOUTEILLE'))).toBe(2100n);
   });
 
-  it('rounds a decimal-quantity line to cents without applying cash rounding per line', () => {
-    const fractionalCent = line('1', 1, '2.5');
-    expect(lineNetExactMilliCents(fractionalCent)).toBe(2500n);
-    expect(lineNetCents(fractionalCent)).toBe(3n);
-    expect(cartNetCents([fractionalCent])).toBe(5n);
+  it('prices KG as package count times package weight times price per kg', () => {
+    const garlic = line('1', 3500, '2', 'KG', '1.500');
+    expect(lineNetExactMilliCents(garlic)).toBe(10_500_000n);
+    expect(lineNetCents(garlic)).toBe(10_500n);
+    expect(cartNetCents([garlic])).toBe(10_500n);
   });
 
   it('returns zero for an empty cart and aligns the Individual minimum boundaries', () => {
@@ -58,12 +57,19 @@ describe('cart money', () => {
   });
 });
 
-function line(productId: string, effectiveNetCents: number, quantity: string): CartLine {
+function line(
+  productId: string,
+  effectiveNetCents: number,
+  quantity: string,
+  unit: CartLine['unit'] = 'KG',
+  weightKg: string | null = unit === 'KG' ? '1.000' : null,
+): CartLine {
   return {
     productId,
     reference: `REF-${productId}`,
     name: `Produit ${productId}`,
-    unit: 'KG',
+    unit,
+    weightKg,
     quantity,
     imageUrl: '',
     effectiveNetCents,

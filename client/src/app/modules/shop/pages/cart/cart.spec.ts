@@ -205,6 +205,54 @@ describe('CartPage', () => {
     expect(checkout.getAttribute('aria-describedby')).toBe('checkout-preparation');
   });
 
+  it('renders the exact PACKAGE_V2 KG package details and CHF 105 total', () => {
+    cart.setQuantity(
+      withPrice(product('1', { weightKg: '1.500' }), 3500, 3500, false),
+      '2',
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const line = fixture.nativeElement.querySelector('.cart-line') as HTMLElement;
+    expect(line.textContent).toContain('2 conditionnements');
+    expect(line.textContent).toContain('1.5 kg / conditionnement');
+    expect(line.textContent).toContain('Poids total : 3 kg');
+    expect(line.textContent).toContain('CHF 35.00 HT / kg');
+    expect(line.textContent).toContain('CHF 105.00 HT');
+    expect(fixture.nativeElement.querySelector('.summary-total')?.textContent).toContain(
+      'CHF 105.00',
+    );
+  });
+
+  it('renders discrete unit quantities, price bases and totals', () => {
+    cart.setQuantity(withPrice(product('1', { unit: 'PIECE' }), 400, 400, false), '3');
+    cart.setQuantity(withPrice(product('2', { unit: 'COLIS' }), 2500, 2500, false), '2');
+    cart.setQuantity(withPrice(product('3', { unit: 'BOUTEILLE' }), 350, 350, false), '6');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('3 pièces');
+    expect(text).toContain('CHF 4.00 HT / pièce');
+    expect(text).toContain('CHF 12.00 HT');
+    expect(text).toContain('2 colis');
+    expect(text).toContain('CHF 25.00 HT / colis');
+    expect(text).toContain('CHF 50.00 HT');
+    expect(text).toContain('6 bouteilles');
+    expect(text).toContain('CHF 3.50 HT / bouteille');
+    expect(text).toContain('CHF 21.00 HT');
+  });
+
+  it('replaces stale KG weight with the authoritative validation weight', () => {
+    cart.setQuantity(product('1', { weightKg: '1.400' }), '2');
+    cartValidationApi.validate.and.returnValue(
+      of({ products: [product('1', { weightKg: '1.500' })], unavailableProductIds: [] }),
+    );
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    expect(cart.lineFor('1')?.weightKg).toBe('1.500');
+    expect(fixture.nativeElement.textContent).toContain('1.5 kg / conditionnement');
+    expect(fixture.nativeElement.textContent).toContain('Poids total : 3 kg');
+  });
+
   it('replaces a stored price with the current promotional price on entry', () => {
     cart.setQuantity(product('1'), '2');
     cartValidationApi.validate.and.returnValue(
@@ -338,7 +386,7 @@ describe('CartPage', () => {
     expect(fixture.nativeElement.textContent).toContain('CHF 22.50');
   });
 
-  it('accepts an exact decimal quantity and persists it without floating-point conversion', () => {
+  it('rejects a fractional KG package quantity without changing persistence', () => {
     cart.setQuantity(product('1'), '2');
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
@@ -348,9 +396,9 @@ describe('CartPage', () => {
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
-    expect(cart.lineFor('1')?.quantity).toBe('3.5');
-    expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].quantity).toBe('3.5');
-    expect(fixture.nativeElement.textContent).toContain('CHF 15.75 HT');
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].quantity).toBe('2');
+    expect(fixture.nativeElement.textContent).toContain('Quantité entière requise.');
   });
 
   for (const identity of [
@@ -369,12 +417,12 @@ describe('CartPage', () => {
           customerType: identity.customerType,
         });
       }
-      cart.setQuantity(product('1', { promotional: true }), '2.5');
+      cart.setQuantity(product('1', { promotional: true }), '2');
       const fixture = TestBed.createComponent(CartPage);
       fixture.detectChanges();
 
       expect(fixture.nativeElement.textContent).toContain('CHF 4.50 HT');
-      expect(fixture.nativeElement.textContent).toContain('CHF 11.25 HT');
+      expect(fixture.nativeElement.textContent).toContain('CHF 9.00 HT');
       expect(fixture.nativeElement.textContent).toContain('Total HT');
       expect(fixture.nativeElement.textContent).not.toContain('TTC');
     });
@@ -735,7 +783,7 @@ class RouteStub {}
 
 function product(
   id: string,
-  options: { unit?: CatalogProduct['unit']; promotional?: boolean } = {},
+  options: { unit?: CatalogProduct['unit']; promotional?: boolean; weightKg?: string | null } = {},
 ): CatalogProduct {
   return {
     id,
@@ -756,7 +804,9 @@ function product(
     unitQuantity: null,
     unitContentValue: null,
     unitContentUnit: null,
-    weightKg: null,
+    weightKg: options.weightKg === undefined
+      ? (options.unit ?? 'KG') === 'KG' ? '1.000' : null
+      : options.weightKg,
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
@@ -783,7 +833,7 @@ function productFromLine(line: import('../../models/cart.models').CartLine): Cat
     unitQuantity: null,
     unitContentValue: null,
     unitContentUnit: null,
-    weightKg: null,
+    weightKg: line.weightKg,
     origin: null,
     available: true,
     imageUrl: line.imageUrl,

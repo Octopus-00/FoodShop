@@ -47,6 +47,13 @@
                   <h2>{{ view.line.name }}</h2>
                   <p class="reference">{{ view.line.reference }}</p>
                   <p class="unit">Unité : {{ view.unit }}</p>
+                  <div class="package-details">
+                    <p>{{ view.quantitySummary }}</p>
+                    @if (view.packageWeight && view.totalWeight) {
+                      <p>{{ view.packageWeight }} kg / conditionnement</p>
+                      <p>Poids total : {{ view.totalWeight }} kg</p>
+                    }
+                  </div>
                   @if (
                     pricesReady() &&
                     !unavailableProductIds().has(view.line.productId) &&
@@ -71,7 +78,7 @@
                 <span class="mobile-label">Prix HT</span>
                 @if (pricesReady() && !unavailableProductIds().has(view.line.productId)) {
                   <strong [attr.aria-label]="'Prix unitaire HT ' + view.netPrice">
-                    {{ view.netPrice }} HT
+                    {{ view.netPrice }} HT / {{ view.priceUnit }}
                   </strong>
                 } @else { <span>—</span> }
               </div>

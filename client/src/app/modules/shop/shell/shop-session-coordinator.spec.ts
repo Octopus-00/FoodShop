@@ -331,7 +331,7 @@ function product(id: string) {
       effectiveGrossCents: 486, vatRate: '8.10', isPromotional: true,
     },
     unit: 'KG' as const, unitQuantity: null, unitContentValue: null,
-    unitContentUnit: null, weightKg: null, origin: null, available: true,
+    unitContentUnit: null, weightKg: '1.000', origin: null, available: true,
     imageUrl: `/catalog/products/${id}/image`,
   };
 }

@@ -7,6 +7,7 @@ export interface CartLine {
   readonly reference: string;
   readonly name: string;
   readonly unit: CatalogProductUnit;
+  readonly weightKg: string | null;
   readonly quantity: string;
   readonly imageUrl: string;
   readonly effectiveNetCents: number;

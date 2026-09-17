@@ -5,6 +5,7 @@ import { cartNetCents, lineNetCents } from '../models/cart-money';
 import { CartLine, CartMutationResult } from '../models/cart.models';
 import { parseCartQuantity } from '../models/cart-quantity';
 import { CatalogProduct } from '../models/catalog.models';
+import { isOrderablePackage } from '../models/package-v2';
 
 @Injectable({ providedIn: 'root' })
 export class CartState {
@@ -46,6 +47,9 @@ export class CartState {
       return { ok: true };
     }
     if (!product.available) {
+      return { ok: false, reason: 'unavailable_product' };
+    }
+    if (!isOrderablePackage(product.unit, product.weightKg)) {
       return { ok: false, reason: 'unavailable_product' };
     }
 
@@ -137,9 +141,12 @@ export class CartState {
     }
     this.linesState.update((current) =>
       Object.freeze(
-        current.map((line) => {
+        current.flatMap((line) => {
           const product = byID.get(line.productId);
-          return product === undefined ? line : snapshotLine(product, line.quantity);
+          if (product === undefined) return [line];
+          return isOrderablePackage(product.unit, product.weightKg)
+            ? [snapshotLine(product, line.quantity)]
+            : [];
         }),
       ),
     );
@@ -160,6 +167,7 @@ function snapshotLine(product: CatalogProduct, quantity: string): CartLine {
     reference: product.reference,
     name: product.name,
     unit: product.unit,
+    weightKg: product.weightKg,
     quantity,
     imageUrl: product.imageUrl,
     effectiveNetCents: product.price.effectiveNetCents,

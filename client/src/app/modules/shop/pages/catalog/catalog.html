@@ -157,12 +157,13 @@
                 @for (view of displayedProducts(); track view.product.id) {
                   <article
                     class="product-row"
-                    [class.product-unavailable]="!view.product.available"
+                    [class.product-unavailable]="!view.orderable"
                   >
                     <div class="quantity-cell">
                       <app-quantity-input
                         [target]="quantityTarget(view.product)"
                         [quantity]="cart.lineFor(view.product.id)?.quantity ?? '0'"
+                        [allowZero]="true"
                         (quantityChange)="cart.setQuantity(view.product, $event)"
                       />
                     </div>
@@ -180,7 +181,7 @@
                       <div class="product-identity">
                         <h3>{{ view.product.name }}</h3>
                         <p class="product-reference">{{ view.product.reference }}</p>
-                        @if (!view.product.available) {
+                        @if (!view.orderable) {
                           <p class="availability" role="status">Indisponible</p>
                         }
                       </div>
@@ -191,11 +192,11 @@
                     <div class="price-cell">
                       @if (view.product.price.isPromotional) {
                         <p class="normal-price">
-                          <span class="visually-hidden">Prix normal HT :</span>{{ view.normalNet }}
+                          <span class="visually-hidden">Prix normal HT :</span>{{ view.normalNet }} / {{ view.priceUnit }}
                         </p>
                       }
                       <p class="effective-price">
-                        <span class="visually-hidden">Prix HT :</span>{{ view.effectiveNet }}
+                        <span class="visually-hidden">Prix HT :</span>{{ view.effectiveNet }} / {{ view.priceUnit }}
                       </p>
                       @if (view.product.price.isPromotional) {
                         <p class="promotion-label">
@@ -210,7 +211,13 @@
                     <p class="unit-cell"><span class="mobile-label">Unité</span>{{ view.unit }}</p>
                     <p class="weight-cell">
                       <span class="mobile-label">Poids</span
-                      >{{ view.product.weightKg ? view.product.weightKg + ' kg' : '—' }}
+                      >{{
+                        view.product.unit === 'KG' && view.packageWeight
+                          ? '1 conditionnement : ' + view.packageWeight + ' kg'
+                          : view.packageWeight
+                            ? view.packageWeight + ' kg'
+                            : '—'
+                      }}
                     </p>
                     <p class="origin-cell">
                       <span class="mobile-label">Origine</span>{{ view.product.origin || '—' }}

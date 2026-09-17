@@ -3,18 +3,10 @@ import { inject, Injectable, InjectionToken } from '@angular/core';
 import { CartLine } from '../models/cart.models';
 import { parseCartQuantity } from '../models/cart-quantity';
 import { CatalogProductUnit } from '../models/catalog.models';
+import { isOrderablePackage, isPackageV2Unit } from '../models/package-v2';
 
 const CART_KEY_PREFIX = 'foodshop_cart:v1:';
 const USER_ID = /^[1-9][0-9]*$/;
-const PRODUCT_UNITS: ReadonlySet<string> = new Set([
-  'KG',
-  'G',
-  'L',
-  'ML',
-  'PIECE',
-  'BOUTEILLE',
-  'COLIS',
-]);
 
 export const CART_LOCAL_STORAGE = new InjectionToken<Storage | null>('CART_LOCAL_STORAGE', {
   providedIn: 'root',
@@ -121,6 +113,11 @@ function parseStoredLine(value: unknown): CartLine | null {
     typeof value['name'] !== 'string' ||
     !isProductUnit(value['unit']) ||
     typeof value['quantity'] !== 'string' ||
+    !(
+      typeof value['weightKg'] === 'string' ||
+      value['weightKg'] === null ||
+      value['weightKg'] === undefined
+    ) ||
     typeof value['imageUrl'] !== 'string' ||
     !isValidCents(value['effectiveNetCents']) ||
     !isValidCents(value['effectiveGrossCents']) ||
@@ -130,7 +127,13 @@ function parseStoredLine(value: unknown): CartLine | null {
   }
 
   const quantity = parseCartQuantity(value['quantity'], value['unit']);
-  if (quantity === null || quantity.milliUnits === 0n || quantity.canonical !== value['quantity']) {
+  const weightKg = typeof value['weightKg'] === 'string' ? value['weightKg'] : null;
+  if (
+    quantity === null ||
+    quantity.milliUnits === 0n ||
+    quantity.canonical !== value['quantity'] ||
+    !isOrderablePackage(value['unit'], weightKg)
+  ) {
     return null;
   }
 
@@ -139,6 +142,7 @@ function parseStoredLine(value: unknown): CartLine | null {
     reference: value['reference'],
     name: value['name'],
     unit: value['unit'],
+    weightKg,
     quantity: value['quantity'],
     imageUrl: value['imageUrl'],
     effectiveNetCents: value['effectiveNetCents'],
@@ -152,7 +156,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isProductUnit(value: unknown): value is CatalogProductUnit {
-  return typeof value === 'string' && PRODUCT_UNITS.has(value);
+  return typeof value === 'string' && isPackageV2Unit(value as CatalogProductUnit);
 }
 
 function isValidCents(value: unknown): value is number {

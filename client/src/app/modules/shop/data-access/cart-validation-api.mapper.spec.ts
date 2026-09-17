@@ -6,9 +6,9 @@ import {
 
 describe('Cart validation API mapper', () => {
   it('sends only exact product IDs and quantity strings', () => {
-    const line = cartLine('9007199254740993', '2.125');
+    const line = cartLine('9007199254740993', '2');
     expect(cartValidationRequestFromLines([line])).toEqual({
-      items: [{ product_id: '9007199254740993', quantity: '2.125' }],
+      items: [{ product_id: '9007199254740993', quantity: '2' }],
     });
   });
 
@@ -38,7 +38,7 @@ describe('Cart validation API mapper', () => {
 
 function cartLine(productId: string, quantity: string): CartLine {
   return {
-    productId, reference: 'P000001', name: 'Produit', unit: 'KG', quantity,
+    productId, reference: 'P000001', name: 'Produit', unit: 'KG', weightKg: '1.000', quantity,
     imageUrl: `/catalog/products/${productId}/image`, effectiveNetCents: 1000,
     effectiveGrossCents: 1081, isPromotional: false,
   };

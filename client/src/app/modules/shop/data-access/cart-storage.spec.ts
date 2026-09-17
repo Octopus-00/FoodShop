@@ -80,9 +80,19 @@ describe('CartStorage', () => {
     }
   });
 
-  it('round-trips a canonical decimal quantity for a mass product', () => {
-    storage.save('42', null, [line('7', '1.25')]);
-    expect(storage.load('42')).toEqual([line('7', '1.25')]);
+  it('removes persisted fractional KG and legacy unit carts instead of reinterpreting them', () => {
+    const key = 'foodshop_cart:v1:42';
+    for (const invalid of [
+      { ...line('7', '1'), quantity: '1.5' },
+      { ...line('7', '1'), unit: 'G' },
+      { ...line('7', '1'), unit: 'L' },
+      { ...line('7', '1'), unit: 'ML' },
+      { ...line('7', '1'), weightKg: null },
+    ]) {
+      browserStorage.setItem(key, JSON.stringify({ lines: [invalid] }));
+      expect(storage.load('42')).toEqual([]);
+      expect(browserStorage.getItem(key)).toBeNull();
+    }
   });
 
   it('continues safely when browser storage throws on load or save', () => {
@@ -124,6 +134,7 @@ function line(productId: string, quantity: string): CartLine {
     reference: `REF-${productId}`,
     name: `Produit ${productId}`,
     unit: 'KG',
+    weightKg: '1.000',
     quantity,
     imageUrl: `/catalog/products/${productId}/image`,
     effectiveNetCents: 450,

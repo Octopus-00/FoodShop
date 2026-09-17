@@ -18,6 +18,12 @@ import { MatDrawer, MatSidenavModule } from '@angular/material/sidenav';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { QuantityTarget } from '../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
+import {
+  formatMilliValue,
+  isOrderablePackage,
+  packageWeightMilliKg,
+  priceUnitLabel,
+} from '../../models/package-v2';
 import { formatCHF, unitLabel } from '../../shared/shop-formatters';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { CartState } from '../../state/cart-state';
@@ -29,6 +35,9 @@ interface CatalogProductView {
   readonly effectiveNet: string;
   readonly unit: string;
   readonly commercialMetadata: string | null;
+  readonly orderable: boolean;
+  readonly priceUnit: string;
+  readonly packageWeight: string | null;
 }
 
 @Component({
@@ -67,6 +76,9 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
       effectiveNet: formatCHF(product.price.effectiveNetCents),
       unit: unitLabel(product.unit),
       commercialMetadata: commercialMetadata(product),
+      orderable: product.available && isOrderablePackage(product.unit, product.weightKg),
+      priceUnit: priceUnitLabel(product.unit),
+      packageWeight: catalogPackageWeight(product),
     })),
   );
 
@@ -163,9 +175,20 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   quantityTarget(product: CatalogProduct): QuantityTarget {
-    return { id: product.id, name: product.name, unit: product.unit, enabled: product.available };
+    return {
+      id: product.id,
+      name: product.name,
+      unit: product.unit,
+      enabled: product.available && isOrderablePackage(product.unit, product.weightKg),
+    };
   }
 
+}
+
+function catalogPackageWeight(product: CatalogProduct): string | null {
+  if (product.unit !== 'KG') return product.weightKg;
+  const weight = packageWeightMilliKg(product.weightKg);
+  return weight === null ? null : formatMilliValue(weight);
 }
 
 function commercialMetadata(product: CatalogProduct): string | null {

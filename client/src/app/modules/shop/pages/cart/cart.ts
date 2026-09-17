@@ -11,6 +11,12 @@ import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
 import { CheckoutRequestDto } from '../../data-access/checkout-api.models';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
+import {
+  formatMilliValue,
+  packageQuantityLabel,
+  packageWeightMilliKg,
+  priceUnitLabel,
+} from '../../models/package-v2';
 import { formatBigIntCHF, unitLabel } from '../../shared/shop-formatters';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
@@ -52,6 +58,10 @@ export class CartPage implements OnInit {
           !this.checkoutPending(),
       ),
       unit: unitLabel(line.unit),
+      quantitySummary: packageQuantityLabel(line.unit, line.quantity),
+      priceUnit: priceUnitLabel(line.unit),
+      packageWeight: cartPackageWeight(line),
+      totalWeight: cartTotalWeight(line),
       netPrice: formatBigIntCHF(BigInt(line.effectiveNetCents)),
       netSubtotal: formatBigIntCHF(this.cart.lineNetCents(line)),
     })),
@@ -172,6 +182,18 @@ export class CartPage implements OnInit {
       });
   }
 
+}
+
+function cartPackageWeight(line: CartLine): string | null {
+  const weight = packageWeightMilliKg(line.weightKg);
+  return line.unit === 'KG' && weight !== null ? formatMilliValue(weight) : null;
+}
+
+function cartTotalWeight(line: CartLine): string | null {
+  const weight = packageWeightMilliKg(line.weightKg);
+  return line.unit === 'KG' && weight !== null
+    ? formatMilliValue(weight * BigInt(line.quantity))
+    : null;
 }
 
 interface CheckoutAttempt {

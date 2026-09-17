@@ -99,7 +99,7 @@ h2 {
 }
 .catalog-drawer-container {
   overflow: visible;
-  background: transparent;
+  background: none;
 }
 .catalog-drawer-container.drawer-open {
   z-index: 11;
@@ -415,6 +415,9 @@ input:focus-visible {
     grid-template-columns: clamp(15rem, 20vw, 19rem) minmax(0, 1fr);
     gap: 1rem;
     padding-top: 1rem;
+  }
+  .mat-drawer-content {
+    overflow: visible;
   }
   .desktop-categories {
     position: sticky;

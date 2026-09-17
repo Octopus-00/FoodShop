@@ -130,6 +130,18 @@ describe('CatalogPage', () => {
     expect(stickyStyle.top).toBe('0px');
   });
 
+  it('keeps the desktop category sidebar sticky relative to the page viewport', () => {
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const drawerContent = fixture.nativeElement.querySelector(
+      '.catalog-drawer-container .mat-drawer-content',
+    ) as HTMLElement;
+    const categories = fixture.nativeElement.querySelector('.desktop-categories') as HTMLElement;
+
+    expect(getComputedStyle(drawerContent).overflowY).toBe('visible');
+    expect(getComputedStyle(categories).position).toBe('sticky');
+  });
+
   it('raises the Material drawer layer above the bottom navigation only while it is open', async () => {
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();

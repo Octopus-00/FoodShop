@@ -41,7 +41,7 @@ func (service *AdminOrderEditService) AddOrderItem(ctx context.Context, actorID,
 			}
 		}
 		productIDCopy := productID
-		candidate := OrderItem{OrderID: orderID, ProductID: &productIDCopy, Quantity: quantity}
+		candidate := OrderItem{OrderID: orderID, ProductID: &productIDCopy, Quantity: quantity, PricingModel: LinePricingModelPackageV2}
 		repriced, totals, err := repricePendingOrder(ctx, store, audience, append(items, candidate), logicalNow, false)
 		if err != nil {
 			return err
@@ -206,5 +206,5 @@ func orderItemIndex(items []OrderItem, itemID int64) int {
 }
 
 func createOrderItemRecord(item PricedCheckoutItem) CreateOrderItemRecord {
-	return CreateOrderItemRecord{ProductID: item.ProductID, ProductReference: item.ProductReference, ProductName: item.ProductName, ProductDetail: item.ProductDetail, ProductOrigin: item.ProductOrigin, ProductUnit: item.ProductUnit, Quantity: item.Quantity, UnitPrice: item.UnitPrice, VATRate: item.VATRate, LineHTExact: item.LineHTExact, LineTotal: item.LineTotal}
+	return CreateOrderItemRecord{ProductID: item.ProductID, ProductReference: item.ProductReference, ProductName: item.ProductName, ProductDetail: item.ProductDetail, ProductOrigin: item.ProductOrigin, ProductUnit: item.ProductUnit, Quantity: item.Quantity, UnitPrice: item.UnitPrice, VATRate: item.VATRate, LineHTExact: item.LineHTExact, LineTotal: item.LineTotal, PricingModel: item.PricingModel, PackageWeightKG: copyOptionalString(item.PackageWeightKG)}
 }

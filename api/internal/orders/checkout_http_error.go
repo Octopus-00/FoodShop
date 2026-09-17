@@ -42,7 +42,8 @@ func mapCheckoutError(err error) (int, string, string) {
 	case errors.Is(err, ErrCompanyShopClosed):
 		return http.StatusConflict, "company_shop_closed", "Le Shop Company est actuellement fermé."
 	case errors.Is(err, ErrIncompleteCustomerProfile), errors.Is(err, ErrIncompleteDeliveryAddress),
-		errors.Is(err, ErrMinimumOrderAmount):
+		errors.Is(err, ErrMinimumOrderAmount), errors.Is(err, ErrUnsupportedProductUnit),
+		errors.Is(err, ErrInvalidPackageWeight):
 		return http.StatusUnprocessableEntity, "unprocessable_order", "La commande ne peut pas être traitée."
 	default:
 		return http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue."

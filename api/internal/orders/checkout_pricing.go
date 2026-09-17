@@ -39,6 +39,8 @@ type PricedCheckoutItem struct {
 	VATRate          VATRate
 	LineHTExact      ExactAmount
 	LineTotal        Cents
+	PricingModel     LinePricingModel
+	PackageWeightKG  *string
 }
 
 // PriceCheckout verrouille et valide d'abord les Products, choisit leur prix à
@@ -61,7 +63,7 @@ func PriceCheckout(
 	}
 
 	items := make([]PricedCheckoutItem, len(request.Items))
-	pricedLines := make([]PricedLine, len(request.Items))
+	pricedLines := make([]ExactPricedLine, len(request.Items))
 	for index, requested := range request.Items {
 		product := products[index]
 		if !product.Active {
@@ -88,7 +90,7 @@ func PriceCheckout(
 		}
 	}
 
-	totals, err := CalculateTotals(pricedLines)
+	totals, err := CalculateExactTotals(pricedLines)
 	if err != nil {
 		return PricedCheckout{}, err
 	}
@@ -103,7 +105,20 @@ func PriceCheckout(
 // le même choix de promotion, la même validation de quantité et les mêmes
 // règles d'arrondi.
 func priceLockedProduct(product LockedProduct, quantity Quantity, logicalNow time.Time) (PricedCheckoutItem, error) {
-	if err := ValidateQuantityForUnit(quantity, product.Unit); err != nil {
+	return priceLockedProductForModel(product, quantity, LinePricingModelPackageV2, logicalNow)
+}
+
+func priceLockedProductForModel(product LockedProduct, quantity Quantity, pricingModel LinePricingModel, logicalNow time.Time) (PricedCheckoutItem, error) {
+	if pricingModel == "" {
+		pricingModel = LinePricingModelLegacy
+	}
+	if pricingModel == LinePricingModelLegacy {
+		if err := ValidateQuantityForUnit(quantity, product.Unit); err != nil {
+			return PricedCheckoutItem{}, err
+		}
+	} else if pricingModel != LinePricingModelPackageV2 {
+		return PricedCheckoutItem{}, ErrUnsupportedProductUnit
+	} else if err := ValidatePackageV2Quantity(quantity, product.Unit); err != nil {
 		return PricedCheckoutItem{}, err
 	}
 	effective := promotions.EffectivePrice(int32(product.NormalPrice), product.Active, product.Promotion, logicalNow)
@@ -111,7 +126,16 @@ func priceLockedProduct(product LockedProduct, quantity Quantity, logicalNow tim
 	if err != nil {
 		return PricedCheckoutItem{}, err
 	}
-	lineExact, err := ExactLineAmount(quantity, unitPrice)
+	var packageWeightKG *string
+	var lineExact ExactAmount
+	if pricingModel == LinePricingModelLegacy {
+		lineExact, err = ExactLineAmount(quantity, unitPrice)
+	} else {
+		if product.Unit == "KG" && product.WeightKG != nil {
+			packageWeightKG = copyOptionalString(product.WeightKG)
+		}
+		lineExact, err = ExactPackageV2LineAmount(quantity, product.Unit, packageWeightKG, unitPrice)
+	}
 	if err != nil {
 		return PricedCheckoutItem{}, err
 	}
@@ -124,12 +148,13 @@ func priceLockedProduct(product LockedProduct, quantity Quantity, logicalNow tim
 		ProductName: product.Name, ProductDetail: copyOptionalString(product.Detail),
 		ProductOrigin: copyOptionalString(product.Origin), ProductUnit: product.Unit,
 		Quantity: quantity, UnitPrice: unitPrice, VATRate: product.VATRate,
-		LineHTExact: lineExact, LineTotal: lineTotal,
+		LineHTExact: lineExact, LineTotal: lineTotal, PricingModel: pricingModel,
+		PackageWeightKG: packageWeightKG,
 	}, nil
 }
 
-func pricedLineFromCheckoutItem(item PricedCheckoutItem) PricedLine {
-	return PricedLine{Quantity: item.Quantity, UnitPrice: item.UnitPrice, VATRate: item.VATRate}
+func pricedLineFromCheckoutItem(item PricedCheckoutItem) ExactPricedLine {
+	return ExactPricedLine{LineHTExact: item.LineHTExact, VATRate: item.VATRate}
 }
 
 func checkoutProductIDs(items []ParsedCheckoutItem) []int64 {

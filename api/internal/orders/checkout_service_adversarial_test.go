@@ -131,8 +131,9 @@ func TestCheckoutServicePersistsEveryCalculatedFieldInOrder(t *testing.T) {
 	store := validCheckoutServiceStore(t)
 	store.order = Order{ID: 91}
 	store.retry.detail = OrderDetail{Order: Order{ID: 91}}
+	weight := "1.000"
 	store.products = []LockedProduct{
-		{ID: 2, Reference: "REF-2", Name: "Deux", Detail: &detailText, Origin: &origin, Unit: "KG", Active: true, NormalPrice: 1000, VATRate: mustPricingVAT(t, "8.10")},
+		{ID: 2, Reference: "REF-2", Name: "Deux", Detail: &detailText, Origin: &origin, Unit: "KG", WeightKG: &weight, Active: true, NormalPrice: 1000, VATRate: mustPricingVAT(t, "8.10")},
 		{ID: 7, Reference: "REF-7", Name: "Sept", Unit: "PIECE", Active: true, NormalPrice: 3000, VATRate: mustPricingVAT(t, "2.60")},
 	}
 	store.stocks = []LockedStock{{ProductID: 2, Available: 1000}, {ProductID: 7, Available: 1000}}

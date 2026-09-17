@@ -352,6 +352,40 @@ func TestMoneyPostgreSQLFormatsAndCopies(t *testing.T) {
 	}
 }
 
+func TestExactPackageV2LineAmount(t *testing.T) {
+	weight1500 := "1.500"
+	for _, test := range []struct {
+		name, unit, quantity string
+		weight               *string
+		price                int32
+		want                 string
+	}{
+		{"piece", "PIECE", "3", nil, 400, "1200.000"},
+		{"colis", "COLIS", "2", nil, 2500, "5000.000"},
+		{"bouteille", "BOUTEILLE", "6", nil, 350, "2100.000"},
+		{"kg", "KG", "2", &weight1500, 3500, "10500.000"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := ExactPackageV2LineAmount(mustQuantity(t, test.quantity), test.unit, test.weight, mustPrice(t, test.price))
+			if err != nil || got.PostgreSQLString() != test.want {
+				t.Fatalf("got=%s err=%v want=%s", got.PostgreSQLString(), err, test.want)
+			}
+		})
+	}
+}
+
+func TestExactPackageV2LineAmountKeepsFractionalCentsUntilTotals(t *testing.T) {
+	weight := "0.001"
+	exact, err := ExactPackageV2LineAmount(mustQuantity(t, "1"), "KG", &weight, mustPrice(t, 1499))
+	if err != nil || exact.PostgreSQLString() != "1.499" {
+		t.Fatalf("exact=%s err=%v", exact.PostgreSQLString(), err)
+	}
+	totals, err := CalculateExactTotals([]ExactPricedLine{{LineHTExact: exact, VATRate: mustRate(t, "2.60")}})
+	if err != nil || totals.TotalHTExact.PostgreSQLString() != "1.499" || totals.VAT[0].TaxableBaseExact.PostgreSQLString() != "1.499" {
+		t.Fatalf("totals=%+v err=%v", totals, err)
+	}
+}
+
 func exactForTest(t *testing.T, milli string) ExactAmount {
 	t.Helper()
 	value, ok := new(big.Int).SetString(milli, 10)

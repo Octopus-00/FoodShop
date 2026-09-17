@@ -281,7 +281,8 @@ func serviceProduct(t *testing.T, id int64, promotion *promotions.Promotion) Pro
 	if err != nil {
 		t.Fatal(err)
 	}
+	weight := "1.000"
 	return Product{ID: id, Reference: "REF", Name: "Produit", CategoryID: 2,
 		SubcategoryID: 3, PriceCents: 450, Unit: "KG", TaxRate: rate,
-		Promotion: promotion}
+		WeightKg: &weight, Promotion: promotion}
 }

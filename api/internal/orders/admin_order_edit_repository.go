@@ -18,7 +18,9 @@ SET product_reference = $3,
     product_origin = $9,
     product_unit = $10,
     vat_rate = $11::numeric,
-    line_ht_exact_cents = $12::numeric
+    line_ht_exact_cents = $12::numeric,
+    pricing_model = $13,
+    package_weight_kg = $14::numeric
 WHERE id = $1 AND order_id = $2;`
 
 func (store *TransactionStore) UpdateOrderItemSnapshot(ctx context.Context, orderID, itemID int64, item PricedCheckoutItem) error {
@@ -26,6 +28,7 @@ func (store *TransactionStore) UpdateOrderItemSnapshot(ctx context.Context, orde
 		itemID, orderID, item.ProductReference, item.ProductName, item.ProductDetail,
 		item.Quantity.PostgreSQLString(), int32(item.UnitPrice), item.LineTotal.PostgreSQLString(),
 		item.ProductOrigin, item.ProductUnit, item.VATRate.PostgreSQLString(), item.LineHTExact.PostgreSQLString(),
+		item.PricingModel, item.PackageWeightKG,
 	)
 	if err != nil {
 		return mapOrderWriteError("update order item", err)

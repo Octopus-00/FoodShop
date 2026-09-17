@@ -136,9 +136,9 @@ func catalogProductLockRow(productID, taxID int64) pgx.Row {
 }
 
 func lockedProductRow(productID, taxID int64, productActive, taxActive bool) pgx.Row {
-	detail, origin := "Détail", "CH"
+	detail, origin, weight := "Détail", "CH", "1.500"
 	return customerRow{values: []any{
-		productID, "REF", "Produit", &detail, &origin, "KG", productActive,
+		productID, "REF", "Produit", &detail, &origin, "KG", &weight, productActive,
 		int32(1200), taxID, "8.10", taxActive,
 	}}
 }

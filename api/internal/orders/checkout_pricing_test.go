@@ -34,24 +34,27 @@ func TestPriceCheckoutBuildsCanonicalSnapshotsAndTotals(t *testing.T) {
 	now := time.Date(2026, 9, 7, 10, 0, 0, 0, time.UTC)
 	detail, origin := "Détail", "CH"
 	vat810, vat260 := mustPricingVAT(t, "8.10"), mustPricingVAT(t, "2.60")
-	quantity750, quantityTwo := mustPricingQuantity(t, "0.750"), mustPricingQuantity(t, "2.000")
+	quantityTwo := mustPricingQuantity(t, "2.000")
+	weight := "1.500"
 	store := &checkoutPricingStoreDouble{
 		products: []LockedProduct{
-			{ID: 2, Reference: "REF-2", Name: "Produit 2", Detail: &detail, Origin: &origin, Unit: "KG", Active: true, NormalPrice: 1200, VATRate: vat810},
+			{ID: 2, Reference: "REF-2", Name: "Produit 2", Detail: &detail, Origin: &origin, Unit: "KG", WeightKG: &weight, Active: true, NormalPrice: 1200, VATRate: vat810},
 			{ID: 7, Reference: "REF-7", Name: "Produit 7", Unit: "PIECE", Active: true, NormalPrice: 2000, VATRate: vat260, TaxCategoryActive: false,
 				Promotion: pricingPromotion(1500, true, nil, nil)},
 		},
-		stocks: []LockedStock{{ProductID: 2, Available: 750}, {ProductID: 7, Available: 3000}},
+		stocks: []LockedStock{{ProductID: 2, Available: 2000}, {ProductID: 7, Available: 3000}},
 	}
 	companyID := int64(10)
-	request := ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 2, Quantity: quantity750}, {ProductID: 7, Quantity: quantityTwo}}}
+	request := ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 2, Quantity: quantityTwo}, {ProductID: 7, Quantity: quantityTwo}}}
 	got, err := PriceCheckout(context.Background(), store, request, ResolvedCustomer{CompanyID: &companyID}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Items) != 2 || got.Items[0].ProductID != 2 || got.Items[1].ProductID != 7 || got.Items[1].UnitPrice != 1500 ||
-		got.Items[0].LineHTExact.PostgreSQLString() != "900.000" || got.Items[0].LineTotal.PostgreSQLString() != "900" ||
-		got.Totals.TotalHTExact.PostgreSQLString() != "3900.000" || got.Totals.TotalHTCents.PostgreSQLString() != "3900" || len(got.Totals.VAT) != 2 {
+		got.Items[0].LineHTExact.PostgreSQLString() != "3600.000" || got.Items[0].LineTotal.PostgreSQLString() != "3600" ||
+		got.Items[0].PricingModel != LinePricingModelPackageV2 || got.Items[0].PackageWeightKG == nil || *got.Items[0].PackageWeightKG != "1.500" ||
+		got.Items[1].PricingModel != LinePricingModelPackageV2 || got.Items[1].PackageWeightKG != nil ||
+		got.Totals.TotalHTExact.PostgreSQLString() != "6600.000" || got.Totals.TotalHTCents.PostgreSQLString() != "6600" || len(got.Totals.VAT) != 2 {
 		t.Fatalf("pricing incorrect: %+v", got)
 	}
 	if got.Items[0].ProductDetail == &detail || got.Items[0].ProductOrigin == &origin {
@@ -75,9 +78,15 @@ func TestPriceCheckoutValidatesProductAndUnitBeforeStocks(t *testing.T) {
 		want     error
 	}{
 		{"inactive", pricingProduct(t, 1, "KG", false, 5000), "1.000", ErrProductInactive},
-		{"kg_fraction", valid, "0.750", nil},
+		{"kg_integer", valid, "1.000", nil},
+		{"kg_fraction", valid, "0.750", ErrFractionalQuantity},
 		{"piece_integer", pricingProduct(t, 1, "PIECE", true, 5000), "1.000", nil},
 		{"piece_fraction", pricingProduct(t, 1, "PIECE", true, 5000), "1.500", ErrFractionalQuantity},
+		{"colis_fraction", pricingProduct(t, 1, "COLIS", true, 5000), "1.500", ErrFractionalQuantity},
+		{"bouteille_fraction", pricingProduct(t, 1, "BOUTEILLE", true, 5000), "1.500", ErrFractionalQuantity},
+		{"unsupported_g", pricingProduct(t, 1, "G", true, 5000), "1.000", ErrUnsupportedProductUnit},
+		{"unsupported_l", pricingProduct(t, 1, "L", true, 5000), "1.000", ErrUnsupportedProductUnit},
+		{"unsupported_ml", pricingProduct(t, 1, "ML", true, 5000), "1.000", ErrUnsupportedProductUnit},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			quantity := mustPricingQuantity(t, test.quantity)
@@ -142,6 +151,38 @@ func TestPriceCheckoutStockCoverage(t *testing.T) {
 	}
 }
 
+func TestPriceCheckoutKGUsesPackageCountForStockAndWeightForPricing(t *testing.T) {
+	weight := "1.500"
+	product := pricingProduct(t, 1, "KG", true, 3500)
+	product.WeightKG = &weight
+	quantity := mustPricingQuantity(t, "2")
+	for _, test := range []struct {
+		stock StockMilliUnits
+		want  error
+	}{{1000, ErrInsufficientStock}, {2000, nil}} {
+		store := &checkoutPricingStoreDouble{products: []LockedProduct{product}, stocks: []LockedStock{{ProductID: 1, Available: test.stock}}}
+		got, err := PriceCheckout(context.Background(), store, ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{ProductID: 1, Quantity: quantity}}}, companyCustomer(), time.Now())
+		if !errors.Is(err, test.want) {
+			t.Fatalf("stock=%d error=%v want=%v", test.stock, err, test.want)
+		}
+		if err == nil && (got.Items[0].LineHTExact.PostgreSQLString() != "10500.000" || got.Items[0].Quantity.PostgreSQLString() != "2.000") {
+			t.Fatalf("priced item=%+v", got.Items[0])
+		}
+	}
+}
+
+func TestPriceCheckoutRejectsInvalidKGWeights(t *testing.T) {
+	for _, weight := range []*string{nil, stringPointer("0"), stringPointer("-1.000")} {
+		product := pricingProduct(t, 1, "KG", true, 3500)
+		product.WeightKG = weight
+		store := &checkoutPricingStoreDouble{products: []LockedProduct{product}}
+		_, err := PriceCheckout(context.Background(), store, onePricingRequest(t, "1"), companyCustomer(), time.Now())
+		if !errors.Is(err, ErrInvalidPackageWeight) || len(store.stockCalls) != 0 {
+			t.Fatalf("weight=%v error=%v stockCalls=%v", weight, err, store.stockCalls)
+		}
+	}
+}
+
 func TestPriceCheckoutPropagatesRepositoryErrorsAndRejectsInconsistentResults(t *testing.T) {
 	productMissing := ProductNotFoundError{ProductID: 1}
 	stockMissing := StockNotFoundError{ProductID: 1}
@@ -166,10 +207,10 @@ func TestPriceCheckoutPropagatesRepositoryErrorsAndRejectsInconsistentResults(t 
 
 func TestPriceCheckoutMinimumUsesRoundedTotalHT(t *testing.T) {
 	for _, test := range []struct {
-		name     string
-		quantity string
-		company  bool
-		want     error
+		name    string
+		weight  string
+		company bool
+		want    error
 	}{
 		{"individual_39_970", "39.970", false, ErrMinimumOrderAmount},
 		{"individual_39_980", "39.980", false, nil},
@@ -178,8 +219,10 @@ func TestPriceCheckoutMinimumUsesRoundedTotalHT(t *testing.T) {
 		{"company_below", "1.000", true, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			quantity := mustPricingQuantity(t, test.quantity)
-			store := &checkoutPricingStoreDouble{products: []LockedProduct{pricingProduct(t, 1, "KG", true, 100)}, stocks: []LockedStock{{ProductID: 1, Available: StockMilliUnits(quantity.milliUnits)}}}
+			quantity := mustPricingQuantity(t, "1.000")
+			product := pricingProduct(t, 1, "KG", true, 100)
+			product.WeightKG = &test.weight
+			store := &checkoutPricingStoreDouble{products: []LockedProduct{product}, stocks: []LockedStock{{ProductID: 1, Available: 1000}}}
 			customer := ResolvedCustomer{}
 			if test.company {
 				customer = companyCustomer()
@@ -193,12 +236,14 @@ func TestPriceCheckoutMinimumUsesRoundedTotalHT(t *testing.T) {
 }
 
 func TestPriceCheckoutTotalsRoundTheExactSumNotRoundedLines(t *testing.T) {
-	quantity := mustPricingQuantity(t, "0.500")
+	quantity := mustPricingQuantity(t, "1.000")
 	products := []LockedProduct{
 		pricingProduct(t, 1, "KG", true, 1),
 		pricingProduct(t, 2, "KG", true, 1),
 	}
-	stocks := []LockedStock{{ProductID: 1, Available: 500}, {ProductID: 2, Available: 500}}
+	weight := "0.001"
+	products[0].WeightKG, products[1].WeightKG = &weight, &weight
+	stocks := []LockedStock{{ProductID: 1, Available: 1000}, {ProductID: 2, Available: 1000}}
 	request := ParsedCheckoutRequest{Items: []ParsedCheckoutItem{
 		{ProductID: 1, Quantity: quantity},
 		{ProductID: 2, Quantity: quantity},
@@ -207,8 +252,8 @@ func TestPriceCheckoutTotalsRoundTheExactSumNotRoundedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Items[0].LineHTExact.PostgreSQLString() != "0.500" || got.Items[0].LineTotal.PostgreSQLString() != "1" ||
-		got.Items[1].LineTotal.PostgreSQLString() != "1" || got.Totals.TotalHTExact.PostgreSQLString() != "1.000" ||
+	if got.Items[0].LineHTExact.PostgreSQLString() != "0.001" || got.Items[0].LineTotal.PostgreSQLString() != "0" ||
+		got.Items[1].LineTotal.PostgreSQLString() != "0" || got.Totals.TotalHTExact.PostgreSQLString() != "0.002" ||
 		got.Totals.TotalHTCents.PostgreSQLString() != "0" {
 		t.Fatalf("ROUND(SUM) non respecté: %+v", got)
 	}
@@ -216,24 +261,26 @@ func TestPriceCheckoutTotalsRoundTheExactSumNotRoundedLines(t *testing.T) {
 
 func TestPriceCheckoutRoundsFinalHTToFiveCents(t *testing.T) {
 	for _, test := range []struct {
-		quantity  string
+		weight    string
 		wantExact string
 		wantTotal string
 	}{
 		{"173.720", "17372.000", "17370"},
 		{"173.740", "17374.000", "17375"},
 	} {
-		quantity := mustPricingQuantity(t, test.quantity)
+		quantity := mustPricingQuantity(t, "1.000")
+		product := pricingProduct(t, 1, "KG", true, 100)
+		product.WeightKG = &test.weight
 		store := &checkoutPricingStoreDouble{
-			products: []LockedProduct{pricingProduct(t, 1, "KG", true, 100)},
-			stocks:   []LockedStock{{ProductID: 1, Available: StockMilliUnits(quantity.milliUnits)}},
+			products: []LockedProduct{product},
+			stocks:   []LockedStock{{ProductID: 1, Available: 1000}},
 		}
 		got, err := PriceCheckout(context.Background(), store, ParsedCheckoutRequest{Items: []ParsedCheckoutItem{{
 			ProductID: 1, Quantity: quantity,
 		}}}, companyCustomer(), time.Now())
 		if err != nil || got.Totals.TotalHTExact.PostgreSQLString() != test.wantExact ||
 			got.Totals.TotalHTCents.PostgreSQLString() != test.wantTotal {
-			t.Fatalf("quantité=%s totaux=%s/%s err=%v", test.quantity,
+			t.Fatalf("poids=%s totaux=%s/%s err=%v", test.weight,
 				got.Totals.TotalHTExact.PostgreSQLString(), got.Totals.TotalHTCents.PostgreSQLString(), err)
 		}
 	}
@@ -262,12 +309,19 @@ func TestPriceCheckoutCanonicalInputIsDeterministic(t *testing.T) {
 
 func pricingProduct(t *testing.T, id int64, unit string, active bool, price UnitPriceCents) LockedProduct {
 	t.Helper()
-	return LockedProduct{ID: id, Reference: "REF", Name: "Produit", Unit: unit, Active: active, NormalPrice: price, VATRate: mustPricingVAT(t, "8.10")}
+	var weight *string
+	if unit == "KG" {
+		value := "1.000"
+		weight = &value
+	}
+	return LockedProduct{ID: id, Reference: "REF", Name: "Produit", Unit: unit, WeightKG: weight, Active: active, NormalPrice: price, VATRate: mustPricingVAT(t, "8.10")}
 }
 
 func pricingPromotion(price int32, active bool, startsAt, endsAt *time.Time) *promotions.Promotion {
 	return &promotions.Promotion{PromotionalPriceCents: price, Active: active, StartsAt: startsAt, EndsAt: endsAt}
 }
+
+func stringPointer(value string) *string { return &value }
 
 func onePricingRequest(t *testing.T, quantity string) ParsedCheckoutRequest {
 	t.Helper()

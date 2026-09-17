@@ -37,7 +37,7 @@ func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, audien
 	}
 
 	result := make([]repricedOrderItem, 0, len(items))
-	lines := make([]PricedLine, 0, len(items))
+	lines := make([]ExactPricedLine, 0, len(items))
 	activeQuantities := make(map[int64]Quantity, len(items))
 	for _, item := range items {
 		if item.ProductID == nil {
@@ -59,7 +59,7 @@ func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, audien
 			lines = append(lines, pricedLineFromCheckoutItem(priced))
 			continue
 		}
-		priced, err := priceLockedProduct(product, item.Quantity, logicalNow)
+		priced, err := priceLockedProductForModel(product, item.Quantity, item.PricingModel, logicalNow)
 		if err != nil {
 			return nil, Totals{}, err
 		}
@@ -85,7 +85,7 @@ func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, audien
 			return nil, Totals{}, ErrInsufficientStock
 		}
 	}
-	totals, err := CalculateTotals(lines)
+	totals, err := CalculateExactTotals(lines)
 	return result, totals, err
 }
 
@@ -99,5 +99,6 @@ func pricedFromStoredOrderItem(item OrderItem) PricedCheckoutItem {
 		ProductDetail: copyOptionalString(item.ProductDetail), ProductOrigin: copyOptionalString(item.ProductOrigin),
 		ProductUnit: item.ProductUnit, Quantity: item.Quantity, UnitPrice: item.UnitPrice,
 		VATRate: item.VATRate, LineHTExact: item.LineHTExact, LineTotal: item.LineTotal,
+		PricingModel: item.PricingModel, PackageWeightKG: copyOptionalString(item.PackageWeightKG),
 	}
 }

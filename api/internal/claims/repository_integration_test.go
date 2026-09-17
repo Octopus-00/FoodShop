@@ -67,6 +67,33 @@ func TestClaimsRepositoryCreateAndReadPostgreSQL(t *testing.T) {
 	}
 }
 
+func TestClaimsCreditNoteUsesPackageV2SnapshotPostgreSQL(t *testing.T) {
+	fixture := newClaimsPostgreSQLFixture(t)
+	orderID, itemID := fixture.createOrder(t, "package-v2-credit", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")
+	if _, err := fixture.conn.Exec(context.Background(), `UPDATE order_items
+		SET pricing_model='PACKAGE_V2',package_weight_kg=1.500,line_ht_exact_cents=1875.000,line_total_cents=1875
+		WHERE id=$1`, itemID); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := fixture.service.CreateClaim(context.Background(), CreateClaimCommand{
+		AdminUserID: fixture.adminID, OrderID: orderID, OrderItemID: itemID,
+		ClaimedQuantity: "2", Reason: ClaimReasonQualityProblem,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := fixture.service.AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: fixture.adminID, ClaimID: claim.ID, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.CreditNote == nil || detail.CreditNote.InitialAmount.PostgreSQLString() != "405" ||
+		detail.CreditNote.RemainingAmount.PostgreSQLString() != "405" {
+		t.Fatalf("PACKAGE_V2 Credit Note=%+v", detail.CreditNote)
+	}
+}
+
 func TestClaimsRepositoryValidatesAdminOrderItemAndUnitsPostgreSQL(t *testing.T) {
 	fixture := newClaimsPostgreSQLFixture(t)
 	deliveredOrder, kgItem := fixture.createOrder(t, "delivered", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")

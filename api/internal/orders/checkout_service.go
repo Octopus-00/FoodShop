@@ -184,6 +184,7 @@ func checkoutItemRecords(items []PricedCheckoutItem) []CreateOrderItemRecord {
 			ProductOrigin: copyOptionalString(item.ProductOrigin), ProductUnit: item.ProductUnit,
 			Quantity: item.Quantity, UnitPrice: item.UnitPrice, VATRate: item.VATRate,
 			LineHTExact: item.LineHTExact, LineTotal: item.LineTotal,
+			PricingModel: item.PricingModel, PackageWeightKG: copyOptionalString(item.PackageWeightKG),
 		}
 	}
 	return records

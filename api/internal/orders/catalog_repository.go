@@ -40,7 +40,8 @@ FOR SHARE;`
 
 const loadLockedProductSQL = `
 SELECT product.id, product.reference, product.name, product.detail,
-       product.origin, product.unit::text, publication.active, publication.price_cents,
+       product.origin, product.unit::text, product.weight_kg::text,
+       publication.active, publication.price_cents,
        product.tax_category_id, tax.rate::text, tax.active
 FROM products AS product
 JOIN catalog_product_publications AS publication ON publication.product_id = product.id
@@ -201,7 +202,7 @@ func scanLockedProduct(row pgx.Row) (LockedProduct, error) {
 	var vatRateText string
 	err := row.Scan(
 		&product.ID, &product.Reference, &product.Name, &product.Detail,
-		&product.Origin, &product.Unit, &product.Active, &normalPrice,
+		&product.Origin, &product.Unit, &product.WeightKG, &product.Active, &normalPrice,
 		&product.TaxCategoryID, &vatRateText, &product.TaxCategoryActive,
 	)
 	if err != nil {

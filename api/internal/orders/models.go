@@ -235,6 +235,7 @@ type LockedProduct struct {
 	Detail            *string
 	Origin            *string
 	Unit              string
+	WeightKG          *string
 	Active            bool
 	NormalPrice       UnitPriceCents
 	TaxCategoryID     int64

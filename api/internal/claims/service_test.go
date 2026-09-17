@@ -116,6 +116,9 @@ func TestCreateClaimMapsUnitAndCapacityFailures(t *testing.T) {
 		want      error
 	}{
 		{"fractional piece", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.item.ProductUnit = "PIECE" }, ErrInvalidQuantity},
+		{"fractional PACKAGE_V2 kg", func(store *creationStoreDouble, _ *CreateClaimCommand) {
+			store.item.PricingModel = orders.LinePricingModelPackageV2
+		}, ErrInvalidQuantity},
 		{"capacity", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.available = false }, ErrClaimQuantityExceeded},
 		{"admin", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.adminErr = ErrAdminNotAllowed }, ErrAdminNotAllowed},
 		{"order absent", func(store *creationStoreDouble, _ *CreateClaimCommand) { store.orderErr = ErrOrderNotFound }, ErrOrderNotFound},
@@ -321,6 +324,37 @@ func TestAcceptCreditNoteCalculatesTheCumulativeMarginalAmount(t *testing.T) {
 	}
 	if store.creditNoteRecord.InitialAmount.PostgreSQLString() != "107" {
 		t.Fatalf("marginal Credit Note=%s", store.creditNoteRecord.InitialAmount.PostgreSQLString())
+	}
+}
+
+func TestAcceptCreditNoteUsesPackageV2WeightSnapshot(t *testing.T) {
+	store := validResolutionStore(t, ClaimStatusAccepted, ClaimOutcomeCreditNote, nil)
+	claimed := mustClaimQuantity(t, "2")
+	weight := "1.500"
+	store.lockedClaim.ClaimedQuantity = claimed
+	store.resolved.ClaimedQuantity = claimed
+	store.detail.Summary.Claim.ClaimedQuantity = claimed
+	store.item.PricingModel = orders.LinePricingModelPackageV2
+	store.item.PackageWeightKG = &weight
+	store.item.UnitPrice = mustClaimPrice(t, 3500)
+	store.item.VATRate = mustClaimVATRate(t, "0")
+	store.creditQuantityRange = CreditQuantityRange{After: claimed}
+	amount, err := orders.ParseCents("10500")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.creditNote.InitialAmount, store.creditNote.RemainingAmount = amount, amount
+	store.detail.CreditNote.InitialAmount, store.detail.CreditNote.RemainingAmount = amount, amount
+
+	tx := &transactionDouble{store: store}
+	_, err = NewService(tx, &readerDouble{}).AcceptClaim(context.Background(), AcceptClaimCommand{
+		AdminUserID: 1, ClaimID: 4, OutcomeType: ClaimOutcomeCreditNote,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.creditNoteRecord.InitialAmount.PostgreSQLString(); got != "10500" {
+		t.Fatalf("Credit Note PACKAGE_V2=%s", got)
 	}
 }
 

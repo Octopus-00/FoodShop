@@ -69,6 +69,14 @@ type PricedLine struct {
 	VATRate   VATRate
 }
 
+// ExactPricedLine transporte une base HT déjà calculée selon le modèle de prix
+// de la ligne. CalculateTotals peut ainsi agréger LEGACY et PACKAGE_V2 sans
+// recalcul ni arrondi intermédiaire.
+type ExactPricedLine struct {
+	LineHTExact ExactAmount
+	VATRate     VATRate
+}
+
 type VATTotal struct {
 	Rate             VATRate
 	TaxableBaseExact ExactAmount
@@ -167,6 +175,28 @@ func ExactLineAmount(quantity Quantity, price UnitPriceCents) (ExactAmount, erro
 		return ExactAmount{}, ErrInvalidUnitPrice
 	}
 	result := new(big.Int).Mul(big.NewInt(quantity.milliUnits), big.NewInt(int64(price)))
+	return newExactAmount(result, maxLineMilliCents)
+}
+
+// ExactPackageV2LineAmount calcule une ligne avec les seules données
+// autoritaires du Product. Le poids reste une chaîne décimale exacte.
+func ExactPackageV2LineAmount(quantity Quantity, unit string, packageWeightKG *string, price UnitPriceCents) (ExactAmount, error) {
+	if err := ValidatePackageV2Product(quantity, unit, packageWeightKG); err != nil {
+		return ExactAmount{}, err
+	}
+	if price <= 0 {
+		return ExactAmount{}, ErrInvalidUnitPrice
+	}
+	if unit != "KG" {
+		return ExactLineAmount(quantity, price)
+	}
+	weight, err := ParseQuantity(*packageWeightKG)
+	if err != nil {
+		return ExactAmount{}, ErrInvalidPackageWeight
+	}
+	packages := quantity.milliUnits / milliUnitsPerUnit
+	result := new(big.Int).Mul(big.NewInt(packages), big.NewInt(weight.milliUnits))
+	result.Mul(result, big.NewInt(int64(price)))
 	return newExactAmount(result, maxLineMilliCents)
 }
 
@@ -307,6 +337,32 @@ func LineTTCCents(quantity Quantity, unitPrice UnitPriceCents, vatRate VATRate) 
 	return roundedHT.add(vat)
 }
 
+// LineTTCCentsForPricingModel conserve le calcul marginal historique des
+// Credit Notes tout en appliquant le poids snapshoté aux lignes PACKAGE_V2.
+func LineTTCCentsForPricingModel(quantity Quantity, unit string, pricingModel LinePricingModel, packageWeightKG *string, unitPrice UnitPriceCents, vatRate VATRate) (Cents, error) {
+	var exactHT ExactAmount
+	var err error
+	if pricingModel == "" || pricingModel == LinePricingModelLegacy {
+		exactHT, err = ExactLineAmount(quantity, unitPrice)
+	} else if pricingModel == LinePricingModelPackageV2 {
+		exactHT, err = ExactPackageV2LineAmount(quantity, unit, packageWeightKG, unitPrice)
+	} else {
+		return Cents{}, ErrUnsupportedProductUnit
+	}
+	if err != nil {
+		return Cents{}, err
+	}
+	roundedHT, err := RoundToCents(exactHT)
+	if err != nil {
+		return Cents{}, err
+	}
+	vat, err := calculateVAT(exactHT, vatRate)
+	if err != nil {
+		return Cents{}, err
+	}
+	return roundedHT.add(vat)
+}
+
 // RoundToFiveCents applique une seule fois l'arrondi espèces suisse au total
 // HT exact. Les millièmes de centime restent entiers pendant tout le calcul.
 func RoundToFiveCents(amount ExactAmount) (Cents, error) {
@@ -346,13 +402,28 @@ func CalculateTotals(lines []PricedLine) (Totals, error) {
 		return Totals{}, ErrEmptyPricedLines
 	}
 
-	totalExact, _ := newExactAmount(big.NewInt(0), maxTotalMilliCents)
-	groups := make(map[int32]ExactAmount)
-	for _, line := range lines {
+	exactLines := make([]ExactPricedLine, len(lines))
+	for index, line := range lines {
 		lineAmount, err := ExactLineAmount(line.Quantity, line.UnitPrice)
 		if err != nil {
 			return Totals{}, err
 		}
+		exactLines[index] = ExactPricedLine{LineHTExact: lineAmount, VATRate: line.VATRate}
+	}
+	return CalculateExactTotals(exactLines)
+}
+
+// CalculateExactTotals agrège les bases exactes déjà valorisées et conserve le
+// groupement TVA historique, avec un seul arrondi par taux.
+func CalculateExactTotals(lines []ExactPricedLine) (Totals, error) {
+	if len(lines) == 0 {
+		return Totals{}, ErrEmptyPricedLines
+	}
+	totalExact, _ := newExactAmount(big.NewInt(0), maxTotalMilliCents)
+	groups := make(map[int32]ExactAmount)
+	for _, line := range lines {
+		lineAmount := line.LineHTExact
+		var err error
 		totalExact, err = totalExact.add(lineAmount)
 		if err != nil {
 			return Totals{}, err

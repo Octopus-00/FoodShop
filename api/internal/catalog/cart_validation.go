@@ -46,7 +46,7 @@ func (s *Service) ValidateCart(
 			return CartValidationResult{}, ErrInvalidCartValidation
 		}
 		seen[item.ProductID] = struct{}{}
-		if err := orders.ValidateQuantityForUnit(item.Quantity, "KG"); err != nil {
+		if err := orders.ValidatePackageV2Count(item.Quantity); err != nil {
 			return CartValidationResult{}, ErrInvalidCartValidation
 		}
 	}
@@ -78,7 +78,7 @@ func (s *Service) ValidateCart(
 			result.UnavailableProductIDs = append(result.UnavailableProductIDs, item.ProductID)
 			continue
 		}
-		if err := orders.ValidateQuantityForUnit(item.Quantity, product.Unit); err != nil {
+		if err := orders.ValidatePackageV2Product(item.Quantity, product.Unit, product.WeightKg); err != nil {
 			return CartValidationResult{}, ErrInvalidCartValidation
 		}
 		projected, err := projectProduct(product, now)

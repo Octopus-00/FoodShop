@@ -34,6 +34,8 @@ var (
 	ErrCompanyShopClosed               = errors.New("company shop closed")
 	ErrInvalidCustomerRole             = errors.New("invalid order customer role")
 	ErrProductInactive                 = errors.New("order product inactive")
+	ErrUnsupportedProductUnit          = errors.New("unsupported order product unit")
+	ErrInvalidPackageWeight            = errors.New("invalid order package weight")
 	ErrInsufficientStock               = errors.New("insufficient order stock")
 	ErrInvalidOrderTransition          = errors.New("invalid order transition")
 	ErrMalformedOrder                  = errors.New("malformed order")

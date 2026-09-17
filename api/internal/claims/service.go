@@ -81,6 +81,8 @@ type LockedOrderItem struct {
 	ProductUnit      string
 	UnitPrice        orders.UnitPriceCents
 	VATRate          orders.VATRate
+	PricingModel     orders.LinePricingModel
+	PackageWeightKG  *string
 }
 
 type CreditQuantityRange struct {
@@ -221,7 +223,7 @@ func (service *Service) CreateClaim(ctx context.Context, command CreateClaimComm
 		if err != nil {
 			return err
 		}
-		if err := orders.ValidateQuantityForUnit(quantity, item.ProductUnit); err != nil {
+		if err := orders.ValidateQuantityForPricingModel(quantity, item.ProductUnit, item.PricingModel); err != nil {
 			return ErrInvalidQuantity
 		}
 		available, err := store.CheckClaimCapacity(ctx, command.OrderItemID, quantity, item.Quantity)
@@ -504,13 +506,15 @@ func (service *Service) resolveClaim(
 			if err != nil {
 				return err
 			}
-			after, err := orders.LineTTCCents(quantities.After, item.UnitPrice, item.VATRate)
+			after, err := orders.LineTTCCentsForPricingModel(quantities.After, item.ProductUnit,
+				item.PricingModel, item.PackageWeightKG, item.UnitPrice, item.VATRate)
 			if err != nil {
 				return errors.New("claims service: calculate Credit Note total")
 			}
 			amount := after
 			if quantities.Before != nil {
-				before, err := orders.LineTTCCents(*quantities.Before, item.UnitPrice, item.VATRate)
+				before, err := orders.LineTTCCentsForPricingModel(*quantities.Before, item.ProductUnit,
+					item.PricingModel, item.PackageWeightKG, item.UnitPrice, item.VATRate)
 				if err != nil {
 					return errors.New("claims service: calculate previous Credit Note total")
 				}
@@ -545,7 +549,7 @@ func (service *Service) resolveClaim(
 			if err := store.LockReplacementProduct(ctx, *item.ProductID); err != nil {
 				return err
 			}
-			if err := orders.ValidateQuantityForUnit(claim.ClaimedQuantity, item.ProductUnit); err != nil {
+			if err := orders.ValidateQuantityForPricingModel(claim.ClaimedQuantity, item.ProductUnit, item.PricingModel); err != nil {
 				return errors.New("claims service: invalid Replacement quantity")
 			}
 			replacementRecord = &CreateReplacementRecord{

@@ -183,6 +183,8 @@ func orderItemFromPriced(existing OrderItem, priced PricedCheckoutItem) OrderIte
 	existing.VATRate = priced.VATRate
 	existing.LineHTExact = priced.LineHTExact
 	existing.LineTotal = priced.LineTotal
+	existing.PricingModel = priced.PricingModel
+	existing.PackageWeightKG = copyOptionalString(priced.PackageWeightKG)
 	return existing
 }
 

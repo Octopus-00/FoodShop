@@ -112,6 +112,62 @@ func ValidateQuantityForUnit(quantity Quantity, unit string) error {
 	}
 }
 
+// ValidatePackageV2Quantity applique le contrat des nouvelles lignes : toutes
+// les unités représentent un nombre entier de conditionnements.
+func ValidatePackageV2Quantity(quantity Quantity, unit string) error {
+	switch unit {
+	case "PIECE", "COLIS", "BOUTEILLE", "KG":
+		return ValidatePackageV2Count(quantity)
+	default:
+		return ErrUnsupportedProductUnit
+	}
+}
+
+// ValidatePackageV2Count valide la partie de la requête indépendante du
+// Product, avant que son unité autoritaire soit chargée.
+func ValidatePackageV2Count(quantity Quantity) error {
+	if quantity.milliUnits <= 0 {
+		return ErrNonPositiveQuantity
+	}
+	if quantity.milliUnits > maxWholeUnits*milliUnitsPerUnit+999 {
+		return ErrQuantityOutOfRange
+	}
+	if quantity.milliUnits%milliUnitsPerUnit != 0 {
+		return ErrFractionalQuantity
+	}
+	return nil
+}
+
+// ValidatePackageV2Product complète la granularité avec le poids autoritaire
+// requis pour un conditionnement KG. Un poids informatif non-KG est ignoré.
+func ValidatePackageV2Product(quantity Quantity, unit string, weightKG *string) error {
+	if err := ValidatePackageV2Quantity(quantity, unit); err != nil {
+		return err
+	}
+	if unit != "KG" {
+		return nil
+	}
+	if weightKG == nil {
+		return ErrInvalidPackageWeight
+	}
+	if _, err := ParseQuantity(*weightKG); err != nil {
+		return ErrInvalidPackageWeight
+	}
+	return nil
+}
+
+// ValidateQuantityForPricingModel maintient la granularité historique des
+// snapshots LEGACY et ferme PACKAGE_V2 aux conditionnements entiers.
+func ValidateQuantityForPricingModel(quantity Quantity, unit string, pricingModel LinePricingModel) error {
+	if pricingModel == "" || pricingModel == LinePricingModelLegacy {
+		return ValidateQuantityForUnit(quantity, unit)
+	}
+	if pricingModel == LinePricingModelPackageV2 {
+		return ValidatePackageV2Quantity(quantity, unit)
+	}
+	return ErrUnsupportedProductUnit
+}
+
 // PostgreSQLString produit la forme canonique destinée à NUMERIC(12,3).
 // %03d ajoute les zéros nécessaires pour écrire toujours trois décimales.
 func (quantity Quantity) PostgreSQLString() string {

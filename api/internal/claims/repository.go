@@ -250,18 +250,18 @@ func (store *postgresTransactionStore) LockCreditOwner(
 }
 
 const lockOrderItemSQL = `SELECT quantity::text,product_id,product_reference,product_name,
-product_unit,unit_price_cents,vat_rate::text
+product_unit,unit_price_cents,vat_rate::text,pricing_model::text,package_weight_kg::text
 FROM order_items
 WHERE order_id=$1 AND id=$2
 FOR UPDATE;`
 
 func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderID, orderItemID int64) (LockedOrderItem, error) {
-	var quantityText, vatRateText string
+	var quantityText, vatRateText, pricingModel string
 	var unitPrice int32
 	var item LockedOrderItem
 	if err := store.db.QueryRow(ctx, lockOrderItemSQL, orderID, orderItemID).Scan(
 		&quantityText, &item.ProductID, &item.ProductReference, &item.ProductName,
-		&item.ProductUnit, &unitPrice, &vatRateText,
+		&item.ProductUnit, &unitPrice, &vatRateText, &pricingModel, &item.PackageWeightKG,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return LockedOrderItem{}, ErrOrderItemNotFound
@@ -281,6 +281,7 @@ func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderI
 	if err != nil {
 		return LockedOrderItem{}, newRepositoryFailure("parse OrderItem VAT rate", err)
 	}
+	item.PricingModel = orders.LinePricingModel(pricingModel)
 	return item, nil
 }
 

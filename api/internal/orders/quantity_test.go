@@ -113,6 +113,41 @@ func TestValidateQuantityForUnit(t *testing.T) {
 	}
 }
 
+func TestValidatePackageV2Quantity(t *testing.T) {
+	integer := mustQuantity(t, "2")
+	fractional := mustQuantity(t, "1.5")
+	for _, unit := range []string{"PIECE", "COLIS", "BOUTEILLE", "KG"} {
+		t.Run(unit+"_integer", func(t *testing.T) {
+			if err := ValidatePackageV2Quantity(integer, unit); err != nil {
+				t.Fatal(err)
+			}
+		})
+		t.Run(unit+"_fractional", func(t *testing.T) {
+			if err := ValidatePackageV2Quantity(fractional, unit); !errors.Is(err, ErrFractionalQuantity) {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+	for _, unit := range []string{"G", "L", "ML", "UNKNOWN"} {
+		if err := ValidatePackageV2Quantity(integer, unit); !errors.Is(err, ErrUnsupportedProductUnit) {
+			t.Fatalf("unit=%s error=%v", unit, err)
+		}
+	}
+}
+
+func TestValidatePackageV2ProductRequiresPositiveKGWeight(t *testing.T) {
+	quantity := mustQuantity(t, "1")
+	valid, zero, negative := "1.500", "0", "-1"
+	if err := ValidatePackageV2Product(quantity, "KG", &valid); err != nil {
+		t.Fatal(err)
+	}
+	for _, weight := range []*string{nil, &zero, &negative} {
+		if err := ValidatePackageV2Product(quantity, "KG", weight); !errors.Is(err, ErrInvalidPackageWeight) {
+			t.Fatalf("weight=%v error=%v", weight, err)
+		}
+	}
+}
+
 func TestQuantityPostgreSQLString(t *testing.T) {
 	for _, test := range []struct {
 		input string

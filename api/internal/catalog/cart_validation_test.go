@@ -35,7 +35,7 @@ func TestValidateCartUsesCurrentPublicationPromotionAndOneInstant(t *testing.T) 
 	repository := &cartValidationRepositoryDouble{
 		serviceRepositoryDouble: &serviceRepositoryDouble{}, products: []Product{product},
 	}
-	quantity, _ := orders.ParseQuantity("2.125")
+	quantity, _ := orders.ParseQuantity("2")
 	clockCalls := 0
 	result, err := NewService(repository, func() time.Time { clockCalls++; return now }).ValidateCart(
 		context.Background(), catalogaudience.Company,
@@ -130,3 +130,33 @@ func TestValidateCartRejectsFractionalCountableQuantity(t *testing.T) {
 		t.Fatalf("error=%v", err)
 	}
 }
+
+func TestValidateCartRejectsFractionalKGAndUnsupportedUnits(t *testing.T) {
+	fractional, _ := orders.ParseQuantity("1.5")
+	integer, _ := orders.ParseQuantity("1")
+	for _, test := range []struct {
+		name     string
+		unit     string
+		weight   *string
+		quantity orders.Quantity
+	}{
+		{"kg_fractional", "KG", stringPointer("1.500"), fractional},
+		{"kg_without_weight", "KG", nil, integer},
+		{"g", "G", nil, integer},
+		{"l", "L", nil, integer},
+		{"ml", "ML", nil, integer},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			product := serviceProduct(t, 1, nil)
+			product.Unit, product.WeightKg = test.unit, test.weight
+			repository := &cartValidationRepositoryDouble{serviceRepositoryDouble: &serviceRepositoryDouble{}, products: []Product{product}}
+			_, err := NewService(repository, nil).ValidateCart(context.Background(), catalogaudience.Individual,
+				[]CartValidationItem{{ProductID: 1, Quantity: test.quantity}})
+			if !errors.Is(err, ErrInvalidCartValidation) {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+func stringPointer(value string) *string { return &value }

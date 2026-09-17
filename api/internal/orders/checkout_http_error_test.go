@@ -45,6 +45,8 @@ func TestWriteCheckoutServiceErrorMapping(t *testing.T) {
 		{name: "profile", err: ErrIncompleteCustomerProfile, status: 422, code: "unprocessable_order"},
 		{name: "address", err: ErrIncompleteDeliveryAddress, status: 422, code: "unprocessable_order"},
 		{name: "minimum", err: ErrMinimumOrderAmount, status: 422, code: "unprocessable_order"},
+		{name: "unsupported_product_unit", err: ErrUnsupportedProductUnit, status: 422, code: "unprocessable_order"},
+		{name: "invalid_package_weight", err: ErrInvalidPackageWeight, status: 422, code: "unprocessable_order"},
 		{name: "identity", err: ErrInvalidCheckoutIdentity, status: 500, code: "internal_error"},
 		{name: "delivery_missing", err: ErrDeliveryConfigurationMissing, status: 500, code: "internal_error"},
 		{name: "delivery_invalid", err: ErrInvalidDeliveryConfiguration, status: 500, code: "internal_error"},

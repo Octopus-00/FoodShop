@@ -86,7 +86,6 @@ func templateVersionForInvoice(invoice Invoice) (string, error) {
 	}
 	switch invoice.DocumentPolicy {
 	case DocumentPolicyStandardV1:
-		return PDFTemplateVersionV5, nil
 	case DocumentPolicyCompanyPackagingV2:
 		if invoice.OrderStatus != "DELIVERED" {
 			return "", ErrPDFNotReady
@@ -97,10 +96,10 @@ func templateVersionForInvoice(invoice Invoice) (string, error) {
 		if err := validatePackagingLines(invoice.PackagingLines); err != nil {
 			return "", err
 		}
-		return PDFTemplateVersionV6, nil
 	default:
 		return "", ErrPDFInvariant
 	}
+	return PDFTemplateVersionV7, nil
 }
 
 func (service *PDFService) Open(ctx context.Context, orderID int64) (Invoice, storage.OpenedDocument, error) {

@@ -26,6 +26,7 @@ const (
 	PDFTemplateVersionV4 = "invoice-v4"
 	PDFTemplateVersionV5 = "invoice-v5"
 	PDFTemplateVersionV6 = "invoice-v6"
+	PDFTemplateVersionV7 = "invoice-v7"
 )
 
 //go:embed assets/fonts/NotoSans-Regular.ttf
@@ -394,7 +395,7 @@ var packagingColumns = []struct {
 	name  string
 	width float64
 	align int
-}{{"Emballage", 280, gopdf.Left}, {"Statut", 120, gopdf.Left}, {"Quantité", 111, gopdf.Right}}
+}{{"Emballage", 280, gopdf.Left}, {"Statut", 120, gopdf.Left}, {"Quantité", 111, gopdf.Center}}
 
 type packagingPDFRow struct {
 	name     string
@@ -571,8 +572,9 @@ func invoiceTotalLines(invoice Invoice) []invoiceTotalLine {
 	lines = append(lines, invoiceTotalLine{label: "TOTAL TTC", value: formatMoney(invoice.TotalTTCCents), boxed: true})
 	if hasAppliedCredit(invoice.CreditAppliedCents) {
 		lines = append(lines, invoiceTotalLine{label: "Avoir appliqué", value: "-" + formatMoney(invoice.CreditAppliedCents)})
+		lines = append(lines, invoiceTotalLine{label: "NET À PAYER", value: formatMoney(invoice.AmountDueCents), boxed: true})
 	}
-	return append(lines, invoiceTotalLine{label: "NET À PAYER", value: formatMoney(invoice.AmountDueCents), boxed: true})
+	return lines
 }
 
 func invoiceTotalsBlockHeight(invoice Invoice) float64 {

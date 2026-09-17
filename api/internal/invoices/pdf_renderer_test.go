@@ -108,6 +108,9 @@ func TestPackagingPDFRowsKeepOnlyPositiveQuantitiesAndTheirBusinessStatus(t *tes
 	if columns := []string{packagingColumns[0].name, packagingColumns[1].name, packagingColumns[2].name}; !reflect.DeepEqual(columns, []string{"Emballage", "Statut", "Quantité"}) {
 		t.Fatalf("columns=%v", columns)
 	}
+	if packagingColumns[0].align != gopdf.Left || packagingColumns[1].align != gopdf.Left || packagingColumns[2].align != gopdf.Center {
+		t.Fatalf("column alignments=%v,%v,%v", packagingColumns[0].align, packagingColumns[1].align, packagingColumns[2].align)
+	}
 }
 
 func TestPDFRendererOmitsEmptyPackagingSectionAndKeepsInvoice12214FixtureOnOnePage(t *testing.T) {
@@ -311,7 +314,6 @@ func TestInvoiceTotalLinesExposeAuthoritativeSettlementAmounts(t *testing.T) {
 			{label: "Total HT", value: "CHF 9.00"},
 			{label: "Total TVA", value: "CHF 1.00"},
 			{label: "TOTAL TTC", value: "CHF 10.00", boxed: true},
-			{label: "NET À PAYER", value: "CHF 10.00", boxed: true},
 		}},
 		{name: "partial Credit Note", credit: "103", due: "897", expected: []invoiceTotalLine{
 			{label: "Total HT", value: "CHF 9.00"},
@@ -377,9 +379,9 @@ func TestInvoiceTotalsBlockHeightAccountsForOptionalLines(t *testing.T) {
 	withRounding.TTCRoundingPolicy, withRounding.CashRoundingCents = "CASH_0_05", "2"
 	withBoth := withCredit
 	withBoth.TTCRoundingPolicy, withBoth.CashRoundingCents = "CASH_0_05", "2"
-	if invoiceTotalsBlockHeight(withCredit) != baseHeight+18 ||
+	if invoiceTotalsBlockHeight(withCredit) != baseHeight+48 ||
 		invoiceTotalsBlockHeight(withRounding) != baseHeight+18 ||
-		invoiceTotalsBlockHeight(withBoth) != baseHeight+36 {
+		invoiceTotalsBlockHeight(withBoth) != baseHeight+66 {
 		t.Fatalf("variable totals block heights are inconsistent")
 	}
 }

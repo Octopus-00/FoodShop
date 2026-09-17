@@ -58,22 +58,21 @@
       <p class="payment">Paiement : {{ current.paymentMode === 'INVOICE' ? 'Facture' : 'À la livraison' }} · {{ current.paymentStatus === 'PENDING' ? 'en attente' : current.paymentStatus === 'PAID' ? 'payé' : 'en retard' }}</p>
 
       <div class="table-wrap">
-        <table>
-          <thead><tr><th>Référence</th><th>Produit</th><th>Quantité</th><th>Prix HT</th><th>TVA</th><th>Montant HT</th></tr></thead>
+        <table class="invoice-items">
+          <thead><tr><th>Article</th><th>Quantité</th><th>Poids</th><th>Poids total</th><th>Prix HT</th><th>Montant HT</th></tr></thead>
           <tbody>
             @for (item of current.items; track item.id) {
               <tr>
-                <td data-label="Référence">{{ item.productReference }}</td>
-                <td data-label="Produit">{{ item.productName }}</td>
-                <td data-label="Quantité">
-                  <span>{{ lineQuantity(item) }}</span>
-                  @if (packageWeight(item); as weight) {
-                    <span class="item-weight"><strong>Poids :</strong> {{ weight }}</span>
-                    <span class="item-weight"><strong>Poids total :</strong> {{ totalWeight(item) }}</span>
-                  }
-                </td>
-                <td data-label="Prix HT">{{ linePrice(item) }}</td>
-                <td data-label="TVA">{{ quantity(item.vatRate) }} %</td>
+                <th scope="row" data-label="Article"><strong>{{ item.productName }}</strong><span class="item-meta">{{ item.productReference }}@if(item.productDetail){ · {{item.productDetail}}}@if(item.productOrigin){ · Origine : {{item.productOrigin}}}</span></th>
+                <td data-label="Quantité">{{ lineQuantity(item) }}</td>
+                @if (packageWeight(item); as weight) {
+                  <td data-label="Poids">{{ weight }}</td>
+                  <td data-label="Poids total">{{ totalWeight(item) }}</td>
+                } @else {
+                  <td data-label="Poids" class="empty-value" aria-label="Poids non applicable">—</td>
+                  <td data-label="Poids total" class="empty-value" aria-label="Poids total non applicable">—</td>
+                }
+                <td data-label="Prix HT">{{ linePrice(item) }}<span class="vat-rate">TVA {{ quantity(item.vatRate) }} %</span></td>
                 <td data-label="Montant HT">{{ money(item.totalHtCents) }}</td>
               </tr>
             }

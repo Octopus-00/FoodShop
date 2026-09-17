@@ -39,18 +39,19 @@ python3 perf/scripts/reset.py
 ```
 
 `reset.py` refuse les noms ou hôtes non dédiés, supprime/recrée uniquement la
-base explicitement autorisée, applique les migrations `001` à `069`, appelle le
+base explicitement autorisée, applique les migrations `001` à `071`, appelle le
 seed catalogue existant puis le seed performance. Il réinitialise aussi le
 storage dédié.
 
 Le dataset contient :
 
-- 1 200 produits, 10 catégories et 40 sous-catégories pour chaque audience ;
+- 1 200 produits PACKAGE_V2 (300 `PIECE`, 300 `COLIS`, 300 `BOUTEILLE`,
+  300 `KG`), 10 catégories et 40 sous-catégories pour chaque audience ;
 - 1 000 Individuals, 200 comptes Company et 100 Employees (`*.foodshop.perf.invalid`) ;
 - 200 sociétés et une permission Company par Employee ;
 - 1 300 sessions valides préparées directement dans la DB isolée, dont 1 000 sessions Individual distinctes ;
 - un hash Argon2id synthétique commun et reproductible, jamais utilisé en prod ;
-- 300 commandes historiques individuelles pour liste/détail ;
+- 300 commandes synthétiques individuelles PACKAGE_V2 pour liste/détail ;
 - trois produits « hot » avec stock `1 000 000` ;
 - 24 petites images PNG personnalisées et le placeholder pour les autres.
 
@@ -71,6 +72,12 @@ demandé. Ils ne réutilisent jamais silencieusement une session avec un modulo.
 Le dataset C4 ajoute 300 Individuals aux populations historiques C1–D3 ; les
 produits, images, commandes historiques, comptes Company et Employees restent
 inchangés.
+
+Le passage au dataset PACKAGE_V2 modifie les unités, les poids par
+conditionnement et les montants des commandes synthétiques. Les résultats de
+performance produits avec ce seed ne sont donc pas directement comparables aux
+campagnes C1–D3/C4 basées sur l'ancien dataset. Une nouvelle baseline explicite
+est nécessaire avant toute comparaison chiffrée.
 
 ## Topologie et lancement
 

@@ -171,7 +171,7 @@ func seedCatalogVolume(ctx context.Context, tx pgx.Tx) error {
 }
 
 func makeVolumeProduct(index int) volumeProductSpec {
-	units := [...]string{"KG", "G", "L", "ML", "PIECE", "BOUTEILLE", "COLIS"}
+	units := [...]string{"KG", "PIECE", "BOUTEILLE", "COLIS"}
 	origins := [...]string{"Suisse", "Italie", "Espagne", "France"}
 	unit := units[(index-1)%len(units)]
 	nameGroup := "Boisson"
@@ -184,6 +184,11 @@ func makeVolumeProduct(index int) volumeProductSpec {
 		nameGroup = "Tomate"
 	}
 	price := int32(125 + (index*37)%9875)
+	// DEV-VOL-000001 est le cas PACKAGE_V2 de référence partagé par les
+	// validations du seed performance : 2 × 1.500 kg × CHF 35.00/kg.
+	if index == 1 {
+		price = 3500
+	}
 	stock := int32(5 + index%96)
 	if index%10 == 0 {
 		stock = -1
@@ -327,18 +332,18 @@ VALUES($1,$2,$3,$4,$5,TRUE)`, productID, audience, categoryID, subcategoryID, pr
 
 func volumeMetadata(unit, reference string) (unitQuantity, contentValue, contentUnit, weight any) {
 	lastDigit := int(reference[len(reference)-1] - '0')
+	if unit == "KG" {
+		weights := [...]string{"1.500", "0.500", "0.750", "1.000", "2.000"}
+		productIndex := 0
+		if _, err := fmt.Sscanf(reference, volumeReferencePrefix+"%d", &productIndex); err != nil || productIndex < 1 {
+			return "1.000", nil, nil, "1.000"
+		}
+		return "1.000", nil, nil, weights[((productIndex-1)/4)%len(weights)]
+	}
 	if lastDigit%3 == 0 {
 		return nil, nil, nil, nil
 	}
 	switch unit {
-	case "KG":
-		return "1.000", nil, nil, "1.000"
-	case "G":
-		return "500.000", nil, nil, "0.500"
-	case "L":
-		return nil, "1.000", "L", "1.050"
-	case "ML":
-		return nil, "500.000", "ML", "0.525"
 	case "BOUTEILLE":
 		return nil, "750.000", "ML", "0.800"
 	case "COLIS":

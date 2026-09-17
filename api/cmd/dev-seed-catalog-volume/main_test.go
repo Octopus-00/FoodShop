@@ -33,6 +33,8 @@ func TestValidateOptIn(t *testing.T) {
 
 func TestVolumeDatasetIsDeterministicAndIsolated(t *testing.T) {
 	seen := make(map[string]bool, volumeProductCount)
+	units := make(map[string]int)
+	weights := make(map[string]bool)
 	counts := volumeCounts{}
 	for index := 1; index <= volumeProductCount; index++ {
 		product := makeVolumeProduct(index)
@@ -43,6 +45,14 @@ func TestVolumeDatasetIsDeterministicAndIsolated(t *testing.T) {
 			t.Fatalf("product %d is not deterministic", index)
 		}
 		seen[product.reference] = true
+		units[product.unit]++
+		_, _, _, weight := volumeMetadata(product.unit, product.reference)
+		if product.unit == "KG" {
+			if weight == nil {
+				t.Fatalf("KG without package weight: %+v", product)
+			}
+			weights[weight.(string)] = true
+		}
 		if product.stock >= 0 {
 			counts.stocks++
 		}
@@ -55,6 +65,17 @@ func TestVolumeDatasetIsDeterministicAndIsolated(t *testing.T) {
 	}
 	if len(seen) != 1200 || counts.stocks != 1080 || counts.promotions != 120 {
 		t.Fatalf("products=%d stocks=%d promotions=%d", len(seen), counts.stocks, counts.promotions)
+	}
+	if !reflect.DeepEqual(units, map[string]int{"KG": 300, "PIECE": 300, "BOUTEILLE": 300, "COLIS": 300}) {
+		t.Fatalf("unexpected modern unit distribution: %#v", units)
+	}
+	if !reflect.DeepEqual(weights, map[string]bool{"0.500": true, "0.750": true, "1.000": true, "1.500": true, "2.000": true}) {
+		t.Fatalf("unexpected KG package weights: %#v", weights)
+	}
+	reference := makeVolumeProduct(1)
+	_, _, _, weight := volumeMetadata(reference.unit, reference.reference)
+	if reference.unit != "KG" || reference.price != 3500 || weight != "1.500" {
+		t.Fatalf("invalid PACKAGE_V2 reference product: product=%+v weight=%v", reference, weight)
 	}
 }
 

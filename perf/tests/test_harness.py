@@ -60,8 +60,8 @@ class GuardTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 PerfConfig.from_env(config_env(**change)).assert_destructive_reset_safe()
 
-    def test_latest_migration_is_069(self):
-        self.assertEqual(latest_migration(), 69)
+    def test_latest_migration_is_071(self):
+        self.assertEqual(latest_migration(), 71)
 
 
 class SeedTests(unittest.TestCase):
@@ -81,6 +81,25 @@ class SeedTests(unittest.TestCase):
         self.assertIn("DEV-VOL-000001", sql)
         self.assertIn("perf-history-", sql)
         self.assertNotIn("@gmail.", sql)
+
+    def test_historical_orders_use_package_v2_snapshots(self):
+        sql, _ = build_seed()
+        self.assertIn("'PACKAGE_V2'", sql)
+        self.assertIn("item.quantity<>TRUNC(item.quantity)", sql)
+        self.assertIn("item.package_weight_kg IS NULL", sql)
+        self.assertIn("item.package_weight_kg IS NOT NULL", sql)
+        self.assertIn("item.quantity*COALESCE(item.package_weight_kg,1)*item.unit_price_cents", sql)
+        self.assertIn("item.line_total_cents<>ROUND(item.line_ht_exact_cents,0)", sql)
+        self.assertIn("o.total_ht_exact_cents<>item.line_ht_exact_cents", sql)
+        self.assertIn("o.total_vat_cents<>ROUND(item.line_ht_exact_cents*item.vat_rate/100,0)", sql)
+
+    def test_seed_keeps_reference_kg_package_pricing_case(self):
+        sql, _ = build_seed()
+        self.assertIn("p.reference='DEV-VOL-000001'", sql)
+        self.assertIn("item.quantity=2", sql)
+        self.assertIn("item.package_weight_kg=1.500", sql)
+        self.assertIn("item.unit_price_cents=3500", sql)
+        self.assertIn("item.line_ht_exact_cents=10500.000", sql)
 
     def test_seed_adds_individuals_without_replacing_existing_populations(self):
         _, sessions = build_seed()

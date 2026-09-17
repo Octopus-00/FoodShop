@@ -9,7 +9,6 @@ import {
   signal,
   ViewChild,
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { Overlay } from '@angular/cdk/overlay';
 import { MatInputModule } from '@angular/material/input';
@@ -28,6 +27,7 @@ import { formatCHF, unitLabel } from '../../shared/shop-formatters';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
+import { CatalogCategoryNavigation } from './category-navigation/category-navigation';
 
 interface CatalogProductView {
   readonly product: CatalogProduct;
@@ -51,7 +51,7 @@ interface CatalogPromotionOfferView {
 @Component({
   selector: 'app-catalog',
   imports: [
-    NgTemplateOutlet,
+    CatalogCategoryNavigation,
     MatButtonModule,
     MatInputModule,
     MatProgressSpinnerModule,

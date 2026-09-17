@@ -1,0 +1,76 @@
+<nav class="category-navigation" aria-label="Navigation par catégorie">
+  <button
+    type="button"
+    class="all-products"
+    [class.selected]="selectedCategoryId() === null && selectedSubcategoryId() === null"
+    [attr.aria-current]="
+      selectedCategoryId() === null && selectedSubcategoryId() === null ? 'page' : null
+    "
+    (click)="allSelected.emit()"
+  >
+    Tous les produits
+  </button>
+  @if (loading()) {
+    <div class="category-status" role="status">
+      <mat-spinner diameter="24" /><span>Chargement…</span>
+    </div>
+  } @else if (hasError()) {
+    <div class="category-error" role="alert">
+      <p>Impossible de charger les catégories.</p>
+      <button mat-button type="button" (click)="retryRequested.emit()">Réessayer</button>
+    </div>
+  } @else {
+    @for (category of categories(); track category.id) {
+      <div class="category-group">
+        <button
+          type="button"
+          class="category-button"
+          [class.selected]="selectedCategoryId() === category.id"
+          [attr.aria-current]="
+            selectedCategoryId() === category.id && selectedSubcategoryId() === null ? 'page' : null
+          "
+          [attr.aria-expanded]="
+            category.subcategories.length ? expandedCategoryId() === category.id : null
+          "
+          [attr.aria-controls]="
+            category.subcategories.length
+              ? 'subcategory-' + navigationId() + '-' + category.id
+              : null
+          "
+          (click)="categorySelected.emit(category)"
+        >
+          <span>{{ category.name }}</span>
+          @if (category.subcategories.length) {
+            <span class="category-chevron" aria-hidden="true">{{
+              expandedCategoryId() === category.id ? '⌄' : '›'
+            }}</span>
+          }
+        </button>
+        @if (category.subcategories.length > 0 && expandedCategoryId() === category.id) {
+          <ul [id]="'subcategory-' + navigationId() + '-' + category.id">
+            @for (subcategory of category.subcategories; track subcategory.id) {
+              <li>
+                <button
+                  type="button"
+                  class="subcategory-button"
+                  [class.selected]="selectedSubcategoryId() === subcategory.id"
+                  [attr.aria-current]="
+                    selectedSubcategoryId() === subcategory.id ? 'page' : null
+                  "
+                  (click)="
+                    subcategorySelected.emit({
+                      categoryId: category.id,
+                      subcategoryId: subcategory.id,
+                    })
+                  "
+                >
+                  {{ subcategory.name }}
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  }
+</nav>

@@ -13,6 +13,7 @@ import { ShopPrimaryNavigation } from '../../shell/shop-primary-navigation/shop-
 import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
+import { CatalogCategoryNavigation } from './category-navigation/category-navigation';
 import { CatalogPage } from './catalog';
 
 describe('CatalogPage', () => {
@@ -68,8 +69,17 @@ describe('CatalogPage', () => {
     expect(attachUser).toHaveBeenCalledOnceWith('42');
     expect(state.initialize).toHaveBeenCalledTimes(1);
     expect(fixture.nativeElement.querySelectorAll('h1').length).toBe(1);
+    const navigations = fixture.debugElement.queryAll(By.directive(CatalogCategoryNavigation));
+    expect(navigations).toHaveSize(2);
     expect(
-      fixture.nativeElement.querySelector('nav[aria-label="Navigation par catégorie"]'),
+      fixture.nativeElement.querySelector(
+        '.mobile-categories app-catalog-category-navigation',
+      ),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector(
+        '.desktop-categories app-catalog-category-navigation',
+      ),
     ).toBeTruthy();
   });
 
@@ -371,34 +381,41 @@ describe('CatalogPage', () => {
     expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
   });
 
-  it('renders one accessible category accordion and forwards category and subcategory selection', () => {
+  it('shares category expansion across both navigation instances and forwards selection', () => {
     state.categories.set([
       { id: '10', name: 'Fruits', subcategories: [{ id: '11', name: 'Pommes' }] },
       { id: '20', name: 'Légumes', subcategories: [{ id: '21', name: 'Tomates' }] },
     ]);
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
-    const category = findButton(fixture.nativeElement, 'Fruits');
-    expect(category.getAttribute('aria-expanded')).toBe('false');
-    expect(fixture.nativeElement.textContent).not.toContain('Pommes');
-    expect(fixture.nativeElement.textContent).not.toContain('Tomates');
+    const navigations = [
+      ...fixture.nativeElement.querySelectorAll('app-catalog-category-navigation'),
+    ] as HTMLElement[];
+    expect(navigations).toHaveSize(2);
+    expect(findButton(navigations[0], 'Fruits').getAttribute('aria-expanded')).toBe('false');
+    expect(findButton(navigations[1], 'Fruits').getAttribute('aria-expanded')).toBe('false');
+    expect(navigations[0].textContent).not.toContain('Pommes');
+    expect(navigations[1].textContent).not.toContain('Tomates');
 
-    category.click();
+    findButton(navigations[0], 'Fruits').click();
     state.selectedCategoryId.set('10');
     fixture.detectChanges();
     expect(state.selectCategory).toHaveBeenCalledWith('10');
-    expect(findButton(fixture.nativeElement, 'Fruits').getAttribute('aria-expanded')).toBe('true');
-    expect(findButton(fixture.nativeElement, 'Fruits').getAttribute('aria-current')).toBe('page');
-    expect(fixture.nativeElement.textContent).toContain('Pommes');
-    expect(fixture.nativeElement.textContent).not.toContain('Tomates');
+    for (const navigation of navigations) {
+      expect(findButton(navigation, 'Fruits').getAttribute('aria-expanded')).toBe('true');
+      expect(findButton(navigation, 'Fruits').getAttribute('aria-current')).toBe('page');
+      expect(navigation.textContent).toContain('Pommes');
+      expect(navigation.textContent).not.toContain('Tomates');
+    }
 
-    findButton(fixture.nativeElement, 'Pommes').click();
+    findButton(navigations[1], 'Pommes').click();
     state.selectedSubcategoryId.set('11');
     fixture.detectChanges();
     expect(state.selectSubcategory).toHaveBeenCalledWith('11');
     expect(fixture.componentInstance.expandedCategoryId()).toBe('10');
-    expect(findButton(fixture.nativeElement, 'Pommes').getAttribute('aria-current')).toBe('page');
-    expect(fixture.nativeElement.textContent).toContain('Tous les produits');
+    expect(findButton(navigations[0], 'Pommes').getAttribute('aria-current')).toBe('page');
+    expect(findButton(navigations[1], 'Pommes').getAttribute('aria-current')).toBe('page');
+    expect(navigations[0].textContent).toContain('Tous les produits');
   });
 
   it('renders the commercial columns and a real QuantityInput for an available product', () => {

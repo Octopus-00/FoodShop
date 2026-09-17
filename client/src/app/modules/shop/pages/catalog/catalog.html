@@ -93,9 +93,22 @@
           </button>
         </div>
         <div class="category-scroll-region">
-          <ng-container
-            [ngTemplateOutlet]="categoryNavigation"
-            [ngTemplateOutletContext]="{ drawer: mobileCategories, navigationId: 'mobile' }"
+          <app-catalog-category-navigation
+            [categories]="state.categories()"
+            [loading]="state.categoriesLoading()"
+            [hasError]="state.categoriesError() !== null"
+            [selectedCategoryId]="state.selectedCategoryId()"
+            [selectedSubcategoryId]="state.selectedSubcategoryId()"
+            [expandedCategoryId]="expandedCategoryId()"
+            navigationId="mobile"
+            (allSelected)="selectAll(mobileCategories)"
+            (retryRequested)="state.loadCategories()"
+            (categorySelected)="
+              selectCategory($event.id, $event.subcategories.length > 0, mobileCategories)
+            "
+            (subcategorySelected)="
+              selectSubcategory($event.categoryId, $event.subcategoryId, mobileCategories)
+            "
           />
         </div>
       </div>
@@ -104,9 +117,22 @@
       <div class="catalog-layout">
         <aside class="desktop-categories" aria-label="Filtres du catalogue">
           <h2>Catégories</h2>
-          <ng-container
-            [ngTemplateOutlet]="categoryNavigation"
-            [ngTemplateOutletContext]="{ navigationId: 'desktop' }"
+          <app-catalog-category-navigation
+            [categories]="state.categories()"
+            [loading]="state.categoriesLoading()"
+            [hasError]="state.categoriesError() !== null"
+            [selectedCategoryId]="state.selectedCategoryId()"
+            [selectedSubcategoryId]="state.selectedSubcategoryId()"
+            [expandedCategoryId]="expandedCategoryId()"
+            navigationId="desktop"
+            (allSelected)="selectAll()"
+            (retryRequested)="state.loadCategories()"
+            (categorySelected)="
+              selectCategory($event.id, $event.subcategories.length > 0)
+            "
+            (subcategorySelected)="
+              selectSubcategory($event.categoryId, $event.subcategoryId)
+            "
           />
         </aside>
 
@@ -257,83 +283,3 @@
     </mat-drawer-content>
   </mat-drawer-container>
 </main>
-
-<ng-template #categoryNavigation let-drawer="drawer" let-navigationId="navigationId">
-  <nav class="category-navigation" aria-label="Navigation par catégorie">
-    <button
-      type="button"
-      class="all-products"
-      [class.selected]="
-        state.selectedCategoryId() === null && state.selectedSubcategoryId() === null
-      "
-      [attr.aria-current]="
-        state.selectedCategoryId() === null && state.selectedSubcategoryId() === null
-          ? 'page'
-          : null
-      "
-      (click)="selectAll(drawer)"
-    >
-      Tous les produits
-    </button>
-    @if (state.categoriesLoading()) {
-      <div class="category-status" role="status">
-        <mat-spinner diameter="24" /><span>Chargement…</span>
-      </div>
-    } @else if (state.categoriesError()) {
-      <div class="category-error" role="alert">
-        <p>Impossible de charger les catégories.</p>
-        <button mat-button type="button" (click)="state.loadCategories()">Réessayer</button>
-      </div>
-    } @else {
-      @for (category of state.categories(); track category.id) {
-        <div class="category-group">
-          <button
-            type="button"
-            class="category-button"
-            [class.selected]="state.selectedCategoryId() === category.id"
-            [attr.aria-current]="
-              state.selectedCategoryId() === category.id && state.selectedSubcategoryId() === null
-                ? 'page'
-                : null
-            "
-            [attr.aria-expanded]="
-              category.subcategories.length ? expandedCategoryId() === category.id : null
-            "
-            [attr.aria-controls]="
-              category.subcategories.length
-                ? 'subcategory-' + navigationId + '-' + category.id
-                : null
-            "
-            (click)="selectCategory(category.id, category.subcategories.length > 0, drawer)"
-          >
-            <span>{{ category.name }}</span>
-            @if (category.subcategories.length) {
-              <span class="category-chevron" aria-hidden="true">{{
-                expandedCategoryId() === category.id ? '⌄' : '›'
-              }}</span>
-            }
-          </button>
-          @if (category.subcategories.length > 0 && expandedCategoryId() === category.id) {
-            <ul [id]="'subcategory-' + navigationId + '-' + category.id">
-              @for (subcategory of category.subcategories; track subcategory.id) {
-                <li>
-                  <button
-                    type="button"
-                    class="subcategory-button"
-                    [class.selected]="state.selectedSubcategoryId() === subcategory.id"
-                    [attr.aria-current]="
-                      state.selectedSubcategoryId() === subcategory.id ? 'page' : null
-                    "
-                    (click)="selectSubcategory(category.id, subcategory.id, drawer)"
-                  >
-                    {{ subcategory.name }}
-                  </button>
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      }
-    }
-  </nav>
-</ng-template>

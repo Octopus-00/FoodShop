@@ -60,6 +60,84 @@ func (r *Repository) List(ctx context.Context, audience catalogaudience.Audience
 	return result, nil
 }
 
+// Reorder remplace atomiquement la séquence complète d'une audience. Le verrou
+// de table est le même que celui pris par le trigger d'insertion de 070 : il
+// sérialise Create, Update, Delete et les autres réordonnancements.
+func (r *Repository) Reorder(ctx context.Context, audience catalogaudience.Audience, ids []int64) ([]Category, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, repositoryError("reorder begin", err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return nil, repositoryError("reorder lock", err)
+	}
+	current, err := listCategories(ctx, tx, audience, ` FOR UPDATE`)
+	if err != nil {
+		return nil, repositoryError("reorder list", err)
+	}
+	if !sameCategoryIDs(current, ids) {
+		return nil, ErrCategoryOrderConflict
+	}
+	if _, err = tx.Exec(ctx, `SET CONSTRAINTS uq_categories_customer_type_display_order DEFERRED`); err != nil {
+		return nil, repositoryError("reorder defer", err)
+	}
+	command, err := tx.Exec(ctx, `WITH requested(id,position) AS (
+		SELECT id,position FROM unnest($1::bigint[]) WITH ORDINALITY AS ordering(id,position)
+	)
+	UPDATE categories AS category SET display_order=requested.position::integer
+	FROM requested WHERE category.id=requested.id AND category.customer_type=$2`, ids, audience)
+	if err != nil {
+		return nil, repositoryError("reorder update", err)
+	}
+	if command.RowsAffected() != int64(len(ids)) {
+		return nil, ErrCategoryOrderConflict
+	}
+	values, err := listCategories(ctx, tx, audience, "")
+	if err != nil {
+		return nil, repositoryError("reorder result", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, repositoryError("reorder commit", err)
+	}
+	return values, nil
+}
+
+func listCategories(ctx context.Context, queryer interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, audience catalogaudience.Audience, suffix string) ([]Category, error) {
+	rows, err := queryer.Query(ctx, `SELECT `+categoryColumns+` FROM categories WHERE customer_type=$1 ORDER BY display_order ASC,id ASC`+suffix, audience)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := make([]Category, 0)
+	for rows.Next() {
+		value, scanErr := scanCategory(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		values = append(values, value)
+	}
+	return values, rows.Err()
+}
+
+func sameCategoryIDs(values []Category, ids []int64) bool {
+	if len(values) != len(ids) {
+		return false
+	}
+	seen := make(map[int64]struct{}, len(values))
+	for _, value := range values {
+		seen[value.ID] = struct{}{}
+	}
+	for _, id := range ids {
+		if _, ok := seen[id]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // Update verrouille d'abord la ligne. La comparaison de version et l'écriture
 // forment ainsi une seule décision atomique, même avec deux requêtes concurrentes.
 func (r *Repository) Update(ctx context.Context, audience catalogaudience.Audience, id int64, name string, active bool, expected time.Time) (Category, error) {
@@ -68,6 +146,9 @@ func (r *Repository) Update(ctx context.Context, audience catalogaudience.Audien
 		return Category{}, repositoryError("update begin", err)
 	}
 	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return Category{}, repositoryError("update table lock", err)
+	}
 	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, id, audience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Category{}, ErrCategoryNotFound
@@ -96,6 +177,9 @@ func (r *Repository) Delete(ctx context.Context, audience catalogaudience.Audien
 		return repositoryError("delete begin", err)
 	}
 	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return repositoryError("delete table lock", err)
+	}
 	current, err := scanCategory(tx.QueryRow(ctx, `SELECT `+categoryColumns+` FROM categories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, id, audience))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCategoryNotFound

@@ -14,22 +14,26 @@ import (
 )
 
 type serviceRepositoryDouble struct {
-	ctx          context.Context
-	categoryID   int64
-	id           int64
-	name         string
-	active       bool
-	createResult subcategories.Subcategory
-	listResult   []subcategories.Subcategory
-	updateResult subcategories.Subcategory
-	createErr    error
-	listErr      error
-	updateErr    error
-	deleteErr    error
-	createCalls  int
-	listCalls    int
-	updateCalls  int
-	deleteCalls  int
+	ctx           context.Context
+	categoryID    int64
+	id            int64
+	name          string
+	active        bool
+	createResult  subcategories.Subcategory
+	listResult    []subcategories.Subcategory
+	updateResult  subcategories.Subcategory
+	createErr     error
+	listErr       error
+	updateErr     error
+	deleteErr     error
+	createCalls   int
+	listCalls     int
+	updateCalls   int
+	deleteCalls   int
+	reorderResult []subcategories.Subcategory
+	reorderErr    error
+	reorderCalls  int
+	ids           []int64
 }
 
 func (r *serviceRepositoryDouble) Create(ctx context.Context, _ catalogaudience.Audience, categoryID int64, name string, active bool) (subcategories.Subcategory, error) {
@@ -52,8 +56,32 @@ func (r *serviceRepositoryDouble) Delete(ctx context.Context, _ catalogaudience.
 	r.deleteCalls++
 	return r.deleteErr
 }
+func (r *serviceRepositoryDouble) Reorder(ctx context.Context, _ catalogaudience.Audience, categoryID int64, ids []int64) ([]subcategories.Subcategory, error) {
+	r.ctx, r.categoryID, r.ids = ctx, categoryID, append([]int64(nil), ids...)
+	r.reorderCalls++
+	return r.reorderResult, r.reorderErr
+}
 
 var _ subcategories.SubcategoryRepository = (*subcategories.Repository)(nil)
+
+func TestServiceReorderValidatesAndDelegates(t *testing.T) {
+	want := []subcategories.Subcategory{{ID: 2}, {ID: 1}}
+	repository := &serviceRepositoryDouble{reorderResult: want}
+	got, err := subcategories.NewService(repository).Reorder(context.Background(), catalogaudience.Company, 9, []int64{2, 1})
+	if err != nil || !reflect.DeepEqual(got, want) || repository.categoryID != 9 || !reflect.DeepEqual(repository.ids, []int64{2, 1}) || repository.reorderCalls != 1 {
+		t.Fatalf("got=%v ids=%v err=%v", got, repository.ids, err)
+	}
+	for _, tc := range []struct {
+		categoryID int64
+		ids        []int64
+	}{{0, []int64{1}}, {9, nil}, {9, []int64{}}, {9, []int64{0}}, {9, []int64{1, 1}}} {
+		repository = &serviceRepositoryDouble{}
+		got, err = subcategories.NewService(repository).Reorder(context.Background(), catalogaudience.Individual, tc.categoryID, tc.ids)
+		if !errors.Is(err, subcategories.ErrInvalidSubcategoryOrder) || got != nil || repository.reorderCalls != 0 {
+			t.Fatalf("case=%+v got=%v err=%v", tc, got, err)
+		}
+	}
+}
 
 func TestCreateNormalizesAndValidatesName(t *testing.T) {
 	validUTF8 := "é"

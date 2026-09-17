@@ -17,6 +17,7 @@ import (
 type categoryHTTPDouble struct {
 	created, updated categories.Category
 	listed           []categories.Category
+	reordered        []categories.Category
 	err              error
 	calls            int
 	id               int64
@@ -24,6 +25,7 @@ type categoryHTTPDouble struct {
 	active           bool
 	version          time.Time
 	audience         catalogaudience.Audience
+	ids              []int64
 }
 
 func (d *categoryHTTPDouble) Create(_ context.Context, audience catalogaudience.Audience, n string, a bool) (categories.Category, error) {
@@ -49,12 +51,40 @@ func (d *categoryHTTPDouble) Delete(_ context.Context, audience catalogaudience.
 	d.id, d.version = id, v
 	return d.err
 }
+func (d *categoryHTTPDouble) Reorder(_ context.Context, audience catalogaudience.Audience, ids []int64) ([]categories.Category, error) {
+	d.calls++
+	d.audience, d.ids = audience, append([]int64(nil), ids...)
+	return d.reordered, d.err
+}
 func categoryRequest(method, url, body string) *http.Request {
 	r := httptest.NewRequest(method, url, strings.NewReader(body))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
 	return r
+}
+
+func TestCategoryHandlerReorder(t *testing.T) {
+	d := &categoryHTTPDouble{reordered: []categories.Category{{ID: 3, Name: "C"}, {ID: 1, Name: "A"}, {ID: 2, Name: "B"}}}
+	w := httptest.NewRecorder()
+	categories.NewHandler(d).Reorder(w, categoryRequest("PUT", "/?customer_type=COMPANY", `{"ids":["3","1","2"]}`))
+	if w.Code != 200 || d.audience != catalogaudience.Company || len(d.ids) != 3 || d.ids[0] != 3 || !strings.Contains(w.Body.String(), `"categories":[{"id":"3"`) {
+		t.Fatalf("status=%d ids=%v body=%s", w.Code, d.ids, w.Body.String())
+	}
+	for _, body := range []string{`{}`, `{"ids":null}`, `{"ids":[]}`, `{"ids":["01"]}`, `{"ids":["1"],"extra":true}`, `{"ids":["1","1"]}`} {
+		d = &categoryHTTPDouble{err: categories.ErrInvalidCategoryOrder}
+		w = httptest.NewRecorder()
+		categories.NewHandler(d).Reorder(w, categoryRequest("PUT", "/", body))
+		if w.Code != 400 {
+			t.Fatalf("body=%s status=%d response=%s", body, w.Code, w.Body.String())
+		}
+	}
+	d = &categoryHTTPDouble{err: categories.ErrCategoryOrderConflict}
+	w = httptest.NewRecorder()
+	categories.NewHandler(d).Reorder(w, categoryRequest("PUT", "/", `{"ids":["1"]}`))
+	if w.Code != 409 || !strings.Contains(w.Body.String(), `"code":"category_order_conflict"`) {
+		t.Fatal(w.Body.String())
+	}
 }
 
 func TestCategoryHandlerContract(t *testing.T) {

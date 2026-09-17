@@ -23,6 +23,7 @@ type SubcategoryService interface {
 	List(context.Context, catalogaudience.Audience) ([]Subcategory, error)
 	Update(context.Context, catalogaudience.Audience, int64, int64, string, bool, time.Time) (Subcategory, error)
 	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
+	Reorder(context.Context, catalogaudience.Audience, int64, []int64) ([]Subcategory, error)
 }
 type Handler struct{ service SubcategoryService }
 
@@ -57,6 +58,10 @@ type updateSubcategoryRequest struct {
 }
 type deleteSubcategoryRequest struct {
 	ExpectedUpdatedAt *string `json:"expected_updated_at"`
+}
+type reorderSubcategoriesRequest struct {
+	CategoryID *string   `json:"category_id"`
+	IDs        *[]string `json:"ids"`
 }
 type subcategoryErrorDTO struct {
 	Code    string `json:"code"`
@@ -186,6 +191,47 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+func (h *Handler) Reorder(w http.ResponseWriter, r *http.Request) {
+	setSubcategoryJSONHeaders(w)
+	audience, ok := subcategoryAudience(r.URL.RawQuery)
+	if !ok {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	var input reorderSubcategoriesRequest
+	if !decodeSubcategoryJSON(w, r, &input) {
+		return
+	}
+	if input.CategoryID == nil || input.IDs == nil || len(*input.IDs) == 0 {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	categoryID, ok := parsePositiveID(*input.CategoryID)
+	if !ok {
+		writeInvalidSubcategoryRequest(w)
+		return
+	}
+	ids := make([]int64, len(*input.IDs))
+	for index, rawID := range *input.IDs {
+		id, valid := parsePositiveID(rawID)
+		if !valid {
+			writeInvalidSubcategoryRequest(w)
+			return
+		}
+		ids[index] = id
+	}
+	values, err := h.service.Reorder(r.Context(), audience, categoryID, ids)
+	if err != nil {
+		writeSubcategoryServiceError(w, err)
+		return
+	}
+	out := make([]subcategoryResponse, len(values))
+	for index, value := range values {
+		out[index] = toSubcategoryResponse(value)
+	}
+	writeSubcategoryJSON(w, http.StatusOK, subcategoriesEnvelope{Subcategories: out})
+}
+
 func subcategoryAudience(rawQuery string) (catalogaudience.Audience, bool) {
 	query, err := url.ParseQuery(rawQuery)
 	if err != nil || len(query) > 1 {
@@ -311,6 +357,10 @@ func writeSubcategoryServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidSubcategoryName), errors.Is(err, ErrInvalidSubcategoryVersion):
 		writeInvalidSubcategoryRequest(w)
+	case errors.Is(err, ErrInvalidSubcategoryOrder):
+		writeSubcategoryError(w, 400, "invalid_subcategory_order", "Ordre des sous-catégories invalide.")
+	case errors.Is(err, ErrSubcategoryOrderConflict):
+		writeSubcategoryError(w, 409, "subcategory_order_conflict", "La séquence des sous-catégories a changé.")
 	case errors.Is(err, ErrSubcategoryNotFound), errors.Is(err, ErrParentCategoryNotFound):
 		writeSubcategoryError(w, 404, "not_found", "Ressource introuvable.")
 	case errors.Is(err, ErrSubcategoryNameConflict):

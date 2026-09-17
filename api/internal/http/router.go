@@ -297,6 +297,8 @@ func NewRouter(
 	// RequireAdmin peut ainsi se limiter à l'Identity déposée dans le contexte.
 	mux.Handle("POST /admin/categories",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Create))))
+	mux.Handle("PUT /admin/categories/order",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Reorder))))
 	mux.Handle("PUT /admin/categories/{id}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(categoryHandler.Update))))
 	mux.Handle("DELETE /admin/categories/{id}",
@@ -309,6 +311,8 @@ func NewRouter(
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.List))))
 	mux.Handle("POST /admin/subcategories",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Create))))
+	mux.Handle("PUT /admin/subcategories/order",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Reorder))))
 	mux.Handle("PUT /admin/subcategories/{id}",
 		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(subcategoryHandler.Update))))
 	mux.Handle("DELETE /admin/subcategories/{id}",

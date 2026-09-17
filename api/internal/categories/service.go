@@ -14,6 +14,8 @@ import (
 var (
 	ErrInvalidCategoryName    = errors.New("invalid category name")
 	ErrInvalidCategoryVersion = errors.New("invalid category version")
+	ErrInvalidCategoryOrder   = errors.New("invalid category order")
+	ErrCategoryOrderConflict  = errors.New("category order conflict")
 )
 
 type CategoryRepository interface {
@@ -21,6 +23,28 @@ type CategoryRepository interface {
 	List(context.Context, catalogaudience.Audience) ([]Category, error)
 	Update(context.Context, catalogaudience.Audience, int64, string, bool, time.Time) (Category, error)
 	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
+	Reorder(context.Context, catalogaudience.Audience, []int64) ([]Category, error)
+}
+
+func (s *Service) Reorder(ctx context.Context, audience catalogaudience.Audience, ids []int64) ([]Category, error) {
+	if len(ids) == 0 {
+		return nil, ErrInvalidCategoryOrder
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, ErrInvalidCategoryOrder
+		}
+		if _, exists := seen[id]; exists {
+			return nil, ErrInvalidCategoryOrder
+		}
+		seen[id] = struct{}{}
+	}
+	values, err := s.repo.Reorder(ctx, audience, ids)
+	if err != nil {
+		return nil, serviceError("reorder", err)
+	}
+	return values, nil
 }
 
 type Service struct{ repo CategoryRepository }

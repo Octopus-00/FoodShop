@@ -338,8 +338,13 @@ func TestRouterLogout(t *testing.T) {
 }
 
 type categoryServiceDouble struct {
-	listCalls, createCalls, updateCalls, deleteCalls int
-	lastID                                           int64
+	listCalls, createCalls, updateCalls, deleteCalls, reorderCalls int
+	lastID                                                         int64
+}
+
+func (s *categoryServiceDouble) Reorder(_ context.Context, _ catalogaudience.Audience, ids []int64) ([]categories.Category, error) {
+	s.reorderCalls++
+	return []categories.Category{{ID: ids[0], Name: "Boissons", Active: true}}, nil
 }
 
 func (s *categoryServiceDouble) List(context.Context, catalogaudience.Audience) ([]categories.Category, error) {
@@ -508,6 +513,28 @@ func TestRouterCategoriesPutDelete(t *testing.T) {
 	}
 }
 
+func TestRouterCategoriesReorderAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, csrf string
+		sessionErr       error
+		status, calls    int
+	}{{"admin", "ADMIN", "VALID_CSRF", nil, 200, 1}, {"missing csrf", "ADMIN", "", nil, 403, 0}, {"user", "USER", "VALID_CSRF", nil, 403, 0}, {"employee", "EMPLOYEE", "VALID_CSRF", nil, 403, 0}, {"invalid session", "", "VALID_CSRF", sessions.ErrInvalidSession, 401, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &categoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}, sessionErr: tc.sessionErr}
+			r := httptest.NewRequest(http.MethodPut, "/admin/categories/order?customer_type=INDIVIDUAL", strings.NewReader(`{"ids":["12"]}`))
+			r.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-CSRF-Token", tc.csrf)
+			w := httptest.NewRecorder()
+			newCategoryRouter(service, validator).ServeHTTP(w, r)
+			if w.Code != tc.status || service.reorderCalls != tc.calls || validator.csrfCalls != 1 {
+				t.Fatalf("status=%d calls=%d csrf=%d body=%s", w.Code, service.reorderCalls, validator.csrfCalls, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestRouterCategoriesMethodSelection(t *testing.T) {
 	for _, tc := range []struct {
 		method, path, allow string
@@ -535,8 +562,13 @@ func TestRouterCategoriesMethodSelection(t *testing.T) {
 }
 
 type subcategoryServiceDouble struct {
-	listCalls, createCalls, updateCalls, deleteCalls int
-	lastID                                           int64
+	listCalls, createCalls, updateCalls, deleteCalls, reorderCalls int
+	lastID                                                         int64
+}
+
+func (s *subcategoryServiceDouble) Reorder(_ context.Context, _ catalogaudience.Audience, categoryID int64, ids []int64) ([]subcategories.Subcategory, error) {
+	s.reorderCalls++
+	return []subcategories.Subcategory{{ID: ids[0], CategoryID: categoryID, Name: "Sodas", Active: true}}, nil
 }
 
 func (s *subcategoryServiceDouble) List(context.Context, catalogaudience.Audience) ([]subcategories.Subcategory, error) {
@@ -675,6 +707,27 @@ func TestRouterSubcategoriesPutDelete(t *testing.T) {
 			}
 			if w.Code != tc.status || calls != tc.calls || validator.csrfCalls != 1 || (tc.calls == 1 && service.lastID != 12) {
 				t.Fatal("route, priorité ou PathValue PUT/DELETE subcategories incorrect")
+			}
+		})
+	}
+}
+
+func TestRouterSubcategoriesReorderAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name, role, csrf string
+		status, calls    int
+	}{{"admin", "ADMIN", "VALID_CSRF", 200, 1}, {"missing csrf", "ADMIN", "", 403, 0}, {"user", "USER", "VALID_CSRF", 403, 0}, {"employee", "EMPLOYEE", "VALID_CSRF", 403, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &subcategoryServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{Role: tc.role}}
+			r := httptest.NewRequest(http.MethodPut, "/admin/subcategories/order?customer_type=INDIVIDUAL", strings.NewReader(`{"category_id":"4","ids":["12"]}`))
+			r.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-CSRF-Token", tc.csrf)
+			w := httptest.NewRecorder()
+			newSubcategoryRouter(service, validator).ServeHTTP(w, r)
+			if w.Code != tc.status || service.reorderCalls != tc.calls || validator.csrfCalls != 1 {
+				t.Fatalf("status=%d calls=%d csrf=%d body=%s", w.Code, service.reorderCalls, validator.csrfCalls, w.Body.String())
 			}
 		})
 	}

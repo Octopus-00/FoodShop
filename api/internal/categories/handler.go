@@ -23,6 +23,7 @@ type CategoryService interface {
 	List(context.Context, catalogaudience.Audience) ([]Category, error)
 	Update(context.Context, catalogaudience.Audience, int64, string, bool, time.Time) (Category, error)
 	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
+	Reorder(context.Context, catalogaudience.Audience, []int64) ([]Category, error)
 }
 type Handler struct{ service CategoryService }
 
@@ -55,6 +56,9 @@ type updateCategoryRequest struct {
 }
 type deleteCategoryRequest struct {
 	ExpectedUpdatedAt *string `json:"expected_updated_at"`
+}
+type reorderCategoriesRequest struct {
+	IDs *[]string `json:"ids"`
 }
 type categoryErrorDTO struct {
 	Code    string `json:"code"`
@@ -180,6 +184,42 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) Reorder(w http.ResponseWriter, r *http.Request) {
+	setCategoryJSONHeaders(w)
+	audience, ok := categoryAudience(r.URL.RawQuery)
+	if !ok {
+		writeInvalidCategoryRequest(w)
+		return
+	}
+	var input reorderCategoriesRequest
+	if !decodeCategoryJSON(w, r, &input) {
+		return
+	}
+	if input.IDs == nil || len(*input.IDs) == 0 {
+		writeInvalidCategoryRequest(w)
+		return
+	}
+	ids := make([]int64, len(*input.IDs))
+	for index, rawID := range *input.IDs {
+		id, valid := parsePositiveID(rawID)
+		if !valid {
+			writeInvalidCategoryRequest(w)
+			return
+		}
+		ids[index] = id
+	}
+	values, err := h.service.Reorder(r.Context(), audience, ids)
+	if err != nil {
+		writeCategoryServiceError(w, err)
+		return
+	}
+	dtos := make([]categoryDTO, len(values))
+	for index, value := range values {
+		dtos[index] = toCategoryDTO(value)
+	}
+	writeCategoryJSON(w, http.StatusOK, categoriesResponse{Categories: dtos})
 }
 
 // L'absence conserve temporairement l'Admin existant sur INDIVIDUAL. Un Admin
@@ -310,6 +350,10 @@ func writeCategoryServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidCategoryName), errors.Is(err, ErrInvalidCategoryVersion):
 		writeInvalidCategoryRequest(w)
+	case errors.Is(err, ErrInvalidCategoryOrder):
+		writeCategoryError(w, 400, "invalid_category_order", "Ordre des catégories invalide.")
+	case errors.Is(err, ErrCategoryOrderConflict):
+		writeCategoryError(w, 409, "category_order_conflict", "La séquence des catégories a changé.")
 	case errors.Is(err, ErrCategoryNotFound):
 		writeCategoryError(w, 404, "not_found", "Ressource introuvable.")
 	case errors.Is(err, ErrCategoryNameConflict):

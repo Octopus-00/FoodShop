@@ -13,6 +13,8 @@ import (
 var (
 	ErrInvalidSubcategoryName    = errors.New("invalid subcategory name")
 	ErrInvalidSubcategoryVersion = errors.New("invalid subcategory version")
+	ErrInvalidSubcategoryOrder   = errors.New("invalid subcategory order")
+	ErrSubcategoryOrderConflict  = errors.New("subcategory order conflict")
 )
 
 type SubcategoryRepository interface {
@@ -20,7 +22,26 @@ type SubcategoryRepository interface {
 	List(context.Context, catalogaudience.Audience) ([]Subcategory, error)
 	Update(context.Context, catalogaudience.Audience, int64, int64, string, bool, time.Time) (Subcategory, error)
 	Delete(context.Context, catalogaudience.Audience, int64, time.Time) error
+	Reorder(context.Context, catalogaudience.Audience, int64, []int64) ([]Subcategory, error)
 }
+
+func (s *Service) Reorder(ctx context.Context, audience catalogaudience.Audience, categoryID int64, ids []int64) ([]Subcategory, error) {
+	if categoryID <= 0 || len(ids) == 0 {
+		return nil, ErrInvalidSubcategoryOrder
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, ErrInvalidSubcategoryOrder
+		}
+		if _, exists := seen[id]; exists {
+			return nil, ErrInvalidSubcategoryOrder
+		}
+		seen[id] = struct{}{}
+	}
+	return s.repository.Reorder(ctx, audience, categoryID, ids)
+}
+
 type Service struct{ repository SubcategoryRepository }
 
 func NewService(repository SubcategoryRepository) *Service { return &Service{repository} }

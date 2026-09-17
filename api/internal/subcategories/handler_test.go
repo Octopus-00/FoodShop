@@ -17,6 +17,7 @@ import (
 type subHTTPDouble struct {
 	created, updated subcategories.Subcategory
 	listed           []subcategories.Subcategory
+	reordered        []subcategories.Subcategory
 	err              error
 	calls            int
 	id, categoryID   int64
@@ -24,6 +25,7 @@ type subHTTPDouble struct {
 	active           bool
 	version          time.Time
 	audience         catalogaudience.Audience
+	ids              []int64
 }
 
 func (d *subHTTPDouble) Create(_ context.Context, audience catalogaudience.Audience, c int64, n string, a bool) (subcategories.Subcategory, error) {
@@ -49,12 +51,40 @@ func (d *subHTTPDouble) Delete(_ context.Context, audience catalogaudience.Audie
 	d.id, d.version = id, v
 	return d.err
 }
+func (d *subHTTPDouble) Reorder(_ context.Context, audience catalogaudience.Audience, categoryID int64, ids []int64) ([]subcategories.Subcategory, error) {
+	d.calls++
+	d.audience, d.categoryID, d.ids = audience, categoryID, append([]int64(nil), ids...)
+	return d.reordered, d.err
+}
 func subRequest(method, url, body string) *http.Request {
 	r := httptest.NewRequest(method, url, strings.NewReader(body))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
 	return r
+}
+
+func TestSubcategoryHandlerReorder(t *testing.T) {
+	d := &subHTTPDouble{reordered: []subcategories.Subcategory{{ID: 3, CategoryID: 9, Name: "C"}, {ID: 1, CategoryID: 9, Name: "A"}}}
+	w := httptest.NewRecorder()
+	subcategories.NewHandler(d).Reorder(w, subRequest("PUT", "/?customer_type=COMPANY", `{"category_id":"9","ids":["3","1"]}`))
+	if w.Code != 200 || d.audience != catalogaudience.Company || d.categoryID != 9 || !strings.Contains(w.Body.String(), `"subcategories":[{"id":"3"`) {
+		t.Fatalf("status=%d ids=%v body=%s", w.Code, d.ids, w.Body.String())
+	}
+	for _, body := range []string{`{}`, `{"category_id":"9","ids":[]}`, `{"category_id":"09","ids":["1"]}`, `{"category_id":"9","ids":["01"]}`, `{"category_id":"9","ids":["1","1"]}`} {
+		d = &subHTTPDouble{err: subcategories.ErrInvalidSubcategoryOrder}
+		w = httptest.NewRecorder()
+		subcategories.NewHandler(d).Reorder(w, subRequest("PUT", "/", body))
+		if w.Code != 400 {
+			t.Fatalf("body=%s status=%d response=%s", body, w.Code, w.Body.String())
+		}
+	}
+	d = &subHTTPDouble{err: subcategories.ErrSubcategoryOrderConflict}
+	w = httptest.NewRecorder()
+	subcategories.NewHandler(d).Reorder(w, subRequest("PUT", "/", `{"category_id":"9","ids":["1"]}`))
+	if w.Code != 409 || !strings.Contains(w.Body.String(), `"code":"subcategory_order_conflict"`) {
+		t.Fatal(w.Body.String())
+	}
 }
 
 func TestSubcategoryHandlerContract(t *testing.T) {

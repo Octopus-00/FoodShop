@@ -14,21 +14,25 @@ import (
 )
 
 type serviceRepositoryDouble struct {
-	ctx          context.Context
-	name         string
-	id           int64
-	active       bool
-	createResult categories.Category
-	listResult   []categories.Category
-	updateResult categories.Category
-	createErr    error
-	listErr      error
-	updateErr    error
-	deleteErr    error
-	createCalls  int
-	listCalls    int
-	updateCalls  int
-	deleteCalls  int
+	ctx           context.Context
+	name          string
+	id            int64
+	active        bool
+	createResult  categories.Category
+	listResult    []categories.Category
+	updateResult  categories.Category
+	createErr     error
+	listErr       error
+	updateErr     error
+	deleteErr     error
+	createCalls   int
+	listCalls     int
+	updateCalls   int
+	deleteCalls   int
+	reorderResult []categories.Category
+	reorderErr    error
+	reorderCalls  int
+	ids           []int64
 }
 
 func (r *serviceRepositoryDouble) Create(ctx context.Context, _ catalogaudience.Audience, name string, active bool) (categories.Category, error) {
@@ -54,8 +58,29 @@ func (r *serviceRepositoryDouble) Delete(ctx context.Context, _ catalogaudience.
 	r.deleteCalls++
 	return r.deleteErr
 }
+func (r *serviceRepositoryDouble) Reorder(ctx context.Context, _ catalogaudience.Audience, ids []int64) ([]categories.Category, error) {
+	r.ctx, r.ids = ctx, append([]int64(nil), ids...)
+	r.reorderCalls++
+	return r.reorderResult, r.reorderErr
+}
 
 var _ categories.CategoryRepository = (*categories.Repository)(nil)
+
+func TestServiceReorderValidatesAndDelegates(t *testing.T) {
+	want := []categories.Category{{ID: 2}, {ID: 1}}
+	repo := &serviceRepositoryDouble{reorderResult: want}
+	got, err := categories.NewService(repo).Reorder(context.Background(), catalogaudience.Company, []int64{2, 1})
+	if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(repo.ids, []int64{2, 1}) || repo.reorderCalls != 1 {
+		t.Fatalf("got=%v ids=%v err=%v", got, repo.ids, err)
+	}
+	for _, ids := range [][]int64{nil, {}, {0}, {-1}, {1, 1}} {
+		repo = &serviceRepositoryDouble{}
+		got, err = categories.NewService(repo).Reorder(context.Background(), catalogaudience.Individual, ids)
+		if !errors.Is(err, categories.ErrInvalidCategoryOrder) || got != nil || repo.reorderCalls != 0 {
+			t.Fatalf("ids=%v got=%v err=%v", ids, got, err)
+		}
+	}
+}
 
 func TestCreateNormalizesAndValidatesName(t *testing.T) {
 	validUTF8 := string([]byte{0xc3, 0xa9})

@@ -25,6 +25,7 @@ const (
 	PDFTemplateVersionV3 = "invoice-v3"
 	PDFTemplateVersionV4 = "invoice-v4"
 	PDFTemplateVersionV5 = "invoice-v5"
+	PDFTemplateVersionV6 = "invoice-v6"
 )
 
 //go:embed assets/fonts/NotoSans-Regular.ttf
@@ -393,13 +394,36 @@ var packagingColumns = []struct {
 	name  string
 	width float64
 	align int
-}{{"Emballage", 280, gopdf.Left}, {"Valeur", 120, gopdf.Right}, {"Quantité", 111, gopdf.Right}}
+}{{"Emballage", 280, gopdf.Left}, {"Statut", 120, gopdf.Left}, {"Quantité", 111, gopdf.Right}}
+
+type packagingPDFRow struct {
+	name     string
+	status   string
+	quantity int64
+}
+
+func packagingPDFRows(lines []InvoicePackagingLine) []packagingPDFRow {
+	rows := make([]packagingPDFRow, 0, len(lines)*2)
+	for _, line := range lines {
+		if line.DeliveredQuantity > 0 {
+			rows = append(rows, packagingPDFRow{name: line.Name, status: "Livré", quantity: line.DeliveredQuantity})
+		}
+		if line.ReturnedQuantity > 0 {
+			rows = append(rows, packagingPDFRow{name: line.Name, status: "Retour", quantity: line.ReturnedQuantity})
+		}
+	}
+	return rows
+}
 
 func drawPackaging(pdf *gopdf.GoPdf, y float64, lines []InvoicePackagingLine) (float64, error) {
 	if len(lines) == 0 || validatePackagingLines(lines) != nil {
 		return 0, ErrPDFInvariant
 	}
-	if y+84 > 782 {
+	rows := packagingPDFRows(lines)
+	if len(rows) == 0 {
+		return y, nil
+	}
+	if y+62 > 782 {
 		pdf.AddPage()
 		y = 52
 	} else {
@@ -409,55 +433,37 @@ func drawPackaging(pdf *gopdf.GoPdf, y float64, lines []InvoicePackagingLine) (f
 		return 0, err
 	}
 	y += 24
-	sections := []struct {
-		title    string
-		quantity func(InvoicePackagingLine) int64
-	}{
-		{title: "Livré", quantity: func(line InvoicePackagingLine) int64 { return line.DeliveredQuantity }},
-		{title: "Retour", quantity: func(line InvoicePackagingLine) int64 { return line.ReturnedQuantity }},
+	if err := drawPackagingHeader(pdf, y); err != nil {
+		return 0, err
 	}
-	for _, section := range sections {
-		if y+48 > 782 {
+	y += 20
+	for _, row := range rows {
+		if err := setFont(pdf, "noto", 8.5); err != nil {
+			return 0, err
+		}
+		nameLines, err := pdf.SplitTextWithWordWrap(row.name, packagingColumns[0].width-8)
+		if err != nil {
+			return 0, err
+		}
+		rowHeight := 8 + float64(max(1, len(nameLines)))*11
+		if y+rowHeight > 782 {
 			pdf.AddPage()
 			y = 52
+			if err = text(pdf, 42, y, 511, 18, "noto-bold", 11, "Emballages consignés", gopdf.Left); err != nil {
+				return 0, err
+			}
+			y += 24
+			if err = drawPackagingHeader(pdf, y); err != nil {
+				return 0, err
+			}
+			y += 20
 		}
-		if err := text(pdf, 42, y, 511, 16, "noto-bold", 9.5, section.title, gopdf.Left); err != nil {
+		if err = drawPackagingRow(pdf, y, rowHeight, row, nameLines); err != nil {
 			return 0, err
 		}
-		y += 18
-		if err := drawPackagingHeader(pdf, y); err != nil {
-			return 0, err
-		}
-		y += 20
-		for _, line := range lines {
-			if err := setFont(pdf, "noto", 8.5); err != nil {
-				return 0, err
-			}
-			nameLines, err := pdf.SplitTextWithWordWrap(line.Name, packagingColumns[0].width-8)
-			if err != nil {
-				return 0, err
-			}
-			rowHeight := 8 + float64(max(1, len(nameLines)))*11
-			if y+rowHeight > 782 {
-				pdf.AddPage()
-				y = 52
-				if err = text(pdf, 42, y, 511, 16, "noto-bold", 9.5, "Emballages consignés — "+section.title, gopdf.Left); err != nil {
-					return 0, err
-				}
-				y += 18
-				if err = drawPackagingHeader(pdf, y); err != nil {
-					return 0, err
-				}
-				y += 20
-			}
-			if err = drawPackagingRow(pdf, y, rowHeight, line, nameLines, section.quantity(line)); err != nil {
-				return 0, err
-			}
-			y += rowHeight
-		}
-		y += 12
+		y += rowHeight
 	}
-	return y, nil
+	return y + 12, nil
 }
 
 func drawPackagingHeader(pdf *gopdf.GoPdf, y float64) error {
@@ -479,8 +485,8 @@ func drawPackagingHeader(pdf *gopdf.GoPdf, y float64) error {
 	return nil
 }
 
-func drawPackagingRow(pdf *gopdf.GoPdf, y, height float64, line InvoicePackagingLine, nameLines []string, quantity int64) error {
-	values := [][]string{nameLines, {formatMoney(strconv.Itoa(line.UnitValueCents))}, {strconv.FormatInt(quantity, 10)}}
+func drawPackagingRow(pdf *gopdf.GoPdf, y, height float64, row packagingPDFRow, nameLines []string) error {
+	values := [][]string{nameLines, {row.status}, {strconv.FormatInt(row.quantity, 10)}}
 	x := 42.0
 	for index, column := range packagingColumns {
 		if err := pdf.Rectangle(x, y, x+column.width, y+height, "D", 0, 0); err != nil {

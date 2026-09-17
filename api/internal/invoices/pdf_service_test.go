@@ -186,7 +186,7 @@ func TestPDFServiceCompanyPackagingReadinessAndTemplate(t *testing.T) {
 	service := NewPDFService(pdfReaderStub{invoice: invoice}, repository, renderer,
 		&pdfDocumentStoreStub{files: make(map[string][]byte)})
 	result, err := service.Generate(context.Background(), 7)
-	if err != nil || result.Artifact.TemplateVersion != PDFTemplateVersionV5 || !result.Created {
+	if err != nil || result.Artifact.TemplateVersion != PDFTemplateVersionV6 || !result.Created {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }
@@ -211,7 +211,11 @@ func TestPDFServiceCashRoundedInvoicesUseCreditSettlementV4Template(t *testing.T
 			service := NewPDFService(pdfReaderStub{invoice: invoice}, &pdfRepositoryStub{}, &pdfRendererStub{data: []byte("%PDF v3")},
 				&pdfDocumentStoreStub{files: make(map[string][]byte)})
 			result, err := service.Generate(context.Background(), 7)
-			if err != nil || !result.Created || result.Artifact.TemplateVersion != PDFTemplateVersionV5 {
+			expectedVersion := PDFTemplateVersionV5
+			if invoice.DocumentPolicy == DocumentPolicyCompanyPackagingV2 {
+				expectedVersion = PDFTemplateVersionV6
+			}
+			if err != nil || !result.Created || result.Artifact.TemplateVersion != expectedVersion {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
 		})
@@ -285,7 +289,7 @@ func TestPDFServiceConcurrentCompanyPackagingGenerationKeepsOneV4File(t *testing
 		if result.Created {
 			created++
 		}
-		if result.Artifact.TemplateVersion != PDFTemplateVersionV5 {
+		if result.Artifact.TemplateVersion != PDFTemplateVersionV6 {
 			t.Fatalf("template=%s", result.Artifact.TemplateVersion)
 		}
 	}

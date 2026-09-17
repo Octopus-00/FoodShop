@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"foodshop/api/internal/storage"
+	"github.com/signintech/gopdf"
 )
 
 type rendererLogoStore struct{ data []byte }
@@ -79,6 +80,64 @@ func TestPDFRendererCompanyPackagingV2IsDeterministicAndPreservesFinancialData(t
 	}
 	if invoice.PackagingLines[1].DeliveredQuantity != 0 || invoice.PackagingLines[1].ReturnedQuantity != 0 {
 		t.Fatal("zero packaging quantities were not preserved")
+	}
+}
+
+func TestPackagingPDFRowsKeepOnlyPositiveQuantitiesAndTheirBusinessStatus(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		lines    []InvoicePackagingLine
+		expected []packagingPDFRow
+	}{
+		{name: "zero quantities", lines: []InvoicePackagingLine{{Name: "IFCO LL"}, {Name: "G1"}}, expected: []packagingPDFRow{}},
+		{name: "delivered only", lines: []InvoicePackagingLine{{Name: "IFCO LL", DeliveredQuantity: 2}},
+			expected: []packagingPDFRow{{name: "IFCO LL", status: "Livré", quantity: 2}}},
+		{name: "returned only", lines: []InvoicePackagingLine{{Name: "Palette", ReturnedQuantity: 1}},
+			expected: []packagingPDFRow{{name: "Palette", status: "Retour", quantity: 1}}},
+		{name: "mixed", lines: []InvoicePackagingLine{{Name: "IFCO LL", DeliveredQuantity: 2}, {Name: "Palette", ReturnedQuantity: 1}},
+			expected: []packagingPDFRow{{name: "IFCO LL", status: "Livré", quantity: 2}, {name: "Palette", status: "Retour", quantity: 1}}},
+		{name: "same packaging in both statuses", lines: []InvoicePackagingLine{{Name: "IFCO LL", DeliveredQuantity: 3, ReturnedQuantity: 1}},
+			expected: []packagingPDFRow{{name: "IFCO LL", status: "Livré", quantity: 3}, {name: "IFCO LL", status: "Retour", quantity: 1}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if rows := packagingPDFRows(test.lines); !reflect.DeepEqual(rows, test.expected) {
+				t.Fatalf("rows=%#v expected=%#v", rows, test.expected)
+			}
+		})
+	}
+	if columns := []string{packagingColumns[0].name, packagingColumns[1].name, packagingColumns[2].name}; !reflect.DeepEqual(columns, []string{"Emballage", "Statut", "Quantité"}) {
+		t.Fatalf("columns=%v", columns)
+	}
+}
+
+func TestPDFRendererOmitsEmptyPackagingSectionAndKeepsInvoice12214FixtureOnOnePage(t *testing.T) {
+	invoice := companyPackagingInvoice("DELIVERED")
+	invoice.InvoiceNumber = "INV-20260917-PL1PAG"
+	invoice.OrderNumber = "FS-20260917-R3FMGX"
+	invoice.InvoiceDate = time.Date(2026, 9, 17, 0, 0, 0, 0, time.UTC)
+	weight := "1.500"
+	invoice.Items = []Item{
+		{ID: "1", ProductReference: "P166683", ProductName: "Produit KG", ProductUnit: "KG", Quantity: "3.000", UnitPriceCents: "3200", VATRate: "2.60", TotalHTCents: "14400", TotalVATCents: "374", TotalTTCCents: "14774", PricingModel: "PACKAGE_V2", PackageWeightKG: &weight},
+		{ID: "2", ProductReference: "P166684", ProductName: "Produit COLIS", ProductUnit: "COLIS", Quantity: "4.000", UnitPriceCents: "2195", VATRate: "2.60", TotalHTCents: "8780", TotalVATCents: "228", TotalTTCCents: "9008", PricingModel: "PACKAGE_V2"},
+	}
+	invoice.TotalHTCents, invoice.TotalVATCents = "23180", "603"
+	invoice.CashRoundingCents, invoice.TotalTTCCents = "2", "23785"
+	invoice.CreditAppliedCents, invoice.AmountDueCents = "0", "23785"
+	invoice.TTCRoundingPolicy = "CASH_0_05"
+	invoice.VAT = []VATSummary{{Rate: "2.60", TaxableBaseCents: "23180", VATCents: "603"}}
+	for index := range invoice.PackagingLines {
+		invoice.PackagingLines[index].DeliveredQuantity = 0
+		invoice.PackagingLines[index].ReturnedQuantity = 0
+	}
+	if rows := packagingPDFRows(invoice.PackagingLines); len(rows) != 0 {
+		t.Fatalf("zero packaging rows=%#v", rows)
+	}
+	if y, err := drawPackaging(&gopdf.GoPdf{}, 412, invoice.PackagingLines); err != nil || y != 412 {
+		t.Fatalf("empty section y=%v err=%v", y, err)
+	}
+	data, err := NewPDFRenderer(nil).Render(context.Background(), invoice)
+	if err != nil || pdfPageCount(data) != 1 {
+		t.Fatalf("Invoice 12214 equivalent PDF: pages=%d err=%v", pdfPageCount(data), err)
 	}
 }
 

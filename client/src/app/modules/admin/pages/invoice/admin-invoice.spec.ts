@@ -24,15 +24,20 @@ describe('AdminInvoicePage', () => {
   }
 
   it('renders the validated invoice layout without a status field and proposes generation', () => {
-    const { fixture } = setup({ ...invoice(), invoice_date: '2026-09-17' });
+    const { fixture } = setup({ ...invoice(), invoice_number: 'INV-20260917-PL1PAG', order_number: 'FS-20260917-R3FMGX', invoice_date: '2026-09-17' });
     const text = fixture.nativeElement.textContent;
     expect(text).toContain('FACTURE');
     expect(text).toContain('ADRESSE DE LIVRAISON');
-    expect(text).toContain('INV-20260908-A1B2C3');
+    expect(text).toContain('INV-20260917-PL1PAG');
     expect(text).toContain('17.09.2026');
     expect(text).toContain('TOTAL TTC');
     expect(text).toContain('Générer le PDF');
     expect(text).not.toContain('Statut');
+    const metadata = fixture.nativeElement.querySelector('header dl.invoice-metadata') as HTMLDListElement;
+    const labels = Array.from(metadata.querySelectorAll('dt')).map((element) => element.textContent?.trim());
+    const values = Array.from(metadata.querySelectorAll('dd')).map((element) => element.textContent?.trim());
+    expect(labels).toEqual(['N° :', 'Date :', 'Commande :']);
+    expect(values).toEqual(['INV-20260917-PL1PAG', '17.09.2026', 'FS-20260917-R3FMGX']);
   });
 
   it('formats PACKAGE_V2 quantities as integers and preserves LEGACY quantities', () => {

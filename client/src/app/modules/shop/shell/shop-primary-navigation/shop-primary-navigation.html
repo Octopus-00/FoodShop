@@ -1,0 +1,80 @@
+<nav class="shop-primary-navigation" aria-label="Navigation principale Shop">
+  <a
+    class="navigation-action mobile-only"
+    routerLink="/shop"
+    [class.active]="activeDestination() === 'catalog'"
+    [attr.aria-current]="activeDestination() === 'catalog' ? 'page' : null"
+  >
+    <svg class="navigation-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </svg>
+    <span>Catalogue</span>
+  </a>
+
+  <a
+    class="navigation-action mobile-only"
+    routerLink="/shop/orders"
+    [class.active]="activeDestination() === 'orders'"
+    [attr.aria-current]="activeDestination() === 'orders' ? 'page' : null"
+  >
+    <svg class="navigation-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+      <path d="M6 3h9l3 3v15H6z" />
+      <path d="M15 3v4h4M9 11h6M9 15h6" />
+    </svg>
+    <span>Commandes</span>
+  </a>
+
+  @if (cartAvailable()) {
+    <a
+      class="navigation-action cart-action"
+      routerLink="/shop/cart"
+      [class.active]="activeDestination() === 'cart'"
+      [attr.aria-current]="activeDestination() === 'cart' ? 'page' : null"
+      [attr.aria-label]="cartAccessibleName()"
+    >
+      <span class="cart-visual" aria-hidden="true">
+        <svg class="navigation-icon cart-icon" viewBox="0 0 24 24" focusable="false">
+          <path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 1.9-1.4L21 7H6" />
+          <circle cx="10" cy="19" r="1.5" />
+          <circle cx="18" cy="19" r="1.5" />
+        </svg>
+        <strong class="cart-badge">{{ cart.lineCount() }}</strong>
+      </span>
+      <span class="mobile-label" aria-hidden="true">Panier</span>
+    </a>
+  } @else {
+    <span
+      class="navigation-action cart-action disabled"
+      aria-disabled="true"
+      [attr.aria-label]="cartAccessibleName() + ', indisponible sans entreprise sélectionnée'"
+    >
+      <span class="cart-visual" aria-hidden="true">
+        <svg class="navigation-icon cart-icon" viewBox="0 0 24 24" focusable="false">
+          <path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 1.9-1.4L21 7H6" />
+          <circle cx="10" cy="19" r="1.5" />
+          <circle cx="18" cy="19" r="1.5" />
+        </svg>
+        <strong class="cart-badge">{{ cart.lineCount() }}</strong>
+      </span>
+      <span class="mobile-label" aria-hidden="true">Panier</span>
+    </span>
+  }
+
+  <div
+    class="account-action"
+    [class.active]="activeDestination() === 'account'"
+    [attr.aria-current]="activeDestination() === 'account' ? 'page' : null"
+  >
+    <span class="mobile-account-visual" aria-hidden="true">
+      <svg class="navigation-icon" viewBox="0 0 24 24" focusable="false">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
+      </svg>
+      <span>Compte</span>
+    </span>
+    <app-shop-user-menu [logoutDisabled]="logoutDisabled()" />
+  </div>
+</nav>

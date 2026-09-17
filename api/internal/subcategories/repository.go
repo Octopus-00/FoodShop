@@ -29,10 +29,10 @@ type Repository struct{ db DBTX }
 
 func NewRepository(db DBTX) *Repository { return &Repository{db: db} }
 
-const subcategoryColumns = `id,category_id,name,active,created_at,updated_at`
+const subcategoryColumns = `id,category_id,name,active,display_order,created_at,updated_at`
 
-// Create verrouille le parent contre sa suppression et refuse un nouveau
-// classement sous une catégorie inactive.
+// Create verrouille le parent exclusivement : ce verrou protège sa présence et
+// sérialise aussi l'attribution de display_order pour ses nouveaux enfants.
 func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audience, categoryID int64, name string, active bool) (Subcategory, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
@@ -40,7 +40,7 @@ func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audien
 	}
 	defer tx.Rollback(ctx)
 	var parentActive bool
-	err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 AND customer_type=$2 FOR KEY SHARE`, categoryID, audience).Scan(&parentActive)
+	err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, categoryID, audience).Scan(&parentActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Subcategory{}, ErrParentCategoryNotFound
 	}
@@ -61,7 +61,7 @@ func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audien
 }
 
 func (r *Repository) List(ctx context.Context, audience catalogaudience.Audience) ([]Subcategory, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE customer_type=$1 ORDER BY category_id ASC,id ASC`, audience)
+	rows, err := r.db.Query(ctx, `SELECT `+subcategoryColumns+` FROM subcategories WHERE customer_type=$1 ORDER BY category_id ASC,display_order ASC,id ASC`, audience)
 	if err != nil {
 		return nil, repositoryError("list", err)
 	}
@@ -101,7 +101,7 @@ func (r *Repository) Update(ctx context.Context, audience catalogaudience.Audien
 	}
 	if current.CategoryID != categoryID {
 		var parentActive bool
-		err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 AND customer_type=$2 FOR KEY SHARE`, categoryID, audience).Scan(&parentActive)
+		err = tx.QueryRow(ctx, `SELECT active FROM categories WHERE id=$1 AND customer_type=$2 FOR UPDATE`, categoryID, audience).Scan(&parentActive)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Subcategory{}, ErrParentCategoryNotFound
 		}
@@ -159,7 +159,7 @@ type scanner interface{ Scan(...any) error }
 
 func scanSubcategory(row scanner) (Subcategory, error) {
 	var value Subcategory
-	err := row.Scan(&value.ID, &value.CategoryID, &value.Name, &value.Active, &value.CreatedAt, &value.UpdatedAt)
+	err := row.Scan(&value.ID, &value.CategoryID, &value.Name, &value.Active, &value.DisplayOrder, &value.CreatedAt, &value.UpdatedAt)
 	return value, err
 }
 func mapSubcategoryWriteError(operation string, err error) error {

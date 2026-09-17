@@ -48,7 +48,7 @@ func TestCategoryRepositoryPostgreSQL(t *testing.T) {
 	}
 
 	created, err := repo.Create(ctx, catalogaudience.Individual, marker+" Alpha", true)
-	if err != nil || !created.Active || created.ID <= 0 || created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
+	if err != nil || !created.Active || created.ID <= 0 || created.DisplayOrder <= 0 || created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
 		t.Fatalf("create=%+v err=%v", created, err)
 	}
 	if _, err = repo.Create(ctx, catalogaudience.Individual, marker+" alpha", true); !errors.Is(err, categories.ErrCategoryNameConflict) {
@@ -187,6 +187,9 @@ func TestCategoryRepositoryPreservesCreationOrderPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if second.DisplayOrder != first.DisplayOrder+1 || company.DisplayOrder <= 0 {
+		t.Fatalf("append/audience display orders=%d/%d/%d", first.DisplayOrder, second.DisplayOrder, company.DisplayOrder)
+	}
 
 	assertCategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
 	assertCategoryOrder(t, repo, catalogaudience.Company, []int64{company.ID})
@@ -194,6 +197,9 @@ func TestCategoryRepositoryPreservesCreationOrderPostgreSQL(t *testing.T) {
 	first, err = repo.Update(ctx, catalogaudience.Individual, first.ID, marker+" Z-Test", false, first.UpdatedAt)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if first.DisplayOrder+1 != second.DisplayOrder {
+		t.Fatalf("rename/toggle changed display order=%d/%d", first.DisplayOrder, second.DisplayOrder)
 	}
 	assertCategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
 

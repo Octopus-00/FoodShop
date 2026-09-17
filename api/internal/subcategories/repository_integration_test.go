@@ -46,7 +46,7 @@ func TestSubcategoryRepositoryPostgreSQL(t *testing.T) {
 		t.Fatalf("concurrent create success=%d conflict=%d", createSuccesses, createConflicts)
 	}
 	created, err := repo.Create(ctx, catalogaudience.Individual, activeParent, marker+" Alpha", true)
-	if err != nil || !created.Active || created.CategoryID != activeParent {
+	if err != nil || !created.Active || created.CategoryID != activeParent || created.DisplayOrder <= 0 {
 		t.Fatalf("create=%+v err=%v", created, err)
 	}
 	if _, err = repo.Create(ctx, catalogaudience.Individual, activeParent, marker+" alpha", true); !errors.Is(err, subcategories.ErrSubcategoryNameConflict) {
@@ -217,6 +217,9 @@ func TestSubcategoryRepositoryPreservesCreationOrderPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if second.DisplayOrder != first.DisplayOrder+1 || company.DisplayOrder <= 0 {
+		t.Fatalf("append/audience/parent display orders=%d/%d/%d", first.DisplayOrder, second.DisplayOrder, company.DisplayOrder)
+	}
 
 	assertSubcategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
 	assertSubcategoryOrder(t, repo, catalogaudience.Company, []int64{company.ID})
@@ -224,6 +227,9 @@ func TestSubcategoryRepositoryPreservesCreationOrderPostgreSQL(t *testing.T) {
 	first, err = repo.Update(ctx, catalogaudience.Individual, first.ID, individualParent, marker+" Z-Test", false, first.UpdatedAt)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if first.DisplayOrder+1 != second.DisplayOrder {
+		t.Fatalf("rename/toggle changed display order=%d/%d", first.DisplayOrder, second.DisplayOrder)
 	}
 	assertSubcategoryOrder(t, repo, catalogaudience.Individual, []int64{first.ID, second.ID})
 

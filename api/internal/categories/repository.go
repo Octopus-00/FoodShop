@@ -30,7 +30,7 @@ type Repository struct{ db DBTX }
 
 func NewRepository(db DBTX) *Repository { return &Repository{db: db} }
 
-const categoryColumns = `id,name,active,created_at,updated_at`
+const categoryColumns = `id,name,active,display_order,created_at,updated_at`
 
 func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audience, name string, active bool) (Category, error) {
 	category, err := scanCategory(r.db.QueryRow(ctx, `INSERT INTO categories(customer_type,name,active) VALUES($1,$2,$3) RETURNING `+categoryColumns, audience, name, active))
@@ -41,7 +41,7 @@ func (r *Repository) Create(ctx context.Context, audience catalogaudience.Audien
 }
 
 func (r *Repository) List(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+categoryColumns+` FROM categories WHERE customer_type=$1 ORDER BY id ASC`, audience)
+	rows, err := r.db.Query(ctx, `SELECT `+categoryColumns+` FROM categories WHERE customer_type=$1 ORDER BY display_order ASC,id ASC`, audience)
 	if err != nil {
 		return nil, repositoryError("list", err)
 	}
@@ -122,7 +122,7 @@ type scanner interface{ Scan(...any) error }
 
 func scanCategory(row scanner) (Category, error) {
 	var value Category
-	err := row.Scan(&value.ID, &value.Name, &value.Active, &value.CreatedAt, &value.UpdatedAt)
+	err := row.Scan(&value.ID, &value.Name, &value.Active, &value.DisplayOrder, &value.CreatedAt, &value.UpdatedAt)
 	return value, err
 }
 

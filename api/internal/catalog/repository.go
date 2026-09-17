@@ -38,8 +38,8 @@ LEFT JOIN subcategories AS sc
    AND sc.active = TRUE
 WHERE c.customer_type = $1
   AND c.active = TRUE
-ORDER BY LOWER(c.name) ASC, c.id ASC,
-         LOWER(sc.name) ASC NULLS LAST, sc.id ASC NULLS LAST;`
+ORDER BY c.display_order ASC, c.id ASC,
+         sc.display_order ASC NULLS LAST, sc.id ASC NULLS LAST;`
 
 // ListCategories utilise un JOIN unique : une catégorie active sans enfant reste
 // présente, puis le regroupement Go élimine la répétition produite par le JOIN.

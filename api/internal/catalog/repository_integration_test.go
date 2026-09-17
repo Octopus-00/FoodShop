@@ -47,8 +47,8 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		if active == nil || len(active.Subcategories) != 2 {
 			t.Fatalf("active category hierarchy=%+v", active)
 		}
-		if active.Subcategories[0].Name >= active.Subcategories[1].Name {
-			t.Fatalf("subcategory order=%+v", active.Subcategories)
+		if active.Subcategories[0].ID != fixture.activeSubcategory || active.Subcategories[1].ID != fixture.secondSubcategory {
+			t.Fatalf("persistent Subcategory order=%+v", active.Subcategories)
 		}
 		empty := categoryByID(categories, fixture.emptyCategory)
 		if empty == nil || empty.Subcategories == nil || len(empty.Subcategories) != 0 {
@@ -56,6 +56,9 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		}
 		if categoryByID(categories, fixture.inactiveCategory) != nil {
 			t.Fatal("inactive category leaked")
+		}
+		if categoryPosition(categories, fixture.activeCategory) >= categoryPosition(categories, fixture.emptyCategory) {
+			t.Fatalf("persistent Category order=%+v", categories)
 		}
 		for _, subcategory := range active.Subcategories {
 			if subcategory.ID == fixture.inactiveSubcategory {
@@ -350,16 +353,16 @@ func newCatalogFixture(t *testing.T) catalogFixture {
 		catalogScan(t, pool, `INSERT INTO categories(name,active) VALUES($1,$2) RETURNING id`, &id, name, active)
 		return id
 	}
-	f.activeCategory = insertCategory(marker+" alpha", true)
-	f.emptyCategory = insertCategory(marker+" beta empty", true)
+	f.activeCategory = insertCategory(marker+" zeta", true)
+	f.emptyCategory = insertCategory(marker+" alpha empty", true)
 	f.inactiveCategory = insertCategory(marker+" hidden", false)
 	insertSubcategory := func(categoryID int64, name string, active bool) int64 {
 		var id int64
 		catalogScan(t, pool, `INSERT INTO subcategories(category_id,name,active) VALUES($1,$2,$3) RETURNING id`, &id, categoryID, name, active)
 		return id
 	}
-	f.activeSubcategory = insertSubcategory(f.activeCategory, marker+" alpha sub", true)
-	f.secondSubcategory = insertSubcategory(f.activeCategory, marker+" beta sub", true)
+	f.activeSubcategory = insertSubcategory(f.activeCategory, marker+" zeta sub", true)
+	f.secondSubcategory = insertSubcategory(f.activeCategory, marker+" alpha sub", true)
 	f.inactiveSubcategory = insertSubcategory(f.activeCategory, marker+" hidden sub", false)
 	f.hiddenSubcategory = insertSubcategory(f.inactiveCategory, marker+" active child", true)
 	catalogScan(t, pool, `INSERT INTO categories(customer_type,name,active) VALUES('COMPANY',$1,TRUE) RETURNING id`, &f.companyCategory, marker+" company")
@@ -436,6 +439,15 @@ func categoryByID(categories []Category, id int64) *Category {
 		}
 	}
 	return nil
+}
+
+func categoryPosition(categories []Category, id int64) int {
+	for index := range categories {
+		if categories[index].ID == id {
+			return index
+		}
+	}
+	return -1
 }
 
 func productByID(products []Product, id int64) *Product {

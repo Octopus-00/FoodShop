@@ -19,6 +19,7 @@ export function catalogCategoriesFromDto(
 }
 
 export function catalogProductFromDto(product: CatalogProductDto): CatalogProduct {
+	const promotionOffer = mapPromotionOffer(product);
   return {
     id: product.id,
     reference: product.reference,
@@ -34,6 +35,7 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
       vatRate: product.price.vat_rate,
       isPromotional: product.price.is_promotional,
     },
+		promotionOffer,
     unit: product.unit,
     unitQuantity: product.unit_quantity,
     unitContentValue: product.unit_content_value,
@@ -43,6 +45,29 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
     available: product.available,
     imageUrl: product.image_url,
   };
+}
+
+function mapPromotionOffer(product: CatalogProductDto): CatalogProduct['promotionOffer'] {
+	const offer = product.promotion_offer;
+	if (offer === null) return null;
+	if (
+		!Number.isInteger(offer.minimum_quantity) ||
+		offer.minimum_quantity < 1 ||
+		!positiveSafeInteger(offer.final_net_cents) ||
+		!positiveSafeInteger(offer.final_gross_cents) ||
+		offer.final_net_cents >= product.price.normal_net_cents
+	) {
+		throw new TypeError('Invalid catalog promotion offer');
+	}
+	return {
+		minimumQuantity: offer.minimum_quantity,
+		finalNetCents: offer.final_net_cents,
+		finalGrossCents: offer.final_gross_cents,
+	};
+}
+
+function positiveSafeInteger(value: number): boolean {
+	return Number.isSafeInteger(value) && value > 0;
 }
 
 export function catalogProductPageFromDto(

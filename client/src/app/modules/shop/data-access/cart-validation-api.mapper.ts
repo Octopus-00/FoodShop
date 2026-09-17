@@ -112,6 +112,7 @@ function hasOnlyProductShape(value: Record<string, unknown>): boolean {
     'category_id',
     'subcategory_id',
     'price',
+		'promotion_offer',
     'unit',
     'unit_quantity',
     'unit_content_value',
@@ -121,7 +122,16 @@ function hasOnlyProductShape(value: Record<string, unknown>): boolean {
     'available',
     'image_url',
   ];
-  return hasOnlyFields(value, fields);
+  if (!hasOnlyFields(value, fields)) return false;
+	const offer = value['promotion_offer'];
+	return offer === null || (
+		isRecord(offer) &&
+		hasOnlyFields(offer, ['minimum_quantity', 'final_net_cents', 'final_gross_cents']) &&
+		Number.isInteger(offer['minimum_quantity']) &&
+		(offer['minimum_quantity'] as number) > 0 &&
+		safePositiveCents(offer['final_net_cents']) &&
+		safePositiveCents(offer['final_gross_cents'])
+	);
 }
 
 function hasOnlyFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
@@ -130,6 +140,10 @@ function hasOnlyFields(value: Record<string, unknown>, fields: readonly string[]
 
 function safeCents(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function safePositiveCents(value: unknown): value is number {
+	return safeCents(value) && value > 0;
 }
 
 function nullableString(value: unknown): value is string | null {

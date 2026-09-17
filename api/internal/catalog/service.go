@@ -46,6 +46,14 @@ type CatalogPrice struct {
 	IsPromotional  bool
 }
 
+// CatalogPromotionOffer décrit une offre conditionnée visible au Catalogue,
+// sans la confondre avec le prix actuellement applicable sans quantité.
+type CatalogPromotionOffer struct {
+	MinimumQuantity int32
+	FinalNet        orders.UnitPriceCents
+	FinalGross      orders.Cents
+}
+
 type CatalogProduct struct {
 	ID               int64
 	Reference        string
@@ -54,6 +62,7 @@ type CatalogProduct struct {
 	CategoryID       int64
 	SubcategoryID    int64
 	Price            CatalogPrice
+	PromotionOffer   *CatalogPromotionOffer
 	Unit             string
 	UnitQuantity     *string
 	UnitContentValue *string
@@ -111,14 +120,22 @@ func (s *Service) FindVisibleProductImagePath(ctx context.Context, audience cata
 }
 
 func projectProduct(product Product, now time.Time) (CatalogProduct, error) {
-	return projectProductWithEffectivePrice(product, promotions.EffectivePrice(product.PriceCents, true, product.Promotion, now))
+	offer, err := projectPromotionOffer(product, now)
+	if err != nil {
+		return CatalogProduct{}, err
+	}
+	return projectProductWithEffectivePrice(product, promotions.EffectivePrice(product.PriceCents, true, product.Promotion, now), offer)
 }
 
 func projectProductForQuantity(product Product, quantity orders.Quantity, now time.Time) (CatalogProduct, error) {
-	return projectProductWithEffectivePrice(product, promotions.EffectivePriceForQuantity(product.PriceCents, true, product.Promotion, quantity, now))
+	offer, err := projectPromotionOffer(product, now)
+	if err != nil {
+		return CatalogProduct{}, err
+	}
+	return projectProductWithEffectivePrice(product, promotions.EffectivePriceForQuantity(product.PriceCents, true, product.Promotion, quantity, now), offer)
 }
 
-func projectProductWithEffectivePrice(product Product, effective promotions.EffectivePriceResult) (CatalogProduct, error) {
+func projectProductWithEffectivePrice(product Product, effective promotions.EffectivePriceResult, offer *CatalogPromotionOffer) (CatalogProduct, error) {
 	normalNet, err := orders.NewUnitPriceCents(product.PriceCents)
 	if err != nil {
 		return CatalogProduct{}, err
@@ -142,12 +159,37 @@ func projectProductWithEffectivePrice(product Product, effective promotions.Effe
 		Price: CatalogPrice{NormalNet: normalNet, EffectiveNet: effectiveNet,
 			NormalGross: normalGross, EffectiveGross: effectiveGross,
 			VATRate: product.TaxRate, IsPromotional: effective.PromotionApplied},
-		Unit: product.Unit, UnitQuantity: cloneString(product.UnitQuantity),
+		PromotionOffer: offer,
+		Unit:           product.Unit, UnitQuantity: cloneString(product.UnitQuantity),
 		UnitContentValue: cloneString(product.UnitContentValue),
 		UnitContentUnit:  cloneString(product.UnitContentUnit),
 		WeightKg:         cloneString(product.WeightKg), Origin: cloneString(product.Origin),
 		Available: product.HasPositiveStock,
 	}, nil
+}
+
+func projectPromotionOffer(product Product, now time.Time) (*CatalogPromotionOffer, error) {
+	promotion := product.Promotion
+	if promotion == nil || promotion.MinimumQuantity == nil || *promotion.MinimumQuantity <= 0 {
+		return nil, nil
+	}
+	quantity, err := orders.ParseQuantity(fmt.Sprint(*promotion.MinimumQuantity))
+	if err != nil {
+		return nil, err
+	}
+	effective := promotions.EffectivePriceForQuantity(product.PriceCents, true, promotion, quantity, now)
+	if !effective.PromotionApplied {
+		return nil, nil
+	}
+	finalNet, err := orders.NewUnitPriceCents(effective.PriceCents)
+	if err != nil {
+		return nil, err
+	}
+	finalGross, err := grossUnitPrice(finalNet, product.TaxRate)
+	if err != nil {
+		return nil, err
+	}
+	return &CatalogPromotionOffer{MinimumQuantity: *promotion.MinimumQuantity, FinalNet: finalNet, FinalGross: finalGross}, nil
 }
 
 // grossUnitPrice passe par le calcul unitaire officiel Orders. Ce TTC reste

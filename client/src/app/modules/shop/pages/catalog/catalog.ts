@@ -38,6 +38,14 @@ interface CatalogProductView {
   readonly orderable: boolean;
   readonly priceUnit: string;
   readonly packageWeight: string | null;
+	readonly promotionOffer: CatalogPromotionOfferView | null;
+}
+
+interface CatalogPromotionOfferView {
+	readonly minimumLabel: string;
+	readonly oldPrice: string;
+	readonly newPrice: string;
+	readonly accessibleLabel: string;
 }
 
 @Component({
@@ -79,6 +87,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
       orderable: product.available && isOrderablePackage(product.unit, product.weightKg),
       priceUnit: priceUnitLabel(product.unit),
       packageWeight: catalogPackageWeight(product),
+			promotionOffer: promotionOfferView(product),
     })),
   );
 
@@ -199,4 +208,38 @@ function commercialMetadata(product: CatalogProduct): string | null {
     return `${product.unitQuantity} ${unitLabel(product.unit)}`;
   }
   return null;
+}
+
+function promotionOfferView(product: CatalogProduct): CatalogPromotionOfferView | null {
+	const offer = product.promotionOffer;
+	if (!offer || !['KG', 'PIECE', 'COLIS', 'BOUTEILLE'].includes(product.unit)) return null;
+	const minimumLabel = thresholdQuantityLabel(product.unit, offer.minimumQuantity);
+	const priceUnit = priceUnitLabel(product.unit);
+	const oldPrice = `${formatCHF(product.price.normalNetCents)} / ${priceUnit}`;
+	const newPrice = `${formatCHF(offer.finalNetCents)} / ${priceUnit}`;
+	return {
+		minimumLabel,
+		oldPrice,
+		newPrice,
+		accessibleLabel: `Dès ${accessibleThresholdLabel(product.unit, offer.minimumQuantity)}, ancien prix ${formatCHF(product.price.normalNetCents)} par ${accessiblePriceUnit(product.unit)}, nouveau prix ${formatCHF(offer.finalNetCents)} par ${accessiblePriceUnit(product.unit)}.`,
+	};
+}
+
+function thresholdQuantityLabel(unit: CatalogProductUnit, minimum: number): string {
+	if (unit === 'KG') return `${minimum} cond.`;
+	if (unit === 'PIECE') return `${minimum} ${minimum === 1 ? 'pièce' : 'pièces'}`;
+	if (unit === 'BOUTEILLE') return `${minimum} ${minimum === 1 ? 'bouteille' : 'bouteilles'}`;
+	return `${minimum} colis`;
+}
+
+function accessibleThresholdLabel(unit: CatalogProductUnit, minimum: number): string {
+	if (unit === 'KG') return `${minimum} ${minimum === 1 ? 'conditionnement' : 'conditionnements'}`;
+	return thresholdQuantityLabel(unit, minimum);
+}
+
+function accessiblePriceUnit(unit: CatalogProductUnit): string {
+	if (unit === 'KG') return 'kilogramme';
+	if (unit === 'PIECE') return 'pièce';
+	if (unit === 'BOUTEILLE') return 'bouteille';
+	return 'colis';
 }

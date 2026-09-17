@@ -208,6 +208,11 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 				VATRate        string `json:"vat_rate"`
 				Promotional    bool   `json:"is_promotional"`
 			} `json:"price"`
+			PromotionOffer *struct {
+				MinimumQuantity int32 `json:"minimum_quantity"`
+				FinalNet        int32 `json:"final_net_cents"`
+				FinalGross      int64 `json:"final_gross_cents"`
+			} `json:"promotion_offer"`
 			Unit      string `json:"unit"`
 			Available bool   `json:"available"`
 		} `json:"items"`
@@ -220,8 +225,34 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 	if item.ID != "9007199254740993" || item.CategoryID != "9223372036854775806" || item.SubcategoryID != "9223372036854775807" ||
 		item.Name != name || value(item.Detail) != detail || item.UnitQuantity != nil || item.UnitContentValue != nil || item.UnitContentUnit != nil || item.WeightKg != nil || item.Origin != nil ||
 		item.Price.NormalNet != 450 || item.Price.EffectiveNet != 400 || item.Price.NormalGross != 462 || item.Price.EffectiveGross != 410 || item.Price.VATRate != "2.60" || !item.Price.Promotional ||
-		item.Unit != "KG" || !item.Available || item.ImageURL != "/catalog/products/9007199254740993/image" || body.Total != "9223372036854775807" {
+		item.PromotionOffer != nil || item.Unit != "KG" || !item.Available || item.ImageURL != "/catalog/products/9007199254740993/image" || body.Total != "9223372036854775807" {
 		t.Fatalf("decoded DTO=%+v body=%s", item, response.Body.String())
+	}
+}
+
+func TestCatalogProductsExposeThresholdOfferSeparatelyFromEffectivePrice(t *testing.T) {
+	product := catalogHTTPProduct(t, 1)
+	finalNet, _ := orders.NewUnitPriceCents(3150)
+	finalGross, _ := orders.ParseCents("3405")
+	product.Price.NormalNet, product.Price.EffectiveNet = 3500, 3500
+	product.Price.IsPromotional = false
+	product.PromotionOffer = &CatalogPromotionOffer{MinimumQuantity: 3, FinalNet: finalNet, FinalGross: finalGross}
+	service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{product}, Page: 1, Limit: 40, Total: 1}}
+	response := httptest.NewRecorder()
+	NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, "/catalog/products", nil))
+	var body struct {
+		Items []struct {
+			Price catalogPriceDTO           `json:"price"`
+			Offer *catalogPromotionOfferDTO `json:"promotion_offer"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Items) != 1 {
+		t.Fatalf("body=%s error=%v", response.Body.String(), err)
+	}
+	item := body.Items[0]
+	if item.Price.EffectiveNetCents != 3500 || item.Price.IsPromotional || item.Offer == nil ||
+		item.Offer.MinimumQuantity != 3 || item.Offer.FinalNetCents != 3150 || item.Offer.FinalGrossCents != 3405 {
+		t.Fatalf("item=%+v body=%s", item, response.Body.String())
 	}
 }
 

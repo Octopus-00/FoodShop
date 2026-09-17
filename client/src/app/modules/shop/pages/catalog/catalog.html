@@ -190,15 +190,23 @@
                       <span class="mobile-label">Détail</span>{{ view.product.detail || '—' }}
                     </p>
                     <div class="price-cell">
-                      @if (view.product.price.isPromotional) {
+						@if (view.promotionOffer; as offer) {
+							<div class="threshold-offer" [attr.aria-label]="offer.accessibleLabel">
+								<p class="promotion-label">Dès {{ offer.minimumLabel }}</p>
+								<p class="normal-price"><del>{{ offer.oldPrice }}</del></p>
+								<p class="effective-price"><strong>{{ offer.newPrice }}</strong></p>
+							</div>
+						} @else if (view.product.price.isPromotional) {
                         <p class="normal-price">
                           <span class="visually-hidden">Prix normal HT :</span>{{ view.normalNet }} / {{ view.priceUnit }}
                         </p>
                       }
-                      <p class="effective-price">
-                        <span class="visually-hidden">Prix HT :</span>{{ view.effectiveNet }} / {{ view.priceUnit }}
-                      </p>
-                      @if (view.product.price.isPromotional) {
+						@if (!view.promotionOffer) {
+							<p class="effective-price">
+								<span class="visually-hidden">Prix HT :</span>{{ view.effectiveNet }} / {{ view.priceUnit }}
+							</p>
+						}
+						@if (!view.promotionOffer && view.product.price.isPromotional) {
                         <p class="promotion-label">
                           <span aria-hidden="true">Promo</span>
                           <span class="visually-hidden">Prix promotionnel</span>

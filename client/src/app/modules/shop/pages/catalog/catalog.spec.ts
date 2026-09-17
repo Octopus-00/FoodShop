@@ -499,6 +499,40 @@ describe('CatalogPage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('≈');
   });
 
+	for (const test of [
+		{ unit: 'KG' as const, minimum: 3, quantity: 'Dès 3 cond.', suffix: '/ kg' },
+		{ unit: 'PIECE' as const, minimum: 3, quantity: 'Dès 3 pièces', suffix: '/ pièce' },
+		{ unit: 'COLIS' as const, minimum: 3, quantity: 'Dès 3 colis', suffix: '/ colis' },
+		{ unit: 'BOUTEILLE' as const, minimum: 3, quantity: 'Dès 3 bouteilles', suffix: '/ bouteille' },
+		{ unit: 'KG' as const, minimum: 1, quantity: 'Dès 1 cond.', suffix: '/ kg' },
+		{ unit: 'PIECE' as const, minimum: 1, quantity: 'Dès 1 pièce', suffix: '/ pièce' },
+		{ unit: 'COLIS' as const, minimum: 1, quantity: 'Dès 1 colis', suffix: '/ colis' },
+		{ unit: 'BOUTEILLE' as const, minimum: 1, quantity: 'Dès 1 bouteille', suffix: '/ bouteille' },
+	]) {
+		it(`renders an accessible threshold offer for ${test.unit} with minimum ${test.minimum}`, () => {
+			state.products.set([product({ unit: test.unit, normalNetCents: 3500,
+				promotionOffer: { minimumQuantity: test.minimum, finalNetCents: 3150, finalGrossCents: 3405 } })]);
+			const fixture = TestBed.createComponent(CatalogPage);
+			fixture.detectChanges();
+			const offer = fixture.nativeElement.querySelector('.threshold-offer') as HTMLElement;
+			expect(offer.textContent).toContain(test.quantity);
+			expect(offer.querySelector('del')?.textContent).toContain(`35.00 CHF ${test.suffix}`);
+			expect(offer.querySelector('strong')?.textContent).toContain(`31.50 CHF ${test.suffix}`);
+			expect(offer.getAttribute('aria-label')).toContain('ancien prix 35.00 CHF');
+			expect(offer.getAttribute('aria-label')).toContain('nouveau prix 31.50 CHF');
+		});
+	}
+
+	it('renders CHF 5.95 as the threshold final price without changing the effective price', () => {
+		state.products.set([product({ normalNetCents: 3500, effectiveNetCents: 3500,
+			promotionOffer: { minimumQuantity: 3, finalNetCents: 595, finalGrossCents: 643 } })]);
+		const fixture = TestBed.createComponent(CatalogPage);
+		fixture.detectChanges();
+		const offer = fixture.nativeElement.querySelector('.threshold-offer') as HTMLElement;
+		expect(offer.querySelector('strong')?.textContent).toContain('5.95 CHF / kg');
+		expect(fixture.componentInstance.displayedProducts()[0].product.price.effectiveNetCents).toBe(3500);
+	});
+
   it('makes legacy units and KG without a package weight unavailable', () => {
     state.products.set([
       product({ id: '1', unit: 'G' }),
@@ -732,6 +766,7 @@ function product(options: {
   normalGrossCents?: number;
   effectiveGrossCents?: number;
   vatRate?: string;
+	promotionOffer?: CatalogProduct['promotionOffer'];
 }): CatalogProduct {
   const id = options.id ?? '1';
   return {
@@ -757,6 +792,7 @@ function product(options: {
       vatRate: options.vatRate ?? '8.10',
       isPromotional: options.promotional ?? false,
     },
+		promotionOffer: options.promotionOffer ?? null,
   };
 }
 

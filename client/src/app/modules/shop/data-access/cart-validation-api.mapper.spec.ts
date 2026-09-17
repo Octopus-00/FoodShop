@@ -29,6 +29,7 @@ describe('Cart validation API mapper', () => {
     { items: [wireProduct('01', 800, true)], unavailable_product_ids: [] },
     { items: [wireProduct('1', 800, true)], unavailable_product_ids: ['1'] },
     { items: [{ ...wireProduct('1', 800, true), unexpected: true }], unavailable_product_ids: [] },
+		{ items: [{ ...wireProduct('1', 800, true), promotion_offer: { minimum_quantity: 0, final_net_cents: 700, final_gross_cents: 757 } }], unavailable_product_ids: [] },
   ]) {
     it('rejects a malformed or ambiguous response', () => {
       expect(() => cartValidationResultFromDto(invalid)).toThrowError(TypeError);
@@ -53,6 +54,7 @@ function wireProduct(id: string, effectiveNetCents: number, promotional: boolean
       normal_gross_cents: 1081, effective_gross_cents: 865,
       vat_rate: '8.10', is_promotional: promotional,
     },
+		promotion_offer: null,
     unit: 'KG', unit_quantity: null, unit_content_value: null, unit_content_unit: null,
     weight_kg: null, origin: null, available: true,
     image_url: `/catalog/products/${id}/image`,

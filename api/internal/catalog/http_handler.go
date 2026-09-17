@@ -66,22 +66,29 @@ type catalogPriceDTO struct {
 	IsPromotional       bool   `json:"is_promotional"`
 }
 
+type catalogPromotionOfferDTO struct {
+	MinimumQuantity int32 `json:"minimum_quantity"`
+	FinalNetCents   int32 `json:"final_net_cents"`
+	FinalGrossCents int64 `json:"final_gross_cents"`
+}
+
 type catalogProductDTO struct {
-	ID               string          `json:"id"`
-	Reference        string          `json:"reference"`
-	Name             string          `json:"name"`
-	Detail           *string         `json:"detail"`
-	CategoryID       string          `json:"category_id"`
-	SubcategoryID    string          `json:"subcategory_id"`
-	Price            catalogPriceDTO `json:"price"`
-	Unit             string          `json:"unit"`
-	UnitQuantity     *string         `json:"unit_quantity"`
-	UnitContentValue *string         `json:"unit_content_value"`
-	UnitContentUnit  *string         `json:"unit_content_unit"`
-	WeightKg         *string         `json:"weight_kg"`
-	Origin           *string         `json:"origin"`
-	Available        bool            `json:"available"`
-	ImageURL         string          `json:"image_url"`
+	ID               string                    `json:"id"`
+	Reference        string                    `json:"reference"`
+	Name             string                    `json:"name"`
+	Detail           *string                   `json:"detail"`
+	CategoryID       string                    `json:"category_id"`
+	SubcategoryID    string                    `json:"subcategory_id"`
+	Price            catalogPriceDTO           `json:"price"`
+	PromotionOffer   *catalogPromotionOfferDTO `json:"promotion_offer"`
+	Unit             string                    `json:"unit"`
+	UnitQuantity     *string                   `json:"unit_quantity"`
+	UnitContentValue *string                   `json:"unit_content_value"`
+	UnitContentUnit  *string                   `json:"unit_content_unit"`
+	WeightKg         *string                   `json:"weight_kg"`
+	Origin           *string                   `json:"origin"`
+	Available        bool                      `json:"available"`
+	ImageURL         string                    `json:"image_url"`
 }
 
 type catalogProductsEnvelope struct {
@@ -285,6 +292,15 @@ func toCatalogProductDTO(product CatalogProduct, companyID string) (catalogProdu
 	if err != nil {
 		return catalogProductDTO{}, err
 	}
+	var offer *catalogPromotionOfferDTO
+	if product.PromotionOffer != nil {
+		finalGross, err := strconv.ParseInt(product.PromotionOffer.FinalGross.PostgreSQLString(), 10, 64)
+		if err != nil {
+			return catalogProductDTO{}, err
+		}
+		offer = &catalogPromotionOfferDTO{MinimumQuantity: product.PromotionOffer.MinimumQuantity,
+			FinalNetCents: int32(product.PromotionOffer.FinalNet), FinalGrossCents: finalGross}
+	}
 	id := strconv.FormatInt(product.ID, 10)
 	return catalogProductDTO{
 		ID: id, Reference: product.Reference, Name: product.Name, Detail: product.Detail,
@@ -292,7 +308,8 @@ func toCatalogProductDTO(product CatalogProduct, companyID string) (catalogProdu
 		Price: catalogPriceDTO{NormalNetCents: int32(product.Price.NormalNet), EffectiveNetCents: int32(product.Price.EffectiveNet),
 			NormalGrossCents: normalGross, EffectiveGrossCents: effectiveGross,
 			VATRate: product.Price.VATRate.PostgreSQLString(), IsPromotional: product.Price.IsPromotional},
-		Unit: product.Unit, UnitQuantity: product.UnitQuantity, UnitContentValue: product.UnitContentValue,
+		PromotionOffer: offer,
+		Unit:           product.Unit, UnitQuantity: product.UnitQuantity, UnitContentValue: product.UnitContentValue,
 		UnitContentUnit: product.UnitContentUnit, WeightKg: product.WeightKg, Origin: product.Origin,
 		Available: product.Available, ImageURL: catalogImageURL(id, companyID),
 	}, nil

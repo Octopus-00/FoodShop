@@ -226,6 +226,76 @@ describe('CartPage', () => {
     expect(fixture.nativeElement.querySelector('.summary-checkout')).toBeTruthy();
   });
 
+	it('uses only server revalidation for the KG threshold transitions 2 to 3 to 2', () => {
+		const normal = withPrice(product('1', { weightKg: '1.500' }), 3500, 3500, false);
+		const threshold = withPrice(normal, 3500, 3150, true);
+		cart.setQuantity(normal, '2');
+		cartValidationApi.validate.and.returnValues(
+			of({ products: [normal], unavailableProductIds: [] }),
+			of({ products: [threshold], unavailableProductIds: [] }),
+			of({ products: [normal], unavailableProductIds: [] }),
+		);
+		const fixture = TestBed.createComponent(CartPage);
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('CHF 35.00 HT / kg');
+		expect(fixture.nativeElement.textContent).toContain('Poids total 3 kg');
+		expect(fixture.nativeElement.textContent).toContain('CHF 105.00 HT');
+
+		fixture.componentInstance.updateQuantity('1', '3');
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('CHF 31.50 HT / kg');
+		expect(fixture.nativeElement.textContent).toContain('Poids total 4.5 kg');
+		expect(fixture.nativeElement.textContent).toContain('CHF 141.75 HT');
+
+		fixture.componentInstance.updateQuantity('1', '2');
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('CHF 35.00 HT / kg');
+		expect(fixture.nativeElement.textContent).toContain('Poids total 3 kg');
+		expect(fixture.nativeElement.textContent).toContain('CHF 105.00 HT');
+		expect(cartValidationApi.validate).toHaveBeenCalledTimes(3);
+	});
+
+	for (const unit of ['PIECE', 'COLIS', 'BOUTEILLE'] as const) {
+		it(`adopts the server threshold price for ${unit}`, () => {
+			const normal = withPrice(product('1', { unit }), 400, 400, false);
+			const threshold = withPrice(normal, 400, 350, true);
+			cart.setQuantity(normal, '2');
+			cartValidationApi.validate.and.returnValues(
+				of({ products: [normal], unavailableProductIds: [] }),
+				of({ products: [threshold], unavailableProductIds: [] }),
+			);
+			const fixture = TestBed.createComponent(CartPage);
+			fixture.detectChanges();
+			fixture.componentInstance.updateQuantity('1', '3');
+			fixture.detectChanges();
+			expect(cart.lineFor('1')?.effectiveNetCents).toBe(350);
+			expect(cart.lineFor('1')?.isPromotional).toBeTrue();
+			expect(fixture.nativeElement.textContent).toContain('CHF 3.50 HT');
+			fixture.destroy();
+			cart.clear();
+		});
+	}
+
+	it('ignores a late q2 price after the authoritative q3 response', () => {
+		const oldQ2 = new Subject<import('../../data-access/cart-validation-api.mapper').CartValidationResult>();
+		const normal = withPrice(product('1', { weightKg: '1.500' }), 3500, 3500, false);
+		const threshold = withPrice(normal, 3500, 3150, true);
+		cart.setQuantity(normal, '2');
+		cartValidationApi.validate.and.returnValues(
+			oldQ2,
+			of({ products: [threshold], unavailableProductIds: [] }),
+		);
+		const fixture = TestBed.createComponent(CartPage);
+		fixture.detectChanges();
+		fixture.componentInstance.updateQuantity('1', '3');
+		fixture.detectChanges();
+		oldQ2.next({ products: [normal], unavailableProductIds: [] });
+		fixture.detectChanges();
+		expect(cart.lineFor('1')?.quantity).toBe('3');
+		expect(cart.lineFor('1')?.effectiveNetCents).toBe(3150);
+		expect(fixture.nativeElement.textContent).toContain('CHF 141.75 HT');
+	});
+
   it('renders discrete unit quantities, price bases and totals', () => {
     cart.setQuantity(withPrice(product('1', { unit: 'PIECE' }), 400, 400, false), '3');
     cart.setQuantity(withPrice(product('2', { unit: 'COLIS' }), 2500, 2500, false), '2');
@@ -813,6 +883,7 @@ function product(
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
+		promotionOffer: null,
   };
 }
 
@@ -840,6 +911,7 @@ function productFromLine(line: import('../../models/cart.models').CartLine): Cat
     origin: null,
     available: true,
     imageUrl: line.imageUrl,
+		promotionOffer: null,
   };
 }
 

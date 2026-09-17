@@ -50,6 +50,7 @@ describe('Catalog API mapper', () => {
             vat_rate: '8.10',
             is_promotional: true,
           }),
+					promotion_offer: null,
           unit: 'KG',
           unit_quantity: '1.250',
           unit_content_value: '0.375',
@@ -84,6 +85,7 @@ describe('Catalog API mapper', () => {
             vatRate: '8.10',
             isPromotional: true,
           },
+					promotionOffer: null,
           unit: 'KG',
           unitQuantity: '1.250',
           unitContentValue: '0.375',
@@ -113,6 +115,7 @@ describe('Catalog API mapper', () => {
           category_id: '2', subcategory_id: '3',
           price: { normal_net_cents: 1, effective_net_cents: 1, normal_gross_cents: 1,
             effective_gross_cents: 1, vat_rate: '2.60', is_promotional: false },
+					promotion_offer: null,
           unit: 'PIECE', unit_quantity: null, unit_content_value: null,
           unit_content_unit: null, weight_kg: null, origin: null, available: false,
           image_url: '/catalog/products/1/image',
@@ -129,4 +132,41 @@ describe('Catalog API mapper', () => {
     expect(result.items[0].unitContentUnit).toBeNull();
     expect(result.items[0].origin).toBeNull();
   });
+
+	it('maps a threshold offer separately from the currently applicable price', () => {
+		const source = productDto({
+			unit: 'KG',
+			price: { normal_net_cents: 3500, effective_net_cents: 3500, normal_gross_cents: 3784,
+				effective_gross_cents: 3784, vat_rate: '8.10', is_promotional: false },
+			promotion_offer: { minimum_quantity: 3, final_net_cents: 3150, final_gross_cents: 3405 },
+		});
+		const product = catalogProductPageFromDto({ items: [source], page: 1, limit: 40, total: '1' }).items[0];
+		expect(product.price.effectiveNetCents).toBe(3500);
+		expect(product.price.isPromotional).toBeFalse();
+		expect(product.promotionOffer).toEqual({ minimumQuantity: 3, finalNetCents: 3150, finalGrossCents: 3405 });
+	});
+
+	for (const promotion_offer of [
+		{ minimum_quantity: 0, final_net_cents: 3150, final_gross_cents: 3405 },
+		{ minimum_quantity: 1.5, final_net_cents: 3150, final_gross_cents: 3405 },
+		{ minimum_quantity: 3, final_net_cents: 0, final_gross_cents: 3405 },
+		{ minimum_quantity: 3, final_net_cents: 3500, final_gross_cents: 3784 },
+	]) {
+		it('rejects an incoherent threshold offer', () => {
+			expect(() => catalogProductPageFromDto({
+				items: [productDto({ promotion_offer })], page: 1, limit: 40, total: '1',
+			})).toThrowError(TypeError);
+		});
+	}
 });
+
+function productDto(overrides: Partial<CatalogProductsResponseDto['items'][number]> = {}): CatalogProductsResponseDto['items'][number] {
+	return {
+		id: '1', reference: 'REF', name: 'Produit', detail: null, category_id: '2', subcategory_id: '3',
+		price: { normal_net_cents: 3500, effective_net_cents: 3500, normal_gross_cents: 3784,
+			effective_gross_cents: 3784, vat_rate: '8.10', is_promotional: false },
+		promotion_offer: null, unit: 'KG', unit_quantity: null, unit_content_value: null,
+		unit_content_unit: null, weight_kg: '1.500', origin: null, available: true,
+		image_url: '/catalog/products/1/image', ...overrides,
+	};
+}

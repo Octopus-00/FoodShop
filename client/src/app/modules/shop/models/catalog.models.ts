@@ -27,6 +27,12 @@ export interface CatalogPrice {
   readonly isPromotional: boolean;
 }
 
+export interface CatalogPromotionOffer {
+  readonly minimumQuantity: number;
+  readonly finalNetCents: number;
+  readonly finalGrossCents: number;
+}
+
 export interface CatalogProduct {
   readonly id: string;
   readonly reference: string;
@@ -35,6 +41,7 @@ export interface CatalogProduct {
   readonly categoryId: string;
   readonly subcategoryId: string;
   readonly price: CatalogPrice;
+  readonly promotionOffer?: CatalogPromotionOffer | null;
   readonly unit: CatalogProductUnit;
   readonly unitQuantity: string | null;
   readonly unitContentValue: string | null;

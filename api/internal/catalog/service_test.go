@@ -138,6 +138,44 @@ func TestServiceListProductsDoesNotApplyThresholdWithoutQuantity(t *testing.T) {
 	if price := page.Items[0].Price; price.IsPromotional || price.EffectiveNet != price.NormalNet {
 		t.Fatalf("threshold exposed as effective without quantity: %+v", price)
 	}
+	offer := page.Items[0].PromotionOffer
+	if offer == nil || offer.MinimumQuantity != 3 || offer.FinalNet != 400 || offer.FinalGross.PostgreSQLString() != "410" {
+		t.Fatalf("threshold offer=%+v", offer)
+	}
+}
+
+func TestServiceThresholdOfferUsesPromotionTemporalValidity(t *testing.T) {
+	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
+	past, future := now.Add(-time.Minute), now.Add(time.Minute)
+	minimum := int32(3)
+	tests := []struct {
+		name      string
+		promotion promotions.Promotion
+		visible   bool
+	}{
+		{"active", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true}, true},
+		{"inactive", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum}, false},
+		{"before start", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true, StartsAt: &future}, false},
+		{"at start", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true, StartsAt: &now}, true},
+		{"before end", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true, EndsAt: &future}, true},
+		{"at end", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true, EndsAt: &now}, false},
+		{"expired", promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true, EndsAt: &past}, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			product := serviceProduct(t, 1, &test.promotion)
+			page, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}, func() time.Time { return now }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (page.Items[0].PromotionOffer != nil) != test.visible {
+				t.Fatalf("offer=%+v visible=%v", page.Items[0].PromotionOffer, test.visible)
+			}
+			if page.Items[0].Price.IsPromotional || page.Items[0].Price.EffectiveNet != 450 {
+				t.Fatalf("threshold changed current price: %+v", page.Items[0].Price)
+			}
+		})
+	}
 }
 
 func TestServiceGrossPricesUseOrdersRounding(t *testing.T) {

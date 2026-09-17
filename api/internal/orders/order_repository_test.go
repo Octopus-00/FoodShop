@@ -61,9 +61,13 @@ func TestInsertOrderItemsSortsAndPreservesSnapshots(t *testing.T) {
 	if items[0].ProductDetail == nil || items[0].ProductOrigin == nil || items[1].ProductDetail != nil || items[1].ProductOrigin != nil {
 		t.Fatalf("snapshots NULL incorrects: %+v", items)
 	}
+	if items[0].PricingModel != LinePricingModelLegacy || items[0].PackageWeightKG != nil {
+		t.Fatalf("snapshot pricing incorrect: %+v", items[0])
+	}
 	if !reflect.DeepEqual(db.args[0][:5], []any{int64(70), int64(2), "REF-2", "Produit REF-2", &detail}) ||
 		db.args[0][5] != "1.250" || db.args[0][6] != int32(199) || db.args[0][7] != "249" ||
-		db.args[0][10] != "8.10" || db.args[0][11] != "248.750" {
+		db.args[0][10] != "8.10" || db.args[0][11] != "248.750" ||
+		db.args[0][12] != LinePricingModelLegacy || db.args[0][13] != (*string)(nil) {
 		t.Fatalf("arguments Item incorrects: %#v", db.args[0])
 	}
 	if !reflect.DeepEqual([]any{db.args[0][1], db.args[1][1]}, []any{int64(2), int64(8)}) {
@@ -162,8 +166,9 @@ func orderItemRecordForRepositoryTest(t *testing.T, productID int64, reference s
 		ProductID: productID, ProductReference: reference, ProductName: "Produit " + reference,
 		ProductDetail: detail, ProductOrigin: origin, ProductUnit: "KG",
 		Quantity: quantity, UnitPrice: UnitPriceCents(199), VATRate: vat,
-		LineHTExact: persistedExactForRepositoryTest(t, "248.750", maxLineMilliCents),
-		LineTotal:   persistedCentsForRepositoryTest(t, 249),
+		LineHTExact:  persistedExactForRepositoryTest(t, "248.750", maxLineMilliCents),
+		LineTotal:    persistedCentsForRepositoryTest(t, 249),
+		PricingModel: LinePricingModelLegacy,
 	}
 }
 
@@ -191,6 +196,7 @@ func orderItemRowForRepositoryTest(record CreateOrderItemRecord, id, orderID int
 		record.ProductDetail, record.Quantity.PostgreSQLString(), int32(record.UnitPrice),
 		record.LineTotal.PostgreSQLString(), now, record.ProductOrigin, record.ProductUnit,
 		record.VATRate.PostgreSQLString(), record.LineHTExact.PostgreSQLString(),
+		string(record.PricingModel), record.PackageWeightKG,
 	}}
 }
 

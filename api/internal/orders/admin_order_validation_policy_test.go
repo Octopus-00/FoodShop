@@ -22,3 +22,15 @@ func TestInvoiceSourceSelectsDocumentPolicyInputFromOrderOwnership(t *testing.T)
 		})
 	}
 }
+
+func TestInvoiceSourceCopiesPricingSnapshot(t *testing.T) {
+	weight := "1.500"
+	source := invoiceSource(Order{}, []OrderItem{{
+		PricingModel:    LinePricingModelPackageV2,
+		PackageWeightKG: &weight,
+	}}, Totals{})
+	if len(source.Items) != 1 || source.Items[0].PricingModel != "PACKAGE_V2" ||
+		source.Items[0].PackageWeightKG == nil || *source.Items[0].PackageWeightKG != weight {
+		t.Fatalf("pricing snapshot not copied: %+v", source.Items)
+	}
+}

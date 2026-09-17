@@ -100,13 +100,18 @@ ON CONFLICT (invoice_number) DO NOTHING RETURNING id`, number, source.OrderID, i
 		if item.ProductID != "" {
 			productID = item.ProductID
 		}
+		pricingModel := item.PricingModel
+		if pricingModel == "" {
+			pricingModel = "LEGACY"
+		}
 		_, err = db.Exec(ctx, `INSERT INTO invoice_items (
 invoice_id,product_id,tax_category_id,product_reference,product_name,product_detail,origin,product_unit,
-quantity,unit_price_cents,vat_rate,line_ht_exact_cents,total_ht_cents,total_vat_cents,total_ttc_cents)
-VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8::NUMERIC,$9::INTEGER,$10::NUMERIC,$11::NUMERIC,$12::NUMERIC,$13::NUMERIC,$14::NUMERIC)`,
+quantity,unit_price_cents,vat_rate,line_ht_exact_cents,total_ht_cents,total_vat_cents,total_ttc_cents,
+pricing_model,package_weight_kg)
+VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8::NUMERIC,$9::INTEGER,$10::NUMERIC,$11::NUMERIC,$12::NUMERIC,$13::NUMERIC,$14::NUMERIC,$15,$16::NUMERIC)`,
 			invoiceID, productID, item.ProductReference, item.ProductName, item.ProductDetail, item.ProductOrigin,
 			item.ProductUnit, item.Quantity, item.UnitPriceCents, item.VATRate, item.LineHTExactCents,
-			allocated[index].HT, allocated[index].VAT, allocated[index].TTC)
+			allocated[index].HT, allocated[index].VAT, allocated[index].TTC, pricingModel, item.PackageWeightKG)
 		if err != nil {
 			return Invoice{}, fmt.Errorf("insert invoice item: %w", err)
 		}

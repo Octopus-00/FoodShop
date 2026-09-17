@@ -35,6 +35,8 @@ type SourceItem struct {
 	ProductUnit, Quantity         string
 	UnitPriceCents, VATRate       string
 	LineHTExactCents              string
+	PricingModel                  string
+	PackageWeightKG               *string
 }
 
 type SourceVAT struct {
@@ -121,6 +123,8 @@ type Item struct {
 	LineHTExactCents              string
 	TotalHTCents, TotalVATCents   string
 	TotalTTCCents                 string
+	PricingModel                  string
+	PackageWeightKG               *string
 }
 
 type VATSummary struct {

@@ -77,13 +77,15 @@ func (store *TransactionStore) InsertOrder(ctx context.Context, record CreateOrd
 const orderItemReturningColumns = `
     id, order_id, product_id, product_reference, product_name, product_detail,
     quantity::text, unit_price_cents, line_total_cents::text, created_at,
-    product_origin, product_unit::text, vat_rate::text, line_ht_exact_cents::text`
+    product_origin, product_unit::text, vat_rate::text, line_ht_exact_cents::text,
+    pricing_model::text, package_weight_kg::text`
 
 const insertOrderItemSQL = `INSERT INTO order_items (
     order_id, product_id, product_reference, product_name, product_detail,
     quantity, unit_price_cents, line_total_cents,
-    product_origin, product_unit, vat_rate, line_ht_exact_cents
-) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7,$8::numeric,$9,$10,$11::numeric,$12::numeric)
+    product_origin, product_unit, vat_rate, line_ht_exact_cents,
+    pricing_model, package_weight_kg
+) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7,$8::numeric,$9,$10,$11::numeric,$12::numeric,$13,$14::numeric)
 RETURNING` + orderItemReturningColumns + `;`
 
 // InsertOrderItems copie puis trie les records par Product ID. Les triggers 047
@@ -97,6 +99,10 @@ func (store *TransactionStore) InsertOrderItems(
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ProductID < ordered[j].ProductID })
 	items := make([]OrderItem, 0, len(ordered))
 	for _, record := range ordered {
+		pricingModel := record.PricingModel
+		if pricingModel == "" {
+			pricingModel = LinePricingModelLegacy
+		}
 		item, err := scanOrderItem(store.db.QueryRow(ctx, insertOrderItemSQL,
 			orderID,
 			record.ProductID,
@@ -110,6 +116,8 @@ func (store *TransactionStore) InsertOrderItems(
 			record.ProductUnit,
 			record.VATRate.PostgreSQLString(),
 			record.LineHTExact.PostgreSQLString(),
+			pricingModel,
+			record.PackageWeightKG,
 		))
 		if err != nil {
 			return nil, mapOrderWriteError("insert order item", err)
@@ -195,13 +203,13 @@ func scanOrder(row pgx.Row) (Order, error) {
 
 func scanOrderItem(row pgx.Row) (OrderItem, error) {
 	var item OrderItem
-	var quantity, lineTotal, vatRate, lineHTExact string
+	var quantity, lineTotal, vatRate, lineHTExact, pricingModel string
 	var unitPrice int32
 	err := row.Scan(
 		&item.ID, &item.OrderID, &item.ProductID, &item.ProductReference,
 		&item.ProductName, &item.ProductDetail, &quantity, &unitPrice,
 		&lineTotal, &item.CreatedAt, &item.ProductOrigin, &item.ProductUnit,
-		&vatRate, &lineHTExact,
+		&vatRate, &lineHTExact, &pricingModel, &item.PackageWeightKG,
 	)
 	if err != nil {
 		return OrderItem{}, err
@@ -218,6 +226,10 @@ func scanOrderItem(row pgx.Row) (OrderItem, error) {
 	}
 	if item.LineHTExact, err = parsePersistedExactAmount(lineHTExact, maxLineMilliCents); err != nil {
 		return OrderItem{}, err
+	}
+	item.PricingModel = LinePricingModel(pricingModel)
+	if item.PricingModel != LinePricingModelLegacy && item.PricingModel != LinePricingModelPackageV2 {
+		return OrderItem{}, errors.New("invalid persisted line pricing model")
 	}
 	return item, nil
 }

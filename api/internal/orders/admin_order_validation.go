@@ -161,7 +161,8 @@ func invoiceSource(order Order, items []OrderItem, totals Totals) invoices.Sourc
 			ProductReference: item.ProductReference, ProductName: item.ProductName, ProductDetail: item.ProductDetail,
 			ProductOrigin: item.ProductOrigin, ProductUnit: item.ProductUnit, Quantity: item.Quantity.PostgreSQLString(),
 			UnitPriceCents: strconv.FormatInt(int64(item.UnitPrice), 10), VATRate: item.VATRate.PostgreSQLString(),
-			LineHTExactCents: item.LineHTExact.PostgreSQLString()})
+			LineHTExactCents: item.LineHTExact.PostgreSQLString(), PricingModel: string(item.PricingModel),
+			PackageWeightKG: item.PackageWeightKG})
 	}
 	for _, group := range totals.VAT {
 		result.VAT = append(result.VAT, invoices.SourceVAT{Rate: group.Rate.PostgreSQLString(),

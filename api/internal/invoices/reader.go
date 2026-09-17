@@ -112,7 +112,8 @@ func mapPDFArtifact(invoice *Invoice, path *string, hash []byte, templateVersion
 func (reader *Reader) items(ctx context.Context, invoiceID int64) ([]Item, error) {
 	rows, err := reader.db.Query(ctx, `SELECT id,product_id,product_reference,product_name,product_detail,origin,
 product_unit::text,quantity::text,unit_price_cents::text,vat_rate::text,line_ht_exact_cents::text,
-total_ht_cents::text,total_vat_cents::text,total_ttc_cents::text
+total_ht_cents::text,total_vat_cents::text,total_ttc_cents::text,
+pricing_model::text,package_weight_kg::text
 FROM invoice_items WHERE invoice_id=$1 ORDER BY id`, invoiceID)
 	if err != nil {
 		return nil, fmt.Errorf("read invoice items: %w", err)
@@ -125,7 +126,8 @@ FROM invoice_items WHERE invoice_id=$1 ORDER BY id`, invoiceID)
 		var productID *int64
 		if err = rows.Scan(&id, &productID, &item.ProductReference, &item.ProductName, &item.ProductDetail,
 			&item.ProductOrigin, &item.ProductUnit, &item.Quantity, &item.UnitPriceCents, &item.VATRate,
-			&item.LineHTExactCents, &item.TotalHTCents, &item.TotalVATCents, &item.TotalTTCCents); err != nil {
+			&item.LineHTExactCents, &item.TotalHTCents, &item.TotalVATCents, &item.TotalTTCCents,
+			&item.PricingModel, &item.PackageWeightKG); err != nil {
 			return nil, fmt.Errorf("scan invoice item: %w", err)
 		}
 		item.ID = strconv.FormatInt(id, 10)

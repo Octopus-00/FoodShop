@@ -34,6 +34,14 @@ const (
 	PaymentStatusOverdue PaymentStatus = "OVERDUE"
 )
 
+// LinePricingModel versionne la formule figée dans les snapshots de ligne.
+type LinePricingModel string
+
+const (
+	LinePricingModelLegacy    LinePricingModel = "LEGACY"
+	LinePricingModelPackageV2 LinePricingModel = "PACKAGE_V2"
+)
+
 type OrderEventType string
 
 const (
@@ -138,6 +146,8 @@ type OrderItem struct {
 	ProductUnit      string
 	VATRate          VATRate
 	LineHTExact      ExactAmount
+	PricingModel     LinePricingModel
+	PackageWeightKG  *string
 }
 
 // OrderEvent conserve le modèle volontairement simple de la migration 014.
@@ -211,6 +221,8 @@ type CreateOrderItemRecord struct {
 	VATRate          VATRate
 	LineHTExact      ExactAmount
 	LineTotal        Cents
+	PricingModel     LinePricingModel
+	PackageWeightKG  *string
 }
 
 // LockedProduct est la vue étroite nécessaire au futur calcul Checkout.

@@ -81,7 +81,7 @@ func (s *Service) ValidateCart(
 		if err := orders.ValidatePackageV2Product(item.Quantity, product.Unit, product.WeightKg); err != nil {
 			return CartValidationResult{}, ErrInvalidCartValidation
 		}
-		projected, err := projectProduct(product, now)
+		projected, err := projectProductForQuantity(product, item.Quantity, now)
 		if err != nil {
 			return CartValidationResult{}, serviceError("project cart product", err)
 		}

@@ -171,6 +171,81 @@ func TestPriceCheckoutKGUsesPackageCountForStockAndWeightForPricing(t *testing.T
 	}
 }
 
+func TestPriceCheckoutUsesQuantityThresholdForPackageV2Units(t *testing.T) {
+	minimum := int32(3)
+	for _, test := range []struct {
+		name      string
+		unit      string
+		quantity  string
+		normal    UnitPriceCents
+		promotion int32
+		weight    *string
+		wantPrice UnitPriceCents
+		wantExact string
+	}{
+		{"kg_below", "KG", "2", 3500, 3150, stringPointer("1.500"), 3500, "10500.000"},
+		{"kg_exact", "KG", "3", 3500, 3150, stringPointer("1.500"), 3150, "14175.000"},
+		{"kg_fractional_cents", "KG", "3", 3500, 595, stringPointer("1.500"), 595, "2677.500"},
+		{"piece", "PIECE", "3", 400, 350, nil, 350, "1050.000"},
+		{"colis", "COLIS", "3", 400, 350, nil, 350, "1050.000"},
+		{"bouteille", "BOUTEILLE", "3", 400, 350, nil, 350, "1050.000"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			product := pricingProduct(t, 1, test.unit, true, test.normal)
+			product.WeightKG = test.weight
+			product.Promotion = pricingPromotion(test.promotion, true, nil, nil)
+			product.Promotion.MinimumQuantity = &minimum
+			quantity := mustPricingQuantity(t, test.quantity)
+			item, err := priceLockedProduct(product, quantity, time.Now())
+			if err != nil || item.UnitPrice != test.wantPrice || item.LineHTExact.PostgreSQLString() != test.wantExact {
+				t.Fatalf("item=%+v error=%v", item, err)
+			}
+		})
+	}
+}
+
+func TestPriceLockedLegacyLineDoesNotApplyPackageThreshold(t *testing.T) {
+	minimum := int32(1)
+	product := pricingProduct(t, 1, "PIECE", true, 400)
+	product.Promotion = pricingPromotion(350, true, nil, nil)
+	product.Promotion.MinimumQuantity = &minimum
+	item, err := priceLockedProductForModel(product, mustPricingQuantity(t, "3"), LinePricingModelLegacy, time.Now())
+	if err != nil || item.UnitPrice != 400 {
+		t.Fatalf("legacy threshold behavior changed: item=%+v error=%v", item, err)
+	}
+}
+
+func TestPriceCheckoutReevaluatesCurrentThresholdAuthority(t *testing.T) {
+	minimum := int32(3)
+	product := pricingProduct(t, 1, "PIECE", true, 3500)
+	product.Promotion = pricingPromotion(3150, true, nil, nil)
+	product.Promotion.MinimumQuantity = &minimum
+	quantity := mustPricingQuantity(t, "3")
+
+	first, err := priceLockedProduct(product, quantity, time.Now())
+	if err != nil || first.UnitPrice != 3150 {
+		t.Fatalf("initial cart-equivalent price=%+v error=%v", first, err)
+	}
+	product.Promotion.PromotionalPriceCents = 3000
+	changedPrice, err := priceLockedProduct(product, quantity, time.Now())
+	if err != nil || changedPrice.UnitPrice != 3000 {
+		t.Fatalf("changed promotion price=%+v error=%v", changedPrice, err)
+	}
+	changedMinimum := int32(4)
+	product.Promotion.MinimumQuantity = &changedMinimum
+	changedThreshold, err := priceLockedProduct(product, quantity, time.Now())
+	if err != nil || changedThreshold.UnitPrice != 3500 {
+		t.Fatalf("changed threshold price=%+v error=%v", changedThreshold, err)
+	}
+	expired := time.Now().Add(-time.Second)
+	product.Promotion.MinimumQuantity = &minimum
+	product.Promotion.EndsAt = &expired
+	expiredPrice, err := priceLockedProduct(product, quantity, time.Now())
+	if err != nil || expiredPrice.UnitPrice != 3500 {
+		t.Fatalf("expired promotion price=%+v error=%v", expiredPrice, err)
+	}
+}
+
 func TestPriceCheckoutRejectsInvalidKGWeights(t *testing.T) {
 	for _, weight := range []*string{nil, stringPointer("0"), stringPointer("-1.000")} {
 		product := pricingProduct(t, 1, "KG", true, 3500)

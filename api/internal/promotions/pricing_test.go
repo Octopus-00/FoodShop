@@ -95,14 +95,54 @@ func TestEffectivePriceComparesInstantsAcrossTimezones(t *testing.T) {
 	}
 }
 
-func TestEffectivePriceDoesNotInterpretMinimumQuantityBeforeQuantityAwarePricing(t *testing.T) {
+func TestEffectivePriceWithoutQuantityDoesNotApplyThresholdPromotion(t *testing.T) {
 	minimumQuantity := int32(3)
 	promotion := promotionForPrice(800, true, nil, nil)
 	promotion.MinimumQuantity = &minimumQuantity
 
-	if got := EffectivePrice(1000, true, promotion, time.Now()); got != (EffectivePriceResult{PriceCents: 800, PromotionApplied: true}) {
-		t.Fatalf("EffectivePrice changed during storage-only foundation: %+v", got)
+	if got := EffectivePrice(1000, true, promotion, time.Now()); got != (EffectivePriceResult{PriceCents: 1000}) {
+		t.Fatalf("threshold applied without quantity: %+v", got)
 	}
+}
+
+func TestEffectivePriceForQuantityAppliesInclusiveThresholdToTheWholeQuantity(t *testing.T) {
+	minimumQuantity := int32(3)
+	promotion := promotionForPrice(800, true, nil, nil)
+	promotion.MinimumQuantity = &minimumQuantity
+	for _, test := range []struct {
+		quantity thresholdQuantity
+		want     EffectivePriceResult
+	}{{1, EffectivePriceResult{PriceCents: 1000}}, {2, EffectivePriceResult{PriceCents: 1000}},
+		{3, EffectivePriceResult{PriceCents: 800, PromotionApplied: true}}, {4, EffectivePriceResult{PriceCents: 800, PromotionApplied: true}}} {
+		if got := EffectivePriceForQuantity(1000, true, promotion, test.quantity, time.Now()); got != test.want {
+			t.Errorf("quantity=%d result=%+v want=%+v", test.quantity, got, test.want)
+		}
+	}
+}
+
+func TestEffectivePriceForQuantityKeepsStandardPromotionBehavior(t *testing.T) {
+	promotion := promotionForPrice(800, true, nil, nil)
+	if got := EffectivePriceForQuantity(1000, true, promotion, thresholdQuantity(1), time.Now()); got != (EffectivePriceResult{PriceCents: 800, PromotionApplied: true}) {
+		t.Fatalf("standard promotion changed: %+v", got)
+	}
+}
+
+func TestEffectivePriceForQuantityHandlesMinimumOneAndInvalidQuantityDefensively(t *testing.T) {
+	minimum := int32(1)
+	promotion := promotionForPrice(800, true, nil, nil)
+	promotion.MinimumQuantity = &minimum
+	if got := EffectivePriceForQuantity(1000, true, promotion, thresholdQuantity(1), time.Now()); !got.PromotionApplied {
+		t.Fatalf("minimum one not applied: %+v", got)
+	}
+	if got := EffectivePriceForQuantity(1000, true, promotion, thresholdQuantity(0), time.Now()); got.PromotionApplied {
+		t.Fatalf("invalid quantity applied threshold: %+v", got)
+	}
+}
+
+type thresholdQuantity int32
+
+func (quantity thresholdQuantity) MeetsMinimumCount(minimum int32) bool {
+	return int32(quantity) >= minimum
 }
 
 func promotionForPrice(price int32, active bool, startsAt, endsAt *time.Time) *Promotion {

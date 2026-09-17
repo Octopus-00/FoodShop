@@ -121,7 +121,12 @@ func priceLockedProductForModel(product LockedProduct, quantity Quantity, pricin
 	} else if err := ValidatePackageV2Quantity(quantity, product.Unit); err != nil {
 		return PricedCheckoutItem{}, err
 	}
-	effective := promotions.EffectivePrice(int32(product.NormalPrice), product.Active, product.Promotion, logicalNow)
+	var effective promotions.EffectivePriceResult
+	if pricingModel == LinePricingModelPackageV2 {
+		effective = promotions.EffectivePriceForQuantity(int32(product.NormalPrice), product.Active, product.Promotion, quantity, logicalNow)
+	} else {
+		effective = promotions.EffectivePrice(int32(product.NormalPrice), product.Active, product.Promotion, logicalNow)
+	}
 	unitPrice, err := NewUnitPriceCents(effective.PriceCents)
 	if err != nil {
 		return PricedCheckoutItem{}, err

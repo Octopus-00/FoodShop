@@ -127,6 +127,19 @@ func TestServicePromotionStates(t *testing.T) {
 	}
 }
 
+func TestServiceListProductsDoesNotApplyThresholdWithoutQuantity(t *testing.T) {
+	minimum := int32(3)
+	promotion := &promotions.Promotion{PromotionalPriceCents: 400, MinimumQuantity: &minimum, Active: true}
+	repository := &serviceRepositoryDouble{products: ProductPage{Items: []Product{serviceProduct(t, 1, promotion)}, Total: 1}}
+	page, err := NewService(repository, func() time.Time { return time.Now() }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if price := page.Items[0].Price; price.IsPromotional || price.EffectiveNet != price.NormalNet {
+		t.Fatalf("threshold exposed as effective without quantity: %+v", price)
+	}
+}
+
 func TestServiceGrossPricesUseOrdersRounding(t *testing.T) {
 	rate, err := orders.ParseVATRate("2.60")
 	if err != nil {

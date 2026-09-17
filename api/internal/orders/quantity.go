@@ -138,6 +138,15 @@ func ValidatePackageV2Count(quantity Quantity) error {
 	return nil
 }
 
+// MeetsMinimumCount compare une quantité PACKAGE_V2 à un nombre minimal de
+// conditionnements sans exposer sa représentation interne en milli-unités.
+// Une valeur non positive ou fractionnaire ne peut jamais satisfaire un seuil.
+func (quantity Quantity) MeetsMinimumCount(minimum int32) bool {
+	return minimum > 0 && quantity.milliUnits > 0 &&
+		quantity.milliUnits%milliUnitsPerUnit == 0 &&
+		quantity.milliUnits >= int64(minimum)*milliUnitsPerUnit
+}
+
 // ValidatePackageV2Product complète la granularité avec le poids autoritaire
 // requis pour un conditionnement KG. Un poids informatif non-KG est ignoré.
 func ValidatePackageV2Product(quantity Quantity, unit string, weightKG *string) error {

@@ -83,6 +83,28 @@ func TestValidateCartUsesTheSamePromotionScheduleAsCheckout(t *testing.T) {
 	}
 }
 
+func TestValidateCartAppliesThresholdFromRequestedPackageCount(t *testing.T) {
+	minimum := int32(3)
+	promotion := &promotions.Promotion{PromotionalPriceCents: 3150, MinimumQuantity: &minimum, Active: true}
+	for _, test := range []struct {
+		name     string
+		quantity string
+		want     orders.UnitPriceCents
+	}{{"q1", "1", 3500}, {"q2", "2", 3500}, {"q3", "3", 3150}, {"q4", "4", 3150}, {"q3_back_to_q2", "2", 3500}} {
+		t.Run(test.name, func(t *testing.T) {
+			product := serviceProduct(t, 1, promotion)
+			product.PriceCents = 3500
+			quantity, _ := orders.ParseQuantity(test.quantity)
+			repository := &cartValidationRepositoryDouble{serviceRepositoryDouble: &serviceRepositoryDouble{}, products: []Product{product}}
+			result, err := NewService(repository, nil).ValidateCart(context.Background(), catalogaudience.Company,
+				[]CartValidationItem{{ProductID: 1, Quantity: quantity}})
+			if err != nil || result.Items[0].Price.EffectiveNet != test.want {
+				t.Fatalf("quantity=%s result=%+v error=%v", test.quantity, result, err)
+			}
+		})
+	}
+}
+
 func TestValidateCartPreservesRequestOrderAndHidesMissingProducts(t *testing.T) {
 	repository := &cartValidationRepositoryDouble{
 		serviceRepositoryDouble: &serviceRepositoryDouble{},

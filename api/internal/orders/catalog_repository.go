@@ -50,7 +50,7 @@ WHERE product.id = $1 AND publication.customer_type = $2;`
 
 const lockProductPromotionSQL = `
 SELECT promotion.id, publication.product_id, promotion.promotional_price_cents,
-       promotion.starts_at, promotion.ends_at, promotion.active,
+       promotion.minimum_quantity, promotion.starts_at, promotion.ends_at, promotion.active,
        promotion.created_at, promotion.updated_at
 FROM catalog_product_promotions AS promotion
 JOIN catalog_product_publications AS publication ON publication.id = promotion.publication_id
@@ -217,7 +217,7 @@ func scanLockedPromotion(row pgx.Row) (promotions.Promotion, error) {
 	var promotion promotions.Promotion
 	err := row.Scan(
 		&promotion.ID, &promotion.ProductID, &promotion.PromotionalPriceCents,
-		&promotion.StartsAt, &promotion.EndsAt, &promotion.Active,
+		&promotion.MinimumQuantity, &promotion.StartsAt, &promotion.EndsAt, &promotion.Active,
 		&promotion.CreatedAt, &promotion.UpdatedAt,
 	)
 	return promotion, err

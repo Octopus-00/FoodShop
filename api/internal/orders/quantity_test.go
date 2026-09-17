@@ -135,6 +135,16 @@ func TestValidatePackageV2Quantity(t *testing.T) {
 	}
 }
 
+func TestQuantityMeetsMinimumCount(t *testing.T) {
+	integer, _ := ParseQuantity("3")
+	fractional, _ := ParseQuantity("3.5")
+	if !integer.MeetsMinimumCount(3) || integer.MeetsMinimumCount(4) ||
+		integer.MeetsMinimumCount(0) || fractional.MeetsMinimumCount(3) ||
+		(Quantity{}).MeetsMinimumCount(1) {
+		t.Fatal("minimum package-count comparison is not strict and inclusive")
+	}
+}
+
 func TestValidatePackageV2ProductRequiresPositiveKGWeight(t *testing.T) {
 	quantity := mustQuantity(t, "1")
 	valid, zero, negative := "1.500", "0", "-1"

@@ -10,6 +10,13 @@ type EffectivePriceResult struct {
 	PromotionApplied bool
 }
 
+// QuantityThreshold limite le moteur Promotions à la seule capacité nécessaire
+// pour décider un seuil. La représentation exacte de Quantity reste privée à
+// son domaine propriétaire.
+type QuantityThreshold interface {
+	MeetsMinimumCount(int32) bool
+}
+
 // EffectivePrice centralise la sélection du prix dans une fonction pure : elle
 // ne consulte ni horloge, ni HTTP, ni PostgreSQL. L'appelant fournit l'instant
 // logique afin que toutes ses décisions reposent sur la même mesure du temps.
@@ -19,10 +26,20 @@ type EffectivePriceResult struct {
 // réduction. Un Product inactif reste non commandable ; ce résultat indique
 // seulement qu'aucune promotion ne s'applique, et non qu'il peut être commandé.
 //
-// Une future couche Orders chargera Product et sa Promotion, capturera un seul
-// instant, appellera cette fonction puis snapshottera PriceCents dans la ligne
-// de commande.
+// Les contextes qui ne connaissent pas encore la quantité utilisent cette
+// variante : une promotion threshold y reste une offre non appliquée.
 func EffectivePrice(normalPriceCents int32, productActive bool, promotion *Promotion, now time.Time) EffectivePriceResult {
+	return effectivePrice(normalPriceCents, productActive, promotion, nil, now)
+}
+
+// EffectivePriceForQuantity applique aussi les promotions conditionnées par un
+// nombre minimal de conditionnements. La réduction porte sur toute la quantité
+// dès que le seuil inclusif est atteint.
+func EffectivePriceForQuantity(normalPriceCents int32, productActive bool, promotion *Promotion, quantity QuantityThreshold, now time.Time) EffectivePriceResult {
+	return effectivePrice(normalPriceCents, productActive, promotion, quantity, now)
+}
+
+func effectivePrice(normalPriceCents int32, productActive bool, promotion *Promotion, quantity QuantityThreshold, now time.Time) EffectivePriceResult {
 	result := EffectivePriceResult{PriceCents: normalPriceCents}
 	if normalPriceCents <= 0 || promotion == nil {
 		return result
@@ -31,6 +48,9 @@ func EffectivePrice(normalPriceCents int32, productActive bool, promotion *Promo
 		return result
 	}
 	if !isEffective(productActive, *promotion, now) {
+		return result
+	}
+	if promotion.MinimumQuantity != nil && (quantity == nil || !quantity.MeetsMinimumCount(*promotion.MinimumQuantity)) {
 		return result
 	}
 	return EffectivePriceResult{PriceCents: promotion.PromotionalPriceCents, PromotionApplied: true}

@@ -111,11 +111,18 @@ func (s *Service) FindVisibleProductImagePath(ctx context.Context, audience cata
 }
 
 func projectProduct(product Product, now time.Time) (CatalogProduct, error) {
+	return projectProductWithEffectivePrice(product, promotions.EffectivePrice(product.PriceCents, true, product.Promotion, now))
+}
+
+func projectProductForQuantity(product Product, quantity orders.Quantity, now time.Time) (CatalogProduct, error) {
+	return projectProductWithEffectivePrice(product, promotions.EffectivePriceForQuantity(product.PriceCents, true, product.Promotion, quantity, now))
+}
+
+func projectProductWithEffectivePrice(product Product, effective promotions.EffectivePriceResult) (CatalogProduct, error) {
 	normalNet, err := orders.NewUnitPriceCents(product.PriceCents)
 	if err != nil {
 		return CatalogProduct{}, err
 	}
-	effective := promotions.EffectivePrice(product.PriceCents, true, product.Promotion, now)
 	effectiveNet, err := orders.NewUnitPriceCents(effective.PriceCents)
 	if err != nil {
 		return CatalogProduct{}, err

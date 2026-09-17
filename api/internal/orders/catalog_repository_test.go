@@ -38,7 +38,8 @@ func TestLockProductsSortsDeduplicatesAndLoadsFacts(t *testing.T) {
 	if products[0].Promotion != nil {
 		t.Fatal("absence Promotion non préservée")
 	}
-	if products[1].Promotion == nil || products[1].Promotion.ProductID != 7 || products[1].Promotion.StartsAt == nil {
+	if products[1].Promotion == nil || products[1].Promotion.ProductID != 7 || products[1].Promotion.StartsAt == nil ||
+		products[1].Promotion.MinimumQuantity == nil || *products[1].Promotion.MinimumQuantity != 3 {
 		t.Fatalf("Promotion non chargée: %+v", products[1].Promotion)
 	}
 	wantArgs := [][]any{{int64(2), catalogaudience.Individual}, {int64(7), catalogaudience.Individual}, {int64(5)}, {int64(6)}, {int64(2), catalogaudience.Individual}, {int64(2), catalogaudience.Individual}, {int64(7), catalogaudience.Individual}, {int64(7), catalogaudience.Individual}}
@@ -144,7 +145,8 @@ func lockedProductRow(productID, taxID int64, productActive, taxActive bool) pgx
 }
 
 func promotionRow(id, productID int64, startsAt time.Time) pgx.Row {
+	minimum := int32(3)
 	return customerRow{values: []any{
-		id, productID, int32(900), &startsAt, nil, true, startsAt, startsAt,
+		id, productID, int32(900), &minimum, &startsAt, nil, true, startsAt, startsAt,
 	}}
 }

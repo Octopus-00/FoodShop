@@ -94,7 +94,7 @@ const listProductsBaseSQL = `SELECT
     p.unit_content_value::text, p.unit_content_unit::text,
     p.weight_kg::text, p.origin, tc.rate::text,
     COALESCE(st.quantity > 0, FALSE),
-    pp.id, pp.promotional_price_cents, pp.starts_at, pp.ends_at, pp.active,
+    pp.id, pp.promotional_price_cents, pp.minimum_quantity, pp.starts_at, pp.ends_at, pp.active,
     pp.created_at, pp.updated_at
 FROM products AS p
 JOIN catalog_product_publications AS publication ON publication.product_id = p.id
@@ -230,6 +230,7 @@ func scanProduct(row scanner) (Product, error) {
 	var taxRate string
 	var promotionID *int64
 	var promotionPrice *int32
+	var promotionMinimumQuantity *int32
 	var promotionStarts, promotionEnds, promotionCreated, promotionUpdated *time.Time
 	var promotionActive *bool
 	if err := row.Scan(
@@ -237,7 +238,7 @@ func scanProduct(row scanner) (Product, error) {
 		&product.CategoryID, &product.SubcategoryID, &product.PriceCents,
 		&product.Unit, &product.UnitQuantity, &product.UnitContentValue,
 		&product.UnitContentUnit, &product.WeightKg, &product.Origin, &taxRate,
-		&product.HasPositiveStock, &promotionID, &promotionPrice,
+		&product.HasPositiveStock, &promotionID, &promotionPrice, &promotionMinimumQuantity,
 		&promotionStarts, &promotionEnds, &promotionActive,
 		&promotionCreated, &promotionUpdated,
 	); err != nil {
@@ -254,8 +255,8 @@ func scanProduct(row scanner) (Product, error) {
 		}
 		product.Promotion = &promotions.Promotion{
 			ID: *promotionID, ProductID: product.ID,
-			PromotionalPriceCents: *promotionPrice,
-			StartsAt:              promotionStarts, EndsAt: promotionEnds, Active: *promotionActive,
+			PromotionalPriceCents: *promotionPrice, MinimumQuantity: promotionMinimumQuantity,
+			StartsAt: promotionStarts, EndsAt: promotionEnds, Active: *promotionActive,
 			CreatedAt: *promotionCreated, UpdatedAt: *promotionUpdated,
 		}
 	}

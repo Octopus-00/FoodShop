@@ -1,4 +1,5 @@
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
@@ -19,10 +20,12 @@ describe('AdminTaxonomyPage', () => {
       'createCategory',
       'updateCategory',
       'deleteCategory',
+      'reorderCategories',
       'listSubcategories',
       'createSubcategory',
       'updateSubcategory',
       'deleteSubcategory',
+      'reorderSubcategories',
     ]);
     api.listCategories.and.returnValue(of([]));
     api.listSubcategories.and.returnValue(of([]));
@@ -482,6 +485,166 @@ describe('AdminTaxonomyPage', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('moves a Category up with the complete sequence and adopts the server order', () => {
+    const a = category('1', 'A', true);
+    const b = category('2', 'B inactive', false);
+    const c = category('3', 'C', true);
+    const pending = new Subject<AdminCategory[]>();
+    api.listCategories.and.returnValue(of([a, b, c]));
+    api.reorderCategories.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.moveCategory(c.id, -1);
+    fixture.componentInstance.moveCategory(c.id, -1);
+    expect(api.reorderCategories).toHaveBeenCalledOnceWith(['1', '3', '2'], 'INDIVIDUAL');
+    expect(fixture.componentInstance.categories().map((item) => item.id)).toEqual(['1', '2', '3']);
+    expect(fixture.componentInstance.busy()).toBeTrue();
+    fixture.detectChanges();
+    expect(
+      [...fixture.nativeElement.querySelectorAll('button')].every(
+        (button: HTMLButtonElement) => button.disabled,
+      ),
+    ).toBeTrue();
+
+    pending.next([c, a, b]);
+    pending.complete();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.categories().map((item) => item.id)).toEqual(['3', '1', '2']);
+    expect(fixture.componentInstance.message()).toContain('Ordre des catégories enregistré');
+    expect(fixture.componentInstance.busy()).toBeFalse();
+  });
+
+  it('moves a Category down and exposes accessible disabled boundary controls', () => {
+    const a = category('1', 'A', true);
+    const b = category('2', 'B', true);
+    const c = category('3', 'C', true);
+    api.listCategories.and.returnValue(of([a, b, c]));
+    api.reorderCategories.and.returnValue(of([b, a, c]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    const upA = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la catégorie A"]',
+    ) as HTMLButtonElement;
+    const downA = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la catégorie A"]',
+    ) as HTMLButtonElement;
+    const downC = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la catégorie C"]',
+    ) as HTMLButtonElement;
+    expect(upA.disabled).toBeTrue();
+    expect(downA.disabled).toBeFalse();
+    expect(downC.disabled).toBeTrue();
+    expect(upA.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    downA.focus();
+    downA.click();
+    fixture.detectChanges();
+    expect(api.reorderCategories).toHaveBeenCalledOnceWith(['2', '1', '3'], 'INDIVIDUAL');
+    expect(fixture.componentInstance.categories().map((item) => item.id)).toEqual(['2', '1', '3']);
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe(
+      'Descendre la catégorie A',
+    );
+  });
+
+  it('disables both Category order actions for a single item', () => {
+    api.listCategories.and.returnValue(of([category('1', 'Seule', true)]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    const buttons = [...fixture.nativeElement.querySelectorAll('.category-actions .order-button')] as HTMLButtonElement[];
+    expect(buttons.length).toBe(2);
+    expect(buttons.every((button) => button.disabled)).toBeTrue();
+  });
+
+  it('reorders only siblings and adopts the authoritative Subcategory response', () => {
+    const p1 = category('1', 'Parent 1', true);
+    const p2 = category('2', 'Parent 2', true);
+    const s1 = subcategory('11', p1.id, 'S1', true);
+    const s2 = subcategory('12', p1.id, 'S2 inactive', false);
+    const s3 = subcategory('13', p1.id, 'S3', true);
+    const other = subcategory('21', p2.id, 'Other', true);
+    api.listCategories.and.returnValue(of([p1, p2]));
+    api.listSubcategories.and.returnValue(of([s1, s2, s3, other]));
+    api.reorderSubcategories.and.returnValue(of([s3, s1, s2]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    const upS1 = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la sous-catégorie S1"]',
+    ) as HTMLButtonElement;
+    const downS3 = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la sous-catégorie S3"]',
+    ) as HTMLButtonElement;
+    const upOther = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la sous-catégorie Other"]',
+    ) as HTMLButtonElement;
+    const downOther = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la sous-catégorie Other"]',
+    ) as HTMLButtonElement;
+    expect(upS1.disabled).toBeTrue();
+    expect(downS3.disabled).toBeTrue();
+    expect(upOther.disabled).toBeTrue();
+    expect(downOther.disabled).toBeTrue();
+
+    fixture.componentInstance.moveSubcategory(p1.id, s3.id, -1);
+    expect(api.reorderSubcategories).toHaveBeenCalledOnceWith(
+      p1.id,
+      ['11', '13', '12'],
+      'INDIVIDUAL',
+    );
+    expect(fixture.componentInstance.hierarchy()[0].subcategories.map((item) => item.id)).toEqual([
+      '13',
+      '11',
+      '12',
+    ]);
+    expect(fixture.componentInstance.hierarchy()[1].subcategories).toEqual([other]);
+  });
+
+  it('keeps the previous order after an error and allows retry', () => {
+    const values = [category('1', 'A', true), category('2', 'B', true)];
+    api.listCategories.and.returnValue(of(values));
+    api.reorderCategories.and.returnValues(
+      throwError(() => new HttpErrorResponse({ status: 500, error: { secret: 'SQL' } })),
+      of([values[1], values[0]]),
+    );
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.moveCategory('2', -1);
+    expect(fixture.componentInstance.categories()).toEqual(values);
+    expect(fixture.componentInstance.error()).toBe("Impossible de modifier l’ordre des catégories.");
+    expect(fixture.componentInstance.error()).not.toContain('SQL');
+    expect(fixture.componentInstance.busy()).toBeFalse();
+    fixture.componentInstance.moveCategory('2', -1);
+    expect(api.reorderCategories).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.categories().map((item) => item.id)).toEqual(['2', '1']);
+  });
+
+  it('reloads both authoritative resources after a reorder conflict', () => {
+    const before = [category('1', 'A', true), category('2', 'B', true)];
+    const authoritative = [before[1], before[0]];
+    api.listCategories.and.returnValues(of(before), of(authoritative));
+    api.listSubcategories.and.returnValues(of([]), of([]));
+    api.reorderCategories.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { error: { code: 'category_order_conflict', message: 'SECRET' } },
+          }),
+      ),
+    );
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.moveCategory('2', -1);
+    expect(api.listCategories).toHaveBeenCalledTimes(2);
+    expect(api.listSubcategories).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.categories()).toEqual(authoritative);
+    expect(fixture.componentInstance.error()).toContain('données ont été rechargées');
+    expect(fixture.componentInstance.error()).not.toContain('SECRET');
   });
 
   it('uses responsive cards and lists without a wide table', () => {

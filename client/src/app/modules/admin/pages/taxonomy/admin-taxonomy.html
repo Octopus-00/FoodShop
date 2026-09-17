@@ -5,7 +5,7 @@
       <h1 id="taxonomy-title">Catégories & sous-catégories</h1>
       <p>Organisez la hiérarchie visible dans le catalogue FoodShop.</p>
     </div>
-    <button mat-flat-button type="button" (click)="openCreateCategory($event)">
+    <button mat-flat-button type="button" [disabled]="busy()" (click)="openCreateCategory($event)">
       Ajouter une catégorie
     </button>
   </header>
@@ -16,6 +16,7 @@
       <button
         class="audience-option"
         type="button"
+        [disabled]="busy()"
         [attr.aria-pressed]="audience() === 'INDIVIDUAL'"
         (click)="selectAudience('INDIVIDUAL')"
       >
@@ -24,6 +25,7 @@
       <button
         class="audience-option"
         type="button"
+        [disabled]="busy()"
         [attr.aria-pressed]="audience() === 'COMPANY'"
         (click)="selectAudience('COMPANY')"
       >
@@ -38,13 +40,13 @@
   } @else if (hierarchy().length === 0) {
     <div class="state empty">
       <p>Aucune catégorie.</p>
-      <button mat-flat-button type="button" (click)="openCreateCategory($event)">
+      <button mat-flat-button type="button" [disabled]="busy()" (click)="openCreateCategory($event)">
         Ajouter une catégorie
       </button>
     </div>
   } @else {
     <div class="category-list">
-      @for (group of hierarchy(); track group.category.id) {
+      @for (group of hierarchy(); track group.category.id; let categoryFirst = $first; let categoryLast = $last) {
         <article class="category-card">
           <div class="category-heading">
             <div>
@@ -55,6 +57,28 @@
               </p>
             </div>
             <div class="actions category-actions" aria-label="Actions de la catégorie">
+              <div class="order-actions" aria-label="Ordre de la catégorie">
+                <button
+                  class="order-button"
+                  type="button"
+                  [disabled]="busy() || categoryFirst"
+                  [attr.aria-label]="'Monter la catégorie ' + group.category.name"
+                  [attr.title]="'Monter la catégorie ' + group.category.name"
+                  (click)="moveCategory(group.category.id, -1)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
+                </button>
+                <button
+                  class="order-button"
+                  type="button"
+                  [disabled]="busy() || categoryLast"
+                  [attr.aria-label]="'Descendre la catégorie ' + group.category.name"
+                  [attr.title]="'Descendre la catégorie ' + group.category.name"
+                  (click)="moveCategory(group.category.id, 1)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
+              </div>
               <button
                 mat-stroked-button
                 type="button"
@@ -102,13 +126,35 @@
             <p class="subcategory-empty">Aucune sous-catégorie.</p>
           } @else {
             <ul class="subcategory-list">
-              @for (subcategory of group.subcategories; track subcategory.id) {
+              @for (subcategory of group.subcategories; track subcategory.id; let subcategoryFirst = $first; let subcategoryLast = $last) {
                 <li>
                   <div>
                     <h3>{{ subcategory.name }}</h3>
                     <span class="badge">{{ subcategory.active ? 'Active' : 'Inactive' }}</span>
                   </div>
                   <div class="actions" aria-label="Actions de la sous-catégorie">
+                    <div class="order-actions" aria-label="Ordre de la sous-catégorie">
+                      <button
+                        class="order-button"
+                        type="button"
+                        [disabled]="busy() || subcategoryFirst"
+                        [attr.aria-label]="'Monter la sous-catégorie ' + subcategory.name"
+                        [attr.title]="'Monter la sous-catégorie ' + subcategory.name"
+                        (click)="moveSubcategory(group.category.id, subcategory.id, -1)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
+                      </button>
+                      <button
+                        class="order-button"
+                        type="button"
+                        [disabled]="busy() || subcategoryLast"
+                        [attr.aria-label]="'Descendre la sous-catégorie ' + subcategory.name"
+                        [attr.title]="'Descendre la sous-catégorie ' + subcategory.name"
+                        (click)="moveSubcategory(group.category.id, subcategory.id, 1)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                      </button>
+                    </div>
                     <button
                       mat-stroked-button
                       type="button"

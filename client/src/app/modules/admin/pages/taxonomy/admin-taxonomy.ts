@@ -1,4 +1,5 @@
 import { A11yModule } from '@angular/cdk/a11y';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, ElementRef, HostListener, inject, OnInit, signal, ViewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -87,7 +88,7 @@ export class AdminTaxonomyPage implements OnInit {
   }
 
   selectAudience(audience: CatalogAudience): void {
-    if (audience === this.audience()) return;
+    if (this.busy() || audience === this.audience()) return;
     void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: audience }, queryParamsHandling: 'merge' });
   }
 
@@ -265,6 +266,36 @@ export class AdminTaxonomyPage implements OnInit {
     });
   }
 
+  moveCategory(categoryID: string, offset: -1 | 1): void {
+    if (this.busy()) return;
+    const current = this.categories();
+    const index = current.findIndex((category) => category.id === categoryID);
+    const target = index + offset;
+    if (index < 0 || target < 0 || target >= current.length) return;
+    const proposed = swap(current, index, target);
+    const audience = this.audience();
+    this.busy.set(true);
+    this.error.set('');
+    this.message.set('');
+    this.api.reorderCategories(proposed.map((category) => category.id), audience).subscribe({
+      next: (categories) => {
+        this.busy.set(false);
+        if (this.audience() !== audience) return;
+        this.categories.set(categories);
+        this.message.set('Ordre des catégories enregistré.');
+      },
+      error: (failure: unknown) => {
+        this.busy.set(false);
+        if (this.audience() !== audience) return;
+        if (isOrderConflict(failure, 'category_order_conflict')) {
+          this.load("L’ordre des catégories a changé. Les données ont été rechargées.");
+        } else {
+          this.error.set("Impossible de modifier l’ordre des catégories.");
+        }
+      },
+    });
+  }
+
   saveSubcategory(): void {
     if (this.busy()) return;
     const name = this.validName();
@@ -381,6 +412,51 @@ export class AdminTaxonomyPage implements OnInit {
     });
   }
 
+  moveSubcategory(categoryID: string, subcategoryID: string, offset: -1 | 1): void {
+    if (this.busy()) return;
+    const siblings = this.subcategories().filter(
+      (subcategory) => subcategory.categoryId === categoryID,
+    );
+    const index = siblings.findIndex((subcategory) => subcategory.id === subcategoryID);
+    const target = index + offset;
+    if (index < 0 || target < 0 || target >= siblings.length) return;
+    const proposed = swap(siblings, index, target);
+    const audience = this.audience();
+    this.busy.set(true);
+    this.error.set('');
+    this.message.set('');
+    this.api
+      .reorderSubcategories(
+        categoryID,
+        proposed.map((subcategory) => subcategory.id),
+        audience,
+      )
+      .subscribe({
+        next: (subcategories) => {
+          this.busy.set(false);
+          if (this.audience() !== audience) return;
+          const current = this.subcategories();
+          this.subcategories.set(
+            this.categories().flatMap((category) =>
+              category.id === categoryID
+                ? subcategories
+                : current.filter((subcategory) => subcategory.categoryId === category.id),
+            ),
+          );
+          this.message.set('Ordre des sous-catégories enregistré.');
+        },
+        error: (failure: unknown) => {
+          this.busy.set(false);
+          if (this.audience() !== audience) return;
+          if (isOrderConflict(failure, 'subcategory_order_conflict')) {
+            this.load("L’ordre des sous-catégories a changé. Les données ont été rechargées.");
+          } else {
+            this.error.set("Impossible de modifier l’ordre des sous-catégories.");
+          }
+        },
+      });
+  }
+
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.closeDialog();
@@ -392,6 +468,7 @@ export class AdminTaxonomyPage implements OnInit {
     subcategory: AdminSubcategory | null,
     event?: Event,
   ): void {
+    if (this.busy()) return;
     this.trigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.selectedCategory.set(category);
     this.selectedSubcategory.set(subcategory);
@@ -428,6 +505,18 @@ export class AdminTaxonomyPage implements OnInit {
     this.trigger = null;
     if (restoreFocus && trigger?.isConnected) queueMicrotask(() => trigger.focus());
   }
+}
+
+function swap<T>(values: T[], left: number, right: number): T[] {
+  const copy = [...values];
+  [copy[left], copy[right]] = [copy[right], copy[left]];
+  return copy;
+}
+
+function isOrderConflict(value: unknown, code: string): boolean {
+  return (
+    (value instanceof HttpErrorResponse && value.status === 409) || responseErrorCode(value) === code
+  );
 }
 
 function responseErrorCode(value: unknown): string | null {

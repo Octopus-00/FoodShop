@@ -97,6 +97,38 @@ describe('AdminTaxonomyApiService', () => {
     remove.flush(null);
   });
 
+  it('sends complete Category order and maps the authoritative response', () => {
+    const proposed = ['30', '10', '20'];
+    let received: string[] = [];
+    api.reorderCategories(proposed, 'COMPANY').subscribe((items) => {
+      received = items.map((item) => item.id);
+    });
+    const request = http.expectOne('/admin/categories/order?customer_type=COMPANY');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ ids: proposed });
+    request.flush({ categories: [categoryDto('10'), categoryDto('30'), categoryDto('20')] });
+    expect(received).toEqual(['10', '30', '20']);
+  });
+
+  it('sends complete Subcategory order for one parent and maps the authoritative response', () => {
+    const proposed = ['103', '101', '102'];
+    let received: string[] = [];
+    api.reorderSubcategories('10', proposed, 'INDIVIDUAL').subscribe((items) => {
+      received = items.map((item) => item.id);
+    });
+    const request = http.expectOne('/admin/subcategories/order?customer_type=INDIVIDUAL');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ category_id: '10', ids: proposed });
+    request.flush({
+      subcategories: [
+        subcategoryDto('101', '10'),
+        subcategoryDto('103', '10'),
+        subcategoryDto('102', '10'),
+      ],
+    });
+    expect(received).toEqual(['101', '103', '102']);
+  });
+
   it('rejects unexpected keys, invalid types and noncanonical IDs', () => {
     const errors: unknown[] = [];
     api.listCategories().subscribe({ error: (failure) => errors.push(failure) });

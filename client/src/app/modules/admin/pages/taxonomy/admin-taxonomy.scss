@@ -124,6 +124,46 @@ h3 {
   flex-wrap: wrap;
 }
 
+.order-actions {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.order-button {
+  display: inline-grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid #77867d;
+  border-radius: 8px;
+  place-items: center;
+  background: #fff;
+  color: #193428;
+  cursor: pointer;
+}
+
+.order-button:hover:not(:disabled) {
+  background: #edf1e9;
+}
+
+.order-button:focus-visible {
+  outline: 3px solid #92b9a2;
+  outline-offset: 2px;
+}
+
+.order-button:disabled {
+  opacity: 0.45;
+}
+
+.order-button svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
 .subcategory-list {
   display: grid;
   gap: 0;

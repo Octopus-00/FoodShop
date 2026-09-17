@@ -45,6 +45,12 @@ export class AdminTaxonomyApiService {
     });
   }
 
+  reorderCategories(ids: string[], audience: CatalogAudience = 'INDIVIDUAL'): Observable<AdminCategory[]> {
+    return this.http
+      .put<unknown>('/admin/categories/order', { ids }, { params: { customer_type: audience } })
+      .pipe(map(mapAdminCategoriesEnvelope));
+  }
+
   listSubcategories(audience: CatalogAudience = 'INDIVIDUAL'): Observable<AdminSubcategory[]> {
     return this.http
       .get<unknown>('/admin/subcategories', { params: { customer_type: audience } })
@@ -72,5 +78,19 @@ export class AdminTaxonomyApiService {
       body: { expected_updated_at: expectedUpdatedAt },
       params: { customer_type: audience },
     });
+  }
+
+  reorderSubcategories(
+    categoryID: string,
+    ids: string[],
+    audience: CatalogAudience = 'INDIVIDUAL',
+  ): Observable<AdminSubcategory[]> {
+    return this.http
+      .put<unknown>(
+        '/admin/subcategories/order',
+        { category_id: categoryID, ids },
+        { params: { customer_type: audience } },
+      )
+      .pipe(map(mapAdminSubcategoriesEnvelope));
   }
 }

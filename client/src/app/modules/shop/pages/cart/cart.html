@@ -45,15 +45,19 @@
                 </div>
                 <div>
                   <h2>{{ view.line.name }}</h2>
-                  <p class="reference">{{ view.line.reference }}</p>
-                  <p class="unit">Unité : {{ view.unit }}</p>
-                  <div class="package-details">
-                    <p>{{ view.quantitySummary }}</p>
+                  <p class="product-meta">
+                    <span>{{ view.line.reference }}</span>
+                    <span class="meta-separator" aria-hidden="true">·</span>
+                    <span class="unit">{{ view.unit }}</span>
+                    <span class="meta-separator" aria-hidden="true">·</span>
+                    <span>{{ view.quantitySummary }}</span>
                     @if (view.packageWeight && view.totalWeight) {
-                      <p>{{ view.packageWeight }} kg / conditionnement</p>
-                      <p>Poids total : {{ view.totalWeight }} kg</p>
+                      <span class="meta-separator" aria-hidden="true">·</span>
+                      <span>{{ view.packageWeight }} kg/cond.</span>
+                      <span class="meta-separator" aria-hidden="true">·</span>
+                      <span>Poids total {{ view.totalWeight }} kg</span>
                     }
-                  </div>
+                  </p>
                   @if (
                     pricesReady() &&
                     !unavailableProductIds().has(view.line.productId) &&
@@ -106,35 +110,39 @@
         </div>
       </div>
       <footer class="cart-summary" aria-labelledby="cart-total-label">
-        <p class="summary-count">
-          {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
-        </p>
-        <div class="summary-total">
-          <span id="cart-total-label">Total HT</span>
-          <strong>{{ pricesReady() && unavailableProductIds().size === 0 ? formattedTotalNet() : '—' }}</strong>
-          <small>Arrondi au CHF 0.05</small>
+        <div class="summary-copy">
+          <p class="summary-count">
+            {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
+          </p>
+          <p id="checkout-preparation" class="checkout-note">
+            Le montant définitif sera recalculé lors de la validation de la commande.
+          </p>
         </div>
-        <p id="checkout-preparation" class="checkout-note">
-          Le montant définitif sera recalculé lors de la validation de la commande.
-        </p>
-        <div class="summary-actions">
-          <button
-            mat-stroked-button
-            type="button"
-            [disabled]="checkoutPending()"
-            (click)="cart.clear()"
-          >
-            Vider le panier
-          </button>
-          <button
-            mat-flat-button
-            type="button"
-            [disabled]="checkoutPending() || !canCheckout()"
-            aria-describedby="checkout-preparation"
-            (click)="checkout()"
-          >
-            {{ checkoutPending() ? 'Commande en cours…' : 'Commander' }}
-          </button>
+        <div class="summary-checkout">
+          <div class="summary-total">
+            <span id="cart-total-label">Total HT</span>
+            <strong>{{ pricesReady() && unavailableProductIds().size === 0 ? formattedTotalNet() : '—' }}</strong>
+            <small>Arrondi au CHF 0.05</small>
+          </div>
+          <div class="summary-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="checkoutPending()"
+              (click)="cart.clear()"
+            >
+              Vider le panier
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="checkoutPending() || !canCheckout()"
+              aria-describedby="checkout-preparation"
+              (click)="checkout()"
+            >
+              {{ checkoutPending() ? 'Commande en cours…' : 'Commander' }}
+            </button>
+          </div>
         </div>
         @if (checkoutError(); as message) {
           <p class="checkout-error" role="alert">{{ message }}</p>

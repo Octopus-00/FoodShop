@@ -180,6 +180,7 @@ describe('CartPage', () => {
     expect(lines[0].textContent).toContain('Produit 1');
     expect(lines[0].textContent).toContain('REF-1');
     expect(lines[0].textContent).toContain('kg');
+    expect(lines[0].querySelector('.product-meta')).toBeTruthy();
     expect(lines[0].textContent).toContain('Promo');
     expect(lines[0].textContent).toContain('CHF 4.50 HT');
     expect(lines[0].textContent).toContain('CHF 9.00 HT');
@@ -214,13 +215,15 @@ describe('CartPage', () => {
     fixture.detectChanges();
     const line = fixture.nativeElement.querySelector('.cart-line') as HTMLElement;
     expect(line.textContent).toContain('2 conditionnements');
-    expect(line.textContent).toContain('1.5 kg / conditionnement');
-    expect(line.textContent).toContain('Poids total : 3 kg');
+    expect(line.textContent).toContain('1.5 kg/cond.');
+    expect(line.textContent).toContain('Poids total 3 kg');
     expect(line.textContent).toContain('CHF 35.00 HT / kg');
     expect(line.textContent).toContain('CHF 105.00 HT');
     expect(fixture.nativeElement.querySelector('.summary-total')?.textContent).toContain(
       'CHF 105.00',
     );
+    expect(fixture.nativeElement.querySelector('.summary-copy')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.summary-checkout')).toBeTruthy();
   });
 
   it('renders discrete unit quantities, price bases and totals', () => {
@@ -249,8 +252,8 @@ describe('CartPage', () => {
     const fixture = TestBed.createComponent(CartPage);
     fixture.detectChanges();
     expect(cart.lineFor('1')?.weightKg).toBe('1.500');
-    expect(fixture.nativeElement.textContent).toContain('1.5 kg / conditionnement');
-    expect(fixture.nativeElement.textContent).toContain('Poids total : 3 kg');
+    expect(fixture.nativeElement.textContent).toContain('1.5 kg/cond.');
+    expect(fixture.nativeElement.textContent).toContain('Poids total 3 kg');
   });
 
   it('replaces a stored price with the current promotional price on entry', () => {

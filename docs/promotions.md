@@ -38,6 +38,7 @@ La table `product_promotions`, créée avant l'étape 46, contient :
 | `id BIGSERIAL PRIMARY KEY` | Identifiant de la promotion |
 | `product_id BIGINT NOT NULL` | Product auquel appartient la promotion |
 | `promotional_price_cents INTEGER NOT NULL` | Prix promotionnel en centimes CHF |
+| `minimum_quantity INTEGER NULL` | Seuil en nombre de conditionnements ; `NULL` pour une promotion standard |
 | `starts_at TIMESTAMPTZ NULL` | Début facultatif de l'applicabilité |
 | `ends_at TIMESTAMPTZ NULL` | Fin facultative de l'applicabilité |
 | `active BOOLEAN NOT NULL` | Choix administratif persistant |
@@ -88,6 +89,7 @@ Une configuration valide respecte simultanément :
 ```text
 promotional_price_cents > 0
 promotional_price_cents < products.price_cents
+minimum_quantity IS NULL OR minimum_quantity > 0
 ends_at > starts_at              si les deux bornes existent
 ```
 
@@ -202,11 +204,18 @@ Le Handler traite le protocole HTTP : identifiant de chemin, Content-Type,
 taille, JSON strict, dates RFC3339, DTO, headers, statuts et erreurs publiques.
 Il ne contient ni requête SQL ni règle d'applicabilité temporelle.
 
-PUT est un remplacement complet et exige exactement les quatre propriétés :
+L'API Admin courante expose `minimum_quantity` comme un entier JSON nullable.
+`null` désigne une promotion standard ; une valeur positive désigne le nombre
+minimal de conditionnements requis. `promotional_price_net_cents` reste le prix
+promotionnel final en centimes. Pour PATCH, une propriété absente conserve le
+seuil existant, tandis que `"minimum_quantity": null` le supprime.
+
+PUT est un remplacement complet et exige les cinq propriétés suivantes :
 
 ```json
 {
   "price_cents": 800,
+  "minimum_quantity": null,
   "active": true,
   "starts_at": null,
   "ends_at": null
@@ -220,13 +229,18 @@ client.
 
 | Méthode | Chemin | Action |
 |---|---|---|
+| `GET` | `/admin/promotions` | Lister les publications et leur Promotion pour une audience |
+| `POST` | `/admin/promotions` | Créer une Promotion pour une audience |
+| `PATCH` | `/admin/promotions/{id}` | Modifier une Promotion ; seuil absent conservé, `null` supprimé |
+| `POST` | `/admin/promotions/{id}/disable` | Désactiver une Promotion sans modifier son seuil |
 | `GET` | `/admin/products/{id}/promotion` | Lire la Promotion |
 | `PUT` | `/admin/products/{id}/promotion` | Créer ou remplacer la Promotion |
 | `DELETE` | `/admin/products/{id}/promotion` | Supprimer la Promotion |
 
-HEAD emprunte GET et ne renvoie pas de corps. Il n'existe ni collection
-Promotions, ni route publique, ni PATCH ou POST dans la V1. Une méthode non
-autorisée reçoit `Allow: DELETE, GET, HEAD, PUT`.
+Les trois routes par Product sont conservées comme contrat legacy pour
+l'audience `INDIVIDUAL`. Elles transportent elles aussi `minimum_quantity` ; le
+trigger de synchronisation ne modifie jamais une Promotion `COMPANY`. HEAD
+emprunte GET et ne renvoie pas de corps. Il n'existe aucune route publique.
 
 ## Authentification et CSRF
 
@@ -236,7 +250,7 @@ GET et HEAD suivent :
 RequireAuthentication → RequireAdmin → Handler
 ```
 
-PUT et DELETE suivent :
+POST, PATCH, PUT et DELETE suivent :
 
 ```text
 RequireMutationAuthentication → RequireAdmin → Handler
@@ -255,6 +269,7 @@ Une réponse contient seulement :
     "id": "123",
     "product_id": "456",
     "price_cents": 800,
+    "minimum_quantity": null,
     "active": true,
     "starts_at": null,
     "ends_at": null,
@@ -331,7 +346,7 @@ Ne sont pas implémentés :
 - Orders, panier et checkout ;
 - catalogue public et Angular ;
 - campagnes ou filtres globaux Promotions ;
-- promotions par quantité ou par client.
+- combinaisons de plusieurs promotions sur une publication.
 
 Les handlers actuels suivent aussi le comportement de `encoding/json` pour les
 clés répétées : la dernière valeur gagne. Cette dette concerne la couche HTTP
@@ -357,11 +372,13 @@ Promotion en base.
 ## Points à retenir
 
 - un Product possède au plus une Promotion configurée ;
+- une Promotion est standard (`minimum_quantity=null`) ou conditionnée par un
+  seuil entier strictement positif ;
 - le prix promotionnel est positif et strictement inférieur au prix normal ;
 - `active` est stocké, tandis que `effective` est calculé ;
 - les dates suivent un début inclusif et une fin exclusive ;
 - Product et Promotion utilisent un ordre de verrouillage commun ;
 - `EffectivePrice` fournit une source métier centrale pour le prix applicable ;
-- l'API est privée à ADMIN et protège PUT/DELETE par CSRF ;
+- l'API est privée à ADMIN et protège toutes ses mutations par CSRF ;
 - PostgreSQL garantit les invariants même face au SQL direct et aux accès
   concurrents.

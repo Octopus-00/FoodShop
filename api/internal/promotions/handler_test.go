@@ -31,11 +31,17 @@ type promotionServiceDouble struct {
 }
 
 type adminPromotionServiceDouble struct {
-	createCalls int
-	updateCalls int
-	listResult  AdminListResult
-	listCalls   int
-	listInput   AdminListInput
+	createCalls  int
+	updateCalls  int
+	createInput  AdminCreateInput
+	updateInput  AdminUpdateInput
+	createResult AdminPromotion
+	updateResult AdminPromotion
+	createErr    error
+	updateErr    error
+	listResult   AdminListResult
+	listCalls    int
+	listInput    AdminListInput
 }
 
 func (s *adminPromotionServiceDouble) List(_ context.Context, input AdminListInput) (AdminListResult, error) {
@@ -44,14 +50,16 @@ func (s *adminPromotionServiceDouble) List(_ context.Context, input AdminListInp
 	return s.listResult, nil
 }
 
-func (s *adminPromotionServiceDouble) Create(context.Context, AdminCreateInput) (AdminPromotion, error) {
+func (s *adminPromotionServiceDouble) Create(_ context.Context, input AdminCreateInput) (AdminPromotion, error) {
 	s.createCalls++
-	return AdminPromotion{}, nil
+	s.createInput = input
+	return s.createResult, s.createErr
 }
 
-func (s *adminPromotionServiceDouble) Update(context.Context, int64, AdminUpdateInput) (AdminPromotion, error) {
+func (s *adminPromotionServiceDouble) Update(_ context.Context, _ int64, input AdminUpdateInput) (AdminPromotion, error) {
 	s.updateCalls++
-	return AdminPromotion{}, nil
+	s.updateInput = input
+	return s.updateResult, s.updateErr
 }
 
 func (*adminPromotionServiceDouble) Disable(context.Context, int64) error { return nil }
@@ -76,6 +84,88 @@ func TestAdminPromotionListIncludesPublicationWithoutPromotion(t *testing.T) {
 	if item.ProductID != "9007199254740993" || item.PromotionID != nil || item.PromotionalPriceCents != nil ||
 		item.Active != nil || item.Status != PromotionStatusNone || item.CategoryName != "Catégorie" || item.SubcategoryName != "Sous-catégorie" {
 		t.Fatalf("publication sans promotion mal projetée: %+v", item)
+	}
+}
+
+func TestAdminPromotionDTOsExposeStandardAndThresholdMinimums(t *testing.T) {
+	minimum := int32(3)
+	standard := toAdminPromotionDTO(AdminPromotion{Promotion: Promotion{ID: 1, ProductID: 2, PromotionalPriceCents: 800}})
+	threshold := toAdminPromotionDTO(AdminPromotion{Promotion: Promotion{ID: 3, ProductID: 4, PromotionalPriceCents: 700, MinimumQuantity: &minimum}})
+	if standard.MinimumQuantity != nil || threshold.MinimumQuantity == nil || *threshold.MinimumQuantity != 3 {
+		t.Fatalf("detail minimums standard=%v threshold=%v", standard.MinimumQuantity, threshold.MinimumQuantity)
+	}
+	list := toAdminPromotionListItemDTO(AdminPromotionListItem{ProductID: 4, Promotion: &Promotion{ID: 3, ProductID: 4, MinimumQuantity: &minimum}})
+	if list.MinimumQuantity == nil || *list.MinimumQuantity != 3 {
+		t.Fatalf("list threshold=%+v", list)
+	}
+}
+
+func TestAdminPromotionCreateAndPatchMinimumQuantity(t *testing.T) {
+	minimum := int32(3)
+	result := AdminPromotion{Promotion: Promotion{ID: 7, ProductID: 12, PromotionalPriceCents: 700, MinimumQuantity: &minimum}}
+	for _, test := range []struct {
+		name        string
+		method      string
+		body        string
+		wantPresent bool
+		wantMinimum *int32
+	}{
+		{"create_standard", http.MethodPost, `{"product_id":"12","promotional_price_net_cents":700,"minimum_quantity":null,"active":true,"starts_at":null,"ends_at":null}`, true, nil},
+		{"create_threshold", http.MethodPost, `{"product_id":"12","promotional_price_net_cents":700,"minimum_quantity":3,"active":true,"starts_at":null,"ends_at":null}`, true, &minimum},
+		{"patch_preserve", http.MethodPatch, `{"promotional_price_net_cents":700,"active":true,"starts_at":null,"ends_at":null}`, false, nil},
+		{"patch_clear", http.MethodPatch, `{"promotional_price_net_cents":700,"minimum_quantity":null,"active":true,"starts_at":null,"ends_at":null}`, true, nil},
+		{"patch_threshold", http.MethodPatch, `{"promotional_price_net_cents":700,"minimum_quantity":3,"active":true,"starts_at":null,"ends_at":null}`, true, &minimum},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &adminPromotionServiceDouble{createResult: result, updateResult: result}
+			handler := NewHandler(&promotionServiceDouble{}).WithAdminService(service)
+			request := httptest.NewRequest(test.method, "/admin/promotions/7", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			request.SetPathValue("id", "7")
+			recorder := httptest.NewRecorder()
+			if test.method == http.MethodPost {
+				handler.CreateAdmin(recorder, request)
+				if service.createCalls != 1 || !sameInt32Pointer(service.createInput.MinimumQuantity, test.wantMinimum) {
+					t.Fatalf("create input=%+v", service.createInput)
+				}
+			} else {
+				handler.UpdateAdmin(recorder, request)
+				if service.updateCalls != 1 || service.updateInput.MinimumQuantityPresent != test.wantPresent || !sameInt32Pointer(service.updateInput.MinimumQuantity, test.wantMinimum) {
+					t.Fatalf("update input=%+v", service.updateInput)
+				}
+			}
+			if recorder.Code != map[bool]int{true: http.StatusCreated, false: http.StatusOK}[test.method == http.MethodPost] {
+				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}
+
+func TestAdminPromotionMinimumQuantityRejectsMalformedJSONValues(t *testing.T) {
+	for _, value := range []string{`1.5`, `"3"`, `2147483648`} {
+		service := &adminPromotionServiceDouble{}
+		body := `{"product_id":"12","promotional_price_net_cents":700,"minimum_quantity":` + value + `,"active":true,"starts_at":null,"ends_at":null}`
+		request := httptest.NewRequest(http.MethodPost, "/admin/promotions", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		NewHandler(&promotionServiceDouble{}).WithAdminService(service).CreateAdmin(recorder, request)
+		if recorder.Code != http.StatusBadRequest || service.createCalls != 0 {
+			t.Fatalf("minimum %s accepted: status=%d", value, recorder.Code)
+		}
+	}
+}
+
+func TestAdminPromotionMinimumQuantityValidationIsPublicBadRequest(t *testing.T) {
+	for _, value := range []string{`0`, `-1`} {
+		service := &adminPromotionServiceDouble{createErr: ErrInvalidPromotion}
+		body := `{"product_id":"12","promotional_price_net_cents":700,"minimum_quantity":` + value + `,"active":true,"starts_at":null,"ends_at":null}`
+		request := httptest.NewRequest(http.MethodPost, "/admin/promotions", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		NewHandler(&promotionServiceDouble{}).WithAdminService(service).CreateAdmin(recorder, request)
+		if recorder.Code != http.StatusBadRequest || service.createCalls != 1 || !strings.Contains(recorder.Body.String(), `"code":"invalid_request"`) {
+			t.Fatalf("minimum %s mapping: status=%d body=%s", value, recorder.Code, recorder.Body.String())
+		}
 	}
 }
 
@@ -248,6 +338,46 @@ func TestHandlerUpsertSuccess(t *testing.T) {
 				t.Fatal("Effective du Service non sérialisé")
 			}
 		})
+	}
+}
+
+func TestLegacyHandlerTransportsMinimumQuantity(t *testing.T) {
+	minimum := int32(3)
+	for _, test := range []struct {
+		name        string
+		jsonValue   string
+		wantMinimum *int32
+	}{
+		{"standard", "null", nil},
+		{"minimum_one", "1", int32Pointer(1)},
+		{"threshold", "3", &minimum},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := validPromotionState()
+			state.Promotion.MinimumQuantity = test.wantMinimum
+			service := &promotionServiceDouble{upsertState: state}
+			body := `{"price_cents":800,"minimum_quantity":` + test.jsonValue + `,"active":true,"starts_at":null,"ends_at":null}`
+			recorder := httptest.NewRecorder()
+			NewHandler(service).Upsert(recorder, promotionRequest(http.MethodPut, "456", body, "application/json"))
+			assertPromotionHTTP(t, recorder, http.StatusOK, "")
+			response := decodePromotionResponse(t, recorder)
+			if !sameInt32Pointer(service.input.MinimumQuantity, test.wantMinimum) || !sameInt32Pointer(response.Promotion.MinimumQuantity, test.wantMinimum) {
+				t.Fatalf("legacy minimum input=%v response=%v", service.input.MinimumQuantity, response.Promotion.MinimumQuantity)
+			}
+		})
+	}
+}
+
+func TestLegacyHandlerRejectsMalformedMinimumQuantity(t *testing.T) {
+	for _, value := range []string{`1.5`, `"3"`, `2147483648`} {
+		service := &promotionServiceDouble{}
+		body := `{"price_cents":800,"minimum_quantity":` + value + `,"active":true,"starts_at":null,"ends_at":null}`
+		recorder := httptest.NewRecorder()
+		NewHandler(service).Upsert(recorder, promotionRequest(http.MethodPut, "12", body, "application/json"))
+		assertPromotionHTTP(t, recorder, http.StatusBadRequest, "invalid_request")
+		if service.upsertCalls != 0 {
+			t.Fatalf("legacy minimum %s reached service", value)
+		}
 	}
 }
 
@@ -520,4 +650,11 @@ func equalTimes(left, right *time.Time) bool {
 		return left == nil && right == nil
 	}
 	return left.Equal(*right)
+}
+
+func sameInt32Pointer(left, right *int32) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
 }

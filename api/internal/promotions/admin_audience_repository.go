@@ -126,6 +126,9 @@ WHERE promotion.id=$1 AND publication.customer_type=$2 FOR UPDATE OF publication
 	if input.PromotionalPriceCents >= item.NormalPriceCents {
 		return AdminPromotion{}, ErrPromotionPriceConflict
 	}
+	if !input.MinimumQuantityPresent && input.MinimumQuantity == nil {
+		input.MinimumQuantity = item.MinimumQuantity
+	}
 	if err = tx.QueryRow(ctx, `UPDATE catalog_product_promotions SET promotional_price_cents=$2,minimum_quantity=$3,starts_at=$4,ends_at=$5,active=$6,
 updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond') WHERE id=$1
 RETURNING promotional_price_cents,minimum_quantity,starts_at,ends_at,active,created_at,updated_at`, id, input.PromotionalPriceCents, input.MinimumQuantity, input.StartsAt, input.EndsAt, input.Active).

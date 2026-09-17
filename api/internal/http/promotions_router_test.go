@@ -25,6 +25,30 @@ type promotionServiceDouble struct {
 	productID                      int64
 }
 
+type adminPromotionServiceDouble struct {
+	listCalls, createCalls, updateCalls, disableCalls int
+}
+
+func (s *adminPromotionServiceDouble) List(context.Context, promotions.AdminListInput) (promotions.AdminListResult, error) {
+	s.listCalls++
+	return promotions.AdminListResult{}, nil
+}
+
+func (s *adminPromotionServiceDouble) Create(_ context.Context, input promotions.AdminCreateInput) (promotions.AdminPromotion, error) {
+	s.createCalls++
+	return promotions.AdminPromotion{Promotion: promotions.Promotion{ID: 1, ProductID: input.ProductID}}, nil
+}
+
+func (s *adminPromotionServiceDouble) Update(_ context.Context, id int64, _ promotions.AdminUpdateInput) (promotions.AdminPromotion, error) {
+	s.updateCalls++
+	return promotions.AdminPromotion{Promotion: promotions.Promotion{ID: id, ProductID: 12}}, nil
+}
+
+func (s *adminPromotionServiceDouble) Disable(context.Context, int64) error {
+	s.disableCalls++
+	return nil
+}
+
 func (s *promotionServiceDouble) GetByProductID(_ context.Context, productID int64) (promotions.PromotionState, error) {
 	s.getCalls++
 	s.productID = productID
@@ -44,9 +68,17 @@ func (s *promotionServiceDouble) DeleteByProductID(_ context.Context, productID 
 }
 
 func newPromotionRouter(service *promotionServiceDouble, validator *categorySessionDouble) *http.ServeMux {
+	return newPromotionRouterWithAdmin(service, nil, validator)
+}
+
+func newPromotionRouterWithAdmin(service *promotionServiceDouble, admin promotions.AdminPromotionService, validator *categorySessionDouble) *http.ServeMux {
 	config := auth.CookieConfig{LocalHTTP: true}
+	handler := promotions.NewHandler(service)
+	if admin != nil {
+		handler.WithAdminService(admin)
+	}
 	return NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil),
-		products.NewHandler(nil), promotions.NewHandler(service), orders.NewHandler(nil), auth.RequireAuthentication(validator, config),
+		products.NewHandler(nil), handler, orders.NewHandler(nil), auth.RequireAuthentication(validator, config),
 		auth.RequireMutationAuthentication(validator, config))
 }
 
@@ -58,10 +90,43 @@ func promotionRouterRequest(method, path, csrf string, cookie bool, body string)
 	if csrf != "" {
 		request.Header.Set("X-CSRF-Token", csrf)
 	}
-	if method == http.MethodPut {
+	if method == http.MethodPut || method == http.MethodPost || method == http.MethodPatch {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	return request
+}
+
+func TestRouterAdminPromotionRuntimeRoutesAndProtection(t *testing.T) {
+	const createBody = `{"product_id":"12","promotional_price_net_cents":800,"minimum_quantity":3,"active":true,"starts_at":null,"ends_at":null}`
+	const updateBody = `{"promotional_price_net_cents":700,"minimum_quantity":null,"active":true,"starts_at":null,"ends_at":null}`
+	for _, test := range []struct {
+		name, method, path, role, csrf, body string
+		cookie                               bool
+		wantStatus                           int
+		wantCalls                            [4]int
+	}{
+		{"list_admin", http.MethodGet, "/admin/promotions", "ADMIN", "", "", true, http.StatusOK, [4]int{1, 0, 0, 0}},
+		{"list_user", http.MethodGet, "/admin/promotions", "USER", "", "", true, http.StatusForbidden, [4]int{}},
+		{"create_no_session", http.MethodPost, "/admin/promotions", "", "VALID_CSRF", createBody, false, http.StatusUnauthorized, [4]int{}},
+		{"create_no_csrf", http.MethodPost, "/admin/promotions", "ADMIN", "", createBody, true, http.StatusForbidden, [4]int{}},
+		{"create_employee", http.MethodPost, "/admin/promotions", "EMPLOYEE", "VALID_CSRF", createBody, true, http.StatusForbidden, [4]int{}},
+		{"create_admin", http.MethodPost, "/admin/promotions", "ADMIN", "VALID_CSRF", createBody, true, http.StatusCreated, [4]int{0, 1, 0, 0}},
+		{"update_admin", http.MethodPatch, "/admin/promotions/1", "ADMIN", "VALID_CSRF", updateBody, true, http.StatusOK, [4]int{0, 0, 1, 0}},
+		{"disable_admin", http.MethodPost, "/admin/promotions/1/disable", "ADMIN", "VALID_CSRF", "", true, http.StatusNoContent, [4]int{0, 0, 0, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			legacy := &promotionServiceDouble{}
+			admin := &adminPromotionServiceDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 7, Role: test.role}}
+			recorder := httptest.NewRecorder()
+			newPromotionRouterWithAdmin(legacy, admin, validator).ServeHTTP(recorder,
+				promotionRouterRequest(test.method, test.path, test.csrf, test.cookie, test.body))
+			gotCalls := [4]int{admin.listCalls, admin.createCalls, admin.updateCalls, admin.disableCalls}
+			if recorder.Code != test.wantStatus || gotCalls != test.wantCalls {
+				t.Fatalf("status=%d calls=%v body=%s", recorder.Code, gotCalls, recorder.Body.String())
+			}
+		})
+	}
 }
 
 const validPromotionBody = `{"price_cents":800,"active":true,"starts_at":null,"ends_at":null}`

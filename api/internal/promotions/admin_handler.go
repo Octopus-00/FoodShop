@@ -38,6 +38,7 @@ type adminPromotionDTO struct {
 	ProductName           string  `json:"product_name"`
 	NormalPriceCents      int32   `json:"normal_price_net_cents"`
 	PromotionalPriceCents int32   `json:"promotional_price_net_cents"`
+	MinimumQuantity       *int32  `json:"minimum_quantity"`
 	Active                bool    `json:"active"`
 	StartsAt              *string `json:"starts_at"`
 	EndsAt                *string `json:"ends_at"`
@@ -61,6 +62,7 @@ type adminPromotionListItemDTO struct {
 	SubcategoryName       string  `json:"subcategory_name"`
 	NormalPriceCents      int32   `json:"normal_price_net_cents"`
 	PromotionalPriceCents *int32  `json:"promotional_price_net_cents"`
+	MinimumQuantity       *int32  `json:"minimum_quantity"`
 	Active                *bool   `json:"active"`
 	StartsAt              *string `json:"starts_at"`
 	EndsAt                *string `json:"ends_at"`
@@ -72,6 +74,7 @@ type adminPromotionListItemDTO struct {
 type adminPromotionWriteRequest struct {
 	ProductID             string                 `json:"product_id,omitempty"`
 	PromotionalPriceCents *int32                 `json:"promotional_price_net_cents"`
+	MinimumQuantity       nullableInt32Field     `json:"minimum_quantity"`
 	Active                *bool                  `json:"active"`
 	StartsAt              nullableTimestampField `json:"starts_at"`
 	EndsAt                nullableTimestampField `json:"ends_at"`
@@ -124,7 +127,7 @@ func toAdminPromotionListItemDTO(x AdminPromotionListItem) adminPromotionListIte
 	id := strconv.FormatInt(x.Promotion.ID, 10)
 	createdAt := x.Promotion.CreatedAt.UTC().Format(time.RFC3339Nano)
 	updatedAt := x.Promotion.UpdatedAt.UTC().Format(time.RFC3339Nano)
-	dto.PromotionID, dto.PromotionalPriceCents, dto.Active = &id, &x.Promotion.PromotionalPriceCents, &x.Promotion.Active
+	dto.PromotionID, dto.PromotionalPriceCents, dto.MinimumQuantity, dto.Active = &id, &x.Promotion.PromotionalPriceCents, x.Promotion.MinimumQuantity, &x.Promotion.Active
 	dto.StartsAt, dto.EndsAt = formatPromotionTime(x.Promotion.StartsAt), formatPromotionTime(x.Promotion.EndsAt)
 	dto.CreatedAt, dto.UpdatedAt = &createdAt, &updatedAt
 	return dto
@@ -146,7 +149,8 @@ func (h *Handler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeInvalidPromotionRequest(w)
 		return
 	}
-	input := AdminCreateInput{ProductID: id, PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends}
+	input := AdminCreateInput{ProductID: id, PromotionalPriceCents: *q.PromotionalPriceCents,
+		MinimumQuantity: q.MinimumQuantity.Value, Active: *q.Active, StartsAt: starts, EndsAt: ends}
 	var item AdminPromotion
 	var err error
 	if service, supported := h.admin.(adminAudiencePromotionService); supported {
@@ -183,7 +187,9 @@ func (h *Handler) UpdateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeInvalidPromotionRequest(w)
 		return
 	}
-	input := AdminUpdateInput{PromotionalPriceCents: *q.PromotionalPriceCents, Active: *q.Active, StartsAt: starts, EndsAt: ends}
+	input := AdminUpdateInput{PromotionalPriceCents: *q.PromotionalPriceCents,
+		MinimumQuantity: q.MinimumQuantity.Value, MinimumQuantityPresent: q.MinimumQuantity.Present,
+		Active: *q.Active, StartsAt: starts, EndsAt: ends}
 	var item AdminPromotion
 	var err error
 	if service, supported := h.admin.(adminAudiencePromotionService); supported {
@@ -299,7 +305,7 @@ func parseSmallInt(v string, min, max int) (int, bool) {
 	return n, e == nil && n >= min && n <= max
 }
 func toAdminPromotionDTO(x AdminPromotion) adminPromotionDTO {
-	return adminPromotionDTO{ID: strconv.FormatInt(x.ID, 10), ProductID: strconv.FormatInt(x.ProductID, 10), Reference: x.ProductReference, ProductName: x.ProductName, NormalPriceCents: x.NormalPriceCents, PromotionalPriceCents: x.PromotionalPriceCents, Active: x.Active, StartsAt: formatPromotionTime(x.StartsAt), EndsAt: formatPromotionTime(x.EndsAt), Status: x.Status, Effective: x.Status == PromotionStatusEffective, CreatedAt: x.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: x.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+	return adminPromotionDTO{ID: strconv.FormatInt(x.ID, 10), ProductID: strconv.FormatInt(x.ProductID, 10), Reference: x.ProductReference, ProductName: x.ProductName, NormalPriceCents: x.NormalPriceCents, PromotionalPriceCents: x.PromotionalPriceCents, MinimumQuantity: x.MinimumQuantity, Active: x.Active, StartsAt: formatPromotionTime(x.StartsAt), EndsAt: formatPromotionTime(x.EndsAt), Status: x.Status, Effective: x.Status == PromotionStatusEffective, CreatedAt: x.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: x.UpdatedAt.UTC().Format(time.RFC3339Nano)}
 }
 func writeAdminPromotionError(w http.ResponseWriter, err error) {
 	switch {
@@ -310,7 +316,7 @@ func writeAdminPromotionError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrPromotionPriceConflict):
 		writePromotionError(w, 422, "invalid_price", "Prix promotionnel invalide.")
 	case errors.Is(err, ErrInvalidPromotion):
-		writePromotionError(w, 422, "invalid_request", "Données de promotion invalides.")
+		writePromotionError(w, 400, "invalid_request", "Données de promotion invalides.")
 	default:
 		writePromotionError(w, 500, "internal_error", "Impossible d'enregistrer la promotion.")
 	}

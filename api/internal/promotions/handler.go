@@ -35,15 +35,16 @@ func NewHandler(service PromotionService) *Handler { return &Handler{service: se
 // Les BIGINT sont des strings JSON pour préserver leur précision en JavaScript.
 // Effective est seulement sérialisé : sa valeur vient exclusivement du Service.
 type promotionDTO struct {
-	ID         string  `json:"id"`
-	ProductID  string  `json:"product_id"`
-	PriceCents int32   `json:"price_cents"`
-	Active     bool    `json:"active"`
-	StartsAt   *string `json:"starts_at"`
-	EndsAt     *string `json:"ends_at"`
-	Effective  bool    `json:"effective"`
-	CreatedAt  string  `json:"created_at"`
-	UpdatedAt  string  `json:"updated_at"`
+	ID              string  `json:"id"`
+	ProductID       string  `json:"product_id"`
+	PriceCents      int32   `json:"price_cents"`
+	MinimumQuantity *int32  `json:"minimum_quantity"`
+	Active          bool    `json:"active"`
+	StartsAt        *string `json:"starts_at"`
+	EndsAt          *string `json:"ends_at"`
+	Effective       bool    `json:"effective"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
 }
 
 type promotionEnvelope struct {
@@ -55,6 +56,27 @@ type promotionEnvelope struct {
 type nullableTimestampField struct {
 	Present bool
 	Value   *string
+}
+
+// nullableInt32Field distingue propriété absente, null et entier JSON. Le
+// décodage int32 refuse fractions, strings et dépassements sans troncature.
+type nullableInt32Field struct {
+	Present bool
+	Value   *int32
+}
+
+func (field *nullableInt32Field) UnmarshalJSON(data []byte) error {
+	field.Present = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		field.Value = nil
+		return nil
+	}
+	var value int32
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	field.Value = &value
+	return nil
 }
 
 func (f *nullableTimestampField) UnmarshalJSON(data []byte) error {
@@ -71,13 +93,14 @@ func (f *nullableTimestampField) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Les quatre propriétés forment un remplacement complet. ProductID vient du
+// Les propriétés forment un remplacement complet. ProductID vient du
 // chemin uniquement ; les champs DB et effective sont refusés comme inconnus.
 type upsertPromotionRequest struct {
-	PriceCents *int32                 `json:"price_cents"`
-	Active     *bool                  `json:"active"`
-	StartsAt   nullableTimestampField `json:"starts_at"`
-	EndsAt     nullableTimestampField `json:"ends_at"`
+	PriceCents      *int32                 `json:"price_cents"`
+	MinimumQuantity nullableInt32Field     `json:"minimum_quantity"`
+	Active          *bool                  `json:"active"`
+	StartsAt        nullableTimestampField `json:"starts_at"`
+	EndsAt          nullableTimestampField `json:"ends_at"`
 }
 
 type promotionErrorDTO struct {
@@ -132,7 +155,8 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, err := h.service.Upsert(r.Context(), UpsertInput{ProductID: productID,
-		PromotionalPriceCents: *request.PriceCents, StartsAt: startsAt, EndsAt: endsAt, Active: *request.Active})
+		PromotionalPriceCents: *request.PriceCents, MinimumQuantity: request.MinimumQuantity.Value,
+		StartsAt: startsAt, EndsAt: endsAt, Active: *request.Active})
 	if err != nil {
 		writePromotionServiceError(w, err)
 		return
@@ -295,15 +319,10 @@ func parsePromotionTime(value string) (time.Time, bool) {
 func toPromotionDTO(state PromotionState) promotionDTO {
 	promotion := state.Promotion
 	return promotionDTO{
-		ID:         strconv.FormatInt(promotion.ID, 10),
-		ProductID:  strconv.FormatInt(promotion.ProductID, 10),
-		PriceCents: promotion.PromotionalPriceCents,
-		Active:     promotion.Active,
-		StartsAt:   formatPromotionTime(promotion.StartsAt),
-		EndsAt:     formatPromotionTime(promotion.EndsAt),
-		Effective:  state.Effective,
-		CreatedAt:  promotion.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:  promotion.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID: strconv.FormatInt(promotion.ID, 10), ProductID: strconv.FormatInt(promotion.ProductID, 10),
+		PriceCents: promotion.PromotionalPriceCents, MinimumQuantity: promotion.MinimumQuantity,
+		Active: promotion.Active, StartsAt: formatPromotionTime(promotion.StartsAt), EndsAt: formatPromotionTime(promotion.EndsAt),
+		Effective: state.Effective, CreatedAt: promotion.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: promotion.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
 }
 

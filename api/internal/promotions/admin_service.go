@@ -139,6 +139,9 @@ func (s *AdminService) Update(ctx context.Context, id int64, input AdminUpdateIn
 	if input.PromotionalPriceCents >= current.NormalPriceCents {
 		return AdminPromotion{}, ErrPromotionPriceConflict
 	}
+	if !input.MinimumQuantityPresent && input.MinimumQuantity == nil {
+		input.MinimumQuantity = current.MinimumQuantity
+	}
 	p, err := s.repository.UpdateAdmin(ctx, id, input)
 	if err != nil {
 		return AdminPromotion{}, mapAdminError(err)

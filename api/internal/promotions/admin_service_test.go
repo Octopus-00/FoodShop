@@ -13,15 +13,19 @@ type adminRepoStub struct {
 	item      AdminPromotion
 	promotion Promotion
 	err       error
+	created   AdminCreateInput
+	updated   AdminUpdateInput
 }
 
 func (s *adminRepoStub) ListAdmin(context.Context, AdminListInput) (AdminListResult, error) {
 	return s.list, s.err
 }
-func (s *adminRepoStub) CreateAdmin(context.Context, AdminCreateInput) (Promotion, error) {
+func (s *adminRepoStub) CreateAdmin(_ context.Context, input AdminCreateInput) (Promotion, error) {
+	s.created = input
 	return s.promotion, s.err
 }
-func (s *adminRepoStub) UpdateAdmin(context.Context, int64, AdminUpdateInput) (Promotion, error) {
+func (s *adminRepoStub) UpdateAdmin(_ context.Context, _ int64, input AdminUpdateInput) (Promotion, error) {
+	s.updated = input
 	return s.promotion, s.err
 }
 func (s *adminRepoStub) DisableAdmin(context.Context, int64) error { return s.err }
@@ -70,6 +74,67 @@ func TestAdminServiceCreateValidationAndConflict(t *testing.T) {
 			_, err := service.Create(context.Background(), tc.input)
 			if !errors.Is(err, tc.errorWant) {
 				t.Fatalf("got %v want %v", err, tc.errorWant)
+			}
+		})
+	}
+}
+
+func TestAdminServiceValidatesMinimumQuantity(t *testing.T) {
+	product := products.AdminProduct{Product: products.Product{ID: 1, PriceCents: 100, Active: true}}
+	for _, minimum := range []int32{0, -1} {
+		repository := &adminRepoStub{}
+		service := NewAdminService(repository, adminProductStub{p: product})
+		if _, err := service.Create(context.Background(), AdminCreateInput{ProductID: 1, PromotionalPriceCents: 50, MinimumQuantity: &minimum, Active: true}); !errors.Is(err, ErrInvalidPromotion) {
+			t.Fatalf("create minimum=%d error=%v", minimum, err)
+		}
+		if _, err := service.Update(context.Background(), 1, AdminUpdateInput{PromotionalPriceCents: 50, MinimumQuantity: &minimum, MinimumQuantityPresent: true, Active: true}); !errors.Is(err, ErrInvalidPromotion) {
+			t.Fatalf("update minimum=%d error=%v", minimum, err)
+		}
+	}
+}
+
+func TestAdminServiceAcceptsStandardAndThresholdMinimumQuantity(t *testing.T) {
+	product := products.AdminProduct{Product: products.Product{ID: 1, PriceCents: 100, Active: true}}
+	for _, test := range []struct {
+		name    string
+		minimum *int32
+	}{
+		{"standard", nil},
+		{"minimum_one", int32Pointer(1)},
+		{"minimum_three", int32Pointer(3)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &adminRepoStub{}
+			service := NewAdminService(repository, adminProductStub{p: product})
+			if _, err := service.Create(context.Background(), AdminCreateInput{ProductID: 1, PromotionalPriceCents: 50, MinimumQuantity: test.minimum, Active: true}); err != nil {
+				t.Fatal(err)
+			}
+			if !sameInt32Pointer(repository.created.MinimumQuantity, test.minimum) {
+				t.Fatalf("repository input=%+v", repository.created)
+			}
+		})
+	}
+}
+
+func TestAdminServicePatchPreservesOrReplacesMinimumQuantity(t *testing.T) {
+	currentMinimum := int32(3)
+	for _, test := range []struct {
+		name        string
+		input       AdminUpdateInput
+		wantMinimum *int32
+	}{
+		{"absent_preserves", AdminUpdateInput{PromotionalPriceCents: 50, Active: true}, &currentMinimum},
+		{"explicit_null_clears", AdminUpdateInput{PromotionalPriceCents: 50, MinimumQuantityPresent: true, Active: true}, nil},
+		{"three_to_five", AdminUpdateInput{PromotionalPriceCents: 50, MinimumQuantity: int32Pointer(5), MinimumQuantityPresent: true, Active: true}, int32Pointer(5)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &adminRepoStub{item: AdminPromotion{Promotion: Promotion{ID: 1, ProductID: 2, MinimumQuantity: &currentMinimum}, NormalPriceCents: 100}, promotion: Promotion{ID: 1, ProductID: 2}}
+			service := NewAdminService(repository, adminProductStub{})
+			if _, err := service.Update(context.Background(), 1, test.input); err != nil {
+				t.Fatal(err)
+			}
+			if !sameInt32Pointer(repository.updated.MinimumQuantity, test.wantMinimum) {
+				t.Fatalf("repository input=%+v", repository.updated)
 			}
 		})
 	}

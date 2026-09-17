@@ -3,7 +3,7 @@
     <app-shop-header />
     <div class="catalog-tools">
       <label class="search-field">
-        <span class="visually-hidden">Rechercher des produits</span>
+        <span class="cdk-visually-hidden">Rechercher des produits</span>
         <span class="search-control"
           ><span aria-hidden="true">⌕</span>
           <input
@@ -28,7 +28,7 @@
       </div>
     </div>
   </div>
-  <h1 id="catalog-title" class="visually-hidden">Catalogue</h1>
+  <h1 id="catalog-title" class="cdk-visually-hidden">Catalogue</h1>
   <ng-content />
   <button
     #mobileCategoriesTrigger
@@ -198,18 +198,18 @@
 							</div>
 						} @else if (view.product.price.isPromotional) {
                         <p class="normal-price">
-                          <span class="visually-hidden">Prix normal HT :</span>{{ view.normalNet }} / {{ view.priceUnit }}
+                          <span class="cdk-visually-hidden">Prix normal HT :</span>{{ view.normalNet }} / {{ view.priceUnit }}
                         </p>
                       }
 						@if (!view.promotionOffer) {
 							<p class="effective-price">
-								<span class="visually-hidden">Prix HT :</span>{{ view.effectiveNet }} / {{ view.priceUnit }}
+								<span class="cdk-visually-hidden">Prix HT :</span>{{ view.effectiveNet }} / {{ view.priceUnit }}
 							</p>
 						}
 						@if (!view.promotionOffer && view.product.price.isPromotional) {
                         <p class="promotion-label">
                           <span aria-hidden="true">Promo</span>
-                          <span class="visually-hidden">Prix promotionnel</span>
+                          <span class="cdk-visually-hidden">Prix promotionnel</span>
                         </p>
                       }
                       <p class="net-price">

@@ -24,7 +24,7 @@
         <td data-label="Motif">{{ reasonLabel(entry.claim.reason) }}</td>
         <td data-label="Statut"><span class="status">{{ statusLabel(entry.claim.status) }}</span></td>
         <td data-label="Créée le">{{ entry.claim.createdAt | date:'dd.MM.yyyy HH:mm' }}</td>
-        <td data-label="Action"><a [routerLink]="['/admin/claims', entry.claim.id]">Voir<span class="visually-hidden"> la réclamation {{ entry.claim.id }}</span></a></td>
+        <td data-label="Action"><a [routerLink]="['/admin/claims', entry.claim.id]">Voir<span class="cdk-visually-hidden"> la réclamation {{ entry.claim.id }}</span></a></td>
       </tr> }</tbody></table></div>
   }
   <nav class="pagination" aria-label="Pagination des réclamations"><button mat-stroked-button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Précédent</button><span>Page {{ page() }}</span><button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">Suivant</button></nav>

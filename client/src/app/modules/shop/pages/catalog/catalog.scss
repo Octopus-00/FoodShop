@@ -358,15 +358,6 @@ input:focus-visible {
 .load-more-sentinel {
   height: 1px;
 }
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @media (max-width: 32rem) {
   .catalog-drawer-container.drawer-open {
     z-index: 30;

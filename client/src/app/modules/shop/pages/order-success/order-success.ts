@@ -4,10 +4,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { formatBigIntCHF } from '../../shared/shop-formatters';
+import { ShopHeader } from '../../shell/shop-header/shop-header';
 
 @Component({
   selector: 'app-order-success',
-  imports: [MatButtonModule, RouterLink],
+  imports: [MatButtonModule, RouterLink, ShopHeader],
   templateUrl: './order-success.html',
   styleUrl: './order-success.scss',
 })

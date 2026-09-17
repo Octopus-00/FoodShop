@@ -1,4 +1,6 @@
 <main class="invoice-page" aria-labelledby="invoice-page-title">
+  <app-shop-header />
+  <div class="invoice-content">
   <nav aria-label="Navigation facture">
     <a mat-stroked-button [routerLink]="['/shop/orders', orderId]">Retour à la commande</a>
   </nav>
@@ -103,4 +105,5 @@
       </section>
     </article>
   }
+  </div>
 </main>

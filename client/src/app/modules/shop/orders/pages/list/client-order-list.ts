@@ -8,14 +8,21 @@ import { Subscription } from 'rxjs';
 
 import { SessionState } from '../../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../../shell/employee-company-context/employee-company-context';
-import { ShopSessionCoordinator } from '../../../shell/shop-session-coordinator';
+import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { clientMoney, clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
 import { ClientOrderPage } from '../../models/client-orders.models';
 
 @Component({
   selector: 'app-client-order-list',
-  imports: [DatePipe, EmployeeCompanyContext, MatButtonModule, MatProgressSpinnerModule, RouterLink],
+  imports: [
+    DatePipe,
+    EmployeeCompanyContext,
+    MatButtonModule,
+    MatProgressSpinnerModule,
+    RouterLink,
+    ShopHeader,
+  ],
   templateUrl: './client-order-list.html',
   styleUrl: './client-order-list.scss',
 })
@@ -23,7 +30,6 @@ export class ClientOrderListPage implements OnDestroy {
   private readonly api = inject(ClientOrdersApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly shopSession = inject(ShopSessionCoordinator);
   private readonly session = inject(SessionState);
   private readonly subscription = new Subscription();
   readonly page = signal(1);
@@ -31,15 +37,8 @@ export class ClientOrderListPage implements OnDestroy {
   readonly result = signal<ClientOrderPage | null>(null);
   readonly loading = signal(true);
   readonly error = signal(false);
-  readonly logoutPending = signal(false);
-  readonly logoutError = signal(false);
   readonly canShop = computed(() => this.session.identity()?.role === 'USER');
   readonly isEmployee = computed(() => this.session.identity()?.role === 'EMPLOYEE');
-  readonly canViewProfile = computed(
-    () =>
-      this.session.identity()?.role === 'USER' &&
-      this.session.identity()?.customerType === 'INDIVIDUAL',
-  );
   readonly hasNext = computed(() => {
     const result = this.result();
     return result !== null && BigInt(result.page) * BigInt(result.limit) < BigInt(result.total);
@@ -59,18 +58,6 @@ export class ClientOrderListPage implements OnDestroy {
   retry(): void { if (!this.loading()) this.load(); }
   previous(): void { if (!this.loading() && this.page() > 1) this.navigate(this.page() - 1); }
   next(): void { if (!this.loading() && this.hasNext()) this.navigate(this.page() + 1); }
-
-  logout(): void {
-    if (this.logoutPending()) return;
-    this.logoutPending.set(true);
-    this.logoutError.set(false);
-    this.shopSession.logout().subscribe({
-      next: () => {
-        void this.router.navigateByUrl('/login');
-      },
-      error: () => { this.logoutPending.set(false); this.logoutError.set(true); },
-    });
-  }
 
   private navigate(page: number): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: page === 1 ? {} : { page } });

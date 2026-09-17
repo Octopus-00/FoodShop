@@ -1,12 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { SessionState } from '../../../../../core/session/session-state';
+import { CartState } from '../../../state/cart-state';
+import { ShopContextService } from '../../../shell/shop-context';
+import { ShopHeader } from '../../../shell/shop-header/shop-header';
+import { ShopPrimaryNavigation } from '../../../shell/shop-primary-navigation/shop-primary-navigation';
+import { ShopSessionCoordinator } from '../../../shell/shop-session-coordinator';
+import { ShopUserMenu } from '../../../shell/shop-user-menu/shop-user-menu';
 import { ClientOrderDetail } from '../../models/client-orders.models';
 import { ClientOrderDetailPage } from './client-order-detail';
+
+@Component({ template: '' })
+class RouteStub {}
 
 describe('ClientOrderDetailPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
@@ -16,14 +27,33 @@ describe('ClientOrderDetailPage', () => {
     await TestBed.configureTestingModule({
       imports: [ClientOrderDetailPage],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '**', component: RouteStub }]),
         { provide: ClientOrdersApiService, useValue: api },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } },
+        ...shopShellProviders(),
       ],
     }).compileComponents();
     TestBed.inject(SessionState).setAuthenticated({
       userId: '42', email: 'client@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
     });
+  });
+
+  it('uses the shared Orders shell and keeps the contextual return action', async () => {
+    api.getOrder.and.returnValue(of(detail()));
+    await TestBed.inject(Router).navigateByUrl('/shop/orders/9007199254740993');
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.queryAll(By.directive(ShopHeader))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopPrimaryNavigation))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopUserMenu))).toHaveSize(1);
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent).toContain('Commandes');
+    expect(
+      fixture.nativeElement.querySelector('nav[aria-label="Navigation commande"] a')?.textContent,
+    ).toContain('Retour à mes commandes');
+    expect(fixture.nativeElement.querySelector('.detail-content')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Catégories');
   });
 
   it('shows loading then renders historical snapshots, totals and public timeline', () => {
@@ -172,4 +202,18 @@ function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
   const button = [...root.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes(text));
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
+}
+
+function shopShellProviders() {
+  const lineCount = signal(0);
+  const selectedCompanyId = signal<string | null>(null);
+  const status = signal<'idle' | 'loading' | 'ready' | 'error'>('ready');
+  const selectedCompany = signal(null);
+  const shopSession = jasmine.createSpyObj<ShopSessionCoordinator>('ShopSessionCoordinator', ['logout']);
+  shopSession.logout.and.returnValue(of(undefined));
+  return [
+    { provide: CartState, useValue: { lineCount: lineCount.asReadonly() } },
+    { provide: ShopContextService, useValue: { selectedCompanyId: selectedCompanyId.asReadonly(), status: status.asReadonly(), selectedCompany: selectedCompany.asReadonly() } },
+    { provide: ShopSessionCoordinator, useValue: shopSession },
+  ];
 }

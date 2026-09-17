@@ -1,5 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
@@ -17,7 +19,13 @@ import { ClientOrderPage } from '../../models/client-orders.models';
 import { ShopContextService } from '../../../shell/shop-context';
 import { ShopSessionCoordinator } from '../../../shell/shop-session-coordinator';
 import { ShopStatusService } from '../../../shell/shop-status';
+import { ShopHeader } from '../../../shell/shop-header/shop-header';
+import { ShopPrimaryNavigation } from '../../../shell/shop-primary-navigation/shop-primary-navigation';
+import { ShopUserMenu } from '../../../shell/shop-user-menu/shop-user-menu';
 import { ClientOrderListPage } from './client-order-list';
+
+@Component({ template: '' })
+class RouteStub {}
 
 describe('ClientOrderListPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
@@ -46,7 +54,7 @@ describe('ClientOrderListPage', () => {
     await TestBed.configureTestingModule({
       imports: [ClientOrderListPage],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '**', component: RouteStub }]),
         { provide: ClientOrdersApiService, useValue: api },
         { provide: ActivatedRoute, useValue: { queryParamMap: query, snapshot: {} } },
         { provide: AuthApiService, useValue: authApi },
@@ -83,6 +91,22 @@ describe('ClientOrderListPage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('10.09.2026');
     expect(fixture.nativeElement.querySelector('nav[aria-label="Pagination des commandes"]')).toBeTruthy();
     expect(linkTo(fixture.nativeElement, '/shop/orders/9007199254740993')).toBeTruthy();
+  });
+
+  it('uses the shared Orders shell without catalogue search or categories', async () => {
+    api.listOrders.and.returnValue(of(page([])));
+    await router.navigateByUrl('/shop/orders');
+    const fixture = TestBed.createComponent(ClientOrderListPage);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.queryAll(By.directive(ShopHeader))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopPrimaryNavigation))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopUserMenu))).toHaveSize(1);
+    expect(fixture.nativeElement.querySelector('.orders-toolbar')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.orders-content')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent).toContain('Commandes');
+    expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Catégories');
   });
 
   it('shows the empty state with a catalogue action for a customer', () => {
@@ -150,10 +174,10 @@ describe('ClientOrderListPage', () => {
     expect(persisted).not.toBeNull();
     const reset = spyOn(shopContext, 'reset').and.callThrough();
 
-    const logout = buttonWithText(fixture.nativeElement, 'Se déconnecter');
-    logout.click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
-    logout.click();
+    menu.logout(new MouseEvent('click'));
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
     logoutResponse.next();
@@ -195,7 +219,8 @@ describe('ClientOrderListPage', () => {
     expect(persisted).not.toBeNull();
     const reset = spyOn(shopContext, 'reset').and.callThrough();
 
-    buttonWithText(fixture.nativeElement, 'Se déconnecter').click();
+    const menu = fixture.debugElement.query(By.directive(ShopUserMenu)).componentInstance as ShopUserMenu;
+    menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
@@ -210,12 +235,9 @@ describe('ClientOrderListPage', () => {
     expect(cart.lineFor('7')?.quantity).toBe('3');
     expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
     expect(navigate).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.logoutPending()).toBeFalse();
-    expect(fixture.componentInstance.logoutError()).toBeTrue();
-    const alert = fixture.nativeElement.querySelector('[role="alert"]');
-    expect(alert.textContent).toContain('Impossible de vous déconnecter. Réessayez.');
-    expect(alert.textContent).not.toContain('SENSITIVE_DETAIL');
-    expect(buttonWithText(fixture.nativeElement, 'Se déconnecter').disabled).toBeFalse();
+    expect(menu.logoutPending()).toBeFalse();
+    expect(menu.logoutError()).toBe('Impossible de vous déconnecter. Réessayez.');
+    expect(menu.logoutError()).not.toContain('SENSITIVE_DETAIL');
   });
 });
 

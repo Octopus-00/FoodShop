@@ -5,13 +5,14 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
+import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientInvoicesApiService } from '../../data-access/client-invoices-api.service';
 import { clientCashRounding, clientMoney, clientQuantity } from '../../models/client-order-formatters';
 import { ClientInvoice } from '../../models/client-invoices.models';
 
 @Component({
   selector: 'app-client-invoice',
-  imports: [DatePipe, MatButtonModule, MatProgressSpinnerModule, RouterLink],
+  imports: [DatePipe, MatButtonModule, MatProgressSpinnerModule, RouterLink, ShopHeader],
   templateUrl: './client-invoice.html',
   styleUrl: './client-invoice.scss',
 })

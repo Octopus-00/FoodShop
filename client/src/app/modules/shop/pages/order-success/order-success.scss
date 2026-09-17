@@ -6,8 +6,12 @@
 }
 
 .confirmation {
-  display: grid;
   min-height: 100dvh;
+}
+
+.confirmation-content {
+  display: grid;
+  min-height: calc(100dvh - 4.3rem);
   padding: 1rem;
   place-items: center;
 }
@@ -45,4 +49,12 @@ h1 {
 a:focus-visible {
   outline: 3px solid #f0a93a;
   outline-offset: 2px;
+}
+
+@media (max-width: 32rem) {
+  .confirmation-content {
+    padding-bottom: calc(
+      var(--shop-mobile-nav-height) + env(safe-area-inset-bottom) + 1rem
+    );
+  }
 }

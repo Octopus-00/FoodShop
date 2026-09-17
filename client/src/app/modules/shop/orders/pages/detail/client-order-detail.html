@@ -1,4 +1,6 @@
 <main class="detail-shell" aria-labelledby="order-title">
+  <app-shop-header />
+  <div class="detail-content">
   <nav aria-label="Navigation commande"><a mat-stroked-button routerLink="/shop/orders">Retour à mes commandes</a></nav>
   @if (loading()) { <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de la commande…</section> }
   @else if (notFound()) { <section class="state" role="alert"><h1 id="order-title">Commande introuvable</h1><a mat-flat-button routerLink="/shop/orders">Mes commandes</a></section> }
@@ -13,4 +15,5 @@
     <section><h2>Totaux</h2><dl class="totals"><div><dt>Total HT</dt><dd>{{money(current.totals.totalHtCents)}}</dd></div><div><dt>TVA</dt><dd>{{money(current.totals.totalVatCents)}}</dd></div>@if(current.totals.totalTtcRoundingPolicy === 'CASH_0_05' && current.totals.cashRoundingCents !== '0'){<div class="cash-rounding"><dt>Arrondi</dt><dd>{{cashRounding(current.totals.cashRoundingCents)}}</dd></div>}<div><dt>Total TTC</dt><dd><strong>{{money(current.totals.totalTtcCents)}}</strong></dd></div></dl></section>
     <section><h2>Suivi</h2><ol class="timeline">@for(event of current.timeline;track $index){<li><strong>{{eventLabel(event.eventType)}}</strong><time [attr.datetime]="event.createdAt.toISOString()">{{event.createdAt|date:'dd.MM.yyyy HH:mm'}}</time></li>}</ol></section>
   }
+  </div>
 </main>

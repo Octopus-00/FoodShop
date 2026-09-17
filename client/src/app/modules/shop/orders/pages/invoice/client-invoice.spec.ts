@@ -1,11 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
+import { SessionState } from '../../../../../core/session/session-state';
+import { CartState } from '../../../state/cart-state';
+import { ShopContextService } from '../../../shell/shop-context';
+import { ShopHeader } from '../../../shell/shop-header/shop-header';
+import { ShopPrimaryNavigation } from '../../../shell/shop-primary-navigation/shop-primary-navigation';
+import { ShopSessionCoordinator } from '../../../shell/shop-session-coordinator';
+import { ShopUserMenu } from '../../../shell/shop-user-menu/shop-user-menu';
 import { ClientInvoicesApiService } from '../../data-access/client-invoices-api.service';
 import { ClientInvoice } from '../../models/client-invoices.models';
 import { ClientInvoicePage } from './client-invoice';
+
+@Component({ template: '' })
+class RouteStub {}
 
 describe('ClientInvoicePage', () => {
   let api: jasmine.SpyObj<ClientInvoicesApiService>;
@@ -16,9 +28,30 @@ describe('ClientInvoicePage', () => {
     api.invoicePdfUrl.and.returnValue('/orders/9007199254740993/invoice/pdf');
     await TestBed.configureTestingModule({
       imports: [ClientInvoicePage],
-      providers: [provideRouter([]), { provide: ClientInvoicesApiService, useValue: api },
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } }],
+      providers: [provideRouter([{ path: '**', component: RouteStub }]), { provide: ClientInvoicesApiService, useValue: api },
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '9007199254740993' }) } } },
+        ...shopShellProviders()],
     }).compileComponents();
+    TestBed.inject(SessionState).setAuthenticated({
+      userId: '42', email: 'client@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
+    });
+  });
+
+  it('uses the shared Orders shell and keeps invoice actions contextual', async () => {
+    api.getInvoice.and.returnValue(of(invoice()));
+    await TestBed.inject(Router).navigateByUrl('/shop/orders/9007199254740993/invoice');
+    const fixture = TestBed.createComponent(ClientInvoicePage);
+    fixture.detectChanges();
+
+    expect(fixture.debugElement.queryAll(By.directive(ShopHeader))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopPrimaryNavigation))).toHaveSize(1);
+    expect(fixture.debugElement.queryAll(By.directive(ShopUserMenu))).toHaveSize(1);
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent).toContain('Commandes');
+    expect(fixture.nativeElement.querySelector('a[href="/shop/orders/9007199254740993"]')?.textContent).toContain('Retour à la commande');
+    expect(fixture.nativeElement.querySelector('.pdf-actions a')?.textContent).toContain('Télécharger le PDF');
+    expect(fixture.nativeElement.querySelector('.invoice-content')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Catégories');
   });
 
   it('renders persisted snapshots, exact values, logo and existing PDF', () => {
@@ -121,4 +154,18 @@ function invoice(): ClientInvoice {
     paymentMode: 'INVOICE', paymentStatus: 'PENDING', items: [{ id: '9007199254740993', productId: null, productReference: 'REF', productName: 'Snapshot', productDetail: null, productOrigin: null, productUnit: 'KG', quantity: '0.125', unitPriceCents: '6551', vatRate: '8.10', lineHtExactCents: '6551.000', totalHtCents: '6551', totalVatCents: '531', totalTtcCents: '7082' }],
     vatSummaries: [{ vatRate: '8.10', taxableBaseExactCents: '6551.000', taxableBaseCents: '6551', vatAmountCents: '531' }], totals: { totalHtCents: '6551', totalVatCents: '531', cashRoundingCents: '0', totalTtcCents: '7082', creditAppliedCents: '0', amountDueCents: '7082', totalTtcRoundingPolicy: 'CENT' }, hasPdf: true,
   };
+}
+
+function shopShellProviders() {
+  const lineCount = signal(0);
+  const selectedCompanyId = signal<string | null>(null);
+  const status = signal<'idle' | 'loading' | 'ready' | 'error'>('ready');
+  const selectedCompany = signal(null);
+  const shopSession = jasmine.createSpyObj<ShopSessionCoordinator>('ShopSessionCoordinator', ['logout']);
+  shopSession.logout.and.returnValue(of(undefined));
+  return [
+    { provide: CartState, useValue: { lineCount: lineCount.asReadonly() } },
+    { provide: ShopContextService, useValue: { selectedCompanyId: selectedCompanyId.asReadonly(), status: status.asReadonly(), selectedCompany: selectedCompany.asReadonly() } },
+    { provide: ShopSessionCoordinator, useValue: shopSession },
+  ];
 }

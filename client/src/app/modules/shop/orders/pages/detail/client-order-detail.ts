@@ -6,11 +6,12 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { SessionState } from '../../../../../core/session/session-state';
+import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
 import { clientCashRounding, clientMoney, clientOrderStatusLabel, clientPaymentLabel, clientQuantity, publicOrderEventLabel } from '../../models/client-order-formatters';
 import { ClientOrderDetail } from '../../models/client-orders.models';
 
-@Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
+@Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink,ShopHeader],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
 export class ClientOrderDetailPage {
   private readonly api=inject(ClientOrdersApiService);
   private readonly session=inject(SessionState);

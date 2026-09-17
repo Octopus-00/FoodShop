@@ -86,7 +86,16 @@
               <td>{{ chf(x.normalPriceCents) }}</td>
               <td>{{ x.categoryName }}</td>
               <td>{{ x.subcategoryName }}</td>
-              <td>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</td>
+              <td>
+                @if (x.promotion; as promotion) {
+                  <div class="cell-stack">
+                    <span>{{ chf(promotion.promotionalPriceCents) }}</span>
+                    <small class="promotion-kind">{{ promotionTypeLabel(promotion) }}</small>
+                  </div>
+                } @else {
+                  —
+                }
+              </td>
               <td>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</td>
               <td>
                 @if (x.promotion?.startsAt; as startsAt) {
@@ -131,6 +140,9 @@
           <p>
             {{ chf(x.normalPriceCents) }} → <strong>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</strong>
           </p>
+          @if (x.promotion; as promotion) {
+            <p class="promotion-kind">{{ promotionTypeLabel(promotion) }}</p>
+          }
           <p>{{ x.categoryName }} / {{ x.subcategoryName }}</p>
           <p>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</p>
           <p>
@@ -183,19 +195,47 @@
               </mat-select></mat-form-field
             >
           }
+          <mat-form-field>
+            <mat-label>Type de promotion</mat-label>
+            <mat-select formControlName="mode">
+              <mat-option value="STANDARD">Promotion standard</mat-option>
+              <mat-option value="THRESHOLD">Rabais dès quantité</mat-option>
+            </mat-select>
+          </mat-form-field>
+          @if (form.controls.mode.value === 'THRESHOLD') {
+            <mat-form-field>
+              <mat-label>Quantité minimale</mat-label>
+              <input matInput type="number" min="1" step="1" formControlName="minimumQuantity" />
+              <mat-hint>Nombre de conditionnements requis.</mat-hint>
+              @if (form.controls.minimumQuantity.invalid && form.controls.minimumQuantity.touched) {
+                <mat-error>Entrez un entier supérieur ou égal à 1.</mat-error>
+              }
+            </mat-form-field>
+          }
           <mat-form-field
-            ><mat-label>Prix promotionnel HT (CHF)</mat-label
+            ><mat-label>{{ form.controls.mode.value === 'THRESHOLD' ? 'Rabais dès quantité' : 'Prix promotionnel HT (CHF)' }}</mat-label
             ><input
               matInput
               inputmode="decimal"
               [attr.cdkFocusInitial]="editing() ? '' : null"
-              formControlName="price" /></mat-form-field
+              formControlName="price" />
+              @if (form.controls.mode.value === 'THRESHOLD') {
+                <mat-hint>Prix promotionnel final appliqué dès la quantité minimale.</mat-hint>
+              }
+            </mat-form-field
           ><label><input type="checkbox" formControlName="active" /> Active</label
           ><label>Début optionnel<input type="datetime-local" formControlName="startsAt" /></label
           ><label>Fin optionnelle<input type="datetime-local" formControlName="endsAt" /></label>
+          @if (preview(); as preview) {
+            <section class="promotion-preview" [attr.aria-label]="preview.accessible">
+              <span>Dès {{ preview.quantity }} :</span>
+              <del>{{ preview.oldPrice }}</del>
+              <strong>{{ preview.newPrice }}</strong>
+            </section>
+          }
           <div class="actions">
             <button mat-button type="button" [disabled]="saving()" (click)="close()">Annuler</button
-            ><button mat-flat-button type="submit" [disabled]="form.invalid || saving()">
+            ><button mat-flat-button type="submit" [disabled]="!formReady() || saving()">
               {{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer' }}
             </button>
           </div>

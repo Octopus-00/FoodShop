@@ -58,6 +58,8 @@ export class AdminPromotionsPage implements OnInit {
   readonly status = new FormControl<'' | AdminPromotionListStatus>('', { nonNullable: true });
   readonly form = new FormGroup({
     productId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    mode: new FormControl<'STANDARD' | 'THRESHOLD'>('STANDARD', { nonNullable: true }),
+    minimumQuantity: new FormControl('', { nonNullable: true }),
     price: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.pattern(/^\d+([.,]\d{1,2})?$/)],
@@ -80,6 +82,9 @@ export class AdminPromotionsPage implements OnInit {
     this.productSearch.valueChanges
       .pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroy))
       .subscribe((v) => this.lookup(v));
+    this.form.controls.mode.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => {
+      this.configureMinimumQuantity();
+    });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroy)).subscribe((params) => {
       const raw = params.get('customer_type');
       const next = catalogAudience(raw);
@@ -146,8 +151,9 @@ export class AdminPromotionsPage implements OnInit {
   openCreate(event?: Event, product?: AdminPromotionListItem) {
     this.rememberFocus(event);
     this.editing.set(null);
-    this.form.reset({ productId: product?.productId ?? '', price: '', active: true, startsAt: '', endsAt: '' });
-    this.products.set(product ? [{ id: product.productId, reference: product.reference, name: product.productName, priceCents: product.normalPriceCents, active: true }] : []);
+    this.form.reset({ productId: product?.productId ?? '', mode: 'STANDARD', minimumQuantity: '', price: '', active: true, startsAt: '', endsAt: '' });
+    this.products.set(product ? [{ id: product.productId, reference: product.reference, name: product.productName, priceCents: product.normalPriceCents, unit: '', active: true }] : []);
+    this.configureMinimumQuantity();
     this.dialog.set(true);
   }
   openEdit(x: AdminPromotion, event?: Event) {
@@ -155,11 +161,15 @@ export class AdminPromotionsPage implements OnInit {
     this.editing.set(x);
     this.form.reset({
       productId: x.productId,
+      mode: x.minimumQuantity === null ? 'STANDARD' : 'THRESHOLD',
+      minimumQuantity: x.minimumQuantity?.toString() ?? '',
       price: (x.promotionalPriceCents / 100).toFixed(2),
       active: x.active,
       startsAt: localDate(x.startsAt),
       endsAt: localDate(x.endsAt),
     });
+    this.products.set([]);
+    this.configureMinimumQuantity();
     this.dialog.set(true);
   }
   close() {
@@ -182,13 +192,14 @@ export class AdminPromotionsPage implements OnInit {
       .subscribe({ next: (x) => { if (audience === this.audience()) this.products.set(x); }, error: () => { if (audience === this.audience()) this.products.set([]); } });
   }
   save() {
-    if (this.saving() || this.form.invalid) return;
+    if (this.saving() || !this.formReady()) return;
     const v = this.form.getRawValue();
     const cents = parseCents(v.price);
     if (cents === null) return;
     const payload: AdminPromotionWrite = {
       productId: v.productId,
       promotionalPriceNetCents: cents,
+      minimumQuantity: v.mode === 'THRESHOLD' ? parseMinimumQuantity(v.minimumQuantity) : null,
       active: v.active,
       startsAt: iso(v.startsAt),
       endsAt: iso(v.endsAt),
@@ -204,13 +215,7 @@ export class AdminPromotionsPage implements OnInit {
       },
       error: (e: HttpErrorResponse) => {
         this.saving.set(false);
-        this.message.set(
-          e.status === 409
-            ? 'Une promotion existe déjà pour ce produit.'
-            : e.status === 422
-              ? 'Prix ou période de promotion invalide.'
-              : "Impossible d'enregistrer la promotion.",
-        );
+        this.message.set(promotionErrorMessage(e.status));
       },
     });
   }
@@ -240,6 +245,66 @@ export class AdminPromotionsPage implements OnInit {
   chf(c: number) {
     return new Intl.NumberFormat('fr-CH', { style: 'currency', currency: 'CHF' }).format(c / 100);
   }
+  formReady() {
+    if (this.form.invalid) return false;
+    const price = parseCents(this.form.controls.price.value);
+    const normal = this.selectedNormalPrice();
+    return price !== null && normal !== null && price < normal &&
+      (this.form.controls.mode.value === 'STANDARD' || parseMinimumQuantity(this.form.controls.minimumQuantity.value) !== null);
+  }
+  promotionTypeLabel(promotion: AdminPromotion) {
+    return promotion.minimumQuantity === null ? 'Promotion standard' : `Dès ${this.quantityLabel(promotion.minimumQuantity, null)}`;
+  }
+  preview() {
+    if (this.form.controls.mode.value !== 'THRESHOLD') return null;
+    const minimum = parseMinimumQuantity(this.form.controls.minimumQuantity.value);
+    const price = parseCents(this.form.controls.price.value);
+    const product = this.products().find((item) => item.id === this.form.controls.productId.value);
+    const normal = this.selectedNormalPrice();
+    if (minimum === null || price === null || normal === null || price >= normal || !product || !isPreviewUnit(product.unit)) return null;
+    const quantity = this.quantityLabel(minimum, product.unit);
+    const suffix = priceSuffix(product.unit);
+    const accessibleUnit = accessiblePriceUnit(product.unit);
+    return {
+      quantity,
+      oldPrice: `${formatCHF(normal)}/${suffix}`,
+      newPrice: `${formatCHF(price)}/${suffix}`,
+      accessible: `Dès ${quantity}, ancien prix ${formatCHF(normal)} par ${accessibleUnit}, nouveau prix ${formatCHF(price)} par ${accessibleUnit}.`,
+    };
+  }
+  private selectedNormalPrice() {
+    const id = this.form.controls.productId.value;
+    return this.products().find((item) => item.id === id)?.priceCents ?? (this.editing()?.productId === id ? this.editing()!.normalPriceCents : null);
+  }
+  private quantityLabel(minimum: number, unit: string | null) {
+    if (unit === 'PIECE') return `${minimum} ${minimum === 1 ? 'pièce' : 'pièces'}`;
+    if (unit === 'COLIS') return `${minimum} colis`;
+    if (unit === 'BOUTEILLE') return `${minimum} ${minimum === 1 ? 'bouteille' : 'bouteilles'}`;
+    return `${minimum} cond.`;
+  }
+  private configureMinimumQuantity() {
+    const control = this.form.controls.minimumQuantity;
+    const threshold = this.form.controls.mode.value === 'THRESHOLD';
+    control.setValidators(threshold
+      ? [Validators.required, Validators.pattern(/^[1-9]\d*$/)]
+      : []);
+    control.updateValueAndValidity({ emitEvent: false });
+    const id = this.form.controls.productId.value;
+    if (threshold && id && !this.products().some((item) => item.id === id && isPreviewUnit(item.unit))) {
+      this.loadProductOption(id);
+    }
+  }
+  private loadProductOption(id: string) {
+    const audience = this.audience();
+    this.productsApi.getProduct(id, audience).subscribe({
+      next: (product) => {
+        if (audience !== this.audience() || this.form.controls.productId.value !== id) return;
+        const option = { id: product.id, reference: product.reference, name: product.name, priceCents: product.priceCents, unit: product.unit, active: product.active };
+        this.products.update((items) => [option, ...items.filter((item) => item.id !== id)]);
+      },
+      error: () => undefined,
+    });
+  }
   private rememberFocus(event?: Event) {
     this.focusOrigin =
       event?.currentTarget instanceof HTMLElement
@@ -263,6 +328,27 @@ function parseCents(v: string) {
   if (!m) return null;
   const n = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
   return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+}
+function parseMinimumQuantity(value: string) {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) <= 2147483647 ? Number(value) : null;
+}
+function isPreviewUnit(unit: unknown): unit is 'PIECE' | 'COLIS' | 'BOUTEILLE' | 'KG' {
+  return typeof unit === 'string' && ['PIECE', 'COLIS', 'BOUTEILLE', 'KG'].includes(unit);
+}
+function priceSuffix(unit: 'PIECE' | 'COLIS' | 'BOUTEILLE' | 'KG') {
+  return { PIECE: 'pièce', COLIS: 'colis', BOUTEILLE: 'bouteille', KG: 'kg' }[unit];
+}
+function accessiblePriceUnit(unit: 'PIECE' | 'COLIS' | 'BOUTEILLE' | 'KG') {
+  return { PIECE: 'pièce', COLIS: 'colis', BOUTEILLE: 'bouteille', KG: 'kilogramme' }[unit];
+}
+function formatCHF(cents: number) {
+  return `CHF ${(cents / 100).toFixed(2)}`;
+}
+function promotionErrorMessage(status: number) {
+  if (status === 409) return 'Une promotion existe déjà pour ce produit.';
+  if (status === 400) return 'Données de promotion invalides.';
+  if (status === 422) return 'Prix ou période de promotion invalide.';
+  return "Impossible d'enregistrer la promotion.";
 }
 function iso(v: string) {
   return v ? new Date(v).toISOString() : null;

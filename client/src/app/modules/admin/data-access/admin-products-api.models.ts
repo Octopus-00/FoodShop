@@ -7,7 +7,7 @@ import { CatalogAudience } from '../shared/catalog-audience';
 export interface AdminProductQuery{page:number;limit:number;search:string;active:''|'true'|'false';categoryId:string;subcategoryId:string;customerType?:CatalogAudience}
 export interface AdminTaxonomyDto{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;category_id:string;name:string;active:boolean}[]}
 export interface AdminTaxonomy{categories:{id:string;name:string;active:boolean}[];subcategories:{id:string;categoryId:string;name:string;active:boolean}[]}
-export interface AdminProductOption{id:string;reference:string;name:string;priceCents:number;active:boolean}
+export interface AdminProductOption{id:string;reference:string;name:string;priceCents:number;unit?:string;active:boolean}
 
 export interface AdminTaxCategory {
   id: string;

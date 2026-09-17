@@ -10,6 +10,7 @@ export interface AdminPromotionDto {
   product_name: string;
   normal_price_net_cents: number;
   promotional_price_net_cents: number;
+  minimum_quantity: number | null;
   active: boolean;
   starts_at: string | null;
   ends_at: string | null;
@@ -26,6 +27,7 @@ export interface AdminPromotion {
   productName: string;
   normalPriceCents: number;
   promotionalPriceCents: number;
+  minimumQuantity: number | null;
   active: boolean;
   startsAt: Date | null;
   endsAt: Date | null;
@@ -44,6 +46,7 @@ export interface AdminPromotionListItemDto {
   subcategory_name: string;
   normal_price_net_cents: number;
   promotional_price_net_cents: number | null;
+  minimum_quantity: number | null;
   active: boolean | null;
   starts_at: string | null;
   ends_at: string | null;
@@ -85,6 +88,7 @@ export interface AdminPromotionQuery {
 export interface AdminPromotionWrite {
   productId?: string;
   promotionalPriceNetCents: number;
+  minimumQuantity: number | null;
   active: boolean;
   startsAt: string | null;
   endsAt: string | null;

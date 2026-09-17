@@ -38,7 +38,7 @@ export function mapAdminPromotionListItem(value: AdminPromotionListItemDto): Adm
     normalPriceCents: value.normal_price_net_cents,
   };
   if (value.status === 'NONE') {
-    if (value.promotion_id !== null || value.promotional_price_net_cents !== null || value.active !== null ||
+    if (value.promotion_id !== null || value.promotional_price_net_cents !== null || value.minimum_quantity !== null || value.active !== null ||
         value.starts_at !== null || value.ends_at !== null || value.created_at !== null || value.updated_at !== null || value.effective) {
       throw new Error('Invalid absent promotion');
     }
@@ -55,6 +55,7 @@ export function mapAdminPromotionListItem(value: AdminPromotionListItemDto): Adm
     product_name: value.product_name,
     normal_price_net_cents: value.normal_price_net_cents,
     promotional_price_net_cents: value.promotional_price_net_cents,
+    minimum_quantity: value.minimum_quantity,
     active: value.active,
     starts_at: value.starts_at,
     ends_at: value.ends_at,
@@ -70,6 +71,7 @@ function mapPromotionFields(value: AdminPromotionDto): AdminPromotion {
       !Number.isInteger(value.normal_price_net_cents) || value.normal_price_net_cents <= 0 ||
       !Number.isInteger(value.promotional_price_net_cents) || value.promotional_price_net_cents <= 0 ||
       value.promotional_price_net_cents >= value.normal_price_net_cents || typeof value.active !== 'boolean' ||
+      !(value.minimum_quantity === null || Number.isInteger(value.minimum_quantity) && value.minimum_quantity > 0) ||
       typeof value.effective !== 'boolean') {
     throw new Error('Invalid promotion');
   }
@@ -80,6 +82,7 @@ function mapPromotionFields(value: AdminPromotionDto): AdminPromotion {
     productName: value.product_name,
     normalPriceCents: value.normal_price_net_cents,
     promotionalPriceCents: value.promotional_price_net_cents,
+    minimumQuantity: value.minimum_quantity,
     active: value.active,
     startsAt: mapDate(value.starts_at),
     endsAt: mapDate(value.ends_at),

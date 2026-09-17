@@ -47,6 +47,16 @@ describe('AdminProductsApiService', () => {
     });
   });
 
+  it('keeps the product unit in promotion search options', () => {
+    api.search('ail', 'COMPANY').subscribe((items) => expect(items[0].unit).toBe('KG'));
+    const request = http.expectOne((candidate) => candidate.url === '/admin/products');
+    expect(request.request.params.get('customer_type')).toBe('COMPANY');
+    request.flush({
+      items: [{ id: '7', reference: 'AIL', name: 'Ail', detail: null, category_id: '1', category_name: 'Légumes', category_active: true, subcategory_id: '2', subcategory_name: 'Ail', subcategory_active: true, price_cents: 3500, tax_category_id: '3', tax_rate: '2.60', unit: 'KG', origin: null, stock_quantity: '10.000', minimum_stock: '0.000', critical: false, active: true, image_available: true, promotion_exists: false, promotion_status: 'NONE' }],
+      page: 1, limit: 20, total: '1',
+    });
+  });
+
   it('posts the exact create body and preserves bigint ids', () => {
     const body = { name: 'Nom', detail: null, category_id: '9007199254740993', subcategory_id: '2', price_cents: 450, unit: 'PIECE', unit_quantity: null, unit_content_value: null, unit_content_unit: null, weight_kg: null, origin: null, tax_category_id: '3', minimum_stock: '0.000', active: true };
     api.createProduct(body).subscribe((product) => expect(product.id).toBe('9223372036854775807'));

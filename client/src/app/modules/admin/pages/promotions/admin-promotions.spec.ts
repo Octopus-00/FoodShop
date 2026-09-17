@@ -5,6 +5,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { AdminPromotionsApiService } from '../../data-access/admin-promotions-api.service';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminPromotion } from '../../data-access/admin-promotions-api.models';
+import { AdminProductDetail } from '../../data-access/admin-products-api.models';
 import { AdminPromotionsPage } from './admin-promotions';
 describe('AdminPromotionsPage', () => {
   it('renders list, states and actions', async () => {
@@ -188,6 +189,112 @@ describe('AdminPromotionsPage', () => {
   });
 });
 
+describe('AdminPromotionsPage quantity threshold', () => {
+  it('distinguishes standard and threshold promotions in the list', async () => {
+    const { fixture } = await quantityFixture('KG');
+    fixture.componentInstance.items.set([
+      promotionRow(),
+      { ...promotionRow(), productId: '3', promotion: promotion({ id: '2', productId: '3', minimumQuantity: 3 }) },
+    ]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Promotion standard');
+    expect(fixture.nativeElement.textContent).toContain('Dès 3 cond.');
+  });
+
+  it('creates standard and threshold payloads with strict quantity validation', async () => {
+    const { fixture, api } = await quantityFixture('KG');
+    const page = fixture.componentInstance;
+    page.openCreate(undefined, promotionRow());
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('input[formcontrolname="minimumQuantity"]')).toBeNull();
+    page.form.controls.price.setValue('4.00');
+    api.create.and.returnValue(of(promotion()));
+    page.save();
+    expect(api.create.calls.mostRecent().args[0].minimumQuantity).toBeNull();
+
+    page.openCreate(undefined, promotionRow());
+    page.form.controls.mode.setValue('THRESHOLD');
+    page.form.controls.price.setValue('4.00');
+    fixture.detectChanges();
+    const quantity = fixture.nativeElement.querySelector('input[formcontrolname="minimumQuantity"]') as HTMLInputElement;
+    expect(quantity.min).toBe('1');
+    expect(quantity.step).toBe('1');
+    for (const invalid of ['', '0', '-1', '1.5', '2.25', 'texte']) {
+      page.form.controls.minimumQuantity.setValue(invalid);
+      expect(page.form.controls.minimumQuantity.invalid).withContext(invalid).toBeTrue();
+      expect(page.formReady()).withContext(invalid).toBeFalse();
+    }
+    for (const valid of ['1', '2', '3', '10']) {
+      page.form.controls.minimumQuantity.setValue(valid);
+      expect(page.form.controls.minimumQuantity.valid).withContext(valid).toBeTrue();
+    }
+    page.form.controls.minimumQuantity.setValue('3');
+    page.form.controls.price.setValue('35.00');
+    expect(page.formReady()).toBeFalse();
+    page.form.controls.price.setValue('35.01');
+    expect(page.formReady()).toBeFalse();
+    page.form.controls.price.setValue('4.00');
+    page.form.controls.minimumQuantity.setValue('3');
+    api.create.and.returnValue(of(promotion({ minimumQuantity: 3 })));
+    page.save();
+    expect(api.create.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+      minimumQuantity: 3,
+      promotionalPriceNetCents: 400,
+    }));
+  });
+
+  it('opens the correct edit mode and sends explicit null when threshold becomes standard', async () => {
+    const { fixture, api } = await quantityFixture('KG');
+    const page = fixture.componentInstance;
+    page.openEdit(promotion({ minimumQuantity: 3 }));
+    fixture.detectChanges();
+    expect(page.form.controls.mode.value).toBe('THRESHOLD');
+    expect(page.form.controls.minimumQuantity.value).toBe('3');
+    page.form.controls.mode.setValue('STANDARD');
+    api.update.and.returnValue(of(promotion()));
+    page.save();
+    expect(api.update.calls.mostRecent().args[1].minimumQuantity).toBeNull();
+
+    page.openEdit(promotion());
+    expect(page.form.controls.mode.value).toBe('STANDARD');
+  });
+
+  for (const test of [
+    { unit: 'KG', quantity: '3 cond.', suffix: '/kg', accessible: 'par kilogramme' },
+    { unit: 'PIECE', quantity: '3 pièces', suffix: '/pièce', accessible: 'par pièce' },
+    { unit: 'COLIS', quantity: '3 colis', suffix: '/colis', accessible: 'par colis' },
+    { unit: 'BOUTEILLE', quantity: '3 bouteilles', suffix: '/bouteille', accessible: 'par bouteille' },
+  ]) {
+    it(`renders an accessible ${test.unit} price preview`, async () => {
+      const { fixture } = await quantityFixture(test.unit);
+      fixture.componentInstance.openEdit(promotion({
+        productName: 'Ail AGLIONE x7',
+        normalPriceCents: 3500,
+        promotionalPriceCents: 3150,
+        minimumQuantity: 3,
+      }));
+      fixture.detectChanges();
+      const preview = fixture.nativeElement.querySelector('.promotion-preview') as HTMLElement;
+      expect(preview.textContent).toContain(`Dès ${test.quantity}`);
+      expect(preview.querySelector('del')?.textContent).toBe(`CHF 35.00${test.suffix}`);
+      expect(preview.querySelector('strong')?.textContent).toBe(`CHF 31.50${test.suffix}`);
+      expect(preview.getAttribute('aria-label')).toContain(test.accessible);
+    });
+  }
+
+  it('updates the preview dynamically for CHF 5.95 and minimum one', async () => {
+    const { fixture } = await quantityFixture('KG');
+    const page = fixture.componentInstance;
+    page.openEdit(promotion({ normalPriceCents: 3500, promotionalPriceCents: 3150, minimumQuantity: 3 }));
+    page.form.controls.price.setValue('5.95');
+    page.form.controls.minimumQuantity.setValue('1');
+    fixture.detectChanges();
+    const preview = fixture.nativeElement.querySelector('.promotion-preview') as HTMLElement;
+    expect(preview.textContent).toContain('Dès 1 cond.');
+    expect(preview.querySelector('strong')?.textContent).toBe('CHF 5.95/kg');
+  });
+});
+
 describe('AdminPromotionsPage focus', () => {
   let api: jasmine.SpyObj<AdminPromotionsApiService>;
   afterEach(() => document.querySelectorAll('app-admin-promotions').forEach((element) => element.remove()));
@@ -288,7 +395,7 @@ describe('AdminPromotionsPage focus', () => {
   }));
 });
 
-function promotion(): AdminPromotion {
+function promotion(overrides: Partial<AdminPromotion> = {}): AdminPromotion {
   return {
     id: '1',
     productId: '2',
@@ -296,6 +403,7 @@ function promotion(): AdminPromotion {
     productName: 'Produit',
     normalPriceCents: 500,
     promotionalPriceCents: 400,
+    minimumQuantity: null,
     active: true,
     startsAt: null,
     endsAt: null,
@@ -303,6 +411,7 @@ function promotion(): AdminPromotion {
     effective: true,
     createdAt: new Date(),
     updatedAt: new Date(),
+    ...overrides,
   };
 }
 
@@ -315,6 +424,32 @@ function promotionRow() {
     subcategoryName: 'Standard',
     normalPriceCents: 500,
     promotion: promotion(),
+  };
+}
+
+async function quantityFixture(unit: string) {
+  const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', ['list', 'create', 'update', 'disable']);
+  api.list.and.returnValue(of({ items: [promotionRow()], page: 1, limit: 40, total: 1n }));
+  const productsApi = jasmine.createSpyObj<AdminProductsApiService>('AdminProductsApiService', ['search', 'getProduct']);
+  productsApi.search.and.returnValue(of([]));
+  productsApi.getProduct.and.returnValue(of(productDetail(unit)));
+  await TestBed.configureTestingModule({
+    imports: [AdminPromotionsPage],
+    providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api }, { provide: AdminProductsApiService, useValue: productsApi }],
+  }).compileComponents();
+  const fixture = TestBed.createComponent(AdminPromotionsPage);
+  fixture.detectChanges();
+  return { fixture, api, productsApi };
+}
+
+function productDetail(unit: string): AdminProductDetail {
+  return {
+    id: '2', reference: 'REF', name: 'Ail AGLIONE x7', detail: null,
+    categoryId: '1', categoryName: 'Épicerie', subcategoryId: '2', subcategoryName: 'Standard',
+    priceCents: 3500, unit, unitQuantity: null, unitContentValue: null, unitContentUnit: null,
+    weightKg: unit === 'KG' ? '1.500' : null, origin: null, taxCategoryId: '3', taxCategoryName: 'TVA', taxRate: '8.10',
+    minimumStock: '0.000', active: true, currentStock: '7.000', createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z', imageUrl: '/admin/products/2/image', hasCustomImage: false,
   };
 }
 

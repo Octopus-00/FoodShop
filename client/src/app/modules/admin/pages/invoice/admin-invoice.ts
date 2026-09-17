@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -6,8 +5,9 @@ import { switchMap } from 'rxjs';
 import { formatAdminCashRounding, formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminInvoice } from '../../data-access/admin-invoices-api.models';
 import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.service';
+import { formatCivilDate } from '../../../../shared/civil-date';
 
-@Component({ selector:'app-admin-invoice', imports:[DatePipe,MatButtonModule,RouterLink], templateUrl:'./admin-invoice.html', styleUrl:'./admin-invoice.scss' })
+@Component({ selector:'app-admin-invoice', imports:[MatButtonModule,RouterLink], templateUrl:'./admin-invoice.html', styleUrl:'./admin-invoice.scss' })
 export class AdminInvoicePage implements OnInit {
   private readonly api=inject(AdminInvoicesApiService);
   readonly orderId=inject(ActivatedRoute).snapshot.paramMap.get('id')??'';
@@ -19,6 +19,7 @@ export class AdminInvoicePage implements OnInit {
   readonly pdfError=signal('');
   readonly formatCHF=formatAdminCHF;
   readonly formatCashRounding=formatAdminCashRounding;
+  readonly civilDate=formatCivilDate;
   ngOnInit():void { this.api.getByOrder(this.orderId).subscribe({next:value=>{this.invoice.set(value);this.loading.set(false)},error:failure=>{this.loading.set(false);this.error.set(failure.status===404?'Facture introuvable.':'Impossible de charger la facture.')}}); }
 
   generatePdf(): void {

@@ -24,11 +24,12 @@ describe('AdminInvoicePage', () => {
   }
 
   it('renders the validated invoice layout without a status field and proposes generation', () => {
-    const { fixture } = setup();
+    const { fixture } = setup({ ...invoice(), invoice_date: '2026-09-17' });
     const text = fixture.nativeElement.textContent;
     expect(text).toContain('FACTURE');
     expect(text).toContain('ADRESSE DE LIVRAISON');
     expect(text).toContain('INV-20260908-A1B2C3');
+    expect(text).toContain('17.09.2026');
     expect(text).toContain('TOTAL TTC');
     expect(text).toContain('Générer le PDF');
     expect(text).not.toContain('Statut');

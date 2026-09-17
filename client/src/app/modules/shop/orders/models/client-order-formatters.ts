@@ -7,6 +7,7 @@ import {
   PublicOrderEventType,
 } from './client-orders.models';
 import { formatBigIntCHF } from '../../shared/shop-formatters';
+import { formatCivilDate } from '../../../../shared/civil-date';
 
 export function clientOrderStatusLabel(status: ClientOrderStatus): string {
   return {
@@ -32,15 +33,7 @@ export function publicOrderEventLabel(event: PublicOrderEventType): string {
 export function clientMoney(cents: string): string { return formatBigIntCHF(BigInt(cents)); }
 
 export function clientCivilDate(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (match === null) throw new TypeError('civil date is invalid');
-  const [, year, monthText, dayText] = match;
-  const month = Number(monthText);
-  const day = Number(dayText);
-  const leap = Number(year) % 4 === 0 && (Number(year) % 100 !== 0 || Number(year) % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  if (month < 1 || month > 12 || day < 1 || day > days[month - 1]) throw new TypeError('civil date is invalid');
-  return `${dayText}.${monthText}.${year}`;
+  return formatCivilDate(value);
 }
 
 export function clientCashRounding(cents: string): string {

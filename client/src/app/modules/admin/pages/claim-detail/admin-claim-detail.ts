@@ -19,6 +19,7 @@ import {
   formatAdminCHF,
 } from '../../shared/admin-formatters';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
+import { formatCivilDate } from '../../../../shared/civil-date';
 
 const ID = /^[1-9][0-9]*$/;
 
@@ -55,6 +56,7 @@ export class AdminClaimDetailPage implements OnInit {
   readonly formatQuantity = compactProductQuantity;
   readonly replacementStatusLabel = adminReplacementStatusLabel;
   readonly replacementEventLabel = adminReplacementEventLabel;
+  readonly formatDateOnly = formatCivilDate;
 
   ngOnInit(): void {
     this.load();
@@ -102,11 +104,6 @@ export class AdminClaimDetailPage implements OnInit {
     const replacement = this.detail()?.replacement;
     if (!replacement || replacement.status !== 'PREPARED' || this.replacementPending()) return;
     this.mutateReplacement(() => this.api.deliverReplacement(replacement.id));
-  }
-
-  formatDateOnly(value: string): string {
-    const [year, month, day] = value.split('-');
-    return `${day}.${month}.${year}`;
   }
 
   employeeAuthor(current: AdminClaimDetail): boolean {

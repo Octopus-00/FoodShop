@@ -69,7 +69,7 @@
         <h2 id="invoice-card-title">Facture</h2>
         <p>
           <strong>N° {{ issued.invoice_number }}</strong
-          ><br />Date {{ issued.invoice_date | date: 'dd.MM.yyyy' : 'UTC' }}
+          ><br />Date {{ civilDate(issued.invoice_date) }}
         </p>
         <a mat-stroked-button [routerLink]="['/admin/orders', current.id, 'invoice']"
           >Voir la facture</a
@@ -220,7 +220,7 @@
           </div>
           <div>
             <dt>Livraison prévue</dt>
-            <dd>{{ current.plannedDeliveryDate | date: 'dd.MM.yyyy' }}</dd>
+            <dd>{{ civilDate(current.plannedDeliveryDate) }}</dd>
           </div>
           <div>
             <dt>Paiement</dt>

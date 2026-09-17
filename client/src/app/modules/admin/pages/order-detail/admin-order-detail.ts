@@ -21,6 +21,7 @@ import { AdminProductOption } from '../../data-access/admin-products-api.models'
 import { AdminPackagingTypesApiService } from '../../data-access/admin-packaging-types-api.service';
 import { AdminPackagingType } from '../../data-access/admin-packaging-types-api.models';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
+import { formatCivilDate } from '../../../../shared/civil-date';
 
 interface PackagingEntry {
   readonly type: AdminPackagingType;
@@ -95,6 +96,7 @@ export class AdminOrderDetailPage implements OnInit {
   readonly quantity = new FormControl('', { nonNullable: true });
   readonly formatCHF = formatAdminCHF;
   readonly formatCashRounding = formatAdminCashRounding;
+  readonly civilDate = formatCivilDate;
   readonly formatQuantity = compactProductQuantity;
   readonly statusLabel = adminStatusLabel;
 

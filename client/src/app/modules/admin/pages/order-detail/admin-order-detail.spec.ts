@@ -60,7 +60,7 @@ describe('AdminOrderDetailPage', () => {
     const fixture = TestBed.createComponent(AdminOrderDetailPage);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Chargement');
-    pending.next(detail());
+    pending.next({ ...detail(), plannedDeliveryDate: '2026-09-22' });
     pending.complete();
     fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
@@ -71,11 +71,26 @@ describe('AdminOrderDetailPage', () => {
     expect(text).toContain('5 KG');
     expect(text).not.toContain('5.000 KG');
     expect(text).toContain('65.51 CHF');
+    expect(text).toContain('22.09.2026');
     expect(text).toContain('Commande créée');
     expect(text).toContain('VALIDER LA COMMANDE');
     expect(text).toContain('Ajouter un produit');
     expect(text).toContain('Annuler la commande');
     expect(text).not.toContain('Refuser');
+  });
+  it('renders invoice and planned delivery civil dates without timezone conversion', () => {
+    api.getOrder.and.returnValue(of({
+      ...detail(),
+      status: 'DELIVERED',
+      plannedDeliveryDate: '2026-09-22',
+    }));
+    invoicesApi.getByOrder.and.returnValue(of({ ...invoiceFixture(), invoice_date: '2026-09-17' }));
+
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('17.09.2026');
+    expect(fixture.nativeElement.textContent).toContain('22.09.2026');
   });
   it('renders order 41469 quantities compactly without changing their units', () => {
     const current = detail();

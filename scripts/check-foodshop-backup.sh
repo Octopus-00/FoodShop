@@ -19,6 +19,7 @@ STORAGE_BACKUP=${FOODSHOP_STORAGE_BACKUP_SCRIPT:-"$SCRIPT_DIR/backup-storage.sh"
 LEGACY_CHECK=${FOODSHOP_LEGACY_CHECK_SCRIPT:-"$SCRIPT_DIR/check-postgres-backup.sh"}
 BACKUP_ROOT=${FOODSHOP_BACKUP_ROOT:-"$HOME/Library/Application Support/FoodShop/backups"}
 SETS_DIR="$BACKUP_ROOT/sets"
+RESTORE_STATE_DIR="$BACKUP_ROOT/restore-tests"
 CANDIDATES=
 
 cleanup() {
@@ -161,6 +162,52 @@ elif [ "$age_seconds" -gt 86400 ]; then
   exit_code=1
 fi
 
+restore_status=NOT_CONFIGURED
+restore_set=NONE
+restore_timestamp=NONE
+restore_duration_seconds=NONE
+if [ -d "$RESTORE_STATE_DIR" ]; then
+  latest_restore="$RESTORE_STATE_DIR/latest.json"
+  latest_success="$RESTORE_STATE_DIR/latest-success.json"
+  if [ ! -f "$latest_restore" ] || ! "$JQ" -e '
+      .format_version == 1 and (.result == "PASS" or .result == "FAIL") and
+      (.completed_epoch | type == "number") and (.duration_seconds | type == "number")
+    ' "$latest_restore" >/dev/null 2>&1; then
+    restore_status=CRITICAL
+  else
+    restore_result=$("$JQ" -r '.result' "$latest_restore")
+    restore_set=$("$JQ" -r '.set_id // "NONE"' "$latest_restore")
+    restore_timestamp=$("$JQ" -r '.completed_at_utc // "NONE"' "$latest_restore")
+    restore_duration_seconds=$("$JQ" -r '.duration_seconds' "$latest_restore")
+    if [ "$restore_result" = FAIL ]; then
+      restore_status=CRITICAL
+    elif [ ! -f "$latest_success" ] || ! "$JQ" -e '
+        .format_version == 1 and .result == "PASS" and (.completed_epoch | type == "number")
+      ' "$latest_success" >/dev/null 2>&1; then
+      restore_status=CRITICAL
+    else
+      success_epoch=$("$JQ" -r '.completed_epoch' "$latest_success")
+      restore_age_seconds=$((now_epoch - success_epoch))
+      [ "$restore_age_seconds" -ge 0 ] || restore_age_seconds=0
+      if [ "$restore_age_seconds" -gt 3024000 ]; then
+        restore_status=CRITICAL
+      elif [ "$restore_age_seconds" -gt 2678400 ]; then
+        restore_status=WARNING
+      else
+        restore_status=HEALTHY
+      fi
+    fi
+  fi
+fi
+
+if [ "$restore_status" = CRITICAL ]; then
+  status=CRITICAL
+  exit_code=2
+elif [ "$restore_status" = WARNING ] && [ "$exit_code" -lt 1 ]; then
+  status=WARNING
+  exit_code=1
+fi
+
 echo "status=$status"
 echo "backup_type=COMPLETE_SET"
 echo "last_backup=$latest_valid"
@@ -174,5 +221,8 @@ echo "storage_archive=PASS"
 echo "storage_manifest=PASS"
 echo "coupled_set=PASS"
 echo "invalid_candidates=$invalid_count"
-echo "last_restore_test=NOT_CONFIGURED"
+echo "last_restore_test=$restore_status"
+echo "last_restore_set=$restore_set"
+echo "last_restore_timestamp=$restore_timestamp"
+echo "last_restore_duration_seconds=$restore_duration_seconds"
 exit "$exit_code"

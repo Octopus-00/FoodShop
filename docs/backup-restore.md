@@ -240,6 +240,119 @@ d'éviter l'installation parallèle de deux jobs. Il lance `backup-foodshop.sh`,
 toujours à 03:00 avec `RunAtLoad` et `Umask 077`. Le script PostgreSQL autonome reste
 disponible pour une exécution manuelle.
 
+## Test mensuel de restauration
+
+Le test de restauration est distinct du backup quotidien. Il restaure le dernier set
+complet valide dans une base PostgreSQL temporaire générée par le script et extrait
+`storage.tar` dans un répertoire temporaire privé. Il ne modifie jamais la base
+`foodshop`, le `STORAGE_ROOT` actif ou le set source. L'API et le worker peuvent donc
+rester actifs pendant ce contrôle.
+
+Script et contrôle :
+
+```sh
+./scripts/test-foodshop-restore.sh
+./scripts/test-foodshop-restore.sh --set foodshop-YYYYMMDD-HHMMSS
+./scripts/test-foodshop-restore.sh --force
+./scripts/check-foodshop-backup.sh
+```
+
+`--set` accepte uniquement un identifiant de set strict, jamais un chemin. `--force`
+contourne uniquement l'idempotence mensuelle. L'option manuelle
+`--keep-on-failure` conserve la base et le storage temporaires pour diagnostic, mais
+supprime toujours le fichier de credentials temporaire. Elle ne doit pas être placée
+dans un scheduler.
+
+### Contrôles effectués
+
+Le script acquiert d'abord le verrou global `.foodshop-backup.lock`, puis valide le
+set complet avant toute création de base. Il dérive du dump les tables, migrations,
+compteurs essentiels, contraintes `NOT VALID`, clés étrangères et séquences
+attendues. Le format metadata B2 actuel ne contient pas encore ces attentes ; il ne
+faut donc jamais comparer la restauration à la DB active, qui peut avoir changé
+depuis la capture.
+
+La restauration utilise `pg_restore --exit-on-error --single-transaction
+--no-owner --no-privileges`. Elle vérifie ensuite la migration terminale, la liste
+exacte des tables, les compteurs, les contraintes, les indexes, les séquences et les
+extensions. Les neuf contraintes `CHECK NOT VALID` actuellement présentes sont une
+dette de schéma connue : le test compare leur inventaire exact au dump et n'impose
+pas arbitrairement zéro.
+
+Le storage est extrait uniquement sous un répertoire privé créé avec `mktemp -d`.
+Les chemins de l'archive sont contrôlés avant extraction. Le manifest restauré doit
+correspondre exactement au manifest du set. Les références `products.image_path`,
+`invoices.pdf_path`, `seller_settings.logo_path` et
+`invoices.seller_logo_path` sont ensuite confrontées aux fichiers extraits. Les
+entrées `file_deletion_outbox` pending sont distinguées des vrais orphelins. Les SHA
+stockés des PDF et logos sont vérifiés ; les images produit, qui ne possèdent pas de
+SHA métier, sont couvertes par leur présence et par le SHA du manifest.
+
+Le transport interne des références utilise une sortie `psql` non alignée et sans
+titres, avec trois colonnes TSV strictes : type de référence, chemin relatif et SHA
+hexadécimal. Le séparateur TAB est défini directement par `--field-separator` et les
+NULL sont représentés explicitement par `\N`. Le SHA est volontairement vide pour
+une image produit et obligatoire pour un PDF ou un logo. Une ligne mal formée, un
+type inconnu, un chemin vide ou contenant un caractère de contrôle, ou un NULL
+inattendu est refusé. Le caractère `|` reste une donnée ordinaire du chemin et n'est
+jamais réécrit.
+
+Une extraction unitaire choisit automatiquement un PDF avec SHA, puis un logo, puis
+un membre sûr du manifest. Le SHA est comparé et un PDF est contrôlé au minimum par
+ses marqueurs `%PDF-` et `%%EOF`.
+
+### Garde-fous destructifs
+
+La base temporaire suit exclusivement le format :
+
+```text
+foodshop_restore_test_YYYYMMDD_HHMMSS_<nombre>
+```
+
+Le script refuse une collision et ne réutilise aucune base existante. Il ne supprime
+une base que si l'exécution courante l'a effectivement créée et si le nom mémorisé
+respecte encore le format strict. Il n'utilise ni `dropdb --force`, ni
+`dropdb --if-exists`. Un lock ancien n'est jamais supprimé automatiquement.
+
+Le secret de `backup.pgpass` est réutilisé sans être affiché. Un `PGPASSFILE`
+éphémère en `0600`, limité à `postgres` et à la base générée, est créé dans le
+répertoire temporaire et toujours supprimé. Les logs et états ne contiennent ni mot
+de passe, ni DSN complet.
+
+Avant la création, l'espace est vérifié sur le volume temporaire et le volume de
+données PostgreSQL. Le besoin projeté inclut 1 GiB de marge et doit laisser au moins
+10 % du volume disponible.
+
+### État, historique et monitoring
+
+Les résultats privés sont publiés atomiquement sous :
+
+```text
+backups/restore-tests/latest.json
+backups/restore-tests/latest-success.json
+backups/restore-tests/history/
+backups/logs/foodshop-restore-test.log
+```
+
+Les dossiers sont en `0700`, les états et logs en `0600`, et 24 résultats légers sont
+conservés. Un succès pendant le mois civil courant en `Europe/Zurich` entraîne un
+`SKIP`. Un échec reste le dernier état visible même lorsqu'un succès antérieur du
+mois existe.
+
+Le contrôle global classe le restore test ainsi : dernier échec immédiatement
+`CRITICAL`, dernier succès âgé de 31 jours au maximum `HEALTHY`, de plus de 31 à 35
+jours `WARNING`, et au-delà de 35 jours `CRITICAL`. Avant la première activation,
+`NOT_CONFIGURED` est accepté.
+
+### Scheduler proposé
+
+L'exemple `ops/macos/com.foodshop.restore-test.plist.example` utilise le label
+`com.foodshop.restore-test`, le dimanche à 04:00, avec `RunAtLoad` et `Umask 077`.
+Le script assure l'idempotence mensuelle et partage le lock du backup de 03:00. Ce
+LaunchAgent est séparé du job de backup et doit être installé volontairement après
+une première restauration réelle validée. Un mécanisme de production devra être
+adapté à l'infrastructure d'hébergement ; ce scheduler cible uniquement macOS local.
+
 ### Limites et chiffrement
 
 Le backup local est sur le même SSD que la source : il protège contre une suppression

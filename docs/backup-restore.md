@@ -334,8 +334,9 @@ backups/restore-tests/history/
 backups/logs/foodshop-restore-test.log
 ```
 
-Les dossiers sont en `0700`, les états et logs en `0600`, et 24 résultats légers sont
-conservés. Un succès pendant le mois civil courant en `Europe/Zurich` entraîne un
+Les dossiers sont en `0700`, les états et logs en `0600`, et les résultats légers des
+24 derniers mois sont conservés. Un succès pendant le mois civil courant en
+`Europe/Zurich` entraîne un
 `SKIP`. Un échec reste le dernier état visible même lorsqu'un succès antérieur du
 mois existe.
 
@@ -352,6 +353,78 @@ Le script assure l'idempotence mensuelle et partage le lock du backup de 03:00. 
 LaunchAgent est séparé du job de backup et doit être installé volontairement après
 une première restauration réelle validée. Un mécanisme de production devra être
 adapté à l'infrastructure d'hébergement ; ce scheduler cible uniquement macOS local.
+
+## Monitoring local des backups
+
+`check-foodshop-backup.sh` reste l'autorité unique pour les règles de santé. La
+sortie historique `key=value` et ses codes restent disponibles : `0` pour
+`HEALTHY`, `1` pour `WARNING` et `2` pour `CRITICAL`. L'option `--json` expose le
+même résultat dans un document `format_version: 1`, avec les projections backup et
+restore et une liste triée de codes `reasons`. Le monitor ne recalcule aucun seuil :
+backup sain jusqu'à 24 heures, warning au-delà de 24 jusqu'à 36 heures, critique
+au-delà de 36 heures ou si un set est invalide ; restore sain jusqu'à 31 jours,
+warning au-delà de 31 jusqu'à 35 jours, critique au-delà de 35 jours ou après un
+dernier résultat `FAIL`.
+
+Le script `monitor-foodshop-backups.sh` appelle ce contrôle, inspecte les
+LaunchAgents backup et restore ainsi que le lock global, puis agrège toutes les
+causes dans un seul incident. Il ne crée, ne supprime et ne prend jamais
+`.foodshop-backup.lock`. Un PID vivant signifie qu'une opération est en cours et
+diffère le contrôle ; un lock illisible ou associé à un PID absent est critique. Le
+monitor utilise son propre lock privé sous `backups/monitoring/.monitor.lock` pour
+éviter deux exécutions simultanées.
+
+L'état privé est publié atomiquement sous
+`backups/monitoring/state.json`. Le dossier est en `0700`, l'état et le log
+`backups/logs/foodshop-monitor.log` en `0600`, avec `umask 077`. Le fingerprint
+SHA-256 repose uniquement sur des codes stables triés, les identifiants de set/run
+et l'état des schedulers ; il ne contient ni chemin absolu, ni sortie brute, ni
+credential. Un JSON d'état invalide ou d'une version inconnue provoque une erreur
+interne et n'est jamais remplacé automatiquement. Il faut alors exécuter
+`./scripts/check-foodshop-backup.sh --json`, inspecter le log et le fichier privé,
+puis décider humainement de sa réparation.
+
+Les notifications suivent les transitions suivantes : premier état sain silencieux,
+apparition ou changement réel d'un `WARNING`/`CRITICAL`, passage en `CRITICAL`, puis
+récupération avec « FoodShop backups are healthy again ». Un `WARNING` identique
+n'est pas répété. Un `CRITICAL` identique est rappelé après 24 heures depuis la
+dernière notification réellement réussie. Si le notifier échoue, cette date
+n'avance pas et le passage suivant réessaie immédiatement. Plusieurs causes, y
+compris un scheduler et un backup en panne, produisent une seule notification
+compacte ; `CRITICAL` domine `WARNING`.
+
+Le backend local utilise `/usr/bin/osascript` avec un programme AppleScript constant
+et transmet titre et message comme arguments, sans interpolation dans le code. Un
+succès AppleScript signifie que macOS a accepté la notification. Les permissions de
+Notification Center peuvent devoir être accordées lors du premier test réel et le
+mode Concentration peut masquer temporairement l'affichage sans constituer un échec
+d'envoi.
+
+Commandes manuelles :
+
+```sh
+./scripts/check-foodshop-backup.sh
+./scripts/check-foodshop-backup.sh --json
+./scripts/monitor-foodshop-backups.sh --dry-run
+./scripts/monitor-foodshop-backups.sh --test-notification
+```
+
+`--dry-run` exécute les contrôles et montre la décision sans notification, sans log,
+sans lock persistant et sans modification d'un état runtime réel.
+`--test-notification` envoie uniquement une notification synthétique et ne lit ni ne
+modifie `state.json`. La première exécution réelle doit être explicitement autorisée.
+
+L'exemple `ops/macos/com.foodshop.backup-monitor.plist.example` utilise le label
+`com.foodshop.backup-monitor`, `RunAtLoad`, `Umask 077` et quatre horaires civils
+macOS fixes : 03:30, 09:30, 15:30 et 21:30. Il n'emploie aucun offset UTC fixe. Le
+plist doit rester non installé tant que la première notification réelle et le flux
+complet n'ont pas été validés.
+
+Le log monitor est borné à 1 MiB et conserve cinq générations `.1` à `.5`. Il ne
+journalise que les décisions, fingerprints et codes stables, jamais la sortie brute
+du check. Cette supervision locale ne protège pas contre un Mac éteint, perdu, un
+SSD mort ou la disparition du monitor lui-même. Une étape distincte devra fournir
+un backup externe chiffré et un monitoring exécuté hors de cette machine.
 
 ### Limites et chiffrement
 

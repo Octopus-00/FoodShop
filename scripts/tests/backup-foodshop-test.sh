@@ -116,7 +116,7 @@ run_check() {
   FOODSHOP_STORAGE_BACKUP_SCRIPT="$BACKUP_STORAGE" \
   FOODSHOP_PG_RESTORE="$WORK/bin/fake-pg-tool" \
   FOODSHOP_LEGACY_CHECK_SCRIPT="$WORK/bin/legacy-check" \
-  "$CHECK_FOODSHOP"
+  "$CHECK_FOODSHOP" "$@"
 }
 
 output=$(run_backup)
@@ -135,6 +135,13 @@ done
 status_output=$(run_check)
 printf '%s\n' "$status_output" | /usr/bin/grep -q '^status=HEALTHY$' || fail "complete status"
 printf '%s\n' "$status_output" | /usr/bin/grep -q '^backup_type=COMPLETE_SET$' || fail "complete status type"
+json_output=$(run_check --json)
+printf '%s\n' "$json_output" | /usr/bin/jq -e '
+  .format_version == 1 and .status == "HEALTHY" and .exit_code == 0 and
+  .backup.type == "COMPLETE_SET" and .backup.set_id != null and
+  .backup.invalid_candidates == 0 and .restore.status == "NOT_CONFIGURED" and
+  .reasons == []
+' >/dev/null || fail "complete JSON status"
 
 # Normal rerun is idempotent.
 output=$(run_backup)
@@ -210,5 +217,45 @@ printf '%s\n' "$retention" | /usr/bin/grep -q "KEEP foodshop-$monthly" || fail "
 printf '%s\n' "$retention" | /usr/bin/grep -q "DELETE foodshop-$expired" || fail "expired retention"
 [ -d "$BACKUP_ROOT/sets/foreign-directory" ] || fail "foreign directory removed"
 [ -d "$BACKUP_ROOT/sets/foodshop-20000101-000000" ] || fail "incomplete set removed"
+
+# JSON health contract keeps stable reasons and matches exit codes at both thresholds.
+make_status_root() {
+  status_root=$1
+  status_stamp=$2
+  /bin/mkdir -p "$status_root/sets"
+  status_set="$status_root/sets/foodshop-$status_stamp"
+  /bin/cp -R "$template" "$status_set"
+  /usr/bin/jq --arg id "foodshop-$status_stamp" '.set_id = $id' \
+    "$status_set/metadata.json" >"$status_set/metadata.json.tmp"
+  /bin/mv "$status_set/metadata.json.tmp" "$status_set/metadata.json"
+  /bin/chmod 0700 "$status_root" "$status_root/sets" "$status_set"
+  /bin/chmod 0600 "$status_set"/*
+}
+
+warning_root="$WORK/status-warning"
+warning_stamp=$(/bin/date -v-25H '+%Y%m%d-%H%M%S')
+make_status_root "$warning_root" "$warning_stamp"
+set +e
+warning_json=$(FOODSHOP_BACKUP_ROOT="$warning_root" FOODSHOP_STORAGE_BACKUP_SCRIPT="$BACKUP_STORAGE" \
+  FOODSHOP_PG_RESTORE="$WORK/bin/fake-pg-tool" "$CHECK_FOODSHOP" --json)
+warning_status=$?
+set -e
+[ "$warning_status" -eq 1 ] || fail "JSON WARNING exit"
+printf '%s\n' "$warning_json" | /usr/bin/jq -e '
+  .status == "WARNING" and .exit_code == 1 and .reasons == ["backup_stale_warning"]
+' >/dev/null || fail "JSON WARNING contract"
+
+critical_root="$WORK/status-critical"
+critical_stamp=$(/bin/date -v-37H '+%Y%m%d-%H%M%S')
+make_status_root "$critical_root" "$critical_stamp"
+set +e
+critical_json=$(FOODSHOP_BACKUP_ROOT="$critical_root" FOODSHOP_STORAGE_BACKUP_SCRIPT="$BACKUP_STORAGE" \
+  FOODSHOP_PG_RESTORE="$WORK/bin/fake-pg-tool" "$CHECK_FOODSHOP" --json)
+critical_status=$?
+set -e
+[ "$critical_status" -eq 2 ] || fail "JSON CRITICAL exit"
+printf '%s\n' "$critical_json" | /usr/bin/jq -e '
+  .status == "CRITICAL" and .exit_code == 2 and .reasons == ["backup_stale_critical"]
+' >/dev/null || fail "JSON CRITICAL contract"
 
 echo "PASS backup-foodshop-test"

@@ -251,8 +251,9 @@ run_restore() {
 
 run_status() {
   root=$1
+  shift
   FOODSHOP_BACKUP_ROOT="$root/backups" FOODSHOP_STORAGE_BACKUP_SCRIPT="$STORAGE_SCRIPT" \
-    FOODSHOP_PG_RESTORE="$TOOLS/pg_restore" "$SCRIPTS_DIR/check-foodshop-backup.sh"
+    FOODSHOP_PG_RESTORE="$TOOLS/pg_restore" "$SCRIPTS_DIR/check-foodshop-backup.sh" "$@"
 }
 
 base="$WORK/success"
@@ -267,6 +268,12 @@ printf '%s\n' "$output" | /usr/bin/grep -q '^PASS set=foodshop-20260918-163623$'
 /usr/bin/grep 'storage_refs=PASS' "$base/backups/logs/foodshop-restore-test.log" >/dev/null || fail "storage validation report was not produced"
 status_output=$(run_status "$base")
 printf '%s\n' "$status_output" | /usr/bin/grep '^last_restore_test=HEALTHY$' >/dev/null || fail "restore status integration"
+status_json=$(run_status "$base" --json)
+printf '%s\n' "$status_json" | /usr/bin/jq -e '
+  .format_version == 1 and .status == "HEALTHY" and .exit_code == 0 and
+  .restore.status == "HEALTHY" and .restore.run_id != null and
+  .restore.error_code == null and .reasons == []
+' >/dev/null || fail "restore JSON healthy integration"
 [ -z "$(/usr/bin/find "$base/backups/restore-tests" -name '*.tmp*' -print -quit)" ] || fail "state publication left temporary files"
 
 /bin/cp "$base/backups/restore-tests/latest.json" "$base/latest.current"
@@ -276,6 +283,16 @@ printf '%s\n' "$status_output" | /usr/bin/grep '^last_restore_test=HEALTHY$' >/d
 expect_failure run_status "$base"
 status_output=$(run_status "$base" 2>/dev/null || true)
 printf '%s\n' "$status_output" | /usr/bin/grep '^last_restore_test=CRITICAL$' >/dev/null || fail "failed restore is immediately critical"
+set +e
+status_json=$(run_status "$base" --json)
+status_code=$?
+set -e
+[ "$status_code" -eq 2 ] || fail "failed restore JSON exit"
+printf '%s\n' "$status_json" | /usr/bin/jq -e '
+  .status == "CRITICAL" and .exit_code == 2 and
+  .restore.status == "CRITICAL" and .restore.error_code == "synthetic" and
+  .reasons == ["restore_last_failed"]
+' >/dev/null || fail "failed restore JSON contract"
 
 old_epoch=$(( $(/bin/date '+%s') - 2851200 ))
 for file in latest.json latest-success.json; do
@@ -285,6 +302,14 @@ done
 expect_failure run_status "$base"
 status_output=$(run_status "$base" 2>/dev/null || true)
 printf '%s\n' "$status_output" | /usr/bin/grep '^last_restore_test=WARNING$' >/dev/null || fail "33-day restore status warning"
+set +e
+status_json=$(run_status "$base" --json)
+status_code=$?
+set -e
+[ "$status_code" -eq 1 ] || fail "33-day restore JSON exit"
+printf '%s\n' "$status_json" | /usr/bin/jq -e '
+  .status == "WARNING" and .exit_code == 1 and .reasons == ["restore_stale_warning"]
+' >/dev/null || fail "33-day restore JSON contract"
 
 very_old_epoch=$(( $(/bin/date '+%s') - 3110400 ))
 for file in latest.json latest-success.json; do
@@ -294,6 +319,14 @@ done
 expect_failure run_status "$base"
 status_output=$(run_status "$base" 2>/dev/null || true)
 printf '%s\n' "$status_output" | /usr/bin/grep '^last_restore_test=CRITICAL$' >/dev/null || fail "36-day restore status critical"
+set +e
+status_json=$(run_status "$base" --json)
+status_code=$?
+set -e
+[ "$status_code" -eq 2 ] || fail "36-day restore JSON exit"
+printf '%s\n' "$status_json" | /usr/bin/jq -e '
+  .status == "CRITICAL" and .exit_code == 2 and .reasons == ["restore_stale_critical"]
+' >/dev/null || fail "36-day restore JSON contract"
 /bin/cp "$base/latest.current" "$base/backups/restore-tests/latest.json"
 /bin/cp "$base/latest-success.current" "$base/backups/restore-tests/latest-success.json"
 

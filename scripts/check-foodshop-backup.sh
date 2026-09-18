@@ -21,6 +21,94 @@ BACKUP_ROOT=${FOODSHOP_BACKUP_ROOT:-"$HOME/Library/Application Support/FoodShop/
 SETS_DIR="$BACKUP_ROOT/sets"
 RESTORE_STATE_DIR="$BACKUP_ROOT/restore-tests"
 CANDIDATES=
+OUTPUT_FORMAT=key-value
+REASONS=
+
+usage() {
+  echo "Usage: $0 [--json]" >&2
+  exit 64
+}
+
+case ${1:-} in
+  '') ;;
+  --json) OUTPUT_FORMAT=json ;;
+  *) usage ;;
+esac
+[ "$#" -le 1 ] || usage
+
+add_reason() {
+  if [ -z "$REASONS" ]; then
+    REASONS=$1
+  else
+    REASONS="$REASONS
+$1"
+  fi
+}
+
+emit_json() {
+  ej_status=$1
+  ej_exit_code=$2
+  ej_backup_type=$3
+  ej_set_id=$4
+  ej_timestamp=$5
+  ej_age_hours=$6
+  ej_invalid_candidates=$7
+  ej_restore_status=$8
+  ej_restore_set=$9
+  shift 9
+  ej_restore_timestamp=$1
+  ej_restore_duration=$2
+  ej_restore_run_id=$3
+  ej_restore_error_code=$4
+
+  "$JQ" -n \
+    --arg status "$ej_status" \
+    --argjson exit_code "$ej_exit_code" \
+    --arg backup_type "$ej_backup_type" \
+    --arg set_id "$ej_set_id" \
+    --arg timestamp "$ej_timestamp" \
+    --arg age_hours "$ej_age_hours" \
+    --argjson invalid_candidates "$ej_invalid_candidates" \
+    --arg restore_status "$ej_restore_status" \
+    --arg restore_set "$ej_restore_set" \
+    --arg restore_timestamp "$ej_restore_timestamp" \
+    --arg restore_duration "$ej_restore_duration" \
+    --arg restore_run_id "$ej_restore_run_id" \
+    --arg restore_error_code "$ej_restore_error_code" \
+    --arg reasons "$REASONS" '
+      def nullable($value): if $value == "NONE" or $value == "" then null else $value end;
+      def nullable_number($value): if $value == "NONE" or $value == "" then null else ($value | tonumber) end;
+      {
+        format_version: 1,
+        status: $status,
+        exit_code: $exit_code,
+        backup: {
+          type: $backup_type,
+          set_id: nullable($set_id),
+          timestamp: nullable($timestamp),
+          age_hours: nullable_number($age_hours),
+          invalid_candidates: $invalid_candidates,
+          validation: (if $set_id == "NONE" then null else {
+            database_sha256: "PASS",
+            pg_restore_list: "PASS",
+            storage_sha256: "PASS",
+            storage_archive: "PASS",
+            storage_manifest: "PASS",
+            coupled_set: "PASS"
+          } end)
+        },
+        restore: {
+          status: $restore_status,
+          set_id: nullable($restore_set),
+          timestamp: nullable($restore_timestamp),
+          duration_seconds: nullable_number($restore_duration),
+          run_id: nullable($restore_run_id),
+          error_code: nullable($restore_error_code)
+        },
+        reasons: ($reasons | split("\n") | map(select(length > 0)) | unique | sort)
+      }
+    '
+}
 
 cleanup() {
   status=$?
@@ -129,18 +217,38 @@ fi
 
 if [ -z "$latest_valid" ]; then
   if [ "$candidate_count" -gt 0 ]; then
-    echo "status=CRITICAL"
-    echo "backup_type=COMPLETE_SET"
-    echo "last_backup=NONE"
-    echo "invalid_candidates=$invalid_count"
+    add_reason backup_invalid_candidate
+    if [ "$OUTPUT_FORMAT" = json ]; then
+      emit_json CRITICAL 2 COMPLETE_SET NONE NONE NONE "$invalid_count" NOT_CONFIGURED NONE NONE NONE NONE NONE
+    else
+      echo "status=CRITICAL"
+      echo "backup_type=COMPLETE_SET"
+      echo "last_backup=NONE"
+      echo "invalid_candidates=$invalid_count"
+    fi
     exit 2
   fi
   set +e
   legacy_output=$("$LEGACY_CHECK" 2>&1)
   legacy_status=$?
   set -e
-  echo "backup_type=LEGACY_DB_ONLY"
-  printf '%s\n' "$legacy_output"
+  if [ "$OUTPUT_FORMAT" = json ]; then
+    legacy_health=$(printf '%s\n' "$legacy_output" | /usr/bin/awk -F= '$1 == "status" {print $2; exit}')
+    legacy_backup=$(printf '%s\n' "$legacy_output" | /usr/bin/awk -F= '$1 == "last_backup" {sub(/^[^=]*=/, ""); print; exit}')
+    legacy_timestamp=$(printf '%s\n' "$legacy_output" | /usr/bin/awk -F= '$1 == "timestamp" {print $2; exit}')
+    legacy_age=$(printf '%s\n' "$legacy_output" | /usr/bin/awk -F= '$1 == "age_hours" {print $2; exit}')
+    [ -n "$legacy_health" ] || legacy_health=CRITICAL
+    case $legacy_status in
+      0) ;;
+      1) add_reason legacy_backup_warning ;;
+      *) add_reason legacy_backup_critical ;;
+    esac
+    emit_json "$legacy_health" "$legacy_status" LEGACY_DB_ONLY "${legacy_backup:-NONE}" \
+      "${legacy_timestamp:-NONE}" "${legacy_age:-NONE}" 0 NOT_CONFIGURED NONE NONE NONE NONE NONE
+  else
+    echo "backup_type=LEGACY_DB_ONLY"
+    printf '%s\n' "$legacy_output"
+  fi
   exit "$legacy_status"
 fi
 
@@ -154,18 +262,27 @@ age_hours=$((age_seconds / 3600))
 
 status=HEALTHY
 exit_code=0
-if [ "$invalid_count" -gt 0 ] || [ "$age_seconds" -gt 129600 ]; then
+if [ "$invalid_count" -gt 0 ]; then
   status=CRITICAL
   exit_code=2
+  add_reason backup_invalid_candidate
+fi
+if [ "$age_seconds" -gt 129600 ]; then
+  status=CRITICAL
+  exit_code=2
+  add_reason backup_stale_critical
 elif [ "$age_seconds" -gt 86400 ]; then
-  status=WARNING
-  exit_code=1
+  [ "$exit_code" -ge 1 ] || status=WARNING
+  [ "$exit_code" -ge 1 ] || exit_code=1
+  add_reason backup_stale_warning
 fi
 
 restore_status=NOT_CONFIGURED
 restore_set=NONE
 restore_timestamp=NONE
 restore_duration_seconds=NONE
+restore_run_id=NONE
+restore_error_code=NONE
 if [ -d "$RESTORE_STATE_DIR" ]; then
   latest_restore="$RESTORE_STATE_DIR/latest.json"
   latest_success="$RESTORE_STATE_DIR/latest-success.json"
@@ -174,25 +291,32 @@ if [ -d "$RESTORE_STATE_DIR" ]; then
       (.completed_epoch | type == "number") and (.duration_seconds | type == "number")
     ' "$latest_restore" >/dev/null 2>&1; then
     restore_status=CRITICAL
+    add_reason restore_state_invalid
   else
     restore_result=$("$JQ" -r '.result' "$latest_restore")
     restore_set=$("$JQ" -r '.set_id // "NONE"' "$latest_restore")
     restore_timestamp=$("$JQ" -r '.completed_at_utc // "NONE"' "$latest_restore")
     restore_duration_seconds=$("$JQ" -r '.duration_seconds' "$latest_restore")
+    restore_run_id=$("$JQ" -r '.run_id // "NONE"' "$latest_restore")
+    restore_error_code=$("$JQ" -r '.error.code // "NONE"' "$latest_restore")
     if [ "$restore_result" = FAIL ]; then
       restore_status=CRITICAL
+      add_reason restore_last_failed
     elif [ ! -f "$latest_success" ] || ! "$JQ" -e '
         .format_version == 1 and .result == "PASS" and (.completed_epoch | type == "number")
       ' "$latest_success" >/dev/null 2>&1; then
       restore_status=CRITICAL
+      add_reason restore_success_missing
     else
       success_epoch=$("$JQ" -r '.completed_epoch' "$latest_success")
       restore_age_seconds=$((now_epoch - success_epoch))
       [ "$restore_age_seconds" -ge 0 ] || restore_age_seconds=0
       if [ "$restore_age_seconds" -gt 3024000 ]; then
         restore_status=CRITICAL
+        add_reason restore_stale_critical
       elif [ "$restore_age_seconds" -gt 2678400 ]; then
         restore_status=WARNING
+        add_reason restore_stale_warning
       else
         restore_status=HEALTHY
       fi
@@ -208,21 +332,27 @@ elif [ "$restore_status" = WARNING ] && [ "$exit_code" -lt 1 ]; then
   exit_code=1
 fi
 
-echo "status=$status"
-echo "backup_type=COMPLETE_SET"
-echo "last_backup=$latest_valid"
-echo "set_id=$base"
-echo "timestamp=$stamp"
-echo "age_hours=$age_hours"
-echo "database_sha256=PASS"
-echo "pg_restore_list=PASS"
-echo "storage_sha256=PASS"
-echo "storage_archive=PASS"
-echo "storage_manifest=PASS"
-echo "coupled_set=PASS"
-echo "invalid_candidates=$invalid_count"
-echo "last_restore_test=$restore_status"
-echo "last_restore_set=$restore_set"
-echo "last_restore_timestamp=$restore_timestamp"
-echo "last_restore_duration_seconds=$restore_duration_seconds"
+if [ "$OUTPUT_FORMAT" = json ]; then
+  emit_json "$status" "$exit_code" COMPLETE_SET "$base" "$stamp" "$age_hours" "$invalid_count" \
+    "$restore_status" "$restore_set" "$restore_timestamp" "$restore_duration_seconds" \
+    "$restore_run_id" "$restore_error_code"
+else
+  echo "status=$status"
+  echo "backup_type=COMPLETE_SET"
+  echo "last_backup=$latest_valid"
+  echo "set_id=$base"
+  echo "timestamp=$stamp"
+  echo "age_hours=$age_hours"
+  echo "database_sha256=PASS"
+  echo "pg_restore_list=PASS"
+  echo "storage_sha256=PASS"
+  echo "storage_archive=PASS"
+  echo "storage_manifest=PASS"
+  echo "coupled_set=PASS"
+  echo "invalid_candidates=$invalid_count"
+  echo "last_restore_test=$restore_status"
+  echo "last_restore_set=$restore_set"
+  echo "last_restore_timestamp=$restore_timestamp"
+  echo "last_restore_duration_seconds=$restore_duration_seconds"
+fi
 exit "$exit_code"

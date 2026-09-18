@@ -1,0 +1,232 @@
+import { Component } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+
+import { CatalogProduct } from '../../../models/catalog.models';
+import { CatalogProductRow } from './product-row';
+
+describe('CatalogProductRow', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [CatalogProductRow] }).compileComponents();
+  });
+
+  it('keeps the component host as the semantic article without a wrapper', () => {
+    const fixture = TestBed.createComponent(ProductRowHost);
+    fixture.detectChanges();
+    const row = fixture.debugElement.query(By.directive(CatalogProductRow)).nativeElement as HTMLElement;
+
+    expect(row.tagName).toBe('ARTICLE');
+    expect(row.hasAttribute('appcatalogproductrow')).toBeTrue();
+    expect(row.querySelector('article')).toBeNull();
+  });
+
+  it('renders the product identity, detail, origin, unit and real QuantityInput', () => {
+    const fixture = createRow(product({ unit: 'PIECE' }), '2');
+    const element: HTMLElement = fixture.nativeElement;
+    const quantity = element.querySelector('.quantity-cell input') as HTMLInputElement;
+
+    expect(element.textContent).toContain('Tomates de test');
+    expect(element.textContent).toContain('DEV-TEST-1');
+    expect(element.textContent).toContain('Détail test');
+    expect(element.textContent).toContain('Suisse');
+    expect(element.textContent).toContain('pièce');
+    expect(quantity.value).toBe('2');
+    expect(quantity.getAttribute('aria-label')).toBe('Quantité pour Tomates de test');
+    expect(element.querySelectorAll('button')).toHaveSize(0);
+  });
+
+  it('re-emits a valid quantity without owning the cart', () => {
+    const fixture = createRow(product(), '0');
+    const emitted: string[] = [];
+    fixture.componentInstance.quantityChanged.subscribe((quantity) => emitted.push(quantity));
+    const input = fixture.nativeElement.querySelector('.quantity-cell input') as HTMLInputElement;
+
+    input.value = '3';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(emitted).toEqual(['3']);
+    expect(fixture.componentInstance.quantity()).toBe('0');
+  });
+
+  for (const test of [
+    { unit: 'PIECE' as const, suffix: '/ pièce', label: 'pièce' },
+    { unit: 'COLIS' as const, suffix: '/ colis', label: 'colis' },
+    { unit: 'BOUTEILLE' as const, suffix: '/ bouteille', label: 'bouteille' },
+    { unit: 'KG' as const, suffix: '/ kg', label: 'kg' },
+  ]) {
+    it(`renders the PACKAGE_V2 contract for ${test.unit}`, () => {
+      const fixture = createRow(product({ unit: test.unit, weightKg: '1.500' }));
+      const text = fixture.nativeElement.textContent as string;
+
+      expect(text).toContain(`5.46 CHF ${test.suffix}`);
+      expect(text).toContain(test.label);
+      expect(
+        (fixture.nativeElement.querySelector('.quantity-cell input') as HTMLInputElement).disabled,
+      ).toBeFalse();
+      if (test.unit === 'KG') {
+        expect(text).toContain('1 conditionnement : 1.5 kg');
+      } else {
+        expect(text).toContain('1.500 kg');
+      }
+    });
+  }
+
+  it('makes a KG product without a valid package weight unavailable', () => {
+    const fixture = createRow(product({ unit: 'KG', weightKg: null }));
+    const element: HTMLElement = fixture.nativeElement;
+
+    expect(element.classList).toContain('product-unavailable');
+    expect(element.querySelector('[role="status"]')?.textContent).toContain('Indisponible');
+    expect((element.querySelector('.quantity-cell input') as HTMLInputElement).disabled).toBeTrue();
+    expect(element.textContent).toContain('Produit indisponible');
+  });
+
+  it('preserves the standard promotion markup and accessible descriptions', () => {
+    const fixture = createRow(product({ promotional: true }));
+    const element: HTMLElement = fixture.nativeElement;
+
+    expect(element.querySelector('.normal-price')?.textContent).toContain('5.46 CHF / kg');
+    expect(element.querySelector('.effective-price')?.textContent).toContain('4.16 CHF / kg');
+    expect(element.querySelector('.normal-price del')).toBeNull();
+    expect(element.querySelector('.promotion-label')?.textContent).toContain('Promo');
+    expect(element.textContent).toContain('Prix normal HT :');
+    expect(element.textContent).toContain('Prix promotionnel');
+    expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8.10 %');
+  });
+
+  for (const test of [
+    { unit: 'KG' as const, minimum: 3, visible: 'Dès 3 cond.', accessible: '3 conditionnements' },
+    { unit: 'PIECE' as const, minimum: 1, visible: 'Dès 1 pièce', accessible: '1 pièce' },
+    { unit: 'PIECE' as const, minimum: 3, visible: 'Dès 3 pièces', accessible: '3 pièces' },
+    { unit: 'COLIS' as const, minimum: 1, visible: 'Dès 1 colis', accessible: '1 colis' },
+    { unit: 'BOUTEILLE' as const, minimum: 1, visible: 'Dès 1 bouteille', accessible: '1 bouteille' },
+    { unit: 'BOUTEILLE' as const, minimum: 3, visible: 'Dès 3 bouteilles', accessible: '3 bouteilles' },
+  ]) {
+    it(`renders the accessible threshold offer for ${test.unit} at ${test.minimum}`, () => {
+      const fixture = createRow(
+        product({
+          unit: test.unit,
+          normalNetCents: 3500,
+          promotionOffer: {
+            minimumQuantity: test.minimum,
+            finalNetCents: 3150,
+            finalGrossCents: 3405,
+          },
+        }),
+      );
+      const offer = fixture.nativeElement.querySelector('.threshold-offer') as HTMLElement;
+
+      expect(offer.textContent).toContain(test.visible);
+      expect(offer.querySelector('del')?.textContent).toContain('35.00 CHF');
+      expect(offer.querySelector('strong')?.textContent).toContain('31.50 CHF');
+      expect(offer.getAttribute('aria-label')).toContain(test.accessible);
+      expect(offer.getAttribute('aria-label')).toContain('ancien prix 35.00 CHF');
+      expect(offer.getAttribute('aria-label')).toContain('nouveau prix 31.50 CHF');
+    });
+  }
+
+  it('renders only the effective HT price when there is no promotion', () => {
+    const fixture = createRow(product());
+    const element: HTMLElement = fixture.nativeElement;
+
+    expect(element.querySelector('.normal-price')).toBeNull();
+    expect(element.querySelector('.promotion-label')).toBeNull();
+    expect(element.querySelector('.effective-price')?.textContent).toContain('5.46 CHF / kg');
+    expect(element.textContent).not.toContain('Prix promotionnel');
+  });
+
+  it('keeps the decorative image and leaves its placeholder visible after an error', () => {
+    const fixture = createRow(product());
+    const image = fixture.nativeElement.querySelector('img') as HTMLImageElement;
+    const placeholder = fixture.nativeElement.querySelector('.product-image') as HTMLElement;
+
+    expect(placeholder.getAttribute('aria-hidden')).toBe('true');
+    expect(image.getAttribute('src')).toBe('/catalog/products/1/image');
+    expect(image.getAttribute('alt')).toBe('');
+    expect(image.getAttribute('loading')).toBe('lazy');
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(image.hidden).toBeTrue();
+    expect(placeholder).toBeTruthy();
+  });
+
+  it('uses the current fallback for absent optional product data', () => {
+    const fixture = createRow(product({ detail: null, origin: null, weightKg: null, unit: 'PIECE' }));
+    const element: HTMLElement = fixture.nativeElement;
+
+    expect(element.querySelector('.detail-cell')?.textContent).toContain('—');
+    expect(element.querySelector('.weight-cell')?.textContent).toContain('—');
+    expect(element.querySelector('.origin-cell')?.textContent).toContain('—');
+    expect(element.textContent).not.toContain('null');
+    expect(element.textContent).not.toContain('undefined');
+  });
+
+  it('renders a long title without changing or truncating its accessible text', () => {
+    const name = 'Ail AGLIONE en très long conditionnement professionnel pour restauration collective';
+    const fixture = createRow(product({ name }));
+
+    expect(fixture.nativeElement.querySelector('h3')?.textContent).toBe(name);
+  });
+});
+
+@Component({
+  imports: [CatalogProductRow],
+  template: `
+    <article appCatalogProductRow [product]="source" quantity="0"></article>
+  `,
+})
+class ProductRowHost {
+  readonly source = product();
+}
+
+function createRow(
+  source: CatalogProduct,
+  quantity = '0',
+): ComponentFixture<CatalogProductRow> {
+  const fixture = TestBed.createComponent(CatalogProductRow);
+  fixture.componentRef.setInput('product', source);
+  fixture.componentRef.setInput('quantity', quantity);
+  fixture.detectChanges();
+  return fixture;
+}
+
+function product(options: {
+  id?: string;
+  name?: string;
+  unit?: CatalogProduct['unit'];
+  available?: boolean;
+  promotional?: boolean;
+  detail?: string | null;
+  origin?: string | null;
+  weightKg?: string | null;
+  normalNetCents?: number;
+  promotionOffer?: CatalogProduct['promotionOffer'];
+} = {}): CatalogProduct {
+  const id = options.id ?? '1';
+  return {
+    id,
+    reference: `DEV-TEST-${id}`,
+    name: options.name ?? 'Tomates de test',
+    detail: options.detail === undefined ? 'Détail test' : options.detail,
+    categoryId: '10',
+    subcategoryId: '11',
+    unit: options.unit ?? 'KG',
+    unitQuantity: '1.000',
+    unitContentValue: null,
+    unitContentUnit: null,
+    weightKg: options.weightKg === undefined ? '1.250' : options.weightKg,
+    origin: options.origin === undefined ? 'Suisse' : options.origin,
+    available: options.available ?? true,
+    imageUrl: `/catalog/products/${id}/image`,
+    price: {
+      normalNetCents: options.normalNetCents ?? 546,
+      effectiveNetCents: options.promotional ? 416 : 546,
+      normalGrossCents: 590,
+      effectiveGrossCents: options.promotional ? 450 : 590,
+      vatRate: '8.10',
+      isPromotional: options.promotional ?? false,
+    },
+    promotionOffer: options.promotionOffer ?? null,
+  };
+}

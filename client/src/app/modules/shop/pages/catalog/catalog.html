@@ -180,83 +180,13 @@
                 ><span>Origine</span>
               </div>
               <div class="product-list">
-                @for (view of displayedProducts(); track view.product.id) {
+                @for (product of displayedProducts(); track product.id) {
                   <article
-                    class="product-row"
-                    [class.product-unavailable]="!view.orderable"
-                  >
-                    <div class="quantity-cell">
-                      <app-quantity-input
-                        [target]="quantityTarget(view.product)"
-                        [quantity]="cart.lineFor(view.product.id)?.quantity ?? '0'"
-                        [allowZero]="true"
-                        (quantityChange)="cart.setQuantity(view.product, $event)"
-                      />
-                    </div>
-                    <div class="article-cell">
-                      <div class="product-image" aria-hidden="true">
-                        <img
-                          [src]="view.product.imageUrl"
-                          alt=""
-                          width="56"
-                          height="56"
-                          loading="lazy"
-                          (error)="hideBrokenImage($event)"
-                        />
-                      </div>
-                      <div class="product-identity">
-                        <h3>{{ view.product.name }}</h3>
-                        <p class="product-reference">{{ view.product.reference }}</p>
-                        @if (!view.orderable) {
-                          <p class="availability" role="status">Indisponible</p>
-                        }
-                      </div>
-                    </div>
-                    <p class="detail-cell">
-                      <span class="mobile-label">Détail</span>{{ view.product.detail || '—' }}
-                    </p>
-                    <div class="price-cell">
-						@if (view.promotionOffer; as offer) {
-							<div class="threshold-offer" [attr.aria-label]="offer.accessibleLabel">
-								<p class="promotion-label">Dès {{ offer.minimumLabel }}</p>
-								<p class="normal-price"><del>{{ offer.oldPrice }}</del></p>
-								<p class="effective-price"><strong>{{ offer.newPrice }}</strong></p>
-							</div>
-						} @else if (view.product.price.isPromotional) {
-                        <p class="normal-price">
-                          <span class="cdk-visually-hidden">Prix normal HT :</span>{{ view.normalNet }} / {{ view.priceUnit }}
-                        </p>
-                      }
-						@if (!view.promotionOffer) {
-							<p class="effective-price">
-								<span class="cdk-visually-hidden">Prix HT :</span>{{ view.effectiveNet }} / {{ view.priceUnit }}
-							</p>
-						}
-						@if (!view.promotionOffer && view.product.price.isPromotional) {
-                        <p class="promotion-label">
-                          <span aria-hidden="true">Promo</span>
-                          <span class="cdk-visually-hidden">Prix promotionnel</span>
-                        </p>
-                      }
-                      <p class="net-price">
-                        HT · TVA {{ view.product.price.vatRate }} %
-                      </p>
-                    </div>
-                    <p class="unit-cell"><span class="mobile-label">Unité</span>{{ view.unit }}</p>
-                    <p class="weight-cell">
-                      <span class="mobile-label">Poids</span
-                      >{{
-                        view.product.unit === 'KG' && view.packageWeight
-                          ? '1 conditionnement : ' + view.packageWeight + ' kg'
-                          : view.packageWeight
-                            ? view.packageWeight + ' kg'
-                            : '—'
-                      }}
-                    </p>
-                    <p class="origin-cell">
-                      <span class="mobile-label">Origine</span>{{ view.product.origin || '—' }}
-                    </p>
-                  </article>
+                    appCatalogProductRow
+                    [product]="product"
+                    [quantity]="cart.lineFor(product.id)?.quantity ?? '0'"
+                    (quantityChanged)="cart.setQuantity(product, $event)"
+                  ></article>
                 }
               </div>
             </div>

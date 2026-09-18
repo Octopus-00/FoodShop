@@ -15,6 +15,7 @@ import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
 import { CatalogCategoryNavigation } from './category-navigation/category-navigation';
 import { CatalogPage } from './catalog';
+import { CatalogProductRow } from './product-row/product-row';
 
 describe('CatalogPage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
@@ -441,6 +442,24 @@ describe('CatalogPage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Conditionnement : 1.000 pièce');
   });
 
+  it('shares one responsive column definition between the header and ProductRow', () => {
+    state.products.set([product({ unit: 'PIECE' })]);
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    const table = fixture.nativeElement.querySelector('.product-table') as HTMLElement;
+    const header = fixture.nativeElement.querySelector('.product-header') as HTMLElement;
+    const row = fixture.debugElement.query(By.directive(CatalogProductRow)).nativeElement as HTMLElement;
+    const columns = getComputedStyle(table)
+      .getPropertyValue('--catalog-product-columns')
+      .trim();
+
+    expect(row.tagName).toBe('ARTICLE');
+    expect(columns).not.toBe('');
+    expect(getComputedStyle(header).gridTemplateColumns).toBe(
+      getComputedStyle(row).gridTemplateColumns,
+    );
+  });
+
   it('updates CartState and the real cart indicator without counting quantities as lines', () => {
     state.products.set([product({})]);
     state.total.set('1');
@@ -559,7 +578,7 @@ describe('CatalogPage', () => {
 		fixture.detectChanges();
 		const offer = fixture.nativeElement.querySelector('.threshold-offer') as HTMLElement;
 		expect(offer.querySelector('strong')?.textContent).toContain('5.95 CHF / kg');
-		expect(fixture.componentInstance.displayedProducts()[0].product.price.effectiveNetCents).toBe(3500);
+		expect(fixture.componentInstance.displayedProducts()[0].price.effectiveNetCents).toBe(3500);
 	});
 
   it('makes legacy units and KG without a package weight unavailable', () => {

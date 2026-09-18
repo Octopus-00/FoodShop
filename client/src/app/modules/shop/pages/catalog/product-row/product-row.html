@@ -1,0 +1,71 @@
+<div class="quantity-cell">
+  <app-quantity-input
+    [target]="quantityTarget()"
+    [quantity]="quantity()"
+    [allowZero]="true"
+    (quantityChange)="quantityChanged.emit($event)"
+  />
+</div>
+<div class="article-cell">
+  <div class="product-image" aria-hidden="true">
+    <img
+      [src]="product().imageUrl"
+      alt=""
+      width="56"
+      height="56"
+      loading="lazy"
+      (error)="hideBrokenImage($event)"
+    />
+  </div>
+  <div class="product-identity">
+    <h3>{{ product().name }}</h3>
+    <p class="product-reference">{{ product().reference }}</p>
+    @if (!orderable()) {
+      <p class="availability" role="status">Indisponible</p>
+    }
+  </div>
+</div>
+<p class="detail-cell">
+  <span class="mobile-label">Détail</span>{{ product().detail || '—' }}
+</p>
+<div class="price-cell">
+  @if (promotionOffer(); as offer) {
+    <div class="threshold-offer" [attr.aria-label]="offer.accessibleLabel">
+      <p class="promotion-label">Dès {{ offer.minimumLabel }}</p>
+      <p class="normal-price"><del>{{ offer.oldPrice }}</del></p>
+      <p class="effective-price"><strong>{{ offer.newPrice }}</strong></p>
+    </div>
+  } @else if (product().price.isPromotional) {
+    <p class="normal-price">
+      <span class="cdk-visually-hidden">Prix normal HT :</span>{{ normalNet() }} /
+      {{ priceUnit() }}
+    </p>
+  }
+  @if (!promotionOffer()) {
+    <p class="effective-price">
+      <span class="cdk-visually-hidden">Prix HT :</span>{{ effectiveNet() }} /
+      {{ priceUnit() }}
+    </p>
+  }
+  @if (!promotionOffer() && product().price.isPromotional) {
+    <p class="promotion-label">
+      <span aria-hidden="true">Promo</span>
+      <span class="cdk-visually-hidden">Prix promotionnel</span>
+    </p>
+  }
+  <p class="net-price">HT · TVA {{ product().price.vatRate }} %</p>
+</div>
+<p class="unit-cell"><span class="mobile-label">Unité</span>{{ unit() }}</p>
+<p class="weight-cell">
+  <span class="mobile-label">Poids</span
+  >{{
+    product().unit === 'KG' && packageWeight()
+      ? '1 conditionnement : ' + packageWeight() + ' kg'
+      : packageWeight()
+        ? packageWeight() + ' kg'
+        : '—'
+  }}
+</p>
+<p class="origin-cell">
+  <span class="mobile-label">Origine</span>{{ product().origin || '—' }}
+</p>

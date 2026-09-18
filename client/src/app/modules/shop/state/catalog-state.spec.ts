@@ -390,6 +390,7 @@ function product(id: string): CatalogProduct {
     unit: 'PIECE', unitQuantity: null, unitContentValue: null, unitContentUnit: null,
     weightKg: null, origin: null, available: true,
     imageUrl: `/catalog/products/${id}/image`,
+    hasImage: false,
   };
 }
 

@@ -81,6 +81,12 @@ func TestBuildProductQueriesSharesPredicatesAndNumbersPaginationAfterFilters(t *
 	}
 }
 
+func TestListProductsProjectsImagePresenceWithoutAnAdditionalQuery(t *testing.T) {
+	if strings.Count(listProductsBaseSQL, "p.image_path IS NOT NULL") != 1 {
+		t.Fatalf("image presence must be projected once by the existing list query:\n%s", listProductsBaseSQL)
+	}
+}
+
 func TestEscapeLikePattern(t *testing.T) {
 	tests := map[string]string{
 		"plain": `plain`,

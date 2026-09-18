@@ -70,6 +70,7 @@ type catalogE2EProducts struct {
 		Origin           *string `json:"origin"`
 		Available        bool    `json:"available"`
 		ImageURL         string  `json:"image_url"`
+		HasImage         bool    `json:"has_image"`
 	} `json:"items"`
 	Page  int    `json:"page"`
 	Limit int    `json:"limit"`
@@ -143,6 +144,12 @@ func TestCatalogHTTPE2E(t *testing.T) {
 		}
 		if got := byID[idCatalogE2E(f.promoted)]; !got.promoted || got.effective != 900 {
 			t.Fatalf("promotion=%+v", got)
+		}
+		for _, item := range body.Items {
+			wantHasImage := item.ID == idCatalogE2E(f.literal)
+			if item.HasImage != wantHasImage {
+				t.Fatalf("product %s has_image=%v, want %v", item.ID, item.HasImage, wantHasImage)
+			}
 		}
 		if byID[idCatalogE2E(f.zero)].available || byID[idCatalogE2E(f.absent)].available || byID[idCatalogE2E(f.future)].promoted {
 			t.Fatal("stock ou promotion non effective incorrect")

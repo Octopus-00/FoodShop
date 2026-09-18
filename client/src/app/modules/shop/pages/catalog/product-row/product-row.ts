@@ -1,4 +1,5 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Dialog, DialogRef } from '@angular/cdk/dialog';
 
 import { QuantityTarget } from '../../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../../models/catalog.models';
@@ -10,6 +11,10 @@ import {
 } from '../../../models/package-v2';
 import { QuantityInput } from '../../../shared/quantity-input/quantity-input';
 import { formatCHF, unitLabel } from '../../../shared/shop-formatters';
+import {
+  ProductImageViewer,
+  ProductImageViewerData,
+} from '../product-image-viewer/product-image-viewer';
 
 interface CatalogPromotionOfferView {
   readonly minimumLabel: string;
@@ -29,9 +34,25 @@ interface CatalogPromotionOfferView {
   },
 })
 export class CatalogProductRow {
+  private readonly dialog = inject(Dialog);
+  private viewerRef: DialogRef<void, ProductImageViewer> | null = null;
+
   readonly product = input.required<CatalogProduct>();
   readonly quantity = input.required<string>();
   readonly quantityChanged = output<string>();
+  private readonly thumbnailState = signal<{
+    readonly productId: string;
+    readonly imageUrl: string;
+    readonly status: 'loaded' | 'error';
+  } | null>(null);
+
+  readonly imageStatus = computed<'loading' | 'loaded' | 'error'>(() => {
+    const product = this.product();
+    const state = this.thumbnailState();
+    return state?.productId === product.id && state.imageUrl === product.imageUrl
+      ? state.status
+      : 'loading';
+  });
 
   readonly normalNet = computed(() => formatCHF(this.product().price.normalNetCents));
   readonly effectiveNet = computed(() => formatCHF(this.product().price.effectiveNetCents));
@@ -51,8 +72,46 @@ export class CatalogProductRow {
     enabled: this.orderable(),
   }));
 
-  hideBrokenImage(event: Event): void {
-    (event.target as HTMLImageElement).hidden = true;
+  markImageLoaded(): void {
+    this.setThumbnailStatus('loaded');
+  }
+
+  markImageError(): void {
+    this.setThumbnailStatus('error');
+  }
+
+  openImage(): void {
+    const product = this.product();
+    if (!product.hasImage || this.imageStatus() !== 'loaded' || this.viewerRef !== null) {
+      return;
+    }
+    const ref = this.dialog.open<void, ProductImageViewerData, ProductImageViewer>(
+      ProductImageViewer,
+      {
+        data: { imageUrl: product.imageUrl, productName: product.name },
+        role: 'dialog',
+        ariaModal: true,
+        ariaLabelledBy: 'product-image-viewer-title',
+        hasBackdrop: true,
+        disableClose: false,
+        autoFocus: 'first-tabbable',
+        restoreFocus: true,
+        width: 'calc(100vw - 2rem)',
+        maxWidth: '72rem',
+        maxHeight: 'calc(100dvh - 2rem)',
+      },
+    );
+    this.viewerRef = ref;
+    ref.closed.subscribe(() => {
+      if (this.viewerRef === ref) {
+        this.viewerRef = null;
+      }
+    });
+  }
+
+  private setThumbnailStatus(status: 'loaded' | 'error'): void {
+    const product = this.product();
+    this.thumbnailState.set({ productId: product.id, imageUrl: product.imageUrl, status });
   }
 }
 

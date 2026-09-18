@@ -59,6 +59,7 @@ describe('Catalog API mapper', () => {
           origin: 'Suisse',
           available: true,
           image_url: '/catalog/products/9007199254740993/image',
+          has_image: true,
         }),
       ]),
       page: 2,
@@ -94,6 +95,7 @@ describe('Catalog API mapper', () => {
           origin: 'Suisse',
           available: true,
           imageUrl: '/catalog/products/9007199254740993/image',
+          hasImage: true,
         },
       ],
       page: 2,
@@ -119,6 +121,7 @@ describe('Catalog API mapper', () => {
           unit: 'PIECE', unit_quantity: null, unit_content_value: null,
           unit_content_unit: null, weight_kg: null, origin: null, available: false,
           image_url: '/catalog/products/1/image',
+          has_image: false,
         },
       ],
       page: 1,
@@ -131,7 +134,19 @@ describe('Catalog API mapper', () => {
     expect(result.items[0].unitQuantity).toBeNull();
     expect(result.items[0].unitContentUnit).toBeNull();
     expect(result.items[0].origin).toBeNull();
+    expect(result.items[0].hasImage).toBeFalse();
   });
+
+  for (const has_image of [undefined, null, 0, 1, 'true']) {
+    it(`rejects invalid has_image ${String(has_image)}`, () => {
+      const source = productDto({
+        has_image,
+      } as Partial<CatalogProductsResponseDto['items'][number]>);
+      expect(() =>
+        catalogProductPageFromDto({ items: [source], page: 1, limit: 40, total: '1' }),
+      ).toThrowError(TypeError, 'Invalid catalog product image availability');
+    });
+  }
 
 	it('maps a threshold offer separately from the currently applicable price', () => {
 		const source = productDto({
@@ -167,6 +182,6 @@ function productDto(overrides: Partial<CatalogProductsResponseDto['items'][numbe
 			effective_gross_cents: 3784, vat_rate: '8.10', is_promotional: false },
 		promotion_offer: null, unit: 'KG', unit_quantity: null, unit_content_value: null,
 		unit_content_unit: null, weight_kg: '1.500', origin: null, available: true,
-		image_url: '/catalog/products/1/image', ...overrides,
+		image_url: '/catalog/products/1/image', has_image: true, ...overrides,
 	};
 }

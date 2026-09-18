@@ -29,6 +29,19 @@
   border-radius: 0.35rem;
   background: #edf0eb;
 }
+.product-image-trigger {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.product-image-trigger:hover {
+  filter: brightness(0.96);
+}
+.product-image-trigger:focus-visible {
+  outline: 3px solid #176b38;
+  outline-offset: 2px;
+}
 .product-image img {
   display: block;
   width: 100%;

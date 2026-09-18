@@ -1,0 +1,17 @@
+<section class="viewer-shell">
+  <header>
+    <h2 id="product-image-viewer-title">{{ data.productName }}</h2>
+    <button type="button" aria-label="Fermer l’image" (click)="close()">×</button>
+  </header>
+  <div class="image-surface">
+    @if (imageFailed()) {
+      <p role="status">Impossible de charger l’image.</p>
+    } @else {
+      <img
+        [src]="data.imageUrl"
+        [alt]="'Image de ' + data.productName"
+        (error)="imageFailed.set(true)"
+      />
+    }
+  </div>
+</section>

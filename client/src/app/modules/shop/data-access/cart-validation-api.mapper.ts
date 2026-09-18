@@ -97,7 +97,8 @@ function assertProductDto(
     !nullableString(value['weight_kg']) ||
     !nullableString(value['origin']) ||
     typeof value['available'] !== 'boolean' ||
-    typeof value['image_url'] !== 'string'
+    typeof value['image_url'] !== 'string' ||
+    typeof value['has_image'] !== 'boolean'
   ) {
     throw new TypeError('Invalid cart product fields');
   }
@@ -121,6 +122,7 @@ function hasOnlyProductShape(value: Record<string, unknown>): boolean {
     'origin',
     'available',
     'image_url',
+    'has_image',
   ];
   if (!hasOnlyFields(value, fields)) return false;
 	const offer = value['promotion_offer'];

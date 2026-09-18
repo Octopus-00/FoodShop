@@ -1,9 +1,12 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { Dialog, DialogRef } from '@angular/cdk/dialog';
+import { Subject } from 'rxjs';
 
 import { CatalogProduct } from '../../../models/catalog.models';
 import { CatalogProductRow } from './product-row';
+import { ProductImageViewer } from '../product-image-viewer/product-image-viewer';
 
 describe('CatalogProductRow', () => {
   beforeEach(async () => {
@@ -136,7 +139,7 @@ describe('CatalogProductRow', () => {
     expect(element.textContent).not.toContain('Prix promotionnel');
   });
 
-  it('keeps the decorative image and leaves its placeholder visible after an error', () => {
+  it('keeps the image non-interactive before loading and neutralizes it after an error', () => {
     const fixture = createRow(product());
     const image = fixture.nativeElement.querySelector('img') as HTMLImageElement;
     const placeholder = fixture.nativeElement.querySelector('.product-image') as HTMLElement;
@@ -145,10 +148,80 @@ describe('CatalogProductRow', () => {
     expect(image.getAttribute('src')).toBe('/catalog/products/1/image');
     expect(image.getAttribute('alt')).toBe('');
     expect(image.getAttribute('loading')).toBe('lazy');
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
     image.dispatchEvent(new Event('error'));
     fixture.detectChanges();
-    expect(image.hidden).toBeTrue();
-    expect(placeholder).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('img')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.product-image')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
+  });
+
+  it('keeps the official placeholder decorative and non-interactive', () => {
+    const fixture = createRow(product({ hasImage: false }));
+    const placeholder = fixture.nativeElement.querySelector('.product-image') as HTMLElement;
+    const image = placeholder.querySelector('img') as HTMLImageElement;
+
+    expect(placeholder.tagName).toBe('DIV');
+    expect(placeholder.getAttribute('aria-hidden')).toBe('true');
+    expect(image.getAttribute('alt')).toBe('');
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
+  });
+
+  it('opens one accessible viewer after the real thumbnail loads and resets after close', () => {
+    const dialog = TestBed.inject(Dialog);
+    const firstClosed = new Subject<void>();
+    const secondClosed = new Subject<void>();
+    const refs = [
+      { closed: firstClosed.asObservable() },
+      { closed: secondClosed.asObservable() },
+    ] as unknown as DialogRef<unknown, unknown>[];
+    const open = spyOn(dialog, 'open').and.returnValues(...refs);
+    const fixture = createRow(product({ name: 'Ail AGLIONE' }));
+    const thumbnail = fixture.nativeElement.querySelector('img') as HTMLImageElement;
+
+    thumbnail.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('.product-image-trigger') as HTMLButtonElement;
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger.type).toBe('button');
+    expect(trigger.getAttribute('aria-label')).toBe('Agrandir l’image de Ail AGLIONE');
+    expect(trigger.querySelector('img')?.getAttribute('alt')).toBe('');
+
+    trigger.click();
+    trigger.click();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.calls.mostRecent().args[0]).toBe(ProductImageViewer);
+    expect(open.calls.mostRecent().args[1]).toEqual(
+      jasmine.objectContaining({
+        data: { imageUrl: '/catalog/products/1/image', productName: 'Ail AGLIONE' },
+        role: 'dialog',
+        ariaModal: true,
+        ariaLabelledBy: 'product-image-viewer-title',
+        hasBackdrop: true,
+        disableClose: false,
+        autoFocus: 'first-tabbable',
+        restoreFocus: true,
+      }),
+    );
+
+    firstClosed.next();
+    firstClosed.complete();
+    trigger.click();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retain a previous image error when the product input changes', () => {
+    const fixture = createRow(product({ id: '1' }));
+    (fixture.nativeElement.querySelector('img') as HTMLImageElement).dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('img')).toBeNull();
+
+    fixture.componentRef.setInput('product', product({ id: '2' }));
+    fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('img') as HTMLImageElement).src).toContain(
+      '/catalog/products/2/image',
+    );
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
   });
 
   it('uses the current fallback for absent optional product data', () => {
@@ -202,6 +275,7 @@ function product(options: {
   weightKg?: string | null;
   normalNetCents?: number;
   promotionOffer?: CatalogProduct['promotionOffer'];
+  hasImage?: boolean;
 } = {}): CatalogProduct {
   const id = options.id ?? '1';
   return {
@@ -219,6 +293,7 @@ function product(options: {
     origin: options.origin === undefined ? 'Suisse' : options.origin,
     available: options.available ?? true,
     imageUrl: `/catalog/products/${id}/image`,
+    hasImage: options.hasImage ?? true,
     price: {
       normalNetCents: options.normalNetCents ?? 546,
       effectiveNetCents: options.promotional ? 416 : 546,

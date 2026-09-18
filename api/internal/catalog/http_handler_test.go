@@ -192,6 +192,7 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 			Reference        string  `json:"reference"`
 			Name             string  `json:"name"`
 			ImageURL         string  `json:"image_url"`
+			HasImage         bool    `json:"has_image"`
 			Detail           *string `json:"detail"`
 			UnitQuantity     *string `json:"unit_quantity"`
 			UnitContentValue *string `json:"unit_content_value"`
@@ -225,7 +226,7 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 	if item.ID != "9007199254740993" || item.CategoryID != "9223372036854775806" || item.SubcategoryID != "9223372036854775807" ||
 		item.Name != name || value(item.Detail) != detail || item.UnitQuantity != nil || item.UnitContentValue != nil || item.UnitContentUnit != nil || item.WeightKg != nil || item.Origin != nil ||
 		item.Price.NormalNet != 450 || item.Price.EffectiveNet != 400 || item.Price.NormalGross != 462 || item.Price.EffectiveGross != 410 || item.Price.VATRate != "2.60" || !item.Price.Promotional ||
-		item.PromotionOffer != nil || item.Unit != "KG" || !item.Available || item.ImageURL != "/catalog/products/9007199254740993/image" || body.Total != "9223372036854775807" {
+		item.PromotionOffer != nil || item.Unit != "KG" || !item.Available || !item.HasImage || item.ImageURL != "/catalog/products/9007199254740993/image" || body.Total != "9223372036854775807" {
 		t.Fatalf("decoded DTO=%+v body=%s", item, response.Body.String())
 	}
 }
@@ -371,7 +372,7 @@ func catalogHTTPProduct(t *testing.T, id int64) CatalogProduct {
 	return CatalogProduct{ID: id, Reference: "REF", Name: "Produit", CategoryID: math.MaxInt64 - 1,
 		SubcategoryID: math.MaxInt64, Price: CatalogPrice{NormalNet: normalNet, EffectiveNet: effectiveNet,
 			NormalGross: normalGross, EffectiveGross: effectiveGross, VATRate: rate, IsPromotional: true},
-		Unit: "KG", Available: true}
+		Unit: "KG", Available: true, HasImage: true}
 }
 
 func utf8RuneCount(value string) int { return len([]rune(value)) }

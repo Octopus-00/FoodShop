@@ -286,6 +286,7 @@ function product(id: string): CatalogProduct {
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
+    hasImage: false,
   };
 }
 

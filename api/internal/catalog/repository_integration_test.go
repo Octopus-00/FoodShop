@@ -95,6 +95,12 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 			product.Promotion.PromotionalPriceCents != 2000000000 || !product.Promotion.Active {
 			t.Fatalf("positive stock/promotion=%+v", product)
 		}
+		if !product.HasImage {
+			t.Fatal("non-null image path reported as no image")
+		}
+		if productByID(page.Items, fixture.visible[1]).HasImage {
+			t.Fatal("null image path reported as an image")
+		}
 		if product.Promotion.StartsAt == nil || product.Promotion.EndsAt == nil {
 			t.Fatal("promotion timestamps not preserved")
 		}

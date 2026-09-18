@@ -209,13 +209,14 @@ func TestServicePreservesFieldsNullabilityExactStringsAndIDs(t *testing.T) {
 	product.UnitContentUnit, product.WeightKg, product.Origin = &contentUnit, &weight, &origin
 	product.Detail = nil
 	product.HasPositiveStock = true
+	product.HasImage = true
 	repository := &serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}
 	page, err := NewService(repository, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := page.Items[0]
-	if got.ID != math.MaxInt64 || got.Detail != nil || !got.Available ||
+	if got.ID != math.MaxInt64 || got.Detail != nil || !got.Available || !got.HasImage ||
 		value(got.UnitQuantity) != "1.250" || value(got.UnitContentValue) != "0.330" ||
 		value(got.UnitContentUnit) != "ML" || value(got.WeightKg) != "2.125" || value(got.Origin) != "Suisse" {
 		t.Fatalf("projection=%+v", got)

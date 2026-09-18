@@ -19,7 +19,10 @@ export function catalogCategoriesFromDto(
 }
 
 export function catalogProductFromDto(product: CatalogProductDto): CatalogProduct {
-	const promotionOffer = mapPromotionOffer(product);
+  if (typeof product.has_image !== 'boolean') {
+    throw new TypeError('Invalid catalog product image availability');
+  }
+  const promotionOffer = mapPromotionOffer(product);
   return {
     id: product.id,
     reference: product.reference,
@@ -44,6 +47,7 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
     origin: product.origin,
     available: product.available,
     imageUrl: product.image_url,
+    hasImage: product.has_image,
   };
 }
 

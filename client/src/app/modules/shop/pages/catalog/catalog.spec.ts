@@ -832,6 +832,7 @@ function product(options: {
     origin: options.origin === undefined ? 'Suisse' : options.origin,
     available: options.available ?? true,
     imageUrl: `/catalog/products/${id}/image`,
+    hasImage: true,
     price: {
       normalNetCents: options.normalNetCents ?? 546,
       effectiveNetCents: options.effectiveNetCents ?? (options.promotional ? 416 : 546),

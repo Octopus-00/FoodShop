@@ -7,16 +7,38 @@
   />
 </div>
 <div class="article-cell">
-  <div class="product-image" aria-hidden="true">
-    <img
-      [src]="product().imageUrl"
-      alt=""
-      width="56"
-      height="56"
-      loading="lazy"
-      (error)="hideBrokenImage($event)"
-    />
-  </div>
+  @if (product().hasImage && imageStatus() === 'loaded') {
+    <button
+      class="product-image product-image-trigger"
+      type="button"
+      [attr.aria-label]="'Agrandir l’image de ' + product().name"
+      (click)="openImage()"
+    >
+      <img
+        [src]="product().imageUrl"
+        alt=""
+        width="56"
+        height="56"
+        loading="lazy"
+        (load)="markImageLoaded()"
+        (error)="markImageError()"
+      />
+    </button>
+  } @else {
+    <div class="product-image" aria-hidden="true">
+      @if (imageStatus() !== 'error') {
+        <img
+          [src]="product().imageUrl"
+          alt=""
+          width="56"
+          height="56"
+          loading="lazy"
+          (load)="markImageLoaded()"
+          (error)="markImageError()"
+        />
+      }
+    </div>
+  }
   <div class="product-identity">
     <h3>{{ product().name }}</h3>
     <p class="product-reference">{{ product().reference }}</p>

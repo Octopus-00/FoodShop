@@ -50,6 +50,7 @@ export interface CatalogProduct {
   readonly origin: string | null;
   readonly available: boolean;
   readonly imageUrl: string;
+  readonly hasImage: boolean;
 }
 
 export interface CatalogProductPage {

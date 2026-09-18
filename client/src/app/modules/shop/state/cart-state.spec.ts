@@ -413,6 +413,7 @@ function product(
     origin: null,
     available,
     imageUrl: `/catalog/products/${id}/image`,
+    hasImage: false,
   };
 }
 

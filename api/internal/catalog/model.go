@@ -38,6 +38,7 @@ type Product struct {
 	Origin           *string
 	TaxRate          orders.VATRate
 	HasPositiveStock bool
+	HasImage         bool
 	Promotion        *promotions.Promotion
 }
 

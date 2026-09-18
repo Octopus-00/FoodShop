@@ -58,5 +58,6 @@ function wireProduct(id: string, effectiveNetCents: number, promotional: boolean
     unit: 'KG', unit_quantity: null, unit_content_value: null, unit_content_unit: null,
     weight_kg: null, origin: null, available: true,
     image_url: `/catalog/products/${id}/image`,
+    has_image: true,
   };
 }

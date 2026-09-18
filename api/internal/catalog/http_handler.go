@@ -89,6 +89,7 @@ type catalogProductDTO struct {
 	Origin           *string                   `json:"origin"`
 	Available        bool                      `json:"available"`
 	ImageURL         string                    `json:"image_url"`
+	HasImage         bool                      `json:"has_image"`
 }
 
 type catalogProductsEnvelope struct {
@@ -311,7 +312,7 @@ func toCatalogProductDTO(product CatalogProduct, companyID string) (catalogProdu
 		PromotionOffer: offer,
 		Unit:           product.Unit, UnitQuantity: product.UnitQuantity, UnitContentValue: product.UnitContentValue,
 		UnitContentUnit: product.UnitContentUnit, WeightKg: product.WeightKg, Origin: product.Origin,
-		Available: product.Available, ImageURL: catalogImageURL(id, companyID),
+		Available: product.Available, ImageURL: catalogImageURL(id, companyID), HasImage: product.HasImage,
 	}, nil
 }
 

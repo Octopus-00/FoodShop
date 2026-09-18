@@ -883,6 +883,7 @@ function product(
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
+		hasImage: false,
 		promotionOffer: null,
   };
 }
@@ -911,6 +912,7 @@ function productFromLine(line: import('../../models/cart.models').CartLine): Cat
     origin: null,
     available: true,
     imageUrl: line.imageUrl,
+		hasImage: false,
 		promotionOffer: null,
   };
 }

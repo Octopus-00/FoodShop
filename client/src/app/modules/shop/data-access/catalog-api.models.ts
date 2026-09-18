@@ -47,6 +47,7 @@ export interface CatalogProductDto {
   readonly origin: string | null;
   readonly available: boolean;
   readonly image_url: string;
+  readonly has_image: boolean;
 }
 
 export interface CatalogProductsResponseDto {

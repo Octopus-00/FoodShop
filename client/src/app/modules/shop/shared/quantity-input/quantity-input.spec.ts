@@ -265,5 +265,6 @@ function product(id: string, unit: CatalogProductUnit = 'KG', available = true):
     origin: null,
     available,
     imageUrl: `/catalog/products/${id}/image`,
+    hasImage: false,
   };
 }

@@ -75,6 +75,7 @@ describe('ShopSessionCoordinator', () => {
     session.setAuthenticated(identity('42'));
     TestBed.flushEffects();
     cart.setQuantity(product('7'), '3');
+    const persistedCart = storage.getItem('foodshop_cart:v1:42');
     detachUser.calls.reset();
 
     session.setAnonymous();
@@ -82,6 +83,7 @@ describe('ShopSessionCoordinator', () => {
 
     expect(detachUser).toHaveBeenCalledOnceWith();
     expect(cart.isEmpty()).toBeTrue();
+    expect(storage.getItem('foodshop_cart:v1:42')).toBe(persistedCart);
   });
 
   it('detaches when the session becomes unknown', () => {

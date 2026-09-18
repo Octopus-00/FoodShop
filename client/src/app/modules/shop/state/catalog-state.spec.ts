@@ -133,6 +133,29 @@ describe('CatalogState', () => {
     });
   });
 
+  it('clears catalogue errors and ignores a late 401 after the session is reset', () => {
+    state.setSessionContext('1\u0000USER\u0000INDIVIDUAL', null);
+    state.initialize();
+    const categories = api.categoryRequests[0];
+    const products = api.productRequests[0].response;
+
+    state.setSessionContext(null, null);
+    categories.error({ status: 401 });
+    products.error({ status: 401 });
+
+    expect(state.categories()).toEqual([]);
+    expect(state.products()).toEqual([]);
+    expect(state.categoriesError()).toBeNull();
+    expect(state.productsError()).toBeNull();
+    expect(state.categoriesLoading()).toBeFalse();
+    expect(state.initialLoading()).toBeFalse();
+    expect(state.selectedCategoryId()).toBeNull();
+    expect(state.selectedSubcategoryId()).toBeNull();
+    expect(state.searchQuery()).toBe('');
+    expect(state.currentPage()).toBe(0);
+    expect(state.total()).toBe('0');
+  });
+
   it('keeps state for an identical session context and resets it for an Employee Company switch', () => {
     state.setSessionContext('2\u0000EMPLOYEE\u0000INDIVIDUAL', '10');
     state.loadInitialProducts();

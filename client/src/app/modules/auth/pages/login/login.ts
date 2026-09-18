@@ -9,6 +9,7 @@ import { finalize } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { destinationForIdentity } from '../../../../core/auth/auth-destination';
+import { SessionExpirationCoordinator } from '../../../../core/auth/session-expiration-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 
 interface PublicApiError {
@@ -26,10 +27,12 @@ interface PublicApiError {
 export class LoginPage {
   private readonly authApi = inject(AuthApiService);
   private readonly session = inject(SessionState);
+  private readonly sessionExpiration = inject(SessionExpirationCoordinator);
   private readonly router = inject(Router);
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
+  readonly sessionExpirationMessage = signal(this.sessionExpiration.consumeMessage());
   readonly loginForm = new FormGroup({
     email: new FormControl('', {
       nonNullable: true,
@@ -47,6 +50,7 @@ export class LoginPage {
     }
 
     this.loginError.set(null);
+    this.sessionExpirationMessage.set(null);
 
     if (this.loginForm.invalid) {
       this.loginForm.markAllAsTouched();

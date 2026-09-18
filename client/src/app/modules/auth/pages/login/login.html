@@ -4,6 +4,10 @@
     <h1 id="login-title">Connexion à votre espace</h1>
   </header>
 
+  @if (sessionExpirationMessage(); as message) {
+    <p class="login-error" role="alert">{{ message }}</p>
+  }
+
   <form class="login-form" [formGroup]="loginForm" (ngSubmit)="submit()" novalidate>
     <mat-form-field appearance="outline">
       <mat-label>Adresse e-mail</mat-label>

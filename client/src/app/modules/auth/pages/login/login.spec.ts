@@ -5,6 +5,10 @@ import { Subject, of, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../core/auth/auth.models';
+import {
+  SESSION_EXPIRED_MESSAGE,
+  SessionExpirationCoordinator,
+} from '../../../../core/auth/session-expiration-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
 import { LoginPage } from './login';
 
@@ -20,11 +24,17 @@ describe('LoginPage', () => {
   let page: LoginPage;
   let authApi: jasmine.SpyObj<AuthApiService>;
   let session: jasmine.SpyObj<SessionState>;
+  let sessionExpiration: jasmine.SpyObj<SessionExpirationCoordinator>;
   let router: jasmine.SpyObj<Router>;
 
   beforeEach(async () => {
     authApi = jasmine.createSpyObj<AuthApiService>('AuthApiService', ['login']);
     session = jasmine.createSpyObj<SessionState>('SessionState', ['setAuthenticated']);
+    sessionExpiration = jasmine.createSpyObj<SessionExpirationCoordinator>(
+      'SessionExpirationCoordinator',
+      ['consumeMessage'],
+    );
+    sessionExpiration.consumeMessage.and.returnValue(null);
     router = jasmine.createSpyObj<Router>('Router', ['navigateByUrl']);
     router.navigateByUrl.and.resolveTo(true);
 
@@ -33,6 +43,7 @@ describe('LoginPage', () => {
       providers: [
         { provide: AuthApiService, useValue: authApi },
         { provide: SessionState, useValue: session },
+        { provide: SessionExpirationCoordinator, useValue: sessionExpiration },
         { provide: Router, useValue: router },
       ],
     }).compileComponents();
@@ -54,6 +65,24 @@ describe('LoginPage', () => {
     expect(page).toBeTruthy();
     expect(page.loginForm.getRawValue()).toEqual({ email: '', password: '' });
     expect(page.loginForm.invalid).toBeTrue();
+  });
+
+  it('displays and consumes the session-expiration message once accessibly', () => {
+    fixture.destroy();
+    sessionExpiration.consumeMessage.and.returnValue(SESSION_EXPIRED_MESSAGE);
+    fixture = TestBed.createComponent(LoginPage);
+    page = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(SESSION_EXPIRED_MESSAGE);
+    expect(sessionExpiration.consumeMessage).toHaveBeenCalledTimes(2);
+
+    fixture.destroy();
+    sessionExpiration.consumeMessage.and.returnValue(null);
+    fixture = TestBed.createComponent(LoginPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('should validate email format and require a password', () => {
@@ -102,6 +131,32 @@ describe('LoginPage', () => {
     expect(session.setAuthenticated).toHaveBeenCalledOnceWith(IDENTITY);
     expect(router.navigateByUrl).toHaveBeenCalledOnceWith('/shop');
     expect(page.isSubmitting()).toBeFalse();
+    expect(page.sessionExpirationMessage()).toBeNull();
+  });
+
+  it('keeps invalid credentials distinct from an expiration message', () => {
+    fixture.destroy();
+    sessionExpiration.consumeMessage.and.returnValue(SESSION_EXPIRED_MESSAGE);
+    fixture = TestBed.createComponent(LoginPage);
+    page = fixture.componentInstance;
+    fixture.detectChanges();
+    authApi.login.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 401,
+            error: { error: { code: 'invalid_credentials' } },
+          }),
+      ),
+    );
+    page.loginForm.setValue({ email: IDENTITY.email, password: 'wrong' });
+
+    page.submit();
+    fixture.detectChanges();
+
+    expect(page.sessionExpirationMessage()).toBeNull();
+    expect(page.loginError()).toBe('Adresse e-mail ou mot de passe incorrect.');
+    expect(fixture.nativeElement.querySelectorAll('[role="alert"]').length).toBe(1);
   });
 
   it('should prioritize an ADMIN role and navigate to administration', () => {

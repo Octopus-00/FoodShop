@@ -48,7 +48,15 @@ func TestHandlerRejectsInvalidQueriesAndHidesErrors(t *testing.T) {
 	}
 }
 func TestEscapeLikeLiteral(t *testing.T) {
-	if got := escapeLike(`50%_\`); got != `50\%\_\\` {
-		t.Fatalf("escaped=%q", got)
+	for input, want := range map[string]string{
+		`50%_\`:                   `50\%\_\\`,
+		`' OR 1=1 --`:             `' OR 1=1 --`,
+		`UNION SELECT`:            `UNION SELECT`,
+		`Robert'); SELECT 1;--`:   `Robert'); SELECT 1;--`,
+		`é ç İ 東京 '; SELECT 1;--`: `é ç İ 東京 '; SELECT 1;--`,
+	} {
+		if got := escapeLike(input); got != want {
+			t.Fatalf("escapeLike(%q)=%q, want %q", input, got, want)
+		}
 	}
 }

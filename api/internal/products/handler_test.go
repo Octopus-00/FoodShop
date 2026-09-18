@@ -259,6 +259,28 @@ func TestHandlerCreate(t *testing.T) {
 	})
 }
 
+func TestHandlerCreatePreservesSQLLikeProductFieldsAsData(t *testing.T) {
+	detail := `Détail é ç İ 東京 '; SELECT 1; --`
+	origin := `O'Connor %_\ UNION SELECT`
+	body := map[string]any{
+		"reference": "ROBERT'); SELECT 1;--", "name": `Nom " ; --`, "detail": detail,
+		"category_id": "1", "subcategory_id": "2", "price_cents": 1200, "unit": "PIECE",
+		"unit_quantity": nil, "unit_content_value": nil, "unit_content_unit": nil, "weight_kg": nil,
+		"origin": origin, "tax_category_id": "3", "minimum_stock": "1.000", "active": true, "initial_stock": "5.500",
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &handlerService{createOut: product()}
+	response := serveCreate(service, string(encoded))
+	if response.Code != http.StatusCreated || service.createCalls != 1 || service.createIn.Reference != body["reference"] ||
+		service.createIn.Name != body["name"] || service.createIn.Detail == nil || *service.createIn.Detail != detail ||
+		service.createIn.Origin == nil || *service.createIn.Origin != origin {
+		t.Fatalf("status=%d input=%+v body=%s", response.Code, service.createIn, response.Body.String())
+	}
+}
+
 func TestAdminCreateHandlerUsesServerGeneratedReference(t *testing.T) {
 	s := &handlerService{createOut: product()}
 	w := serveAdminCreate(s, validAdminCreateJSON("true"))
@@ -337,7 +359,7 @@ func TestHandlerList(t *testing.T) {
 		status int
 		want   products.ListInput
 		calls  int
-	}{{"", 200, products.ListInput{}, 1}, {"?page=2&limit=20", 200, products.ListInput{Page: 2, Limit: 20}, 1}, {"?q=%20abc%20", 200, products.ListInput{Search: " abc "}, 1}, {"?page=x", 400, products.ListInput{}, 0}, {"?limit=x", 400, products.ListInput{}, 0}, {"?limti=20", 400, products.ListInput{}, 0}, {"?page=1&page=2", 400, products.ListInput{}, 0}, {"?q=a&q=b", 400, products.ListInput{}, 0}}
+	}{{"", 200, products.ListInput{}, 1}, {"?page=2&limit=20", 200, products.ListInput{Page: 2, Limit: 20}, 1}, {"?q=%20abc%20", 200, products.ListInput{Search: " abc "}, 1}, {"?page=x", 400, products.ListInput{}, 0}, {"?limit=x", 400, products.ListInput{}, 0}, {"?page=1%20OR%201%3D1", 400, products.ListInput{}, 0}, {"?limit=1%3BSELECT", 400, products.ListInput{}, 0}, {"?limit=9223372036854775808", 400, products.ListInput{}, 0}, {"?limti=20", 400, products.ListInput{}, 0}, {"?page=1&page=2", 400, products.ListInput{}, 0}, {"?q=a&q=b", 400, products.ListInput{}, 0}}
 	for _, tc := range cases {
 		s := &handlerService{listOut: products.ListResult{Items: []products.AdminProduct{product()}, Total: 123}}
 		w := httptest.NewRecorder()
@@ -393,7 +415,7 @@ func TestHandlerListAdminContract(t *testing.T) {
 }
 
 func TestHandlerListAdminRejectsInvalidQueries(t *testing.T) {
-	queries := []string{"?unknown=1", "?active=yes", "?page=0", "?limit=101", "?category_id=01", "?subcategory_id=0", "?q=a&q=b", "?active=true&active=false", "?q=" + strings.Repeat("é", 101)}
+	queries := []string{"?unknown=1", "?active=yes", "?page=0", "?limit=101", "?category_id=01", "?category_id=1%20OR%201%3D1", "?subcategory_id=0", "?subcategory_id=1%3BSELECT", "?q=a&q=b", "?active=true&active=false", "?q=" + strings.Repeat("é", 101)}
 	for _, query := range queries {
 		service := &handlerService{}
 		w := httptest.NewRecorder()

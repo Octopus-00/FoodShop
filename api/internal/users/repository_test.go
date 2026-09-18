@@ -150,6 +150,36 @@ func TestFindByEmailRejectsInvalidParameterBeforeSQL(t *testing.T) {
 	}
 }
 
+func TestFindByEmailRejectsSQLLikeInvalidEmailsBeforeSQL(t *testing.T) {
+	for _, email := range []string{`'`, `''`, `' OR 1=1 --`, `UNION SELECT`, `" ; --`, `'; SELECT 1; --`, "nul\x00@example.invalid"} {
+		t.Run(fmt.Sprintf("%q", email), func(t *testing.T) {
+			db := &queryDouble{row: rowDouble(func(...any) error { return pgx.ErrNoRows })}
+			_, err := users.NewRepository(db).FindByEmail(context.Background(), email)
+			if !errors.Is(err, users.ErrUserNotFound) || db.calls != 0 {
+				t.Fatalf("invalid email reached SQL: calls=%d err=%v", db.calls, err)
+			}
+		})
+	}
+}
+
+func TestFindByEmailSecondOrderApostropheRemainsData(t *testing.T) {
+	const persisted = "o'connor@example.invalid"
+	db := &queryDouble{row: rowDouble(func(dest ...any) error {
+		values := []any{int64(7), persisted, "hash", "Robert'); SELECT 1;--", "東京", "INDIVIDUAL", "USER", true}
+		for index, value := range values {
+			reflect.ValueOf(dest[index]).Elem().Set(reflect.ValueOf(value))
+		}
+		return nil
+	})}
+	got, err := users.NewRepository(db).FindByEmail(context.Background(), persisted)
+	if err != nil || got.Email != persisted || got.FirstName != "Robert'); SELECT 1;--" || got.LastName != "東京" {
+		t.Fatalf("persisted data not returned verbatim: user=%+v err=%v", got, err)
+	}
+	if db.calls != 1 || len(db.args) != 1 || db.args[0] != persisted || strings.Contains(db.sql, persisted) {
+		t.Fatalf("persisted value was not rebound safely: sql=%q args=%#v", db.sql, db.args)
+	}
+}
+
 func TestUserJSONOmitsPasswordHash(t *testing.T) {
 	// Protection complémentaire : le champ existe pour le service, pas pour le JSON.
 	data, err := json.Marshal(users.User{PasswordHash: "fictive-sensitive-value"})

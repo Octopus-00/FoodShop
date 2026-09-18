@@ -30,6 +30,26 @@ func TestEscapeLikePattern(t *testing.T) {
 	}
 }
 
+func TestAdminProductSearchEscapesSQLLikePayloadsAsLiteralData(t *testing.T) {
+	tests := map[string]string{
+		`'`:                        `'`,
+		`''`:                       `''`,
+		`' OR 1=1 --`:              `' OR 1=1 --`,
+		`" ; --`:                   `" ; --`,
+		`UNION SELECT`:             `UNION SELECT`,
+		`%`:                        `\%`,
+		`_`:                        `\_`,
+		`\`:                        `\\`,
+		`Robert'); SELECT 1;--`:    `Robert'); SELECT 1;--`,
+		`é ç İ 東京 '; SELECT 1; --`: `é ç İ 東京 '; SELECT 1; --`,
+	}
+	for input, want := range tests {
+		if got := escapeLikePattern(input); got != want {
+			t.Fatalf("escapeLikePattern(%q)=%q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestMapWriteError(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

@@ -142,12 +142,18 @@ func TestParseCatalogProductQuery(t *testing.T) {
 		{"id decimal", "category_id=1.0", false, nil},
 		{"id spaces", "category_id=+1+", false, nil},
 		{"id overflow", "category_id=9223372036854775808", false, nil},
+		{"id sql boolean", "category_id=1%20OR%201%3D1", false, nil},
+		{"id sql statement", "category_id=1%3BSELECT", false, nil},
 		{"page zero", "page=0", false, nil},
 		{"page leading zero", "page=01", false, nil},
 		{"page overflow", "page=9223372036854775808", false, nil},
+		{"page text", "page=text", false, nil},
+		{"page sql", "page=1%20OR%201%3D1", false, nil},
 		{"limit zero", "limit=0", false, nil},
 		{"limit 101", "limit=101", false, nil},
 		{"limit negative", "limit=-1", false, nil},
+		{"limit overflow", "limit=9223372036854775808", false, nil},
+		{"limit sql", "limit=1%3BSELECT", false, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

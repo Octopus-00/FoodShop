@@ -43,7 +43,7 @@ func TestAdminUsersListExactAndSafeDTO(t *testing.T) {
 	}
 }
 func TestAdminUsersQueryStrict(t *testing.T) {
-	for _, url := range []string{"/admin/users?unknown=1", "/admin/users?page=01", "/admin/users?role=OTHER", "/admin/users?customer_type=OTHER", "/admin/users?active=yes", "/admin/users?limit=101", "/admin/users?q=" + strings.Repeat("x", 101), "/admin/users?role=USER&role=ADMIN"} {
+	for _, url := range []string{"/admin/users?unknown=1", "/admin/users?page=01", "/admin/users?page=1%20OR%201%3D1", "/admin/users?limit=1%3BSELECT", "/admin/users?role=OTHER", "/admin/users?role=UNION%20SELECT", "/admin/users?customer_type=OTHER", "/admin/users?customer_type=UNION%20SELECT", "/admin/users?active=yes", "/admin/users?limit=101", "/admin/users?q=" + strings.Repeat("x", 101), "/admin/users?role=USER&role=ADMIN"} {
 		w := httptest.NewRecorder()
 		NewAdminHandler(&adminReaderStub{}).List(w, httptest.NewRequest("GET", url, nil))
 		if w.Code != 400 {

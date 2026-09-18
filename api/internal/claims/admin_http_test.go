@@ -128,6 +128,30 @@ func TestAdminClaimCreateStrictTransportAndCommand(t *testing.T) {
 	}
 }
 
+func TestAdminClaimDescriptionSQLLikeTextRemainsData(t *testing.T) {
+	description := `Qualité é ç İ 東京 " ' ; -- UNION SELECT Robert'); SELECT 1;--`
+	encoded, err := json.Marshal(map[string]any{
+		"order_id": "19", "order_item_id": "27", "claimed_quantity": "1",
+		"reason": "QUALITY_PROBLEM", "description": description,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := &adminClaimServiceStub{createResult: Claim{ID: 1, OrderID: 19, OrderItemID: 27, Status: ClaimStatusOpen, ClaimedQuantity: mustAdminClaimQuantity(t, "1"), CreatedByAdminUserID: 812}}
+	response := executeAdminClaimCreate(stub, string(encoded), "application/json", "")
+	if response.Code != http.StatusCreated || stub.createCalls != 1 || stub.createCommand.Description == nil || *stub.createCommand.Description != description {
+		t.Fatalf("status=%d command=%+v body=%s", response.Code, stub.createCommand, response.Body.String())
+	}
+
+	private := errors.New("invalid byte sequence for encoding UTF8: 0x00 SQLSTATE 22021")
+	nulStub := &adminClaimServiceStub{createError: private}
+	nulBody, _ := json.Marshal(map[string]any{"order_id": "19", "order_item_id": "27", "claimed_quantity": "1", "reason": "QUALITY_PROBLEM", "description": "nul\x00value"})
+	nulResponse := executeAdminClaimCreate(nulStub, string(nulBody), "application/json", "")
+	if nulResponse.Code != http.StatusInternalServerError || nulStub.createCalls != 1 || strings.Contains(nulResponse.Body.String(), private.Error()) || strings.Contains(nulResponse.Body.String(), "SQLSTATE") {
+		t.Fatalf("NUL failure leaked: status=%d body=%s", nulResponse.Code, nulResponse.Body.String())
+	}
+}
+
 func TestAdminClaimCreateRejectsInvalidRequests(t *testing.T) {
 	valid := `{"order_id":"19","order_item_id":"27","claimed_quantity":"2.500","reason":"QUALITY_PROBLEM"}`
 	tests := []struct {
@@ -244,7 +268,7 @@ func TestAdminClaimListParsesFiltersAndPreservesProjectionOrder(t *testing.T) {
 }
 
 func TestAdminClaimListRejectsInvalidQueryAndMapsErrors(t *testing.T) {
-	for _, query := range []string{"unknown=1", "page=1&page=2", "page=", "page=01", "page=0", "page=9223372036854775808", "limit=101", "status=open", "status=PENDING", "order_id=01", "order_id=9223372036854775808"} {
+	for _, query := range []string{"unknown=1", "page=1&page=2", "page=", "page=01", "page=0", "page=-1", "page=1%20OR%201%3D1", "page=9223372036854775808", "limit=101", "limit=1%3BSELECT", "status=open", "status=PENDING", "status=UNION%20SELECT", "order_id=01", "order_id=1%20OR%201%3D1", "order_id=1%3BSELECT", "order_id=9223372036854775808"} {
 		stub := &adminClaimServiceStub{}
 		response := httptest.NewRecorder()
 		NewHandler(stub).List(response, httptest.NewRequest(http.MethodGet, "/admin/claims?"+query, nil))

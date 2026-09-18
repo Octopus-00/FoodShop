@@ -102,6 +102,30 @@ func TestEscapeLikePattern(t *testing.T) {
 	}
 }
 
+func TestProductSearchSQLLikePayloadsRemainBoundLiteralData(t *testing.T) {
+	payloads := []string{
+		`'`, `''`, `' OR 1=1 --`, `" ; --`, `UNION SELECT`, `%`, `_`, `\`,
+		`Robert'); SELECT 1;--`, `é ç İ 東京 '`, `'; SELECT 1; --`,
+	}
+	var referenceSQL string
+	for _, payload := range payloads {
+		t.Run(payload, func(t *testing.T) {
+			where := buildProductWhere(catalogaudience.Individual, ProductFilter{Query: payload})
+			if len(where.args) != 2 || where.args[1] != escapeLikePattern(payload) {
+				t.Fatalf("payload leaked into SQL or was not bound: sql=%q args=%#v", where.sql, where.args)
+			}
+			if referenceSQL == "" {
+				referenceSQL = where.sql
+			} else if where.sql != referenceSQL {
+				t.Fatalf("payload changed SQL structure:\n%s", where.sql)
+			}
+			if strings.Count(where.sql, "$2") != 4 || !strings.Contains(where.sql, `ESCAPE '\'`) {
+				t.Fatalf("search structure changed: %s", where.sql)
+			}
+		})
+	}
+}
+
 func TestProductOffset(t *testing.T) {
 	tests := []struct {
 		page, limit int

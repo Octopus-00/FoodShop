@@ -88,11 +88,39 @@ func TestValidateIdempotencyKey(t *testing.T) {
 		{"128 unicode", validUnicode128, nil},
 		{"129", strings.Repeat("a", 129), ErrInvalidIdempotencyKey},
 		{"invalid utf8", string([]byte{0xff}), ErrInvalidIdempotencyKey},
+		{"sql like data", `checkout-'--;-UNION SELECT`, nil},
+		{"nul remains opaque data", "checkout-\x00", nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			if err := ValidateIdempotencyKey(test.key); !errors.Is(err, test.want) {
 				t.Fatalf("erreur=%v, attendue=%v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestFindByIdempotencyKeyBindsSQLLikeKeysWithoutChangingQuery(t *testing.T) {
+	payloads := []string{`'`, `--`, `;`, `UNION SELECT`, `Robert'); SELECT 1;--`, `é-東京-'--`, "nul\x00value"}
+	var referenceSQL string
+	for _, payload := range payloads {
+		t.Run(payload, func(t *testing.T) {
+			var requested [32]byte
+			db := &customerDBDouble{rows: []pgx.Row{customerRow{err: pgx.ErrNoRows}}}
+			result, err := (&TransactionStore{db: db}).FindByIdempotencyKey(context.Background(), 12, payload, requested)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := result.(IdempotencyAbsent); !ok {
+				t.Fatalf("result=%T", result)
+			}
+			if len(db.queries) != 1 || !reflect.DeepEqual(db.args[0], []any{int64(12), payload}) {
+				t.Fatalf("key was not opaque bound data: query=%q args=%#v", db.queries, db.args)
+			}
+			if referenceSQL == "" {
+				referenceSQL = db.queries[0]
+			} else if db.queries[0] != referenceSQL {
+				t.Fatalf("key changed SQL structure: %q", db.queries[0])
 			}
 		})
 	}

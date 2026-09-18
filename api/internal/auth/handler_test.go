@@ -187,6 +187,33 @@ func TestLoginFieldBoundaries(t *testing.T) {
 	}
 }
 
+func TestLoginSQLLikeCredentialsCannotBypassAuthentication(t *testing.T) {
+	passwords := []string{`'`, `''`, `' OR 1=1 --`, `UNION SELECT`, `'; SELECT 1; --`, `é ç İ 東京 '`, "nul\x00value"}
+	for _, password := range passwords {
+		t.Run(fmt.Sprintf("%q", password), func(t *testing.T) {
+			calls := 0
+			handler := NewHandler(authenticatorFunc(func(_ context.Context, email, gotPassword string) (AuthenticatedUser, error) {
+				calls++
+				if email != "client@example.invalid" || gotPassword != password {
+					t.Fatal("credentials transformed before authentication")
+				}
+				return AuthenticatedUser{}, ErrInvalidCredentials
+			}), newSessionCreator(t, func(context.Context, int64) (sessions.CreatedSession, error) {
+				t.Fatal("session created for rejected credentials")
+				return sessions.CreatedSession{}, nil
+			}), CookieConfig{})
+			body, _ := json.Marshal(map[string]string{"email": "client@example.invalid", "password": password})
+			request := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			handler.Login(response, request)
+			if response.Code != http.StatusUnauthorized || calls != 1 || !strings.Contains(response.Body.String(), `"code":"invalid_credentials"`) || strings.Contains(response.Body.String(), password) {
+				t.Fatalf("status=%d calls=%d body=%s", response.Code, calls, response.Body.String())
+			}
+		})
+	}
+}
+
 // Ce double garde Create configurable pour Login et refuse toute révocation.
 // Il satisfait le contrat composé sans ouvrir de connexion PostgreSQL.
 type sessionManagerDouble struct {

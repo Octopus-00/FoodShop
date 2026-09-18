@@ -179,6 +179,7 @@ func TestAdminPromotionAudienceDefaultAndValidation(t *testing.T) {
 		{"/admin/promotions?customer_type=INDIVIDUAL", catalogaudience.Individual, true},
 		{"/admin/promotions?customer_type=COMPANY", catalogaudience.Company, true},
 		{"/admin/promotions?customer_type=UNKNOWN", catalogaudience.Audience("UNKNOWN"), false},
+		{"/admin/promotions?customer_type=UNION%20SELECT", catalogaudience.Audience("UNION SELECT"), false},
 	} {
 		got, accepted := parseAdminPromotionAudience(httptest.NewRequest(http.MethodGet, test.url, nil))
 		if got != test.want || accepted != test.accepted {
@@ -575,7 +576,7 @@ func TestHandlerUpsertInvalidPathDoesNotReadBody(t *testing.T) {
 }
 
 func TestHandlerCanonicalPathIDs(t *testing.T) {
-	invalid := []string{"", "0", "-1", "+1", "01", " 1", "1 ", "1.0", "abc", "9223372036854775808"}
+	invalid := []string{"", "0", "-1", "+1", "01", " 1", "1 ", "1.0", "abc", "9223372036854775808", "1 OR 1=1", "1;SELECT"}
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		for _, id := range invalid {
 			service := &promotionServiceDouble{}

@@ -151,12 +151,6 @@ input:focus-visible {
   background: #fff;
   box-shadow: 0 4px 18px rgb(35 69 44 / 5%);
 }
-.commercial-metadata {
-  grid-area: meta;
-  margin: 0;
-  color: #59665d;
-  font-size: 0.75rem;
-}
 .state-panel {
   display: grid;
   min-height: 14rem;
@@ -246,9 +240,6 @@ input:focus-visible {
     --catalog-product-columns:
       4.5rem minmax(12rem, 2fr) minmax(8rem, 1.2fr) minmax(7.4rem, 0.8fr)
       minmax(4rem, 0.5fr);
-  }
-  .commercial-metadata {
-    align-self: start;
   }
   .product-header {
     display: grid;

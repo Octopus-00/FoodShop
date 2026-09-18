@@ -7,8 +7,8 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 TZ=Europe/Zurich
 export PATH TZ
 
-PG_DUMP=/Applications/Postgres.app/Contents/Versions/17/bin/pg_dump
-PG_RESTORE=/Applications/Postgres.app/Contents/Versions/17/bin/pg_restore
+PG_DUMP=${FOODSHOP_PG_DUMP:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_dump}
+PG_RESTORE=${FOODSHOP_PG_RESTORE:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_restore}
 SHASUM=/usr/bin/shasum
 DATE=/bin/date
 HOSTNAME=/bin/hostname
@@ -32,22 +32,31 @@ DB_USER=${FOODSHOP_DB_USER:-ood}
 
 MODE=backup
 FORCE=0
+ORCHESTRATED=0
+ORCHESTRATED_DUMP=
 LOCK_HELD=0
 TEMP_DUMP=
 TEMP_SHA=
 
 usage() {
-  echo "Usage: $0 [--force | --retention-dry-run]" >&2
+  echo "Usage: $0 [--force | --retention-dry-run | --orchestrated-dump ABSOLUTE_PATH]" >&2
   exit 64
 }
 
-case ${1:-} in
-  '') ;;
-  --force) FORCE=1 ;;
-  --retention-dry-run) MODE=retention-dry-run ;;
+case $#:${1:-} in
+  0:) ;;
+  1:--force) FORCE=1 ;;
+  1:--retention-dry-run) MODE=retention-dry-run ;;
+  2:--orchestrated-dump)
+    ORCHESTRATED=1
+    ORCHESTRATED_DUMP=$2
+    case $ORCHESTRATED_DUMP in
+      /*) ;;
+      *) usage ;;
+    esac
+    ;;
   *) usage ;;
 esac
-[ "$#" -le 1 ] || usage
 
 timestamp() {
   "$DATE" '+%Y-%m-%dT%H:%M:%S%z'
@@ -237,7 +246,7 @@ if [ "$MODE" = retention-dry-run ]; then
   exit 0
 fi
 
-acquire_lock
+[ "$ORCHESTRATED" -eq 1 ] || acquire_lock
 
 if [ ! -x "$PG_DUMP" ] || [ ! -x "$PG_RESTORE" ]; then
   log FAILURE "PostgreSQL 17 tools unavailable"
@@ -253,7 +262,7 @@ if [ "$("$STAT" -f '%Lp' "$PGPASSFILE")" != 600 ]; then
 fi
 
 today=$("$DATE" '+%Y%m%d')
-if [ "$FORCE" -eq 0 ]; then
+if [ "$ORCHESTRATED" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
   if existing=$(latest_valid_for_today "$today"); then
     log SKIP "valid backup already exists dump=${existing##*/}"
     printf 'SKIP %s\n' "$existing"
@@ -261,9 +270,19 @@ if [ "$FORCE" -eq 0 ]; then
   fi
 fi
 
-stamp=$("$DATE" '+%Y%m%d-%H%M%S')
-name="foodshop-$stamp.dump"
-final_dump="$DUMP_DIR/$name"
+if [ "$ORCHESTRATED" -eq 1 ]; then
+  final_dump=$ORCHESTRATED_DUMP
+  name=${final_dump##*/}
+  final_parent=${final_dump%/*}
+  [ "$final_parent" != "$final_dump" ] && [ -d "$final_parent" ] || {
+    log FAILURE "orchestrated dump parent is missing"
+    exit 73
+  }
+else
+  stamp=$("$DATE" '+%Y%m%d-%H%M%S')
+  name="foodshop-$stamp.dump"
+  final_dump="$DUMP_DIR/$name"
+fi
 final_sha="$final_dump.sha256"
 TEMP_DUMP="$final_dump.tmp"
 TEMP_SHA="$final_sha.tmp"
@@ -319,4 +338,4 @@ size=$("$STAT" -f '%z' "$final_dump")
 log SUCCESS "dump=$name size_bytes=$size validation=PASS sha256=PASS"
 printf 'SUCCESS %s %s bytes\n' "$final_dump" "$size"
 
-perform_retention 0
+[ "$ORCHESTRATED" -eq 1 ] || perform_retention 0

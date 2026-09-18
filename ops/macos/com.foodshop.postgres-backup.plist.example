@@ -7,7 +7,7 @@
 
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/ood/MyProjects/foodshop/scripts/backup-postgres.sh</string>
+    <string>/Users/ood/MyProjects/foodshop/scripts/backup-foodshop.sh</string>
   </array>
 
   <key>EnvironmentVariables</key>
@@ -38,8 +38,8 @@
   <integer>63</integer>
 
   <key>StandardOutPath</key>
-  <string>/Users/ood/Library/Application Support/FoodShop/backups/logs/postgresql-launchd.log</string>
+  <string>/Users/ood/Library/Application Support/FoodShop/backups/logs/foodshop-launchd.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/ood/Library/Application Support/FoodShop/backups/logs/postgresql-launchd.log</string>
+  <string>/Users/ood/Library/Application Support/FoodShop/backups/logs/foodshop-launchd.log</string>
 </dict>
 </plist>

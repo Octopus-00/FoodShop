@@ -15,6 +15,7 @@ SELECT
     p.unit_content_value::text, p.unit_content_unit::text,
     p.weight_kg::text, p.origin, tc.rate::text,
     COALESCE(st.quantity >= requested.quantity, FALSE),
+    p.image_path IS NOT NULL,
     promotion.id, promotion.promotional_price_cents, promotion.minimum_quantity, promotion.starts_at, promotion.ends_at,
     promotion.active, promotion.created_at, promotion.updated_at
 FROM requested

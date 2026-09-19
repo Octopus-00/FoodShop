@@ -3,6 +3,7 @@ package orders
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -32,18 +33,24 @@ type AdminOrderSummary struct {
 }
 
 type AdminOrderFilter struct {
-	Page   int
-	Limit  int
-	Status *OrderStatus
-	Query  string
+	Page         int
+	Limit        int
+	Status       *OrderStatus
+	Query        string
+	CustomerType *OrderCustomerType
+	CreatedFrom  string
+	CreatedTo    string
 }
 
 type AdminOrderCursorFilter struct {
-	Limit     int
-	Status    *OrderStatus
-	Query     string
-	Anchor    *AdminOrderCursorPosition
-	Direction AdminOrderCursorDirection
+	Limit        int
+	Status       *OrderStatus
+	Query        string
+	CustomerType *OrderCustomerType
+	CreatedFrom  string
+	CreatedTo    string
+	Anchor       *AdminOrderCursorPosition
+	Direction    AdminOrderCursorDirection
 }
 
 type AdminOrderCursorPosition struct {
@@ -175,7 +182,6 @@ func (repository *AdminOrderRepository) ListAdminOrders(ctx context.Context, fil
 	if err != nil || !validAdminOrderStatus(filter.Status) || !validAdminOrderQuery(filter.Query) {
 		return AdminOrderPage{}, ErrInvalidAdminOrderFilter
 	}
-
 	var status any
 	if filter.Status != nil {
 		status = string(*filter.Status)
@@ -191,6 +197,23 @@ func (repository *AdminOrderRepository) ListAdminOrders(ctx context.Context, fil
 		listSQL = listSearchAdminOrdersSQL
 		countArgs = []any{status, prefix, contains}
 		listArgs = []any{status, prefix, contains, offset, filter.Limit}
+	}
+	additionalSQL, additionalArgs, err := adminOrderAdditionalPredicates(filter.CustomerType, filter.CreatedFrom, filter.CreatedTo, len(countArgs)+1)
+	if err != nil {
+		return AdminOrderPage{}, err
+	}
+	if additionalSQL != "" {
+		base := `WHERE ($1::order_status IS NULL OR status = $1)`
+		if filter.Query != "" {
+			base += ` AND ` + adminOrdersSearchPredicate
+		}
+		filterArgs := append([]any(nil), countArgs...)
+		filterArgs = append(filterArgs, additionalArgs...)
+		countSQL = `SELECT COUNT(*) FROM orders ` + base + additionalSQL
+		listSQL = adminOrdersProjectionSQL + "\n" + base + additionalSQL +
+			fmt.Sprintf("\nORDER BY created_at DESC, id DESC OFFSET $%d LIMIT $%d", len(filterArgs)+1, len(filterArgs)+2)
+		countArgs = filterArgs
+		listArgs = append(append([]any(nil), filterArgs...), offset, filter.Limit)
 	}
 	if err := repository.db.QueryRow(ctx, countSQL, countArgs...).Scan(&total); err != nil {
 		return AdminOrderPage{}, newOrderRepositoryFailure("count admin orders", err)
@@ -213,6 +236,10 @@ func (repository *AdminOrderRepository) ListAdminOrdersCursor(ctx context.Contex
 		(filter.Anchor != nil && (filter.Anchor.ID <= 0 || filter.Anchor.CreatedAt.IsZero())) {
 		return AdminOrderCursorPage{}, ErrInvalidAdminOrderFilter
 	}
+	additionalSQL, additionalArgs, err := adminOrderAdditionalPredicates(filter.CustomerType, filter.CreatedFrom, filter.CreatedTo, 4)
+	if err != nil {
+		return AdminOrderCursorPage{}, err
+	}
 	var status any
 	if filter.Status != nil {
 		status = string(*filter.Status)
@@ -229,7 +256,21 @@ func (repository *AdminOrderRepository) ListAdminOrdersCursor(ctx context.Contex
 	if filter.Direction == AdminOrderCursorPrevious {
 		query = listAdminOrdersCursorPreviousSQL
 	}
-	rows, err := repository.db.Query(ctx, query, status, prefix, contains, createdAt, id, filter.Limit+1)
+	args := []any{status, prefix, contains}
+	if additionalSQL != "" {
+		anchorIndex := len(args) + len(additionalArgs) + 1
+		comparison, ordering := "<", "DESC"
+		if filter.Direction == AdminOrderCursorPrevious {
+			comparison, ordering = ">", "ASC"
+		}
+		query = adminOrdersProjectionSQL + "\nWHERE ($1::order_status IS NULL OR status = $1)\nAND " +
+			adminOrdersSearchPredicate + additionalSQL +
+			fmt.Sprintf("\nAND ($%d::timestamptz IS NULL OR (created_at, id) %s ($%d, $%d))\nORDER BY created_at %s, id %s LIMIT $%d",
+				anchorIndex, comparison, anchorIndex, anchorIndex+1, ordering, ordering, anchorIndex+2)
+		args = append(args, additionalArgs...)
+	}
+	args = append(args, createdAt, id, filter.Limit+1)
+	rows, err := repository.db.Query(ctx, query, args...)
 	if err != nil {
 		return AdminOrderCursorPage{}, newOrderRepositoryFailure("list admin orders cursor", err)
 	}
@@ -332,4 +373,33 @@ func validAdminOrderStatus(status *OrderStatus) bool {
 	default:
 		return false
 	}
+}
+
+func validAdminOrderCustomerType(customerType *OrderCustomerType) bool {
+	return customerType == nil || *customerType == OrderCustomerTypeIndividual || *customerType == OrderCustomerTypeCompany
+}
+
+func adminOrderAdditionalPredicates(customerType *OrderCustomerType, from, to string, firstParameter int) (string, []any, error) {
+	if !validAdminOrderCustomerType(customerType) {
+		return "", nil, ErrInvalidAdminOrderFilter
+	}
+	fromInstant, toExclusive, err := adminOrderDateBounds(from, to)
+	if err != nil {
+		return "", nil, err
+	}
+	var sql strings.Builder
+	args := make([]any, 0, 3)
+	if customerType != nil {
+		fmt.Fprintf(&sql, "\nAND customer_type = $%d::customer_type", firstParameter+len(args))
+		args = append(args, string(*customerType))
+	}
+	if fromInstant != nil {
+		fmt.Fprintf(&sql, "\nAND created_at >= $%d::timestamptz", firstParameter+len(args))
+		args = append(args, *fromInstant)
+	}
+	if toExclusive != nil {
+		fmt.Fprintf(&sql, "\nAND created_at < $%d::timestamptz", firstParameter+len(args))
+		args = append(args, *toExclusive)
+	}
+	return sql.String(), args, nil
 }

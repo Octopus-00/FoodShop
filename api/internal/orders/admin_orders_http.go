@@ -45,9 +45,13 @@ type adminOrderListRequest struct {
 }
 
 func (handler *Handler) ListAdminOrders(w http.ResponseWriter, r *http.Request) {
-	request, ok := parseAdminOrderQuery(r.URL.RawQuery)
-	if !ok || handler.adminOrders == nil {
+	request, err := parseAdminOrderQuery(r.URL.RawQuery)
+	if errors.Is(err, ErrInvalidAdminOrderFilter) || handler.adminOrders == nil {
 		writeAdminOrdersError(w, http.StatusBadRequest, "invalid_request", "Requête invalide.")
+		return
+	}
+	if err != nil {
+		writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
 	if request.CursorMode {
@@ -72,9 +76,13 @@ func (handler *Handler) listAdminOrdersCursor(w http.ResponseWriter, r *http.Req
 		writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
-	filter := AdminOrderCursorFilter{Limit: request.Filter.Limit, Status: request.Filter.Status, Query: request.Filter.Query, Direction: AdminOrderCursorNext}
+	filter := AdminOrderCursorFilter{
+		Limit: request.Filter.Limit, Status: request.Filter.Status, Query: request.Filter.Query,
+		CustomerType: request.Filter.CustomerType, CreatedFrom: request.Filter.CreatedFrom, CreatedTo: request.Filter.CreatedTo,
+		Direction: AdminOrderCursorNext,
+	}
 	if request.Cursor != "" {
-		position, direction, err := decodeAdminOrderCursor(request.Cursor, filter.Status, filter.Query)
+		position, direction, err := decodeAdminOrderCursor(request.Cursor, filter)
 		if err != nil {
 			writeAdminOrdersError(w, http.StatusBadRequest, "validation_error", "Curseur invalide.")
 			return
@@ -94,7 +102,7 @@ func (handler *Handler) listAdminOrdersCursor(w http.ResponseWriter, r *http.Req
 	if len(page.Items) > 0 {
 		if page.HasNext {
 			last := page.Items[len(page.Items)-1]
-			cursor, err := encodeAdminOrderCursor(AdminOrderCursorPosition{CreatedAt: last.CreatedAt, ID: last.ID}, AdminOrderCursorNext, filter.Status, filter.Query)
+			cursor, err := encodeAdminOrderCursor(AdminOrderCursorPosition{CreatedAt: last.CreatedAt, ID: last.ID}, AdminOrderCursorNext, filter)
 			if err != nil {
 				writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 				return
@@ -103,7 +111,7 @@ func (handler *Handler) listAdminOrdersCursor(w http.ResponseWriter, r *http.Req
 		}
 		if page.HasPrevious {
 			first := page.Items[0]
-			cursor, err := encodeAdminOrderCursor(AdminOrderCursorPosition{CreatedAt: first.CreatedAt, ID: first.ID}, AdminOrderCursorPrevious, filter.Status, filter.Query)
+			cursor, err := encodeAdminOrderCursor(AdminOrderCursorPosition{CreatedAt: first.CreatedAt, ID: first.ID}, AdminOrderCursorPrevious, filter)
 			if err != nil {
 				writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 				return
@@ -129,63 +137,86 @@ func adminOrderDTOs(summaries []AdminOrderSummary) []adminOrderDTO {
 	return items
 }
 
-func parseAdminOrderQuery(raw string) (adminOrderListRequest, bool) {
+func parseAdminOrderQuery(raw string) (adminOrderListRequest, error) {
 	query, err := url.ParseQuery(raw)
 	if err != nil {
-		return adminOrderListRequest{}, false
+		return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 	}
 	for key, values := range query {
-		if (key != "page" && key != "limit" && key != "status" && key != "q" && key != "mode" && key != "cursor") || len(values) != 1 {
-			return adminOrderListRequest{}, false
+		if (key != "page" && key != "limit" && key != "status" && key != "q" && key != "mode" && key != "cursor" &&
+			key != "customer_type" && key != "created_from" && key != "created_to") || len(values) != 1 {
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 	}
 	request := adminOrderListRequest{Filter: AdminOrderFilter{Page: 1, Limit: 40}}
 	if values, found := query["mode"]; found {
 		if values[0] != "cursor" {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 		request.CursorMode = true
 	}
 	if values, found := query["cursor"]; found {
 		if !request.CursorMode || values[0] == "" {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 		request.Cursor = values[0]
 	}
 	if request.CursorMode {
 		if _, found := query["page"]; found {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 	}
 	if values, found := query["page"]; found {
 		value, ok := parseAdminPositiveInt(values[0], int64(^uint(0)>>1))
 		if !ok {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 		request.Filter.Page = int(value)
 	}
 	if values, found := query["limit"]; found {
 		value, ok := parseAdminPositiveInt(values[0], 100)
 		if !ok {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 		request.Filter.Limit = int(value)
 	}
 	if values, found := query["status"]; found {
 		status := OrderStatus(values[0])
 		if !validAdminOrderStatus(&status) {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 		request.Filter.Status = &status
 	}
 	if values, found := query["q"]; found {
 		canonical, ok := canonicalAdminOrderQuery(values[0])
 		if !ok {
-			return adminOrderListRequest{}, false
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
 		}
 		request.Filter.Query = canonical
 	}
-	return request, true
+	if values, found := query["customer_type"]; found {
+		customerType := OrderCustomerType(values[0])
+		if !validAdminOrderCustomerType(&customerType) {
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
+		}
+		request.Filter.CustomerType = &customerType
+	}
+	if values, found := query["created_from"]; found {
+		if values[0] == "" {
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
+		}
+		request.Filter.CreatedFrom = values[0]
+	}
+	if values, found := query["created_to"]; found {
+		if values[0] == "" {
+			return adminOrderListRequest{}, ErrInvalidAdminOrderFilter
+		}
+		request.Filter.CreatedTo = values[0]
+	}
+	if _, _, err := adminOrderDateBounds(request.Filter.CreatedFrom, request.Filter.CreatedTo); err != nil {
+		return adminOrderListRequest{}, err
+	}
+	return request, nil
 }
 
 func parseAdminPositiveInt(value string, maximum int64) (int64, bool) {

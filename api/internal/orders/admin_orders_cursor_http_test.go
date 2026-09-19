@@ -55,7 +55,7 @@ func TestAdminOrdersCursorHTTPContract(t *testing.T) {
 		!result.HasNext || result.HasPrevious || result.Total != nil || result.Limit != 2 || len(result.Items) != 1 {
 		t.Fatalf("cursor response=%+v err=%v", result, err)
 	}
-	position, direction, err := decodeAdminOrderCursor(*result.NextCursor, double.filter.Status, double.filter.Query)
+	position, direction, err := decodeAdminOrderCursor(*result.NextCursor, double.filter)
 	if err != nil || position.ID != 4 || direction != AdminOrderCursorNext {
 		t.Fatalf("next cursor=%+v/%s err=%v", position, direction, err)
 	}
@@ -72,7 +72,7 @@ func TestAdminOrdersCursorHTTPContract(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &back); err != nil || back.PreviousCursor == nil {
 		t.Fatalf("previous response=%s err=%v", response.Body.String(), err)
 	}
-	_, direction, err = decodeAdminOrderCursor(*back.PreviousCursor, double.filter.Status, double.filter.Query)
+	_, direction, err = decodeAdminOrderCursor(*back.PreviousCursor, double.filter)
 	if err != nil || direction != AdminOrderCursorPrevious {
 		t.Fatalf("previous direction=%s err=%v", direction, err)
 	}
@@ -82,7 +82,7 @@ func TestAdminOrdersCursorQueryValidationHTTP(t *testing.T) {
 	status := OrderStatusPending
 	cursor, err := encodeAdminOrderCursor(AdminOrderCursorPosition{
 		CreatedAt: time.Date(2026, 9, 19, 10, 0, 0, 0, time.UTC), ID: 4,
-	}, AdminOrderCursorNext, &status, "Client")
+	}, AdminOrderCursorNext, AdminOrderCursorFilter{Status: &status, Query: "Client"})
 	if err != nil {
 		t.Fatal(err)
 	}

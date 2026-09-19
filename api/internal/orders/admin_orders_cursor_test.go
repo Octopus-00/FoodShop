@@ -1,7 +1,9 @@
 package orders
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -12,11 +14,11 @@ import (
 func TestAdminOrderCursorValidationAndFilterIdentity(t *testing.T) {
 	status := OrderStatusPending
 	position := AdminOrderCursorPosition{CreatedAt: time.Date(2026, 9, 19, 12, 34, 56, 123456000, time.UTC), ID: 42}
-	encoded, err := encodeAdminOrderCursor(position, AdminOrderCursorNext, &status, "Client")
+	encoded, err := encodeAdminOrderCursor(position, AdminOrderCursorNext, AdminOrderCursorFilter{Status: &status, Query: "Client"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, direction, err := decodeAdminOrderCursor(encoded, &status, "Client")
+	got, direction, err := decodeAdminOrderCursor(encoded, AdminOrderCursorFilter{Status: &status, Query: "Client"})
 	if err != nil || got != position || direction != AdminOrderCursorNext {
 		t.Fatalf("cursor=%+v direction=%s err=%v", got, direction, err)
 	}
@@ -43,10 +45,31 @@ func TestAdminOrderCursorValidationAndFilterIdentity(t *testing.T) {
 		{"duplicate field", base64.RawURLEncoding.EncodeToString(append(decodedAdminOrderCursor(t, encoded)[:len(decodedAdminOrderCursor(t, encoded))-1], []byte(`,"id":"42"}`)...)), &status, "Client"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, _, err := decodeAdminOrderCursor(test.cursor, test.status, test.query); !errors.Is(err, ErrInvalidAdminOrderFilter) {
+			if _, _, err := decodeAdminOrderCursor(test.cursor, AdminOrderCursorFilter{Status: test.status, Query: test.query}); !errors.Is(err, ErrInvalidAdminOrderFilter) {
 				t.Fatalf("err=%v", err)
 			}
 		})
+	}
+}
+
+func TestAdminOrderB1CursorFingerprintIsRejectedAfterFilterExpansion(t *testing.T) {
+	position := AdminOrderCursorPosition{CreatedAt: time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC), ID: 42}
+	filter := AdminOrderCursorFilter{Query: "Client"}
+	encoded, err := encodeAdminOrderCursor(position, AdminOrderCursorNext, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload adminOrderCursorPayload
+	if err := json.Unmarshal(decodedAdminOrderCursor(t, encoded), &payload); err != nil {
+		t.Fatal(err)
+	}
+	oldFields, _ := json.Marshal([2]string{"", "Client"})
+	oldHash := sha256.Sum256(oldFields)
+	payload.Fingerprint = hex.EncodeToString(oldHash[:])
+	oldPayload, _ := json.Marshal(payload)
+	oldCursor := base64.RawURLEncoding.EncodeToString(oldPayload)
+	if _, _, err := decodeAdminOrderCursor(oldCursor, filter); !errors.Is(err, ErrInvalidAdminOrderFilter) {
+		t.Fatalf("B1 cursor err=%v", err)
 	}
 }
 

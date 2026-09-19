@@ -54,6 +54,11 @@ func (lister *adminOrderListerDouble) ListAdminOrders(context.Context, orders.Ad
 	return orders.AdminOrderPage{Items: []orders.AdminOrderSummary{}, Page: 1, Limit: 40}, nil
 }
 
+func (lister *adminOrderListerDouble) ListAdminOrdersCursor(context.Context, orders.AdminOrderCursorFilter) (orders.AdminOrderCursorPage, error) {
+	lister.calls++
+	return orders.AdminOrderCursorPage{Items: []orders.AdminOrderSummary{}, Limit: 40}, nil
+}
+
 func (lister *adminOrderListerDouble) FindAdminOrderDetail(context.Context, int64) (orders.OrderDetail, error) {
 	lister.detailCalls++
 	return orders.OrderDetail{}, nil
@@ -78,6 +83,35 @@ func TestRouterAdminOrdersAuthorization(t *testing.T) {
 			config := auth.CookieConfig{LocalHTTP: true}
 			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(&orderProcessorDouble{}, lister), auth.RequireAuthentication(validator, config), auth.RequireMutationAuthentication(validator, config))
 			request := httptest.NewRequest(http.MethodGet, "/admin/orders", nil)
+			if test.cookie {
+				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.status || lister.calls != test.calls {
+				t.Fatalf("status/calls=%d/%d", response.Code, lister.calls)
+			}
+		})
+	}
+}
+
+func TestRouterAdminOrdersCursorAuthorization(t *testing.T) {
+	for _, test := range []struct {
+		name, role    string
+		cookie        bool
+		status, calls int
+	}{
+		{"admin", "ADMIN", true, 200, 1},
+		{"user", "USER", true, 403, 0},
+		{"employee", "EMPLOYEE", true, 403, 0},
+		{"anonymous", "", false, 401, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lister := &adminOrderListerDouble{}
+			validator := &categorySessionDouble{identity: sessions.Identity{UserID: 1, Role: test.role, CustomerType: "INDIVIDUAL"}}
+			config := auth.CookieConfig{LocalHTTP: true}
+			router := NewRouter(auth.NewHandler(nil, nil, config), catalog.NewHandler(nil, nil), categories.NewHandler(nil), subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(&orderProcessorDouble{}, lister), auth.RequireAuthentication(validator, config), auth.RequireMutationAuthentication(validator, config))
+			request := httptest.NewRequest(http.MethodGet, "/admin/orders?mode=cursor", nil)
 			if test.cookie {
 				request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
 			}

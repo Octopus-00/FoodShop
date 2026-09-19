@@ -50,3 +50,40 @@ func TestListAdminOrdersEmptyAndFilterValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminOrderRepositorySearchAndCursorQueries(t *testing.T) {
+	now := time.Date(2026, 9, 19, 10, 0, 0, 0, time.UTC)
+	row := func(id int64) []any {
+		return []any{id, "FS-20260919-ABC123", "INDIVIDUAL", "A%_\\B", (*string)(nil),
+			"PENDING", "DELIVERY", "PENDING", "100", now, now}
+	}
+	status := OrderStatusPending
+	legacy := &orderReaderDBDouble{row: customerRow{values: []any{int64(1)}}, rows: []pgx.Rows{newOrderRows(row(3))}}
+	page, err := NewAdminOrderRepository(legacy).ListAdminOrders(context.Background(), AdminOrderFilter{
+		Page: 1, Limit: 2, Status: &status, Query: `A%_\B`,
+	})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || len(legacy.rowQueries) != 1 || len(legacy.queries) != 1 ||
+		!strings.Contains(legacy.queries[0], "OFFSET $4 LIMIT $5") ||
+		!reflect.DeepEqual(legacy.queryArgs[0], []any{"PENDING", `A\%\_\\B%`, `%A\%\_\\B%`, int64(0), 2}) {
+		t.Fatalf("legacy=%+v queries=%v args=%#v err=%v", page, legacy.queries, legacy.queryArgs, err)
+	}
+	first := &orderReaderDBDouble{rows: []pgx.Rows{newOrderRows(row(3), row(2), row(1))}}
+	cursor, err := NewAdminOrderRepository(first).ListAdminOrdersCursor(context.Background(), AdminOrderCursorFilter{
+		Limit: 2, Status: &status, Query: "Client", Direction: AdminOrderCursorNext,
+	})
+	if err != nil || len(cursor.Items) != 2 || !cursor.HasNext || cursor.HasPrevious || len(first.rowQueries) != 0 ||
+		strings.Contains(first.queries[0], "OFFSET") || !strings.Contains(first.queries[0], "(created_at, id) <") ||
+		first.queryArgs[0][5] != 3 {
+		t.Fatalf("cursor=%+v queries=%v args=%#v err=%v", cursor, first.queries, first.queryArgs, err)
+	}
+	anchor := &AdminOrderCursorPosition{CreatedAt: now, ID: 1}
+	previous := &orderReaderDBDouble{rows: []pgx.Rows{newOrderRows(row(2), row(3))}}
+	cursor, err = NewAdminOrderRepository(previous).ListAdminOrdersCursor(context.Background(), AdminOrderCursorFilter{
+		Limit: 2, Anchor: anchor, Direction: AdminOrderCursorPrevious,
+	})
+	if err != nil || len(cursor.Items) != 2 || cursor.Items[0].ID != 3 || cursor.Items[1].ID != 2 ||
+		cursor.HasPrevious || !cursor.HasNext || len(previous.rowQueries) != 0 ||
+		strings.Contains(previous.queries[0], "OFFSET") || !strings.Contains(previous.queries[0], "ORDER BY created_at ASC, id ASC") {
+		t.Fatalf("previous=%+v queries=%v err=%v", cursor, previous.queries, err)
+	}
+}

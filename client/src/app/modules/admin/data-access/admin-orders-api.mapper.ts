@@ -1,4 +1,4 @@
-import { AdminOrder, AdminOrdersPage, AdminOrdersPageDto } from './admin-orders-api.models';
+import { AdminOrder, AdminOrdersCursorPage, AdminOrdersCursorPageDto, AdminOrdersPage, AdminOrdersPageDto } from './admin-orders-api.models';
 
 const POSITIVE_ID = /^[1-9][0-9]*$/;
 const NON_NEGATIVE_INTEGER = /^(0|[1-9][0-9]*)$/;
@@ -19,6 +19,28 @@ export function mapAdminOrdersPage(dto: AdminOrdersPageDto): AdminOrdersPage {
     page: dto.page,
     limit: dto.limit,
     total: dto.total,
+  });
+}
+
+export function mapAdminOrdersCursorPage(dto: AdminOrdersCursorPageDto): AdminOrdersCursorPage {
+  if (
+    !Number.isSafeInteger(dto.limit) || dto.limit < 1 || dto.limit > 100 ||
+    !Array.isArray(dto.items) ||
+    (dto.next_cursor !== null && (typeof dto.next_cursor !== 'string' || dto.next_cursor === '')) ||
+    (dto.previous_cursor !== null && (typeof dto.previous_cursor !== 'string' || dto.previous_cursor === '')) ||
+    typeof dto.has_next !== 'boolean' || typeof dto.has_previous !== 'boolean' ||
+    dto.has_next !== (dto.next_cursor !== null) ||
+    dto.has_previous !== (dto.previous_cursor !== null)
+  ) {
+    throw new Error('Invalid admin orders cursor response');
+  }
+  return Object.freeze({
+    items: Object.freeze(dto.items.map(mapAdminOrder)),
+    limit: dto.limit,
+    nextCursor: dto.next_cursor,
+    previousCursor: dto.previous_cursor,
+    hasNext: dto.has_next,
+    hasPrevious: dto.has_previous,
   });
 }
 

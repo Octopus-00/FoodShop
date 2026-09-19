@@ -41,3 +41,31 @@ export interface AdminOrdersPage {
 }
 
 export type AdminOrderStatusFilter = 'PENDING' | null;
+
+export interface AdminOrdersCursorRequest {
+  readonly limit: number;
+  readonly cursor?: string;
+  readonly status?: 'PENDING';
+  readonly q?: string;
+  readonly customerType?: 'INDIVIDUAL' | 'COMPANY';
+  readonly createdFrom?: string;
+  readonly createdTo?: string;
+}
+
+export interface AdminOrdersCursorPageDto {
+  readonly items: readonly AdminOrderDto[];
+  readonly limit: number;
+  readonly next_cursor: string | null;
+  readonly previous_cursor: string | null;
+  readonly has_next: boolean;
+  readonly has_previous: boolean;
+}
+
+export interface AdminOrdersCursorPage {
+  readonly items: readonly AdminOrder[];
+  readonly limit: number;
+  readonly nextCursor: string | null;
+  readonly previousCursor: string | null;
+  readonly hasNext: boolean;
+  readonly hasPrevious: boolean;
+}

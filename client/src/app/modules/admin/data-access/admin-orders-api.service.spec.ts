@@ -50,6 +50,53 @@ describe('AdminOrdersApiService', () => {
     expect(received).toBeInstanceOf(HttpErrorResponse);
   });
 
+  it('sends cursor mode and every supported filter without page or total', () => {
+    service.listCursor({
+      limit: 40, cursor: 'opaque-token', status: 'PENDING', q: 'FS-2026',
+      customerType: 'COMPANY', createdFrom: '2026-09-01', createdTo: '2026-09-19',
+    }).subscribe((result) => {
+      expect(result.items[0].customerType).toBe('COMPANY');
+      expect(result.nextCursor).toBe('next-token');
+      expect(result.previousCursor).toBe('previous-token');
+      expect(result.hasNext).toBeTrue();
+      expect(result.hasPrevious).toBeTrue();
+      expect('total' in result).toBeFalse();
+    });
+    const request = http.expectOne((candidate) => {
+      const params = candidate.params;
+      return candidate.url === '/admin/orders' && params.get('mode') === 'cursor' &&
+        params.get('limit') === '40' && params.get('cursor') === 'opaque-token' &&
+        params.get('status') === 'PENDING' && params.get('q') === 'FS-2026' &&
+        params.get('customer_type') === 'COMPANY' &&
+        params.get('created_from') === '2026-09-01' &&
+        params.get('created_to') === '2026-09-19' && !params.has('page');
+    });
+    expect(request.request.method).toBe('GET');
+    request.flush(cursorDto('next-token', 'previous-token'));
+  });
+
+  it('omits absent filters and maps nullable cursors', () => {
+    service.listCursor({ limit: 40 }).subscribe((result) => {
+      expect(result.nextCursor).toBeNull();
+      expect(result.previousCursor).toBeNull();
+      expect(result.hasNext).toBeFalse();
+      expect(result.hasPrevious).toBeFalse();
+      expect(result.items.length).toBe(1);
+    });
+    const request = http.expectOne('/admin/orders?mode=cursor&limit=40');
+    expect(request.request.params.keys()).toEqual(['mode', 'limit']);
+    request.flush(cursorDto(null, null));
+  });
+
+  it('rejects malformed cursor envelopes', () => {
+    let received: unknown;
+    service.listCursor({ limit: 40 }).subscribe({ error: (error: unknown) => (received = error) });
+    http.expectOne('/admin/orders?mode=cursor&limit=40').flush({
+      ...cursorDto(null, null), has_next: true,
+    });
+    expect(received).toEqual(jasmine.any(Error));
+  });
+
   it('gets and maps one order detail from a relative URL', () => {
     service.getOrder('9223372036854775807').subscribe((order) => {
       expect(order.id).toBe('9223372036854775807');
@@ -186,6 +233,20 @@ describe('AdminOrdersApiService', () => {
     remove.flush(detailDto());
   });
 });
+
+function cursorDto(next: string | null, previous: string | null) {
+  return {
+    items: [{
+      id: '9223372036854775807', order_number: 'FS-20260919-ABC123',
+      customer_type: 'COMPANY', customer_display_name: 'Entreprise', company_name: 'Entreprise',
+      status: 'PENDING', payment_mode: 'INVOICE', payment_status: 'PENDING',
+      total_ttc_cents: '999999999999999999999', created_at: '2026-09-19T10:00:00Z',
+      planned_delivery_date: '2026-09-20',
+    }],
+    limit: 40, next_cursor: next, previous_cursor: previous,
+    has_next: next !== null, has_previous: previous !== null,
+  };
+}
 
 function detailDto() {
   return {

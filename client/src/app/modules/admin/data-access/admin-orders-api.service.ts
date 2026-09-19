@@ -2,13 +2,16 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
-import { mapAdminOrdersPage } from './admin-orders-api.mapper';
+import { mapAdminOrdersCursorPage, mapAdminOrdersPage } from './admin-orders-api.mapper';
 import { mapAdminOrderDetail } from './admin-order-detail-api.mapper';
 import { AdminOrderDetail, AdminOrderDetailDto } from './admin-order-detail-api.models';
 import {
   AdminOrdersPage,
   AdminOrdersPageDto,
   AdminOrderStatusFilter,
+  AdminOrdersCursorPage,
+  AdminOrdersCursorPageDto,
+  AdminOrdersCursorRequest,
 } from './admin-orders-api.models';
 import { AdminDeliveredPackagingInput } from './admin-packaging-types-api.models';
 
@@ -24,6 +27,18 @@ export class AdminOrdersApiService {
     return this.http
       .get<AdminOrdersPageDto>('/admin/orders', { params })
       .pipe(map(mapAdminOrdersPage));
+  }
+
+  listCursor(filter: AdminOrdersCursorRequest): Observable<AdminOrdersCursorPage> {
+    let params = new HttpParams().set('mode', 'cursor').set('limit', filter.limit);
+    if (filter.cursor !== undefined) params = params.set('cursor', filter.cursor);
+    if (filter.status !== undefined) params = params.set('status', filter.status);
+    if (filter.q !== undefined) params = params.set('q', filter.q);
+    if (filter.customerType !== undefined) params = params.set('customer_type', filter.customerType);
+    if (filter.createdFrom !== undefined) params = params.set('created_from', filter.createdFrom);
+    if (filter.createdTo !== undefined) params = params.set('created_to', filter.createdTo);
+    return this.http.get<AdminOrdersCursorPageDto>('/admin/orders', { params })
+      .pipe(map(mapAdminOrdersCursorPage));
   }
 
   getOrder(id: string): Observable<AdminOrderDetail> {

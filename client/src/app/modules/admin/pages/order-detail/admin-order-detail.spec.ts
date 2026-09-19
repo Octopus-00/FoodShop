@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { ActivatedRoute, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { AdminOrderDetail } from '../../data-access/admin-order-detail-api.models';
 import { AdminOrdersApiService } from '../../data-access/admin-orders-api.service';
@@ -19,7 +19,12 @@ describe('AdminOrderDetailPage', () => {
   let productsApi: jasmine.SpyObj<AdminProductsApiService>;
   let invoicesApi: jasmine.SpyObj<AdminInvoicesApiService>;
   let packagingApi: jasmine.SpyObj<AdminPackagingTypesApiService>;
+  let routeStub: { snapshot: { paramMap: ParamMap; queryParamMap: ParamMap } };
   beforeEach(async () => {
+    routeStub = { snapshot: {
+      paramMap: convertToParamMap({ id: '3466' }),
+      queryParamMap: convertToParamMap({}),
+    } };
     api = jasmine.createSpyObj<AdminOrdersApiService>('AdminOrdersApiService', [
       'getOrder',
       'validateOrder',
@@ -50,9 +55,30 @@ describe('AdminOrderDetailPage', () => {
         { provide: AdminProductsApiService, useValue: productsApi },
         { provide: AdminInvoicesApiService, useValue: invoicesApi },
         { provide: AdminPackagingTypesApiService, useValue: packagingApi },
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => '3466' } } } },
+        { provide: ActivatedRoute, useValue: routeStub },
       ],
     }).compileComponents();
+  });
+  it('preserves only allowed list filters on the return link', () => {
+    routeStub.snapshot.queryParamMap = convertToParamMap({
+      view: 'pending', q: 'FS-2026', customer_type: 'COMPANY',
+      period: 'custom', created_from: '2026-01-01', created_to: '2026-02-01',
+      cursor: 'opaque', unexpected: 'discard',
+    });
+    api.getOrder.and.returnValue(of(detail()));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const returnLink = fixture.nativeElement.querySelector('a.back') as HTMLAnchorElement;
+    expect(returnLink.getAttribute('href')).toContain('view=pending');
+    expect(returnLink.getAttribute('href')).toContain('cursor=opaque');
+    expect(returnLink.getAttribute('href')).not.toContain('unexpected');
+  });
+  it('returns a directly opened detail to the short default list URL', () => {
+    api.getOrder.and.returnValue(of(detail()));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const returnLink = fixture.nativeElement.querySelector('a.back') as HTMLAnchorElement;
+    expect(returnLink.getAttribute('href')).toBe('/admin/orders');
   });
   it('shows loading then complete snapshots, lines, totals and events', () => {
     const pending = new Subject<AdminOrderDetail>();

@@ -22,6 +22,7 @@ import { AdminPackagingTypesApiService } from '../../data-access/admin-packaging
 import { AdminPackagingType } from '../../data-access/admin-packaging-types-api.models';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
 import { formatCivilDate } from '../../../../shared/civil-date';
+import { adminOrdersQueryParams, readAdminOrdersState } from '../orders/admin-orders-state';
 
 interface PackagingEntry {
   readonly type: AdminPackagingType;
@@ -38,11 +39,13 @@ type EditDialog = 'add' | 'update' | 'remove' | null;
   styleUrl: './admin-order-detail.scss',
 })
 export class AdminOrderDetailPage implements OnInit {
+  private readonly route = inject(ActivatedRoute);
   private readonly api = inject(AdminOrdersApiService);
   private readonly invoicesApi = inject(AdminInvoicesApiService);
   private readonly productsApi = inject(AdminProductsApiService);
   private readonly packagingApi = inject(AdminPackagingTypesApiService);
-  private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
+  private readonly id = this.route.snapshot.paramMap.get('id') ?? '';
+  readonly returnQueryParams = adminOrdersQueryParams(readAdminOrdersState(this.route.snapshot.queryParamMap));
   private focusOrigin: HTMLElement | null = null;
   private paymentFocusOrigin: HTMLElement | null = null;
   private preparationFocusOrigin: HTMLElement | null = null;

@@ -1,5 +1,5 @@
 <section aria-labelledby="order-title">
-  <a class="back" routerLink="/admin/orders">← Retour aux commandes</a>
+  <a class="back" routerLink="/admin/orders" [queryParams]="returnQueryParams">← Retour aux commandes</a>
   @if (loading()) {
     <p role="status">Chargement de la commande…</p>
   } @else if (notFound()) {

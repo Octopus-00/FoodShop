@@ -4,90 +4,146 @@
       <p class="eyebrow">Administration</p>
       <h1 id="orders-title">Commandes</h1>
     </div>
-    <p class="count">{{ total() }} commande(s)</p>
+    @if (!loading() && !error() && !customError() && !searchIncomplete() && !searchTooLong()) {
+      <p class="count">{{ items().length }} commande(s) affichée(s) sur cette page</p>
+    }
   </header>
 
-  <div class="filters" aria-label="Filtrer les commandes">
-    <button type="button" [class.selected]="status() === null" (click)="selectStatus(null)">
-      Toutes
-    </button>
-    <button
-      type="button"
-      [class.selected]="status() === 'PENDING'"
-      (click)="selectStatus('PENDING')"
-    >
-      À traiter
-    </button>
+  <div class="filters" role="group" aria-label="Filtrer les commandes">
+    <div class="view-filter" role="group" aria-label="Vue des commandes">
+      <button type="button" [class.selected]="state().view === 'all'"
+        [attr.aria-pressed]="state().view === 'all'" (click)="selectView('all')">Toutes</button>
+      <button type="button" [class.selected]="state().view === 'pending'"
+        [attr.aria-pressed]="state().view === 'pending'" (click)="selectView('pending')">À traiter</button>
+    </div>
+
+    <mat-form-field class="search-field" floatLabel="always">
+      <mat-label>Rechercher une commande ou un client</mat-label>
+      <input matInput type="search" [formControl]="search" aria-describedby="orders-search-hint" />
+      <mat-hint id="orders-search-hint">Ex. FS-20260919-ABC123 · 2 à 100 caractères</mat-hint>
+    </mat-form-field>
+
+    <mat-form-field>
+      <mat-label>Type de client</mat-label>
+      <mat-select [value]="state().customerType ?? ''"
+        (selectionChange)="selectCustomerType($event.value)">
+        <mat-option value="">Tous</mat-option>
+        <mat-option value="INDIVIDUAL">Particuliers</mat-option>
+        <mat-option value="COMPANY">Entreprises</mat-option>
+      </mat-select>
+    </mat-form-field>
+
+    @if (state().view === 'all') {
+      <mat-form-field>
+        <mat-label>Période de création</mat-label>
+        <mat-select [value]="state().period" (selectionChange)="selectPeriod($event.value)">
+          <mat-option value="today">Aujourd'hui</mat-option>
+          <mat-option value="7d">7 derniers jours</mat-option>
+          <mat-option value="30d">30 derniers jours</mat-option>
+          <mat-option value="year">Cette année</mat-option>
+          <mat-option value="custom">Personnalisée</mat-option>
+          <mat-option value="all">Toutes les dates</mat-option>
+        </mat-select>
+      </mat-form-field>
+    } @else {
+      <p class="pending-dates">Toutes les dates de création</p>
+    }
+
+    @if (state().view === 'all' && state().period === 'custom') {
+      <div class="custom-dates" role="group" aria-label="Dates de création personnalisées">
+        <label>Du <span class="visually-hidden">(date de création)</span>
+          <input #fromInput type="date" [value]="state().createdFrom"
+            (change)="setCustomDate('createdFrom', fromInput.value)" />
+        </label>
+        <label>Au <span class="visually-hidden">(date de création)</span>
+          <input #toInput type="date" [value]="state().createdTo"
+            (change)="setCustomDate('createdTo', toInput.value)" />
+        </label>
+      </div>
+    }
   </div>
 
-  @if (loading()) {
-    <p role="status">Chargement des commandes…</p>
-  } @else if (error()) {
-    <div role="alert">
-      <p>Impossible de charger les commandes.</p>
-      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
-    </div>
-  } @else if (items().length === 0) {
-    <p class="empty">
-      {{ status() === 'PENDING' ? 'Aucune commande à traiter.' : 'Aucune commande.' }}
-    </p>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Commande</th>
-            <th>Client</th>
-            <th>Type</th>
-            <th>Date</th>
-            <th>Total TTC</th>
-            <th>Paiement</th>
-            <th>Statut</th>
-            <th><span class="visually-hidden">Action</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (order of items(); track order.id) {
-            <tr>
-              <td data-label="Commande">
-                <strong>{{ order.orderNumber }}</strong>
-              </td>
-              <td data-label="Client">{{ order.customerDisplayName || '—' }}</td>
-              <td data-label="Type">
-                {{ order.customerType === 'COMPANY' ? 'Entreprise' : 'Particulier' }}
-              </td>
-              <td data-label="Date">{{ order.createdAt | date: 'dd.MM.yyyy HH:mm' }}</td>
-              <td data-label="Total TTC">{{ formatCHF(order.totalTtcCents) }}</td>
-              <td data-label="Paiement">{{ paymentLabel(order) }}</td>
-              <td data-label="Statut">
-                <span class="status" [class.pending]="order.status === 'PENDING'">{{
-                  statusLabel(order.status)
-                }}</span>
-              </td>
-              <td data-label="Action">
-                <a [routerLink]="['/admin/orders', order.id]"
-                  >Voir<span class="visually-hidden"> {{ order.orderNumber }}</span></a
-                >
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
+  @if (customError()) {
+    <p role="alert" class="validation-error">{{ customError() }}</p>
+  }
+  @if (searchIncomplete()) {
+    <p class="search-note">Saisissez au moins 2 caractères.</p>
+  }
+  @if (searchTooLong()) {
+    <p role="alert" class="validation-error">La recherche ne peut pas dépasser 100 caractères.</p>
   }
 
+  <div class="results" [attr.aria-busy]="loading()">
+    <p class="result-announcement" role="status" aria-live="polite">
+      @if (loading()) { Chargement des commandes… }
+      @else if (error()) { Impossible de charger les commandes. }
+      @else if (!customError() && !searchIncomplete() && !searchTooLong()) {
+        {{ items().length }} commande(s) affichée(s).
+      }
+    </p>
+
+    @if (error()) {
+      <div role="alert">
+        <p>Impossible de charger les commandes.</p>
+        <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+      </div>
+    } @else if (!customError() && !searchIncomplete() && !searchTooLong()) {
+      @if (items().length === 0 && !loading()) {
+        <div class="empty">
+          @if (state().view === 'pending') {
+            <p>Aucune commande à traiter.</p>
+          } @else if (isFiltered()) {
+            <p>Aucune commande ne correspond aux filtres.</p>
+            <button mat-stroked-button type="button" (click)="reset()">Réinitialiser</button>
+          } @else {
+            <p>Aucune commande.</p>
+          }
+        </div>
+      } @else if (items().length > 0) {
+        <div class="table-wrap" [class.stale]="loading()" [attr.inert]="loading() ? '' : null">
+          <table>
+            <thead>
+              <tr>
+                <th>Commande</th><th>Client</th><th>Type</th><th>Date</th>
+                <th>Total TTC</th><th>Paiement</th><th>Statut</th>
+                <th><span class="visually-hidden">Action</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (order of items(); track order.id) {
+                <tr>
+                  <td data-label="Commande"><strong>{{ order.orderNumber }}</strong></td>
+                  <td data-label="Client">{{ order.customerDisplayName || '—' }}</td>
+                  <td data-label="Type">
+                    {{ order.customerType === 'COMPANY' ? 'Entreprise' : 'Particulier' }}
+                  </td>
+                  <td data-label="Date">{{ formatCreatedAt(order.createdAt) }}</td>
+                  <td data-label="Total TTC">{{ formatCHF(order.totalTtcCents) }}</td>
+                  <td data-label="Paiement">{{ paymentLabel(order) }}</td>
+                  <td data-label="Statut">
+                    <span class="status" [class.pending]="order.status === 'PENDING'">{{
+                      statusLabel(order.status)
+                    }}</span>
+                  </td>
+                  <td data-label="Action">
+                    <a [routerLink]="['/admin/orders', order.id]" [queryParams]="queryParams()"
+                      >Voir<span class="visually-hidden"> {{ order.orderNumber }}</span></a>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </div>
+
   <nav class="pagination" aria-label="Pagination des commandes">
-    <button
-      mat-stroked-button
-      type="button"
-      [disabled]="loading() || page() === 1"
-      (click)="previous()"
-    >
-      Précédent
-    </button>
-    <span>Page {{ page() }}</span>
-    <button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">
-      Suivant
-    </button>
+    <button mat-stroked-button type="button"
+      [disabled]="loading() || error() || !!customError() || searchIncomplete() || searchTooLong() || !result()?.hasPrevious"
+      (click)="previous()">Précédent</button>
+    <button mat-stroked-button type="button"
+      [disabled]="loading() || error() || !!customError() || searchIncomplete() || searchTooLong() || !result()?.hasNext"
+      (click)="next()">Suivant</button>
   </nav>
 </section>

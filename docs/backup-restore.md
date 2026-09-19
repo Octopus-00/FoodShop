@@ -23,6 +23,20 @@ versionnés ni écrits dans les logs.
 Le script refuse de démarrer si `backup.pgpass` est absent, illisible ou n'est pas
 exactement en `0600`.
 
+Le dump DB utilise le rôle dédié `foodshop_backup` sur `127.0.0.1:5432/foodshop`
+avec SCRAM-SHA-256 et une entrée correspondante dans `backup.pgpass`. Le script
+fixe ces paramètres, conserve `--no-password` et borne la connexion à 10 secondes :
+un secret absent ou incorrect ne déclenche ni invite interactive ni repli vers
+`ood`, `localhost` ou le socket local. Le rôle possède `CONNECT`, `USAGE public`
+et `SELECT` sur les tables et séquences, y compris via les privilèges par défaut
+des futurs objets créés par `ood`. Les migrations créées par un autre propriétaire
+nécessiteront leurs propres grants. Le privilège PostgreSQL `PUBLIC TEMP` reste
+inchangé ; il ne donne pas accès en écriture aux tables métier.
+
+Le test de restauration utilise toujours `ood` pour créer et supprimer sa base
+temporaire. Son entrée historique dans `backup.pgpass` doit donc rester présente.
+Le rôle de sauvegarde n'a ni `CREATEDB` ni droits de restauration.
+
 ## Format et validation
 
 Le dump utilise le format custom de PostgreSQL 17 avec `-Fc`, `--no-owner`,

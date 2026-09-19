@@ -23,12 +23,14 @@ LOG_DIR="$BACKUP_ROOT/logs"
 LOG_FILE="$LOG_DIR/postgresql-backup.log"
 LOCK_DIR="$BACKUP_ROOT/postgresql/.backup.lock"
 PGPASSFILE=${FOODSHOP_PGPASSFILE:-"$HOME/Library/Application Support/FoodShop/backup.pgpass"}
-export PGPASSFILE
+PGCONNECT_TIMEOUT=10
+unset PGPASSWORD
+export PGPASSFILE PGCONNECT_TIMEOUT
 
-DB_HOST=${FOODSHOP_DB_HOST:-localhost}
-DB_PORT=${FOODSHOP_DB_PORT:-5432}
-DB_NAME=${FOODSHOP_DB_NAME:-foodshop}
-DB_USER=${FOODSHOP_DB_USER:-ood}
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=foodshop
+DB_USER=foodshop_backup
 
 MODE=backup
 FORCE=0

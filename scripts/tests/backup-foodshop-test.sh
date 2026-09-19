@@ -53,10 +53,24 @@ case ${1:-} in
   --list) [ -s "$2" ] ;;
   *)
     output=
+    host= port= user= database= no_password= privileges= owner=
     for argument in "$@"; do
-      case $argument in --file=*) output=${argument#--file=} ;; esac
+      case $argument in
+        --file=*) output=${argument#--file=} ;;
+        --host=*) host=${argument#--host=} ;;
+        --port=*) port=${argument#--port=} ;;
+        --username=*) user=${argument#--username=} ;;
+        --dbname=*) database=${argument#--dbname=} ;;
+        --no-password) no_password=1 ;;
+        --no-privileges) privileges=1 ;;
+        --no-owner) owner=1 ;;
+      esac
     done
     [ -n "$output" ] || exit 64
+    [ "$host" = 127.0.0.1 ] && [ "$port" = 5432 ] &&
+      [ "$user" = foodshop_backup ] && [ "$database" = foodshop ] &&
+      [ "$no_password" = 1 ] && [ "$privileges" = 1 ] && [ "$owner" = 1 ] &&
+      [ "${PGCONNECT_TIMEOUT:-}" = 10 ] && [ "${PGPASSWORD+x}" != x ] || exit 64
     printf 'fake PostgreSQL custom dump\n' >"$output"
     ;;
 esac
@@ -83,9 +97,10 @@ SH
 # The original B1 standalone interface remains functional and idempotent.
 legacy_root="$WORK/legacy-backups"
 legacy_pgpass="$WORK/backup.pgpass"
-printf 'localhost:5432:foodshop:test:test\n' >"$legacy_pgpass"
+printf '127.0.0.1:5432:foodshop:foodshop_backup:test\n' >"$legacy_pgpass"
 /bin/chmod 0600 "$legacy_pgpass"
 legacy_output=$(FOODSHOP_BACKUP_ROOT="$legacy_root" FOODSHOP_PGPASSFILE="$legacy_pgpass" \
+  FOODSHOP_DB_HOST=localhost FOODSHOP_DB_USER=ood PGPASSWORD=ignored-test-value \
   FOODSHOP_PG_DUMP="$WORK/bin/fake-pg-tool" FOODSHOP_PG_RESTORE="$WORK/bin/fake-pg-tool" \
   "$SCRIPTS_DIR/backup-postgres.sh")
 printf '%s\n' "$legacy_output" | /usr/bin/grep -q '^SUCCESS ' || fail "B1 standalone backup"

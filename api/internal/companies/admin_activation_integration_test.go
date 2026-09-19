@@ -13,6 +13,7 @@ import (
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 
 	"github.com/joho/godotenv"
 )
@@ -25,7 +26,10 @@ func TestCompanyActivationPostgreSQL(t *testing.T) {
 		t.Fatal("load environment")
 	}
 	ctx := context.Background()
-	pool, err := database.ConnectPool(ctx, config.Load())
+	temporaryDB := testdb.Create(t, "companies", "../../migrations")
+	testConfig := config.Load()
+	testConfig.DBName = temporaryDB.Name
+	pool, err := database.ConnectPool(ctx, testConfig)
 	if err != nil {
 		t.Fatal("connect database")
 	}

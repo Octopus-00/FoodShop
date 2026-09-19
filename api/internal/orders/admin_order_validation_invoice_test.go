@@ -3,14 +3,13 @@ package orders
 import (
 	"testing"
 
-	"foodshop/api/internal/config"
 	"foodshop/api/internal/invoices"
 	"foodshop/api/internal/storage"
 )
 
 func testInvoiceLogoStore(t *testing.T) invoices.LogoStore {
 	t.Helper()
-	store, err := storage.NewLocalImageStore(config.Load().StorageRoot)
+	store, err := storage.NewLocalImageStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("invoice test logo store: %v", err)
 	}

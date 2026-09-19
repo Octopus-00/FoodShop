@@ -27,6 +27,7 @@ import (
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -296,9 +297,8 @@ func newCheckoutE2EFixture(t *testing.T) *checkoutE2EFixture {
 		t.Fatal("chargement configuration test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "http", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	pool, err := database.ConnectPool(context.Background(), cfg)
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")
@@ -363,7 +363,7 @@ VALUES($1,$2,$3,$4,$5,4000,'PIECE',$6,0,TRUE,'Suisse') RETURNING id`, &fixture.p
 	if err != nil {
 		t.Fatal(err)
 	}
-	imageStore, err := storage.NewLocalImageStore(cfg.StorageRoot)
+	imageStore, err := storage.NewLocalImageStore(t.TempDir())
 	if err != nil {
 		t.Fatal("initialisation stockage logo impossible")
 	}

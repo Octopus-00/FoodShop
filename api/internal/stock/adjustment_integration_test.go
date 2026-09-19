@@ -10,6 +10,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -20,9 +21,8 @@ func TestAdjustmentPostgreSQLAtomicityAndConcurrency(t *testing.T) {
 	}
 	_ = godotenv.Load("../../.env")
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatal("base interdite")
-	}
+	temporaryDB := testdb.Create(t, "stock", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {
@@ -36,8 +36,13 @@ func TestAdjustmentPostgreSQLAtomicityAndConcurrency(t *testing.T) {
 	cleanup()
 	defer cleanup()
 	var adminID int64
-	if err := pool.QueryRow(ctx, `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1`).Scan(&adminID); err != nil {
-		t.Fatal("admin fixture absent")
+	if err := pool.QueryRow(ctx, `INSERT INTO users(email,password_hash,first_name,last_name,role,customer_type,active) VALUES('stock-adjustment-admin@example.invalid','fixture-not-a-password','Admin','Fixture','ADMIN','INDIVIDUAL',TRUE) RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatal("create admin fixture")
+	}
+	if _, err := pool.Exec(ctx, `WITH category AS (INSERT INTO categories(name) VALUES('Stock fixture') RETURNING id),
+subcategory AS (INSERT INTO subcategories(category_id,name) SELECT id,'Stock fixture' FROM category RETURNING id)
+INSERT INTO tax_categories(name,rate) VALUES('Stock fixture',8.10)`); err != nil {
+		t.Fatal("create product lookup fixtures")
 	}
 	createProduct := func(reference string, active bool, withStock bool) int64 {
 		var id int64

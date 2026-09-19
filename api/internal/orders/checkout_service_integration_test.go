@@ -151,6 +151,7 @@ VALUES($1,FALSE,'49B5-B4-B2 checkout fixture')`,
 func TestCheckoutServicePostgreSQLConcurrentSameKey(t *testing.T) {
 	customers := newCustomerIntegrationFixture(t)
 	catalog := newCatalogIntegrationFixture(t)
+	mustCustomerExec(t, customers.pool, `UPDATE stocks SET quantity=6.000 WHERE product_id=$1`, catalog.productID)
 	t.Cleanup(func() {
 		_, _ = customers.pool.Exec(context.Background(), `DELETE FROM orders WHERE customer_user_id=$1`, customers.individualID)
 	})
@@ -164,7 +165,7 @@ func TestCheckoutServicePostgreSQLConcurrentSameKey(t *testing.T) {
 	})
 
 	t.Run("different hash", func(t *testing.T) {
-		results := runIntegratedCheckoutRace(t, customers, catalog, "5.000", "4.999")
+		results := runIntegratedCheckoutRace(t, customers, catalog, "5.000", "6.000")
 		successes, conflicts := 0, 0
 		for _, result := range results {
 			switch {

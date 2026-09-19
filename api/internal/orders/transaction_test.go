@@ -8,6 +8,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/joho/godotenv"
@@ -201,9 +202,8 @@ func TestPostgreSQLTransactorIntegration(t *testing.T) {
 		t.Fatal("chargement de la configuration de test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base de test interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "orders", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {

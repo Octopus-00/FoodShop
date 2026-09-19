@@ -9,6 +9,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -146,14 +147,14 @@ func newCustomerIntegrationFixture(t *testing.T) customerIntegrationFixture {
 		t.Fatal("chargement de la configuration de test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base de test interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Shared(t, "orders", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")
 	}
+	t.Cleanup(pool.Close)
 	stamp := time.Now().UnixNano()
 	fixture := customerIntegrationFixture{pool: pool}
 
@@ -185,8 +186,7 @@ func newCustomerIntegrationFixture(t *testing.T) customerIntegrationFixture {
 	if err := pool.QueryRow(ctx, `INSERT INTO companies
         (company_name,address,postal_code,locality,country,phone,email,active,main_account_user_id)
         VALUES ('Entreprise résolution','Rue entreprise 2','2000','Neuchâtel','CH','+41000000000',$1,TRUE,$2)
-        RETURNING id`, fmt.Sprintf("company-%d@example.invalid", stamp), fixture.mainID).Scan(&fixture.companyID); err != nil {
-		pool.Close()
+		RETURNING id`, fmt.Sprintf("company-%d@example.invalid", stamp), fixture.mainID).Scan(&fixture.companyID); err != nil {
 		t.Fatal(err)
 	}
 	mustCustomerExec(t, pool, `INSERT INTO company_employee_permissions (company_id,employee_user_id,active) VALUES ($1,$2,TRUE)`, fixture.companyID, fixture.employeeID)
@@ -196,7 +196,6 @@ func newCustomerIntegrationFixture(t *testing.T) customerIntegrationFixture {
 		defer cancel()
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM companies WHERE id=$1`, fixture.companyID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM users WHERE id=ANY($1)`, []int64{fixture.individualID, fixture.inactiveID, fixture.mainID, fixture.spareMainID, fixture.employeeID})
-		pool.Close()
 	})
 	return fixture
 }

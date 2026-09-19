@@ -11,6 +11,7 @@ import (
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/filedeletion"
 	"foodshop/api/internal/storage"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -174,9 +175,8 @@ func outboxPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal("chargement de la configuration de test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base de test interdite : %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "filedeletion", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	pool, err := database.ConnectPool(context.Background(), cfg)
 	if err != nil {
 		t.Fatal("connexion à foodshop impossible")

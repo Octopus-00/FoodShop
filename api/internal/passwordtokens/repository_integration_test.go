@@ -6,31 +6,28 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/passwordtokens"
+	"foodshop/api/internal/testdb"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestPasswordTokenLifecyclePostgreSQL(t *testing.T) {
-	dsn := os.Getenv("FOODSHOP_PASSWORD_TOKEN_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set FOODSHOP_PASSWORD_TOKEN_TEST_DSN to an isolated migration-065 database")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal("connect isolated database")
-	}
-	defer pool.Close()
+	pool := passwordTokenTestDatabase(t)
+	var err error
 
 	var adminID int64
-	if err = pool.QueryRow(ctx, `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1;`).Scan(&adminID); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1;`).Scan(&adminID); err != nil {
 		t.Fatal("read fixture admin")
 	}
 	marker := fmt.Sprintf("password-token-%d", time.Now().UnixNano())
@@ -157,16 +154,9 @@ func digest(value string) []byte {
 }
 
 func TestPasswordMigrationConstraintsPostgreSQL(t *testing.T) {
-	dsn := os.Getenv("FOODSHOP_PASSWORD_TOKEN_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set FOODSHOP_PASSWORD_TOKEN_TEST_DSN to an isolated migration-065 database")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal("connect isolated database")
-	}
-	defer pool.Close()
+	pool := passwordTokenTestDatabase(t)
+	var err error
 
 	assertRejected := func(name, statement string, arguments ...any) {
 		t.Helper()
@@ -216,4 +206,59 @@ VALUES ('USER_CREATED',$1) RETURNING id;`, userID).Scan(&eventID); err != nil {
 	}
 	assertRejected("security event update", `UPDATE security_events SET created_at=NOW() WHERE id=$1;`, eventID)
 	assertRejected("security event delete", `DELETE FROM security_events WHERE id=$1;`, eventID)
+}
+
+func passwordTokenTestDatabase(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := testdb.Create(t, "passwordtokens", passwordTokenMigrationsThrough065(t)).Pool
+	var terminal string
+	if err := pool.QueryRow(context.Background(), `SELECT max(version) FROM schema_migrations`).Scan(&terminal); err != nil || terminal != "065_add_password_invitation_and_reset" {
+		t.Fatalf("password token schema=%q err=%v", terminal, err)
+	}
+	var adminID int64
+	if err := pool.QueryRow(context.Background(), `INSERT INTO users
+		(email,password_hash,first_name,last_name,customer_type,role,active)
+		VALUES ('password-token-admin@example.invalid','hash','Password','Admin','INDIVIDUAL','ADMIN',TRUE)
+		RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatal("create isolated fixture admin")
+	}
+	return pool
+}
+
+func passwordTokenMigrationsThrough065(t *testing.T) string {
+	t.Helper()
+	directory := t.TempDir()
+	entries, err := os.ReadDir("../../migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".sql" {
+			continue
+		}
+		version, err := strconv.Atoi(strings.SplitN(entry.Name(), "_", 2)[0])
+		if err != nil || version > 65 {
+			continue
+		}
+		contents, err := os.ReadFile(filepath.Join("../../migrations", entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, entry.Name()), contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return directory
+}
+
+func TestPasswordTokenDatabaseRejectsExternalTarget(t *testing.T) {
+	t.Setenv("FOODSHOP_PASSWORD_TOKEN_TEST_DSN", "postgres://ignored@localhost/foodshop")
+	pool := passwordTokenTestDatabase(t)
+	var actual string
+	if err := pool.QueryRow(context.Background(), `SELECT current_database()`).Scan(&actual); err != nil {
+		t.Fatal(err)
+	}
+	if actual == "foodshop" {
+		t.Fatal("external DSN selected the active database")
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/deliverydays"
 	"foodshop/api/internal/schedule"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -25,9 +26,8 @@ func TestRepositoryPostgreSQLAtomicSharedVersion(t *testing.T) {
 		t.Fatal("configuration de test absente")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "deliverydays", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {

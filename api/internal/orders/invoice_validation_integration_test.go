@@ -148,7 +148,7 @@ func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 		t.Fatalf("génération concurrente: created=%d files=%d err=%v", created, len(files), err)
 	}
 	withPDF, err := reader.GetByOrderID(ctx, order.ID)
-	if err != nil || withPDF.PDF == nil || withPDF.PDF.TemplateVersion != invoices.PDFTemplateVersionV3 {
+	if err != nil || withPDF.PDF == nil || withPDF.PDF.TemplateVersion != invoices.PDFTemplateVersionV7 {
 		t.Fatalf("artefact PostgreSQL absent: pdf=%+v err=%v", withPDF.PDF, err)
 	}
 	_, openedPDF, err := pdfService.Open(ctx, order.ID)

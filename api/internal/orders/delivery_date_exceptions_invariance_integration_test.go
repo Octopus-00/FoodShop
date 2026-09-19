@@ -9,6 +9,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/joho/godotenv"
 )
 
@@ -22,9 +23,8 @@ func TestDeliveryDateExceptionsOverrideCheckoutConfigurationPostgreSQL(t *testin
 		t.Fatal(err)
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "orders", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {

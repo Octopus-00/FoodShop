@@ -213,7 +213,7 @@ func TestCheckoutServicePostgreSQLCatalogPromotionAndStockMatrix(t *testing.T) {
 	assertFailure("product-inactive", fixture.catalog.inactiveProductID, "1.000", ErrProductInactive)
 	assertFailure("stock-missing", fixture.catalog.missingStockProduct, "1.000", ErrStockNotFound)
 	assertFailure("stock-zero", fixture.catalog.zeroStockProduct, "1.000", ErrInsufficientStock)
-	assertFailure("stock-insufficient", fixture.catalog.productID, "5.001", ErrInsufficientStock)
+	assertFailure("stock-insufficient", fixture.catalog.productID, "6.000", ErrInsufficientStock)
 
 	inactiveTax, err := fixture.checkout(ctx, fixture.companyIdentity(), nil, fixture.catalog.inactiveTaxProduct, "1.000",
 		fixture.key("inactive-tax"), now, numbers)

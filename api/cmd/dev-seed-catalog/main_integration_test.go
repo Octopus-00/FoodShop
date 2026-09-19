@@ -7,6 +7,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
@@ -20,9 +21,7 @@ func TestSeedCatalogPostgreSQLIsIdempotent(t *testing.T) {
 		t.Fatal("chargement configuration test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	cfg.DBName = testdb.Create(t, "seedcatalog", "../../migrations").Name
 	conn, err := database.Connect(cfg)
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")

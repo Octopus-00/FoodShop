@@ -27,6 +27,7 @@ import (
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
+	"foodshop/api/internal/testdb"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -263,9 +264,8 @@ func newCatalogE2EFixture(t *testing.T) *catalogE2EFixture {
 		t.Fatal("chargement configuration test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "http", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	pool, err := database.ConnectPool(context.Background(), cfg)
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")

@@ -11,6 +11,7 @@ import (
 
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/joho/godotenv"
 )
 
@@ -20,7 +21,10 @@ func TestLedgerPostgreSQLLifecycleConcurrencyAndCleanup(t *testing.T) {
 	}
 	_ = godotenv.Load("../../.env")
 	ctx := context.Background()
-	pool, err := database.ConnectPool(ctx, config.Load())
+	temporaryDB := testdb.Create(t, "packaging", "../../migrations")
+	testConfig := config.Load()
+	testConfig.DBName = temporaryDB.Name
+	pool, err := database.ConnectPool(ctx, testConfig)
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")
 	}

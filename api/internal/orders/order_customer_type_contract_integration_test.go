@@ -3,16 +3,11 @@ package orders
 import (
 	"context"
 	"fmt"
-	"os"
-	"regexp"
 	"testing"
 	"time"
 
-	"foodshop/api/internal/config"
 	"foodshop/api/internal/dashboard"
-	"foodshop/api/internal/database"
-
-	"github.com/joho/godotenv"
+	"foodshop/api/internal/testdb"
 )
 
 type customerTypeCloneNumbers struct{ base, next uint64 }
@@ -22,29 +17,14 @@ func (numbers *customerTypeCloneNumbers) Generate(time.Time) (string, error) {
 	return fmt.Sprintf("FS-20260907-%06X", (numbers.base+numbers.next)%0x1000000), nil
 }
 
-// This test can only attach to a disposable B2 clone after its simulated
-// backfill and NOT NULL contract. It refuses the active foodshop database.
+// Exercise the contracted customer type schema in an owned temporary database.
 func TestOrderCustomerTypeContractOnClonePostgreSQL(t *testing.T) {
-	clone := os.Getenv("FOODSHOP_CUSTOMER_TYPE_CLONE_DB")
-	if clone == "" {
-		t.Skip("set FOODSHOP_CUSTOMER_TYPE_CLONE_DB to the disposable B2 clone")
-	}
-	if !regexp.MustCompile(`^foodshop_customer_type_b2_\d{8}_\d{6}_\d+$`).MatchString(clone) {
-		t.Fatal("refusing non-B2 database")
-	}
-	if err := godotenv.Load("../../.env"); err != nil {
-		t.Fatal("load PostgreSQL configuration")
-	}
-	cfg := config.Load()
-	if cfg.DBName != clone {
-		t.Fatal("database target differs from approved temporary clone")
-	}
 	ctx := context.Background()
-	pool, err := database.ConnectPool(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
+	pool := testdb.Create(t, "contract", orderMigrationsThrough(t, 74)).Pool
+	var terminal string
+	if err := pool.QueryRow(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&terminal); err != nil || terminal != "074_set_order_customer_type_not_null" {
+		t.Fatalf("terminal migration=%q err=%v", terminal, err)
 	}
-	defer pool.Close()
 	var notNull string
 	if err := pool.QueryRow(ctx, `SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='customer_type'`).Scan(&notNull); err != nil || notNull != "NO" {
 		t.Fatalf("clone is not contracted: nullable=%q err=%v", notNull, err)
@@ -141,10 +121,10 @@ func TestOrderCustomerTypeContractOnClonePostgreSQL(t *testing.T) {
 		})
 	}
 	admin := NewAdminOrderRepository(pool)
-	if page, err := admin.ListAdminOrders(ctx, AdminOrderFilter{Page: 1, Limit: 40}); err != nil || page.Total < 14 {
+	if page, err := admin.ListAdminOrders(ctx, AdminOrderFilter{Page: 1, Limit: 40}); err != nil || page.Total != 3 {
 		t.Fatalf("Admin mixed list=%+v err=%v", page, err)
 	}
-	if page, err := admin.ListAdminOrdersCursor(ctx, AdminOrderCursorFilter{Limit: 5, Direction: AdminOrderCursorNext}); err != nil || len(page.Items) != 5 {
+	if page, err := admin.ListAdminOrdersCursor(ctx, AdminOrderCursorFilter{Limit: 5, Direction: AdminOrderCursorNext}); err != nil || len(page.Items) != 3 || page.HasNext {
 		t.Fatalf("Admin mixed cursor=%+v err=%v", page, err)
 	}
 	if _, err := dashboard.NewRepository(pool).Load(ctx, instant); err != nil {

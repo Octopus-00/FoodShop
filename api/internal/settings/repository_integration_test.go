@@ -15,6 +15,7 @@ import (
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/settings"
 	"foodshop/api/internal/storage"
+	"foodshop/api/internal/testdb"
 	"github.com/joho/godotenv"
 )
 
@@ -26,9 +27,8 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		t.Fatal("configuration de test absente")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "settings", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {

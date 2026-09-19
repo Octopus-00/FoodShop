@@ -11,13 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"foodshop/api/internal/config"
-	"foodshop/api/internal/database"
-	"foodshop/api/internal/migrations"
+	"foodshop/api/internal/testdb"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joho/godotenv"
 )
 
 func TestCreditSettlementPostgreSQL(t *testing.T) {
@@ -267,53 +263,11 @@ type creditSettlementIntegrationFixture struct {
 
 func newCreditSettlementIntegrationFixture(t *testing.T, migrationMaximum ...int) *creditSettlementIntegrationFixture {
 	t.Helper()
-	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
-		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")
-	}
-	if err := godotenv.Load("../../.env"); err != nil {
-		t.Fatal("load PostgreSQL configuration")
-	}
-	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("database forbidden: %q", cfg.DBName)
-	}
-	adminConn, err := database.Connect(cfg)
-	if err != nil {
-		t.Fatal("connect PostgreSQL")
-	}
-	databaseName := fmt.Sprintf("foodshop_credit_settlement_%d", time.Now().UnixNano())
-	identifier := pgx.Identifier{databaseName}.Sanitize()
-	if _, err = adminConn.Exec(context.Background(), "CREATE DATABASE "+identifier+" TEMPLATE template0"); err != nil {
-		adminConn.Close(context.Background())
-		t.Fatalf("create isolated database: %v", err)
-	}
-	testConfig := cfg
-	testConfig.DBName = databaseName
-	migrationConn, err := database.Connect(testConfig)
-	if err != nil {
-		t.Fatal("connect isolated migration database")
-	}
 	migrationDirectory := "../../migrations"
 	if len(migrationMaximum) != 0 {
 		migrationDirectory = orderMigrationsThrough(t, migrationMaximum[0])
 	}
-	if err = migrations.NewRunner(migrationConn, migrationDirectory).Run(); err != nil {
-		t.Fatal(err)
-	}
-	if err = migrationConn.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	pool, err := database.ConnectPool(context.Background(), testConfig)
-	if err != nil {
-		t.Fatal("connect isolated settlement database")
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		pool.Close()
-		_, _ = adminConn.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier+" WITH (FORCE)")
-		_ = adminConn.Close(ctx)
-	})
+	pool := testdb.Create(t, "settlement", migrationDirectory).Pool
 	fixture := &creditSettlementIntegrationFixture{
 		pool: pool, stamp: time.Now().UnixNano(), instant: time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC),
 	}

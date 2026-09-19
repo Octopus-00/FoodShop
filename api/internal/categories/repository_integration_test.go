@@ -13,6 +13,7 @@ import (
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -254,9 +255,8 @@ func categoryPool(t *testing.T) (*pgxpool.Pool, string) {
 		t.Fatal("chargement configuration impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "categories", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	pool, err := database.ConnectPool(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

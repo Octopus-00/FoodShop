@@ -23,6 +23,7 @@ import (
 	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/subcategories"
+	"foodshop/api/internal/testdb"
 	"foodshop/api/internal/users"
 
 	"github.com/joho/godotenv"
@@ -56,7 +57,10 @@ func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
 	if err := godotenv.Load("../../.env"); err != nil && !os.IsNotExist(err) {
 		t.Fatal("load test environment")
 	}
-	pool, err := database.ConnectPool(context.Background(), config.Load())
+	temporaryDB := testdb.Create(t, "http", "../../migrations")
+	testConfig := config.Load()
+	testConfig.DBName = temporaryDB.Name
+	pool, err := database.ConnectPool(context.Background(), testConfig)
 	if err != nil {
 		t.Fatal("connect test database")
 	}
@@ -68,8 +72,8 @@ func TestAdminUserCreateHTTPPostgreSQLConcurrencyAndList(t *testing.T) {
 	}
 	defer tx.Rollback(context.Background())
 	var adminID int64
-	if err = tx.QueryRow(context.Background(), `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1`).Scan(&adminID); err != nil {
-		t.Fatal("active admin fixture required")
+	if err = tx.QueryRow(context.Background(), `INSERT INTO users(email,password_hash,first_name,last_name,role,customer_type,active) VALUES('admin-create-http-fixture@example.invalid','fixture-not-a-password','Admin','Fixture','ADMIN','INDIVIDUAL',TRUE) RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatal("create active admin fixture")
 	}
 	marker := fmt.Sprintf("admin-http-%d", time.Now().UnixNano())
 

@@ -16,6 +16,7 @@ import (
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/mailer"
 	"foodshop/api/internal/passwordtokens"
+	"foodshop/api/internal/testdb"
 
 	"github.com/joho/godotenv"
 )
@@ -36,7 +37,10 @@ func TestAtomicCompanyInvitationPostgreSQL(t *testing.T) {
 	if err := godotenv.Load("../../.env"); err != nil && !os.IsNotExist(err) {
 		t.Fatal("load environment")
 	}
-	pool, err := database.ConnectPool(context.Background(), config.Load())
+	temporaryDB := testdb.Create(t, "companies", "../../migrations")
+	testConfig := config.Load()
+	testConfig.DBName = temporaryDB.Name
+	pool, err := database.ConnectPool(context.Background(), testConfig)
 	if err != nil {
 		t.Fatal("connect database")
 	}
@@ -47,8 +51,8 @@ func TestAtomicCompanyInvitationPostgreSQL(t *testing.T) {
 	}
 	defer tx.Rollback(context.Background())
 	var adminID int64
-	if err = tx.QueryRow(context.Background(), `SELECT id FROM users WHERE role='ADMIN' AND active=TRUE ORDER BY id LIMIT 1`).Scan(&adminID); err != nil {
-		t.Fatal("active admin fixture required")
+	if err = tx.QueryRow(context.Background(), `INSERT INTO users(email,password_hash,first_name,last_name,role,customer_type,active) VALUES('company-invitation-admin@example.invalid','fixture-not-a-password','Admin','Fixture','ADMIN','INDIVIDUAL',TRUE) RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatal("create active admin fixture")
 	}
 	repo := companies.NewRepository(tx)
 	tokens := passwordtokens.NewService(passwordtokens.NewPostgreSQLStore(tx), auth.HashPassword)
@@ -77,7 +81,10 @@ func TestAtomicCompanyCreationPostgreSQL(t *testing.T) {
 	if err := godotenv.Load("../../.env"); err != nil && !os.IsNotExist(err) {
 		t.Fatal("load environment")
 	}
-	pool, err := database.ConnectPool(context.Background(), config.Load())
+	temporaryDB := testdb.Create(t, "companies", "../../migrations")
+	testConfig := config.Load()
+	testConfig.DBName = temporaryDB.Name
+	pool, err := database.ConnectPool(context.Background(), testConfig)
 	if err != nil {
 		t.Fatal("connect database")
 	}
@@ -92,7 +99,11 @@ func TestAtomicCompanyCreationPostgreSQL(t *testing.T) {
 
 	repository := companies.NewRepository(pool)
 	service := companies.NewCreateService(repository, auth.HashPassword)
-	actor := companies.AdminActor{UserID: 1, Role: "ADMIN"}
+	var adminID int64
+	if err = pool.QueryRow(context.Background(), `INSERT INTO users(email,password_hash,first_name,last_name,role,customer_type,active) VALUES('company-creation-admin@example.invalid','fixture-not-a-password','Admin','Fixture','ADMIN','INDIVIDUAL',TRUE) RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatal("create active admin fixture")
+	}
+	actor := companies.AdminActor{UserID: adminID, Role: "ADMIN"}
 	number, commercialEmail := marker, strings.ToUpper(marker+"-sales@example.invalid")
 	input := companies.CreateInput{
 		MainAccount: companies.CreateMainAccountInput{CustomerNumber: &number, Email: strings.ToUpper(marker + "-login@example.invalid"), Password: "fictitious password", FirstName: "Alice", LastName: "Example"},

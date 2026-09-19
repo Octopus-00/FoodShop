@@ -271,7 +271,7 @@ FROM invoice_packaging_lines l WHERE l.invoice_id=$1 ORDER BY l.sort_order_snaps
 			if result.Created {
 				created++
 			}
-			if result.Artifact.TemplateVersion != invoices.PDFTemplateVersionV3 {
+			if result.Artifact.TemplateVersion != invoices.PDFTemplateVersionV7 {
 				t.Fatalf("employee Company template=%s", result.Artifact.TemplateVersion)
 			}
 		}
@@ -285,7 +285,7 @@ FROM invoice_packaging_lines l WHERE l.invoice_id=$1 ORDER BY l.sort_order_snaps
 			t.Fatalf("employee Company PDF concurrency created=%d files=%d err=%v", created, len(files), globErr)
 		}
 		withPDF, opened, openErr := pdfService.Open(ctx, order.ID)
-		if openErr != nil || withPDF.PDF == nil || withPDF.PDF.TemplateVersion != invoices.PDFTemplateVersionV3 || opened.Content == nil {
+		if openErr != nil || withPDF.PDF == nil || withPDF.PDF.TemplateVersion != invoices.PDFTemplateVersionV7 || opened.Content == nil {
 			t.Fatalf("employee Company official PDF=%+v err=%v", withPDF.PDF, openErr)
 		}
 		_ = opened.Content.Close()

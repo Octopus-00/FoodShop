@@ -4,15 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
-	"foodshop/api/internal/config"
-	"foodshop/api/internal/database"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joho/godotenv"
 )
 
 type orderIntegrationFixture struct {
@@ -294,21 +291,8 @@ func findIdempotencyAfterRace(t *testing.T, pool *pgxpool.Pool, ownerID int64, k
 
 func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 	t.Helper()
-	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
-		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")
-	}
-	if err := godotenv.Load("../../.env"); err != nil {
-		t.Fatal("chargement de la configuration de test impossible")
-	}
-	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base de test interdite: %q", cfg.DBName)
-	}
 	ctx := context.Background()
-	pool, err := database.ConnectPool(ctx, cfg)
-	if err != nil {
-		t.Fatal("connexion PostgreSQL impossible")
-	}
+	pool := testdb.Create(t, "orders", "../../migrations").Pool
 	fixture := orderIntegrationFixture{pool: pool, stamp: time.Now().UnixNano()}
 	insertUser := func(label string) int64 {
 		var id int64
@@ -329,8 +313,8 @@ func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 	for index := 1; index <= 2; index++ {
 		var productID int64
 		mustScanCatalog(t, pool, `INSERT INTO products
-            (reference,name,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock,active)
-            VALUES ($1,$2,$3,$4,$5,'KG',$6,0,TRUE) RETURNING id`, &productID,
+			(reference,name,category_id,subcategory_id,price_cents,unit,weight_kg,tax_category_id,minimum_stock,active)
+			VALUES ($1,$2,$3,$4,$5,'KG',1.000,$6,0,TRUE) RETURNING id`, &productID,
 			fmt.Sprintf("47D8-%d-%d", fixture.stamp, index), fmt.Sprintf("Produit fixture %d", index),
 			fixture.categoryID, fixture.subcategoryID, 100*index, fixture.taxID)
 		fixture.productIDs = append(fixture.productIDs, productID)
@@ -353,7 +337,6 @@ func newOrderIntegrationFixture(t *testing.T) orderIntegrationFixture {
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM categories WHERE id=$1`, fixture.companyCategoryID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM tax_categories WHERE id=$1`, fixture.taxID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM users WHERE id=ANY($1)`, []int64{fixture.ownerID, fixture.otherOwnerID})
-		pool.Close()
 	})
 	return fixture
 }

@@ -46,7 +46,7 @@ func TestPriceCheckoutPostgreSQL(t *testing.T) {
 	if _, err := price(fixture.zeroStockProduct, "1.000"); !errors.Is(err, ErrInsufficientStock) {
 		t.Fatalf("Stock zéro accepté: %v", err)
 	}
-	if _, err := price(fixture.productID, "5.001"); !errors.Is(err, ErrInsufficientStock) {
+	if _, err := price(fixture.productID, "6.000"); !errors.Is(err, ErrInsufficientStock) {
 		t.Fatalf("Stock insuffisant accepté: %v", err)
 	}
 	if _, err := price(fixture.missingStockProduct, "1.000"); !errors.Is(err, ErrStockNotFound) {

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -62,34 +62,11 @@ func TestSessionTouchThrottleWithTwoPostgreSQLPools(t *testing.T) {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run isolated PostgreSQL integration tests")
 	}
 	ctx := context.Background()
-	adminConfig, err := pgxpool.ParseConfig("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	adminConfig.ConnConfig.Host = envOr("DB_HOST", "127.0.0.1")
-	adminConfig.ConnConfig.Port = uint16(envInt(t, "DB_PORT", 5432))
-	adminConfig.ConnConfig.User = os.Getenv("DB_USER")
-	adminConfig.ConnConfig.Password = os.Getenv("DB_PASSWORD")
-	adminConfig.ConnConfig.Database = envOr("DB_ADMIN_DB", "postgres")
-	admin, err := pgxpool.NewWithConfig(ctx, adminConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close()
-
-	database := fmt.Sprintf("foodshop_sessions_throttle_%d_%d", os.Getpid(), time.Now().UnixNano())
-	identifier := pgx.Identifier{database}.Sanitize()
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+identifier); err != nil {
-		t.Fatalf("create isolated database: %v", err)
-	}
-	defer func() {
-		_, _ = admin.Exec(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1", database)
-		_, _ = admin.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier)
-	}()
+	var err error
+	temporaryDB := testdb.Create(t, "sessions", "")
 
 	newPool := func() *pgxpool.Pool {
-		config := adminConfig.Copy()
-		config.ConnConfig.Database = database
+		config := temporaryDB.Pool.Config()
 		config.MaxConns = 4
 		pool, poolErr := pgxpool.NewWithConfig(ctx, config)
 		if poolErr != nil {
@@ -98,8 +75,8 @@ func TestSessionTouchThrottleWithTwoPostgreSQLPools(t *testing.T) {
 		return pool
 	}
 	poolA, poolB := newPool(), newPool()
-	defer poolA.Close()
-	defer poolB.Close()
+	t.Cleanup(poolA.Close)
+	t.Cleanup(poolB.Close)
 
 	_, err = poolA.Exec(ctx, `
 CREATE TABLE users (
@@ -204,24 +181,4 @@ func assertTouchState(t *testing.T, pool *pgxpool.Pool, wantLastSeen time.Time, 
 	if !lastSeen.Equal(wantLastSeen) || updates != wantUpdates {
 		t.Fatalf("touch state: last_seen=%s updates=%d, want %s/%d", lastSeen, updates, wantLastSeen, wantUpdates)
 	}
-}
-
-func envOr(name, fallback string) string {
-	if value := os.Getenv(name); value != "" {
-		return value
-	}
-	return fallback
-}
-
-func envInt(t *testing.T, name string, fallback int) int {
-	t.Helper()
-	value := os.Getenv(name)
-	if value == "" {
-		return fallback
-	}
-	var parsed int
-	if _, err := fmt.Sscan(value, &parsed); err != nil || parsed < 1 || parsed > 65535 {
-		t.Fatalf("invalid %s", name)
-	}
-	return parsed
 }

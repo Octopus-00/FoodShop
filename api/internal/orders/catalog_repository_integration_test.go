@@ -12,6 +12,7 @@ import (
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/promotions"
+	"foodshop/api/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
@@ -168,14 +169,14 @@ func newCatalogIntegrationFixture(t *testing.T) catalogIntegrationFixture {
 		t.Fatal("chargement de la configuration de test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base de test interdite: %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Shared(t, "orders", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {
 		t.Fatal("connexion PostgreSQL impossible")
 	}
+	t.Cleanup(pool.Close)
 	stamp := time.Now().UnixNano()
 	fixture := catalogIntegrationFixture{pool: pool}
 	mustScanCatalog(t, pool, `INSERT INTO categories(name) VALUES ($1) RETURNING id`, &fixture.categoryID, fmt.Sprintf("47D6 Category %d", stamp))
@@ -188,8 +189,8 @@ func newCatalogIntegrationFixture(t *testing.T) catalogIntegrationFixture {
 	insertProduct := func(label string, taxID int64, active bool) int64 {
 		var id int64
 		mustScanCatalog(t, pool, `INSERT INTO products
-            (reference,name,category_id,subcategory_id,price_cents,unit,tax_category_id,minimum_stock,active)
-            VALUES ($1,$2,$3,$4,1200,'KG',$5,0,$6) RETURNING id`, &id,
+            (reference,name,category_id,subcategory_id,price_cents,unit,weight_kg,tax_category_id,minimum_stock,active)
+            VALUES ($1,$2,$3,$4,1200,'KG',1.000,$5,0,$6) RETURNING id`, &id,
 			fmt.Sprintf("47D6-%d-%s", stamp, label), "Produit "+label,
 			fixture.categoryID, fixture.subcategoryID, taxID, active)
 		return id
@@ -221,7 +222,6 @@ func newCatalogIntegrationFixture(t *testing.T) catalogIntegrationFixture {
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM categories WHERE id=$1`, fixture.categoryID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM categories WHERE id=$1`, fixture.companyCategoryID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM tax_categories WHERE id=ANY($1)`, []int64{fixture.activeTaxID, fixture.inactiveTaxID})
-		pool.Close()
 	})
 	return fixture
 }

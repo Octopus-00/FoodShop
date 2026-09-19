@@ -27,6 +27,7 @@ import (
 	"foodshop/api/internal/sessions"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
+	"foodshop/api/internal/testdb"
 	"github.com/joho/godotenv"
 )
 
@@ -53,9 +54,8 @@ func TestProductHTTPIntegration(t *testing.T) {
 		t.Fatal("chargement de la configuration de test impossible")
 	}
 	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base de test interdite : %q", cfg.DBName)
-	}
+	temporaryDB := testdb.Create(t, "products", "../../migrations")
+	cfg.DBName = temporaryDB.Name
 	ctx := context.Background()
 	pool, err := database.ConnectPool(ctx, cfg)
 	if err != nil {

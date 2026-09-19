@@ -29,13 +29,13 @@ func TestInsertOrderSerializesAndMapsAllFields(t *testing.T) {
 		order.TotalTTC.PostgreSQLString() != "25" || order.TTCRoundingPolicy != TTCRoundingPolicyCash005 {
 		t.Fatalf("Money mappée incorrectement: %+v", order)
 	}
-	if len(db.args) != 1 || len(db.args[0]) != 24 {
+	if len(db.args) != 1 || len(db.args[0]) != 25 {
 		t.Fatalf("arguments InsertOrder=%#v", db.args)
 	}
 	args := db.args[0]
 	if args[0] != record.OrderNumber || args[1] != int64(10) || args[2] != (*int64)(nil) || args[3] != int64(10) ||
 		args[18] != "24.875" || args[19] != "25" || args[20] != "2" || args[21] != int16(-2) ||
-		args[22] != "25" || args[23] != record.TTCRoundingPolicy {
+		args[22] != "25" || args[23] != record.TTCRoundingPolicy || args[24] != OrderCustomerTypeIndividual {
 		t.Fatalf("sérialisation InsertOrder incorrecte: %#v", args)
 	}
 	if got, ok := args[17].([]byte); !ok || !reflect.DeepEqual(got, record.IdempotencyRequestHash[:]) {
@@ -138,7 +138,7 @@ func orderRecordForRepositoryTest(t *testing.T) CreateOrderRecord {
 	return CreateOrderRecord{
 		OrderNumber: "FS-20260906-ABC123",
 		Customer: ResolvedCustomer{
-			CustomerUserID: 10, CreatedByUserID: 10, PaymentMode: PaymentModeDelivery,
+			CustomerUserID: 10, CreatedByUserID: 10, CustomerType: OrderCustomerTypeIndividual, PaymentMode: PaymentModeDelivery,
 			CustomerName: &name, CustomerEmail: &email,
 			DeliveryAddress: "Rue 1", DeliveryPostalCode: "1000",
 			DeliveryLocality: "Lausanne", DeliveryCountry: "CH",

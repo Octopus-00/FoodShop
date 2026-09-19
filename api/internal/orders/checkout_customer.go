@@ -80,6 +80,7 @@ func resolveIndividualCustomer(
 	return ResolvedCustomer{
 		CustomerUserID:     user.ID,
 		CreatedByUserID:    user.ID,
+		CustomerType:       OrderCustomerTypeIndividual,
 		PaymentMode:        PaymentModeDelivery,
 		CustomerNumber:     user.CustomerNumber,
 		CustomerName:       &name,
@@ -162,6 +163,7 @@ func resolvedCompanyCustomer(
 		CustomerUserID:     mainAccount.ID,
 		CompanyID:          &companyID,
 		CreatedByUserID:    actorID,
+		CustomerType:       OrderCustomerTypeCompany,
 		PaymentMode:        PaymentModeInvoice,
 		CustomerNumber:     mainAccount.CustomerNumber,
 		CustomerName:       &name,

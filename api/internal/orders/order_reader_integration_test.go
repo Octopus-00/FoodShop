@@ -105,6 +105,7 @@ func TestOrderReaderOwnershipAndHistoryPostgreSQL(t *testing.T) {
 		record := fixture.orderRecord(t, key, mainID, variant)
 		record.Customer.CompanyID = &companyID
 		record.Customer.CreatedByUserID = actorID
+		record.Customer.CustomerType = OrderCustomerTypeCompany
 		record.Customer.PaymentMode = PaymentModeInvoice
 		name, number := "Company snapshot", fmt.Sprintf("47D9-COMPANY-%d", fixture.stamp)
 		email, phone := "company-snapshot@example.invalid", "+41999999999"

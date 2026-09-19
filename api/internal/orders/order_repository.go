@@ -33,10 +33,10 @@ const insertOrderSQL = `INSERT INTO orders (
     delivery_address, delivery_postal_code, delivery_locality, delivery_country,
     idempotency_key, idempotency_request_hash,
     total_ht_exact_cents, total_ht_cents, total_vat_cents, cash_rounding_cents,
-    total_ttc_cents, total_ttc_rounding_policy
+    total_ttc_cents, total_ttc_rounding_policy, customer_type
 ) VALUES (
     $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-    $19::numeric,$20::numeric,$21::numeric,$22,$23::numeric,$24
+    $19::numeric,$20::numeric,$21::numeric,$22,$23::numeric,$24,$25
 ) RETURNING` + orderReturningColumns + `;`
 
 // InsertOrder persiste fidèlement un record déjà validé. Il ne relit aucune
@@ -67,6 +67,7 @@ func (store *TransactionStore) InsertOrder(ctx context.Context, record CreateOrd
 		int16(record.CashRounding),
 		record.TotalTTC.PostgreSQLString(),
 		record.TTCRoundingPolicy,
+		record.Customer.CustomerType,
 	))
 	if err != nil {
 		return Order{}, mapOrderWriteError("insert order", err)

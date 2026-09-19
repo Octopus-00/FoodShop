@@ -56,6 +56,7 @@ VALUES ($1,'fixture-not-a-password','Packaging','Employee','INDIVIDUAL','EMPLOYE
 		t.Helper()
 		record := fixture.orderRecord(t, key, mainID, variant)
 		record.Customer.CompanyID = &companyID
+		record.Customer.CustomerType = OrderCustomerTypeCompany
 		record.Customer.CustomerUserID = mainID
 		record.Customer.CreatedByUserID = createdBy
 		record.Customer.PaymentMode = PaymentModeInvoice

@@ -293,7 +293,7 @@ func validEmployeeResolution() EmployeeCompanyResolution {
 
 func assertIndividualResolvedCustomer(t *testing.T, got ResolvedCustomer, user CustomerUserFacts) {
 	t.Helper()
-	if got.CustomerUserID != user.ID || got.CompanyID != nil || got.CreatedByUserID != user.ID || got.PaymentMode != PaymentModeDelivery ||
+	if got.CustomerUserID != user.ID || got.CompanyID != nil || got.CreatedByUserID != user.ID || got.CustomerType != OrderCustomerTypeIndividual || got.PaymentMode != PaymentModeDelivery ||
 		got.CustomerNumber != user.CustomerNumber || got.CustomerName == nil || *got.CustomerName != user.FirstName+" "+user.LastName ||
 		got.CustomerEmail == nil || *got.CustomerEmail != user.Email || got.CustomerPhone != user.Phone ||
 		got.DeliveryAddress != *user.Address || got.DeliveryPostalCode != *user.PostalCode ||
@@ -305,7 +305,7 @@ func assertIndividualResolvedCustomer(t *testing.T, got ResolvedCustomer, user C
 func assertCompanyResolvedCustomer(t *testing.T, got ResolvedCustomer, company CompanyFacts, main CustomerUserFacts, actorID int64) {
 	t.Helper()
 	if got.CustomerUserID != main.ID || got.CompanyID == nil || *got.CompanyID != company.ID || got.CreatedByUserID != actorID ||
-		got.PaymentMode != PaymentModeInvoice || got.CustomerName == nil || *got.CustomerName != company.Name ||
+		got.CustomerType != OrderCustomerTypeCompany || got.PaymentMode != PaymentModeInvoice || got.CustomerName == nil || *got.CustomerName != company.Name ||
 		got.CustomerNumber != main.CustomerNumber || got.DeliveryAddress != company.Address ||
 		got.DeliveryPostalCode != company.PostalCode || got.DeliveryLocality != company.Locality || got.DeliveryCountry != company.Country {
 		t.Fatalf("Company résolue incorrecte: %+v", got)

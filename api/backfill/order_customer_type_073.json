@@ -1,0 +1,18 @@
+{
+  "format_version": 1,
+  "source_schema_version": "072_add_promotion_minimum_quantity",
+  "target_schema_version": "073_add_order_customer_type",
+  "orders": [
+    {"order_id": 40210, "expected_customer_type": "INDIVIDUAL", "evidence_codes": ["DELIVERY_RULE_HISTORICALLY_PROVEN"], "company_id_present": false, "payment_mode": "DELIVERY", "order_item_count": 2},
+    {"order_id": 41469, "expected_customer_type": "INDIVIDUAL", "evidence_codes": ["DELIVERY_RULE_HISTORICALLY_PROVEN", "ORIGINAL_ITEMS_RECONSTRUCTED"], "company_id_present": false, "payment_mode": "DELIVERY", "order_item_count": 3},
+    {"order_id": 44596, "expected_customer_type": "INDIVIDUAL", "evidence_codes": ["DELIVERY_RULE_HISTORICALLY_PROVEN"], "company_id_present": false, "payment_mode": "DELIVERY", "order_item_count": 3},
+    {"order_id": 48692, "expected_customer_type": "INDIVIDUAL", "evidence_codes": ["DELIVERY_RULE_HISTORICALLY_PROVEN"], "company_id_present": false, "payment_mode": "DELIVERY", "order_item_count": 3},
+    {"order_id": 48693, "expected_customer_type": "INDIVIDUAL", "evidence_codes": ["DELIVERY_RULE_HISTORICALLY_PROVEN"], "company_id_present": false, "payment_mode": "DELIVERY", "order_item_count": 2},
+    {"order_id": 48694, "expected_customer_type": "COMPANY", "evidence_codes": ["COMPANY_FK_PRESENT"], "company_id_present": true, "payment_mode": "INVOICE", "order_item_count": 2},
+    {"order_id": 48695, "expected_customer_type": "COMPANY", "evidence_codes": ["COMPANY_FK_PRESENT"], "company_id_present": true, "payment_mode": "INVOICE", "order_item_count": 2},
+    {"order_id": 48696, "expected_customer_type": "COMPANY", "evidence_codes": ["COMPANY_FK_PRESENT"], "company_id_present": true, "payment_mode": "INVOICE", "order_item_count": 2},
+    {"order_id": 48697, "expected_customer_type": "INDIVIDUAL", "evidence_codes": ["DELIVERY_RULE_HISTORICALLY_PROVEN"], "company_id_present": false, "payment_mode": "DELIVERY", "order_item_count": 1},
+    {"order_id": 48698, "expected_customer_type": "COMPANY", "evidence_codes": ["COMPANY_FK_PRESENT"], "company_id_present": true, "payment_mode": "INVOICE", "order_item_count": 2},
+    {"order_id": 48699, "expected_customer_type": "COMPANY", "evidence_codes": ["COMPANY_FK_PRESENT"], "company_id_present": true, "payment_mode": "INVOICE", "order_item_count": 2}
+  ]
+}

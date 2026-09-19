@@ -51,6 +51,7 @@ func TestAdminOrderPaymentPostgreSQL(t *testing.T) {
 			record.Customer.CustomerUserID = companyUserID
 			record.Customer.CreatedByUserID = companyUserID
 			record.Customer.CompanyID = &companyID
+			record.Customer.CustomerType = OrderCustomerTypeCompany
 			companyName := "Payment Company"
 			record.Customer.CustomerName = &companyName
 		}

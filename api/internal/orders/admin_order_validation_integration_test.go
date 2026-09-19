@@ -181,6 +181,7 @@ func TestAdminOrderValidationPostgreSQL(t *testing.T) {
 		_, _ = fixture.pool.Exec(ctx, `UPDATE stocks SET quantity=10 WHERE product_id=$1`, fixture.productIDs[0])
 		record := fixture.orderRecord(t, "validation-company-minimum", mainID, 180)
 		record.Customer.CompanyID = &companyID
+		record.Customer.CustomerType = OrderCustomerTypeCompany
 		record.Customer.PaymentMode = PaymentModeInvoice
 		var order Order
 		if err := NewTransactor(fixture.pool).WithinTransaction(ctx, func(store *TransactionStore) error {

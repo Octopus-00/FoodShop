@@ -255,6 +255,7 @@ func (fixture *validationCreditIntegrationFixture) createPendingOrder(
 	record.Customer.CreatedByUserID = createdByID
 	record.Customer.CompanyID = companyID
 	if companyID != nil {
+		record.Customer.CustomerType = OrderCustomerTypeCompany
 		record.Customer.PaymentMode = PaymentModeInvoice
 	}
 	quantity, err := ParseQuantity("1.000")

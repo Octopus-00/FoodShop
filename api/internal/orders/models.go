@@ -21,6 +21,14 @@ const (
 
 type PaymentMode string
 
+// OrderCustomerType is the commercial classification frozen at checkout.
+type OrderCustomerType string
+
+const (
+	OrderCustomerTypeIndividual OrderCustomerType = "INDIVIDUAL"
+	OrderCustomerTypeCompany    OrderCustomerType = "COMPANY"
+)
+
 const (
 	PaymentModeInvoice  PaymentMode = "INVOICE"
 	PaymentModeDelivery PaymentMode = "DELIVERY"
@@ -177,6 +185,7 @@ type ResolvedCustomer struct {
 	CustomerUserID  int64
 	CompanyID       *int64
 	CreatedByUserID int64
+	CustomerType    OrderCustomerType
 	PaymentMode     PaymentMode
 
 	CustomerNumber     *string

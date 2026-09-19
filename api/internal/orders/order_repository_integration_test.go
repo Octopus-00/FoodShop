@@ -368,7 +368,7 @@ func (fixture orderIntegrationFixture) orderRecordWithHash(t *testing.T, key str
 	return CreateOrderRecord{
 		OrderNumber: fmt.Sprintf("FS-20260906-%06X", (ownerID+variant*1000)%0x1000000),
 		Customer: ResolvedCustomer{
-			CustomerUserID: ownerID, CreatedByUserID: ownerID, PaymentMode: PaymentModeDelivery,
+			CustomerUserID: ownerID, CreatedByUserID: ownerID, CustomerType: OrderCustomerTypeIndividual, PaymentMode: PaymentModeDelivery,
 			CustomerName: &name, CustomerEmail: &email,
 			DeliveryAddress: "Rue snapshot 1", DeliveryPostalCode: "1000",
 			DeliveryLocality: "Lausanne", DeliveryCountry: "CH",

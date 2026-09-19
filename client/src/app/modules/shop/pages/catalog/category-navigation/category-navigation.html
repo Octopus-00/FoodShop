@@ -8,7 +8,10 @@
     "
     (click)="allSelected.emit()"
   >
-    Tous les produits
+    <span class="category-icon" aria-hidden="true">
+      <img src="/icons/categories/all-products.svg" alt="" draggable="false" />
+    </span>
+    <span class="category-label">Tous les produits</span>
   </button>
   @if (loading()) {
     <div class="category-status" role="status">
@@ -39,7 +42,10 @@
           "
           (click)="categorySelected.emit(category)"
         >
-          <span>{{ category.name }}</span>
+          <span class="category-icon" aria-hidden="true">
+            <img [src]="categoryIcon(category)" alt="" draggable="false" />
+          </span>
+          <span class="category-label">{{ category.name }}</span>
           @if (category.subcategories.length) {
             <span class="category-chevron" aria-hidden="true">{{
               expandedCategoryId() === category.id ? '⌄' : '›'

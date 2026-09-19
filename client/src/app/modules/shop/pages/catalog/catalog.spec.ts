@@ -622,8 +622,12 @@ describe('CatalogPage', () => {
     expect(element.querySelector('.catalog-count')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'Affiché 1 sur 1 produit',
     );
-    expect(element.querySelector('img')?.getAttribute('src')).toBe('/catalog/products/1/image');
-    expect(element.querySelector('img')?.getAttribute('loading')).toBe('lazy');
+    expect(element.querySelector('.product-list .product-image img')?.getAttribute('src')).toBe(
+      '/catalog/products/1/image',
+    );
+    expect(element.querySelector('.product-list .product-image img')?.getAttribute('loading')).toBe(
+      'lazy',
+    );
   });
 
   it('renders the audience publication HT price for Individual, Company and Employee', () => {

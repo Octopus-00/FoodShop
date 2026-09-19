@@ -22,13 +22,115 @@ describe('CatalogCategoryNavigation', () => {
     expect(allProducts.type).toBe('button');
     expect(allProducts.classList).toContain('selected');
     expect(allProducts.getAttribute('aria-current')).toBe('page');
+    expect(allProducts.querySelector('img')?.getAttribute('src')).toBe(
+      '/icons/categories/all-products.svg',
+    );
+  });
+
+  it('maps every known category and the Company alias without changing their order', () => {
+    const expected = [
+      ['ÉPICERIE', 'grocery.svg'],
+      ['BIÈRES', 'beer.svg'],
+      ['BOISSONS', 'drinks.svg'],
+      ['FRUITS + LÉGUMES', 'produce.svg'],
+      ['SPIRITUEUX', 'spirits.svg'],
+      ['VIN', 'wine.svg'],
+      ['PRODUITS LAITIERS', 'dairy.svg'],
+      ['BOUCHERIE', 'butcher.svg'],
+      ['ENTRETIEN ET NETTOYAGE', 'cleaning.svg'],
+      ['CHARCUTERIE', 'charcuterie.svg'],
+      ['FRUITS & LÉGUMES', 'produce.svg'],
+    ] as const;
+    const fixture = createNavigation({
+      categories: expected.map(([name], index) => ({
+        id: String(index + 1),
+        name,
+        subcategories: [],
+      })),
+    });
+    const buttons = [...fixture.nativeElement.querySelectorAll('.category-button')] as HTMLElement[];
+
+    expect(buttons.map((item) => item.querySelector('.category-label')?.textContent?.trim())).toEqual(
+      expected.map(([name]) => name),
+    );
+    expect(buttons.map((item) => item.querySelector('img')?.getAttribute('src'))).toEqual(
+      expected.map(([, file]) => `/icons/categories/${file}`),
+    );
+  });
+
+  it('renders unknown categories with a generic icon and their original name', () => {
+    const fixture = createNavigation({
+      categories: [
+        { id: '1', name: 'NOUVEAUTÉS', subcategories: [] },
+        { id: '2', name: '__proto__', subcategories: [] },
+      ],
+    });
+    const buttons = [...fixture.nativeElement.querySelectorAll('.category-button')] as HTMLElement[];
+
+    expect(buttons.length).toBe(2);
+    expect(buttons.map((item) => item.querySelector('.category-label')?.textContent?.trim())).toEqual([
+      'NOUVEAUTÉS',
+      '__proto__',
+    ]);
+    for (const item of buttons) {
+      expect(item.querySelector('img')?.getAttribute('src')).toBe(
+        '/icons/categories/generic-category.svg',
+      );
+    }
+  });
+
+  it('keeps illustrations decorative and subcategories text-only', () => {
+    const fixture = createNavigation({ expandedCategoryId: '30' });
+    const images = fixture.nativeElement.querySelectorAll('.all-products img, .category-button img') as
+      NodeListOf<HTMLImageElement>;
+
+    expect(images.length).toBe(4);
+    for (const image of images) {
+      expect(image.getAttribute('alt')).toBe('');
+      expect(image.closest('.category-icon')?.getAttribute('aria-hidden')).toBe('true');
+      expect(image.draggable).toBeFalse();
+    }
+    expect(button(fixture, 'Zestes').querySelector('.category-label')?.textContent?.trim()).toBe(
+      'Zestes',
+    );
+    expect(fixture.nativeElement.querySelector('.subcategory-button img')).toBeNull();
+  });
+
+  it('serves all twelve safe SVG assets with a common viewBox', async () => {
+    const files = [
+      'all-products.svg',
+      'grocery.svg',
+      'beer.svg',
+      'drinks.svg',
+      'produce.svg',
+      'spirits.svg',
+      'wine.svg',
+      'dairy.svg',
+      'butcher.svg',
+      'cleaning.svg',
+      'charcuterie.svg',
+      'generic-category.svg',
+    ];
+
+    for (const file of files) {
+      const response = await fetch(`/icons/categories/${file}`);
+      expect(response.ok).withContext(file).toBeTrue();
+      expect(response.headers.get('content-type')).withContext(file).toContain('image/svg+xml');
+      const source = await response.text();
+      const svg = new DOMParser().parseFromString(source, 'image/svg+xml');
+      const root = svg.documentElement;
+      expect(root.localName).withContext(file).toBe('svg');
+      expect(root.getAttribute('viewBox')).withContext(file).toBe('0 0 48 48');
+      expect(svg.querySelector('parsererror, script, foreignObject, image, style')).withContext(file).toBeNull();
+      expect(source).withContext(file).not.toMatch(/(?:xlink:)?href\s*=|\bon[a-z]+\s*=|data:/i);
+    }
   });
 
   it('preserves the input order of categories and subcategories', () => {
     const fixture = createNavigation({ expandedCategoryId: '30' });
 
     expect(
-      [...fixture.nativeElement.querySelectorAll('.category-button > span:first-child')].map(
+      [...fixture.nativeElement.querySelectorAll('.category-button > .category-label')].map(
         (element) => element.textContent?.trim(),
       ),
     ).toEqual(['Zestes', 'Agrumes', 'Maraîchage']);

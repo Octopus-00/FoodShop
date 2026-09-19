@@ -9,6 +9,22 @@ export interface CatalogSubcategorySelection {
   readonly subcategoryId: string;
 }
 
+const categoryIcons: ReadonlyMap<string, string> = new Map([
+  ['ÉPICERIE', 'grocery.svg'],
+  ['BIÈRES', 'beer.svg'],
+  ['BOISSONS', 'drinks.svg'],
+  ['FRUITS + LÉGUMES', 'produce.svg'],
+  ['FRUITS & LÉGUMES', 'produce.svg'],
+  ['SPIRITUEUX', 'spirits.svg'],
+  ['VIN', 'wine.svg'],
+  ['PRODUITS LAITIERS', 'dairy.svg'],
+  ['BOUCHERIE', 'butcher.svg'],
+  ['ENTRETIEN ET NETTOYAGE', 'cleaning.svg'],
+  ['CHARCUTERIE', 'charcuterie.svg'],
+]);
+
+const iconBasePath = '/icons/categories/';
+
 @Component({
   selector: 'app-catalog-category-navigation',
   imports: [MatButtonModule, MatProgressSpinnerModule],
@@ -28,4 +44,8 @@ export class CatalogCategoryNavigation {
   readonly retryRequested = output<void>();
   readonly categorySelected = output<CatalogCategory>();
   readonly subcategorySelected = output<CatalogSubcategorySelection>();
+
+  categoryIcon(category: CatalogCategory): string {
+    return iconBasePath + (categoryIcons.get(category.name) ?? 'generic-category.svg');
+  }
 }

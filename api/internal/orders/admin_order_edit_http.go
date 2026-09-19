@@ -99,6 +99,10 @@ func (handler *Handler) runAdminOrderEdit(w http.ResponseWriter, r *http.Request
 	detail, err := edit(identity.UserID)
 	switch {
 	case err == nil:
+		if detail.Order.CustomerType == nil {
+			writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+			return
+		}
 		writeCheckoutJSON(w, http.StatusOK, adminOrderDetailFromDomain(detail))
 	case errors.Is(err, ErrOrderNotFound), errors.Is(err, ErrOrderItemNotFound), errors.Is(err, ErrProductNotFound):
 		writeAdminOrdersError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")

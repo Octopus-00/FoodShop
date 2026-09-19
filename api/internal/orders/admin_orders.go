@@ -102,7 +102,14 @@ func (repository *AdminOrderRepository) FindAdminOrderDetail(ctx context.Context
 	if orderID <= 0 {
 		return OrderDetail{}, ErrOrderNotFound
 	}
-	return (&TransactionStore{db: repository.db}).GetOrderDetail(ctx, orderID)
+	detail, err := (&TransactionStore{db: repository.db}).GetOrderDetail(ctx, orderID)
+	if err != nil {
+		return OrderDetail{}, err
+	}
+	if detail.Order.CustomerType == nil {
+		return OrderDetail{}, newOrderRepositoryFailure("admin order customer type", errors.New("missing historical customer type"))
+	}
+	return detail, nil
 }
 
 const countAdminOrdersSQL = `SELECT COUNT(*)
@@ -112,9 +119,9 @@ WHERE ($1::order_status IS NULL OR status = $1);`
 const listAdminOrdersSQL = `SELECT
     id,
     order_number,
-    CASE WHEN company_id IS NULL THEN 'INDIVIDUAL' ELSE 'COMPANY' END,
+    customer_type::text,
     COALESCE(customer_name, ''),
-    CASE WHEN company_id IS NULL THEN NULL ELSE customer_name END,
+    CASE WHEN customer_type='COMPANY' THEN customer_name ELSE NULL END,
     status::text,
     payment_mode::text,
     payment_status::text,
@@ -129,9 +136,9 @@ OFFSET $2 LIMIT $3;`
 const adminOrdersProjectionSQL = `SELECT
     id,
     order_number,
-    CASE WHEN company_id IS NULL THEN 'INDIVIDUAL' ELSE 'COMPANY' END,
+    customer_type::text,
     COALESCE(customer_name, ''),
-    CASE WHEN company_id IS NULL THEN NULL ELSE customer_name END,
+    CASE WHEN customer_type='COMPANY' THEN customer_name ELSE NULL END,
     status::text,
     payment_mode::text,
     payment_status::text,

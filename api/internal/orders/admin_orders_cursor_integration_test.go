@@ -16,7 +16,7 @@ func TestAdminOrdersCursorAndLiteralSearchPostgreSQL(t *testing.T) {
 	ids := make([]int64, 0, 5)
 	for index := 0; index < 5; index++ {
 		id, _ := fixture.createInvoice(t, owner, nil, owner, "100")
-		if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET created_at=$2,customer_name=$3 WHERE id=$1`, id, base, fmt.Sprintf("Client %d", index)); err != nil {
+		if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET created_at=$2,customer_name=$3,customer_type='INDIVIDUAL' WHERE id=$1`, id, base, fmt.Sprintf("Client %d", index)); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
@@ -51,7 +51,7 @@ func TestAdminOrdersCursorAndLiteralSearchPostgreSQL(t *testing.T) {
 		t.Fatalf("back to second=%+v err=%v", backToSecond, err)
 	}
 	newID, _ := fixture.createInvoice(t, owner, nil, owner, "100")
-	if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET created_at=$2 WHERE id=$1`, newID, base.Add(time.Hour)); err != nil {
+	if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET created_at=$2,customer_type='INDIVIDUAL' WHERE id=$1`, newID, base.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	afterInsert, err := repository.ListAdminOrdersCursor(ctx, AdminOrderCursorFilter{Limit: 2, Anchor: anchor, Direction: AdminOrderCursorNext})
@@ -60,7 +60,7 @@ func TestAdminOrdersCursorAndLiteralSearchPostgreSQL(t *testing.T) {
 	}
 	for _, name := range []string{"Percent%Name", "Under_score", `Back\slash`, "O'Reilly", "Élodie", "İpek", "東京商店"} {
 		id, _ := fixture.createInvoice(t, owner, nil, owner, "100")
-		if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET customer_name=$2 WHERE id=$1`, id, name); err != nil {
+		if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET customer_name=$2,customer_type='INDIVIDUAL' WHERE id=$1`, id, name); err != nil {
 			t.Fatal(err)
 		}
 	}

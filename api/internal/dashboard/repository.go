@@ -30,7 +30,7 @@ const summarySQL = `SELECT
     (SELECT COUNT(*) FROM users WHERE active=TRUE);`
 
 const recentOrdersSQL = `SELECT id,order_number,COALESCE(customer_name,''),
-    CASE WHEN company_id IS NULL THEN 'INDIVIDUAL' ELSE 'COMPANY' END,
+    customer_type::text,
     total_ttc_cents::text,status::text,created_at
 FROM orders ORDER BY created_at DESC,id DESC LIMIT 5;`
 

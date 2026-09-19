@@ -118,5 +118,6 @@ func TestAdminOrderEditHTTPStrictProtocolAndErrors(t *testing.T) {
 type testIdentityContextKey struct{}
 
 func emptyAdminEditDetail(orderID int64, updatedAt time.Time) OrderDetail {
-	return OrderDetail{Order: Order{ID: orderID, CustomerUserID: 1, CreatedByUserID: 1, Status: OrderStatusPending, UpdatedAt: updatedAt}}
+	kind := OrderCustomerTypeIndividual
+	return OrderDetail{Order: Order{ID: orderID, CustomerUserID: 1, CreatedByUserID: 1, CustomerType: &kind, Status: OrderStatusPending, UpdatedAt: updatedAt}}
 }

@@ -32,6 +32,11 @@ func TestListAdminOrdersUsesTwoQueriesAndPreservesProjectionOrder(t *testing.T) 
 	if len(db.rowQueries) != 1 || len(db.queries) != 1 || !strings.Contains(db.queries[0], "ORDER BY created_at DESC, id DESC") {
 		t.Fatalf("queries=%v %v", db.rowQueries, db.queries)
 	}
+	for _, projection := range []string{listAdminOrdersSQL, adminOrdersProjectionSQL} {
+		if !strings.Contains(projection, "customer_type::text") || !strings.Contains(projection, "CASE WHEN customer_type='COMPANY' THEN customer_name ELSE NULL END") || strings.Contains(projection, "CASE WHEN company_id IS NULL") {
+			t.Fatalf("Admin historical projection=%s", projection)
+		}
+	}
 	if !reflect.DeepEqual(db.queryArgs[0], []any{"PENDING", int64(10), 10}) {
 		t.Fatalf("args=%#v", db.queryArgs[0])
 	}

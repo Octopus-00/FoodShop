@@ -24,7 +24,7 @@ const orderReturningColumns = `
     delivery_country, created_at, updated_at, idempotency_key,
     idempotency_request_hash, total_ht_exact_cents::text,
     total_ht_cents::text, total_vat_cents::text, cash_rounding_cents,
-    total_ttc_cents::text, total_ttc_rounding_policy`
+    total_ttc_cents::text, total_ttc_rounding_policy, customer_type::text`
 
 const insertOrderSQL = `INSERT INTO orders (
     order_number, customer_user_id, company_id, created_by_user_id,
@@ -156,6 +156,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 	var hash []byte
 	var totalHTExact, totalHT, totalVAT, totalTTC, ttcPolicy string
 	var cashRounding int16
+	var customerType *string
 	err := row.Scan(
 		&order.ID, &order.OrderNumber, &order.CustomerUserID, &order.CompanyID,
 		&order.CreatedByUserID, &status, &paymentMode, &paymentStatus,
@@ -163,10 +164,17 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&order.CustomerEmail, &order.CustomerPhone, &order.DeliveryAddress,
 		&order.DeliveryPostalCode, &order.DeliveryLocality, &order.DeliveryCountry,
 		&order.CreatedAt, &order.UpdatedAt, &order.IdempotencyKey, &hash,
-		&totalHTExact, &totalHT, &totalVAT, &cashRounding, &totalTTC, &ttcPolicy,
+		&totalHTExact, &totalHT, &totalVAT, &cashRounding, &totalTTC, &ttcPolicy, &customerType,
 	)
 	if err != nil {
 		return Order{}, err
+	}
+	if customerType != nil {
+		value := OrderCustomerType(*customerType)
+		if value != OrderCustomerTypeIndividual && value != OrderCustomerTypeCompany {
+			return Order{}, errors.New("invalid persisted order customer type")
+		}
+		order.CustomerType = &value
 	}
 	if hash == nil {
 		order.IdempotencyRequestHash = OptionalIdempotencyHash{}

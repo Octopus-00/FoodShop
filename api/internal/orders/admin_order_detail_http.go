@@ -98,6 +98,10 @@ func (handler *Handler) GetAdminOrder(w http.ResponseWriter, r *http.Request) {
 		writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
+	if detail.Order.CustomerType == nil {
+		writeAdminOrdersError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+		return
+	}
 	writeCheckoutJSON(w, http.StatusOK, adminOrderDetailFromDomain(detail))
 }
 
@@ -115,10 +119,7 @@ func adminOrderDetailFromDomain(detail OrderDetail) adminOrderDetailDTO {
 	for index, event := range detail.Events {
 		events[index] = adminOrderEventDTO{ID: strconv.FormatInt(event.ID, 10), EventType: string(event.EventType), CreatedByUserID: formatOptionalCheckoutID(event.CreatedByUserID), CreatedAt: event.CreatedAt.UTC().Format(time.RFC3339Nano), Item: adminOrderEventItemChangeFromDomain(event.Item)}
 	}
-	customerType := "INDIVIDUAL"
-	if order.CompanyID != nil {
-		customerType = "COMPANY"
-	}
+	customerType := string(*order.CustomerType)
 	return adminOrderDetailDTO{ID: strconv.FormatInt(order.ID, 10), OrderNumber: order.OrderNumber, CustomerUserID: strconv.FormatInt(order.CustomerUserID, 10), CompanyID: formatOptionalCheckoutID(order.CompanyID), CreatedByUserID: strconv.FormatInt(order.CreatedByUserID, 10), CustomerType: customerType, Status: string(order.Status), PaymentMode: string(order.PaymentMode), PaymentStatus: string(order.PaymentStatus), PlannedDeliveryDate: order.PlannedDeliveryDate.Format(time.DateOnly), Customer: adminOrderCustomerDTO{Number: copyCheckoutString(order.CustomerNumber), Name: copyCheckoutString(order.CustomerName), Email: copyCheckoutString(order.CustomerEmail), Phone: copyCheckoutString(order.CustomerPhone)}, DeliveryAddress: adminOrderAddressDTO{Address: order.DeliveryAddress, PostalCode: order.DeliveryPostalCode, Locality: order.DeliveryLocality, Country: order.DeliveryCountry}, Totals: adminOrderTotalsDTO{TotalHTExactCents: order.TotalHTExact.PostgreSQLString(), TotalHTCents: order.TotalHT.PostgreSQLString(), TotalVATCents: order.TotalVAT.PostgreSQLString(), CashRoundingCents: order.CashRounding.PostgreSQLString(), TotalTTCCents: order.TotalTTC.PostgreSQLString(), TTCRoundingPolicy: string(order.TTCRoundingPolicy)}, CreatedAt: order.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: order.UpdatedAt.UTC().Format(time.RFC3339Nano), Items: items, Events: events}
 }
 

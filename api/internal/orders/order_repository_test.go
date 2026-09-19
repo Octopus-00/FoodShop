@@ -43,6 +43,34 @@ func TestInsertOrderSerializesAndMapsAllFields(t *testing.T) {
 	}
 }
 
+func TestSharedOrderProjectionAndNullableHistoricalCustomerType(t *testing.T) {
+	columns := strings.Split(strings.TrimSpace(orderReturningColumns), ",")
+	if len(columns) != 28 || strings.TrimSpace(columns[27]) != "customer_type::text" {
+		t.Fatalf("shared projection columns=%d last=%q", len(columns), strings.TrimSpace(columns[len(columns)-1]))
+	}
+	for _, query := range []string{insertOrderSQL, getOrderSQL, listOrdersByCustomerSQL,
+		listOrdersByCompanySQL, listOrdersByCreatorSQL, getClientOrderByCustomerSQL,
+		getClientOrderByCompanySQL, getClientOrderByCreatorSQL} {
+		if !strings.Contains(query, orderReturningColumns) {
+			t.Fatalf("missing shared projection: %s", query)
+		}
+	}
+	record := orderRecordForRepositoryTest(t)
+	row := orderRowForRepositoryTest(record, 71).(customerRow)
+	if len(row.values) != len(columns) {
+		t.Fatalf("scan fixture columns=%d projection=%d", len(row.values), len(columns))
+	}
+	order, err := scanOrder(row)
+	if err != nil || order.CustomerType == nil || *order.CustomerType != record.Customer.CustomerType {
+		t.Fatalf("typed shared scanner=%+v err=%v", order.CustomerType, err)
+	}
+	row.values[27] = nil
+	order, err = scanOrder(row)
+	if err != nil || order.CustomerType != nil {
+		t.Fatalf("legacy replay NULL scanner=%+v err=%v", order.CustomerType, err)
+	}
+}
+
 func TestInsertOrderItemsSortsAndPreservesSnapshots(t *testing.T) {
 	first := orderItemRecordForRepositoryTest(t, 8, "REF-8", nil, nil)
 	detail, origin := "Détail 2", "CH"
@@ -184,7 +212,7 @@ func orderRowForRepositoryTest(record CreateOrderRecord, id int64) pgx.Row {
 		record.Customer.DeliveryLocality, record.Customer.DeliveryCountry, now, now, &key,
 		record.IdempotencyRequestHash[:], record.TotalHTExact.PostgreSQLString(),
 		record.TotalHT.PostgreSQLString(), record.TotalVAT.PostgreSQLString(), int16(record.CashRounding),
-		record.TotalTTC.PostgreSQLString(), string(record.TTCRoundingPolicy),
+		record.TotalTTC.PostgreSQLString(), string(record.TTCRoundingPolicy), pointerString(string(record.Customer.CustomerType)),
 	}}
 }
 

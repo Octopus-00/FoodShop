@@ -33,15 +33,20 @@ type adminOrderEditorDouble struct{ calls int }
 
 func (editor *adminOrderEditorDouble) AddOrderItem(context.Context, int64, int64, int64, string, time.Time) (orders.OrderDetail, error) {
 	editor.calls++
-	return orders.OrderDetail{}, nil
+	return adminOrderEditResult(), nil
 }
 func (editor *adminOrderEditorDouble) UpdateOrderItem(context.Context, int64, int64, int64, string, time.Time) (orders.OrderDetail, error) {
 	editor.calls++
-	return orders.OrderDetail{}, nil
+	return adminOrderEditResult(), nil
 }
 func (editor *adminOrderEditorDouble) RemoveOrderItem(context.Context, int64, int64, int64, time.Time) (orders.OrderDetail, error) {
 	editor.calls++
-	return orders.OrderDetail{}, nil
+	return adminOrderEditResult(), nil
+}
+
+func adminOrderEditResult() orders.OrderDetail {
+	kind := orders.OrderCustomerTypeIndividual
+	return orders.OrderDetail{Order: orders.Order{CustomerType: &kind}}
 }
 
 func (validator *adminOrderValidatorDouble) ValidateOrder(context.Context, int64, int64) error {
@@ -61,7 +66,8 @@ func (lister *adminOrderListerDouble) ListAdminOrdersCursor(context.Context, ord
 
 func (lister *adminOrderListerDouble) FindAdminOrderDetail(context.Context, int64) (orders.OrderDetail, error) {
 	lister.detailCalls++
-	return orders.OrderDetail{}, nil
+	kind := orders.OrderCustomerTypeIndividual
+	return orders.OrderDetail{Order: orders.Order{CustomerType: &kind}}, nil
 }
 
 func TestRouterAdminOrdersAuthorization(t *testing.T) {

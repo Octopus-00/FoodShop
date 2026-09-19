@@ -111,6 +111,7 @@ type Order struct {
 	CustomerUserID  int64
 	CompanyID       *int64
 	CreatedByUserID int64
+	CustomerType    *OrderCustomerType
 	Status          OrderStatus
 	PaymentMode     PaymentMode
 	PaymentStatus   PaymentStatus

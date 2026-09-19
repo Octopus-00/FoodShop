@@ -47,18 +47,22 @@ describe('QuantityInput', () => {
     expect(fixture.nativeElement.textContent).toContain('Quantité invalide.');
   });
 
-  it('removes on empty input, keeps the empty draft while editing, then displays zero on blur', () => {
+  it('keeps an empty draft without emitting and restores the committed quantity on blur', () => {
     const source = product('1');
     cart.setQuantity(source, '2');
     const fixture = createComponent(source);
+    const emitted: string[] = [];
+    fixture.componentInstance.quantityChange.subscribe((quantity) => emitted.push(quantity));
 
     focus(fixture);
     enterValue(fixture, '');
-    expect(cart.lineFor('1')).toBeNull();
+    expect(emitted).toEqual([]);
+    expect(cart.lineFor('1')?.quantity).toBe('2');
     expect(inputOf(fixture).value).toBe('');
+    expect(fixture.nativeElement.textContent).not.toContain('Quantité minimale : 1.');
 
     blur(fixture);
-    expect(inputOf(fixture).value).toBe('0');
+    expect(inputOf(fixture).value).toBe('2');
   });
 
   for (const zero of ['0', '00', '000']) {
@@ -66,7 +70,10 @@ describe('QuantityInput', () => {
       const source = product('1');
       cart.setQuantity(source, '2');
       const fixture = createComponent(source);
+      const emitted: string[] = [];
+      fixture.componentInstance.quantityChange.subscribe((quantity) => emitted.push(quantity));
       enterValue(fixture, zero);
+      expect(emitted).toEqual(['0']);
       expect(cart.lineFor('1')).toBeNull();
     });
   }
@@ -89,12 +96,14 @@ describe('QuantityInput', () => {
     '3a',
     'a3',
     '+3',
+    '-1',
     '-3',
     '1e2',
     '1E2',
     ' 3',
     '3 ',
     '3 4',
+    '   ',
   ]) {
     it(`rejects ${invalid} without changing the committed quantity`, () => {
       const source = product('1');
@@ -110,7 +119,7 @@ describe('QuantityInput', () => {
     });
   }
 
-  for (const invalid of ['0.5', '1.5', '2.25']) {
+  for (const invalid of ['0.0', '0.000', '0.5', '1.5', '2.25']) {
     it(`rejects fractional quantity ${invalid} for KG`, () => {
       const source = product('1', 'KG');
       cart.setQuantity(source, '2');

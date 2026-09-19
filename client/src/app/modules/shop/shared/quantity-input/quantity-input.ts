@@ -39,12 +39,7 @@ export class QuantityInput {
     this.draftValue.set(value);
 
     if (value === '') {
-      if (this.allowZero()) {
-        this.quantityChange.emit('0');
-        this.errorMessage.set(null);
-      } else {
-        this.errorMessage.set('Quantité invalide.');
-      }
+      this.errorMessage.set(this.allowZero() ? null : 'Quantité invalide.');
       return;
     }
     const parsed = parseCartQuantity(value, this.target().unit);

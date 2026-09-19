@@ -485,6 +485,17 @@ describe('CatalogPage', () => {
     expect(cart.lineCount()).toBe(1);
     expect(cartIndicator(fixture.nativeElement)).toBe('1');
 
+    quantity.dispatchEvent(new Event('focus'));
+    enterQuantity(quantity, '', fixture);
+    expect(quantity.value).toBe('');
+    expect(cart.lineFor('1')?.quantity).toBe('5');
+    expect(cartIndicator(fixture.nativeElement)).toBe('1');
+
+    quantity.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(quantity.value).toBe('5');
+    expect(cart.lineFor('1')?.quantity).toBe('5');
+
     enterQuantity(quantity, '0', fixture);
     expect(cart.isEmpty()).toBeTrue();
     expect(cartIndicator(fixture.nativeElement)).toBe('0');

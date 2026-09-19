@@ -75,6 +75,7 @@
                 <app-quantity-input
                   [target]="view.target"
                   [quantity]="view.line.quantity"
+                  [allowZero]="true"
                   (quantityChange)="updateQuantity(view.line.productId, $event)"
                 />
               </div>

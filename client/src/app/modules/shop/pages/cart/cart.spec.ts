@@ -19,6 +19,7 @@ import { ShopPrimaryNavigation } from '../../shell/shop-primary-navigation/shop-
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { ShopUserMenu } from '../../shell/shop-user-menu/shop-user-menu';
 import { CartState } from '../../state/cart-state';
+import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartPage } from './cart';
 
 describe('CartPage', () => {
@@ -457,6 +458,110 @@ describe('CartPage', () => {
     expect(cart.lineFor('1')?.quantity).toBe('5');
     expect(JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines[0].quantity).toBe('5');
     expect(fixture.nativeElement.textContent).toContain('CHF 22.50');
+  });
+
+  it('wires allowZero and keeps an empty draft until blur restores the committed quantity', () => {
+    cart.setQuantity(product('1'), '2');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const quantity = fixture.debugElement.query(By.directive(QuantityInput))
+      .componentInstance as QuantityInput;
+    const input = fixture.nativeElement.querySelector('.cart-line input') as HTMLInputElement;
+    const validationCalls = cartValidationApi.validate.calls.count();
+
+    expect(quantity.allowZero()).toBeTrue();
+    input.dispatchEvent(new Event('focus'));
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(input.value).toBe('');
+    expect(cart.lineFor('1')?.quantity).toBe('2');
+    expect(cart.lineCount()).toBe(1);
+    expect(cartValidationApi.validate).toHaveBeenCalledTimes(validationCalls);
+    expect(fixture.nativeElement.textContent).not.toContain('Quantité minimale : 1.');
+
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(input.value).toBe('2');
+  });
+
+  for (const unit of ['PIECE', 'COLIS', 'BOUTEILLE', 'KG'] as const) {
+    it(`removes the last ${unit} line on explicit zero without validating an empty cart`, () => {
+      cart.setQuantity(product('1', { unit }), '2');
+      const fixture = TestBed.createComponent(CartPage);
+      fixture.detectChanges();
+      const validationCalls = cartValidationApi.validate.calls.count();
+      const input = fixture.nativeElement.querySelector('.cart-line input') as HTMLInputElement;
+
+      input.value = '0';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(cart.isEmpty()).toBeTrue();
+      expect(cart.lineCount()).toBe(0);
+      expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
+      expect(cartValidationApi.validate).toHaveBeenCalledTimes(validationCalls);
+      expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
+    });
+  }
+
+  it('removes only the zeroed line, validates the remainder and keeps it after reload', () => {
+    cart.setQuantity(product('1'), '2');
+    cart.setQuantity(product('2', { unit: 'PIECE' }), '4');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const inputs = [...fixture.nativeElement.querySelectorAll('.cart-line input')] as HTMLInputElement[];
+
+    inputs[0].value = '00';
+    inputs[0].dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')).toBeNull();
+    expect(cart.lineFor('2')?.quantity).toBe('4');
+    expect(cart.lineCount()).toBe(1);
+    const persisted = JSON.parse(storage.getItem('foodshop_cart:v1:42') ?? '').lines;
+    expect(persisted.map((line: { productId: string; quantity: string }) => [line.productId, line.quantity]))
+      .toEqual([['2', '4']]);
+    const [validatedLines] = cartValidationApi.validate.calls.mostRecent().args;
+    expect(validatedLines.map((line) => [line.productId, line.quantity])).toEqual([['2', '4']]);
+
+    cart.detachUser();
+    cart.attachUser('42');
+    expect(cart.lineFor('1')).toBeNull();
+    expect(cart.lineFor('2')?.quantity).toBe('4');
+  });
+
+  it('ignores an in-flight A+B validation after A is removed', () => {
+    cart.setQuantity(product('1'), '2');
+    cart.setQuantity(product('2', { unit: 'PIECE' }), '4');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const oldResponse = new Subject<
+      import('../../data-access/cart-validation-api.mapper').CartValidationResult
+    >();
+    cartValidationApi.validate.and.returnValues(
+      oldResponse,
+      of({ products: [product('2', { unit: 'PIECE' })], unavailableProductIds: [] }),
+    );
+
+    fixture.componentInstance.revalidateCart();
+    fixture.componentInstance.updateQuantity('1', '0');
+    oldResponse.next({
+      products: [
+        withPrice(product('1'), 100, 100, true),
+        withPrice(product('2', { unit: 'PIECE' }), 900, 900, false),
+      ],
+      unavailableProductIds: [],
+    });
+    fixture.detectChanges();
+
+    expect(cart.lineFor('1')).toBeNull();
+    expect(cart.lineFor('2')?.quantity).toBe('4');
+    expect(cart.lineFor('2')?.effectiveNetCents).toBe(450);
+    expect(cart.lineCount()).toBe(1);
+    expect(cartValidationApi.validate.calls.mostRecent().args[0].map((line) => line.productId))
+      .toEqual(['2']);
   });
 
   it('rejects a fractional KG package quantity without changing persistence', () => {

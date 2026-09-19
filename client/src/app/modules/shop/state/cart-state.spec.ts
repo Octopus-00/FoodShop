@@ -123,6 +123,22 @@ describe('CartState', () => {
     });
   }
 
+  it('removes an existing line with zero without persisting a zero quantity', () => {
+    cart.setQuantity(product('1'), '2');
+    cart.setQuantity(product('2'), '4');
+
+    expect(cart.setExistingQuantity('1', '0')).toEqual({ ok: true });
+    expect(cart.lineFor('1')).toBeNull();
+    expect(cart.lineFor('2')?.quantity).toBe('4');
+    expect(storedLines(browserStorage, '42')).toEqual([
+      jasmine.objectContaining({ productId: '2', quantity: '4' }),
+    ]);
+
+    expect(cart.setExistingQuantity('2', '000')).toEqual({ ok: true });
+    expect(cart.isEmpty()).toBeTrue();
+    expect(browserStorage.getItem('foodshop_cart:v1:42')).toBeNull();
+  });
+
   it('accepts the integer maximum and canonicalizes leading zeros exactly', () => {
     expect(cart.setQuantity(product('1', 'KG'), '001')).toEqual({ ok: true });
     expect(cart.lineFor('1')?.quantity).toBe('1');

@@ -1831,9 +1831,10 @@ func (fixture *claimsPostgreSQLFixture) createOrderHeader(
          planned_delivery_date,customer_number,customer_name,customer_email,customer_phone,
          delivery_address,delivery_postal_code,delivery_locality,delivery_country,
          idempotency_key,idempotency_request_hash,total_ht_exact_cents,total_ht_cents,total_vat_cents,
-         total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents)
+         total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents,customer_type)
         VALUES($1,$2,$3,$4,$5,'INVOICE','PENDING',CURRENT_DATE,$6,$7,$8,'0210000000',
-               'Street','1000','City','CH',$9,$10,1250.000,1250,101,1351,'CENT','CENT',0)
+               'Street','1000','City','CH',$9,$10,1250.000,1250,101,1351,'CENT','CENT',0,
+               CASE WHEN $3::bigint IS NULL THEN 'INDIVIDUAL'::customer_type ELSE 'COMPANY'::customer_type END)
 		RETURNING id`, fmt.Sprintf("FS-20260915-%06d", fixture.orderSequence), customerID, companyID, createdByID,
 		status, fmt.Sprintf("CUSTOMER-%s", suffix), "Customer "+suffix,
 		fmt.Sprintf("%s-%d@example.invalid", suffix, fixture.stamp), fmt.Sprintf("claim-%d-%s", fixture.stamp, suffix), make([]byte, 32)).Scan(&orderID)

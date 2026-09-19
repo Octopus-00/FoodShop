@@ -60,8 +60,8 @@ class GuardTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 PerfConfig.from_env(config_env(**change)).assert_destructive_reset_safe()
 
-    def test_latest_migration_is_071(self):
-        self.assertEqual(latest_migration(), 71)
+    def test_latest_migration_is_074(self):
+        self.assertEqual(latest_migration(), 74)
 
 
 class SeedTests(unittest.TestCase):
@@ -84,6 +84,8 @@ class SeedTests(unittest.TestCase):
 
     def test_historical_orders_use_package_v2_snapshots(self):
         sql, _ = build_seed()
+        self.assertIn("cash_rounding_cents,created_at,updated_at,customer_type)", sql)
+        self.assertIn("NOW()-(n||' minutes')::interval,'INDIVIDUAL'", sql)
         self.assertIn("'PACKAGE_V2'", sql)
         self.assertIn("item.quantity<>TRUNC(item.quantity)", sql)
         self.assertIn("item.package_weight_kg IS NULL", sql)

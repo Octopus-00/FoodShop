@@ -11,7 +11,7 @@ import (
 
 func TestOrderCustomerTypeMigrationFreshPostgreSQL(t *testing.T) {
 	conn, _ := claimsMigrationDatabase(t)
-	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+	if err := migrations.NewRunner(conn, claimsMigrationDirectoryThrough(t, 73)).Run(); err != nil {
 		t.Fatal(err)
 	}
 	assertOrderCustomerTypeSchema(t, conn)
@@ -25,10 +25,10 @@ func TestOrderCustomerTypeMigrationUpgradePostgreSQL(t *testing.T) {
 	conn, _ := claimsMigrationDatabase(t)
 	runCreditMigrationsThrough(t, conn, 72)
 	_, _, first, _, second, _ := claimsFixtures(t, conn)
-	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+	if err := migrations.NewRunner(conn, claimsMigrationDirectoryThrough(t, 73)).Run(); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+	if err := migrations.NewRunner(conn, claimsMigrationDirectoryThrough(t, 73)).Run(); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
 	assertOrderCustomerTypeSchema(t, conn)

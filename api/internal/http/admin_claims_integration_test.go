@@ -508,9 +508,9 @@ func insertAdminClaimsHTTPOrder(t *testing.T, conn *pgx.Conn, stamp, customerID 
          planned_delivery_date,customer_number,customer_name,customer_email,customer_phone,
          delivery_address,delivery_postal_code,delivery_locality,delivery_country,
          idempotency_key,idempotency_request_hash,total_ht_exact_cents,total_ht_cents,total_vat_cents,
-         total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents)
+         total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents,customer_type)
         VALUES($1,$2,$2,'DELIVERED','DELIVERY','PENDING',CURRENT_DATE,$3,'Customer HTTP',$4,
-               '0210000000','Street','1000','City','CH',$5,$6,1250.000,1250,101,1351,'CENT','CENT',0)
+               '0210000000','Street','1000','City','CH',$5,$6,1250.000,1250,101,1351,'CENT','CENT',0,'INDIVIDUAL')
 		RETURNING id`, "FS-20260915-000001", customerID, fmt.Sprintf("C-%d", stamp),
 		fmt.Sprintf("customer-%d@example.invalid", stamp), fmt.Sprintf("claim-http-%d", stamp), make([]byte, 32)).Scan(&orderID)
 	if err != nil {

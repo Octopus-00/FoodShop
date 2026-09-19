@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -262,7 +265,7 @@ type creditSettlementIntegrationFixture struct {
 	adminID int64
 }
 
-func newCreditSettlementIntegrationFixture(t *testing.T) *creditSettlementIntegrationFixture {
+func newCreditSettlementIntegrationFixture(t *testing.T, migrationMaximum ...int) *creditSettlementIntegrationFixture {
 	t.Helper()
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")
@@ -290,7 +293,11 @@ func newCreditSettlementIntegrationFixture(t *testing.T) *creditSettlementIntegr
 	if err != nil {
 		t.Fatal("connect isolated migration database")
 	}
-	if err = migrations.NewRunner(migrationConn, "../../migrations").Run(); err != nil {
+	migrationDirectory := "../../migrations"
+	if len(migrationMaximum) != 0 {
+		migrationDirectory = orderMigrationsThrough(t, migrationMaximum[0])
+	}
+	if err = migrations.NewRunner(migrationConn, migrationDirectory).Run(); err != nil {
 		t.Fatal(err)
 	}
 	if err = migrationConn.Close(context.Background()); err != nil {
@@ -312,6 +319,32 @@ func newCreditSettlementIntegrationFixture(t *testing.T) *creditSettlementIntegr
 	}
 	fixture.adminID = fixture.createUser(t, "admin", "INDIVIDUAL", "ADMIN")
 	return fixture
+}
+
+func orderMigrationsThrough(t *testing.T, maximum int) string {
+	t.Helper()
+	directory := t.TempDir()
+	entries, err := os.ReadDir("../../migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".sql" {
+			continue
+		}
+		version, err := strconv.Atoi(strings.SplitN(entry.Name(), "_", 2)[0])
+		if err != nil || version > maximum {
+			continue
+		}
+		contents, err := os.ReadFile(filepath.Join("../../migrations", entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, entry.Name()), contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return directory
 }
 
 func (fixture *creditSettlementIntegrationFixture) createUser(t *testing.T, label, customerType, role string) int64 {
@@ -358,9 +391,10 @@ func (fixture *creditSettlementIntegrationFixture) createInvoice(
 		(order_number,customer_user_id,company_id,created_by_user_id,status,payment_mode,payment_status,
 		 planned_delivery_date,customer_name,delivery_address,delivery_postal_code,delivery_locality,delivery_country,
 		 idempotency_key,idempotency_request_hash,total_ht_exact_cents,total_ht_cents,total_vat_cents,total_ttc_cents,
-		 total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents)
+		 total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents,customer_type)
 		VALUES($1,$2,$3,$4,'DELIVERED',$5,'PENDING',CURRENT_DATE,'Settlement Customer','Street','1000','City','CH',
-		       $6,$7,$8::NUMERIC,$8::NUMERIC,0,$8::NUMERIC,'CENT','CENT',0)
+		       $6,$7,$8::NUMERIC,$8::NUMERIC,0,$8::NUMERIC,'CENT','CENT',0,
+		       CASE WHEN $3::bigint IS NULL THEN 'INDIVIDUAL'::customer_type ELSE 'COMPANY'::customer_type END)
 		RETURNING id`, fmt.Sprintf("FS-20260915-%06X", fixture.seq%0x1000000), customerID, companyID, createdByID, paymentMode,
 		fmt.Sprintf("settlement-%d-%d", fixture.stamp, fixture.seq), make([]byte, 32), total).Scan(&orderID); err != nil {
 		t.Fatalf("create Order: %v", err)

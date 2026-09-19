@@ -43,6 +43,31 @@ func TestInsertOrderSerializesAndMapsAllFields(t *testing.T) {
 	}
 }
 
+func TestInsertOrderRejectsInvalidCustomerTypeBeforeSQL(t *testing.T) {
+	for _, customerType := range []OrderCustomerType{"", "UNKNOWN"} {
+		t.Run(string(customerType), func(t *testing.T) {
+			record := orderRecordForRepositoryTest(t)
+			record.Customer.CustomerType = customerType
+			db := &customerDBDouble{}
+			_, err := (&TransactionStore{db: db}).InsertOrder(context.Background(), record)
+			if err == nil || len(db.args) != 0 {
+				t.Fatalf("invalid type %q: err=%v SQL calls=%d", customerType, err, len(db.args))
+			}
+		})
+	}
+}
+
+func TestInsertOrderAcceptsCompanyType(t *testing.T) {
+	record := orderRecordForRepositoryTest(t)
+	record.Customer.CustomerType = OrderCustomerTypeCompany
+	row := orderRowForRepositoryTest(record, 72)
+	db := &customerDBDouble{rows: []pgx.Row{row}}
+	order, err := (&TransactionStore{db: db}).InsertOrder(context.Background(), record)
+	if err != nil || order.CustomerType == nil || *order.CustomerType != OrderCustomerTypeCompany || len(db.args) != 1 {
+		t.Fatalf("Company insert: order=%+v err=%v SQL calls=%d", order.CustomerType, err, len(db.args))
+	}
+}
+
 func TestSharedOrderProjectionAndNullableHistoricalCustomerType(t *testing.T) {
 	columns := strings.Split(strings.TrimSpace(orderReturningColumns), ",")
 	if len(columns) != 28 || strings.TrimSpace(columns[27]) != "customer_type::text" {

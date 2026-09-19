@@ -42,6 +42,9 @@ const insertOrderSQL = `INSERT INTO orders (
 // InsertOrder persiste fidèlement un record déjà validé. Il ne relit aucune
 // donnée métier et ne recalcule aucun montant ou snapshot.
 func (store *TransactionStore) InsertOrder(ctx context.Context, record CreateOrderRecord) (Order, error) {
+	if record.Customer.CustomerType != OrderCustomerTypeIndividual && record.Customer.CustomerType != OrderCustomerTypeCompany {
+		return Order{}, newOrderRepositoryFailure("insert order customer type", errors.New("invalid customer type"))
+	}
 	order, err := scanOrder(store.db.QueryRow(ctx, insertOrderSQL,
 		record.OrderNumber,
 		record.Customer.CustomerUserID,

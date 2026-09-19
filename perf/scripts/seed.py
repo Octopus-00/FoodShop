@@ -113,14 +113,14 @@ WITH synthetic_customers AS (
     planned_delivery_date,customer_number,customer_name,customer_email,customer_phone,
     delivery_address,delivery_postal_code,delivery_locality,delivery_country,
     idempotency_key,idempotency_request_hash,total_ht_exact_cents,total_ht_cents,total_vat_cents,
-    total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents,created_at,updated_at)
+    total_ttc_cents,total_ht_rounding_policy,total_ttc_rounding_policy,cash_rounding_cents,created_at,updated_at,customer_type)
   SELECT 'FS-20260916-' || LPAD(n::text,6,'0'),id,id,'DELIVERED','INVOICE','PENDING',
          CURRENT_DATE-1,customer_number,'Synthetic Customer '||n,email,NULL,
          'Rue Performance 1','1000','Lausanne','CH',seed_key,
          decode(LPAD(to_hex(n),64,'0'),'hex'),line_ht_exact_cents,ROUND(line_ht_exact_cents,0),
          ROUND(line_ht_exact_cents*rate/100,0),
          ROUND(line_ht_exact_cents,0)+ROUND(line_ht_exact_cents*rate/100,0),'CENT','CENT',0,
-         NOW()-(n||' minutes')::interval,NOW()-(n||' minutes')::interval
+         NOW()-(n||' minutes')::interval,NOW()-(n||' minutes')::interval,'INDIVIDUAL'
   FROM order_seed RETURNING id,customer_user_id,created_at,idempotency_key
 )
 INSERT INTO order_items(order_id,product_id,product_reference,product_name,product_detail,product_origin,

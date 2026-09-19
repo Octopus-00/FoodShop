@@ -84,9 +84,9 @@ const idempotencyFixtureInsertSQL = `INSERT INTO orders
     (order_number,customer_user_id,created_by_user_id,payment_mode,planned_delivery_date,
      delivery_address,delivery_postal_code,delivery_locality,delivery_country,
      idempotency_key,idempotency_request_hash,
-     total_ht_exact_cents,total_ht_cents,total_vat_cents,cash_rounding_cents,total_ttc_cents,total_ttc_rounding_policy)
+     total_ht_exact_cents,total_ht_cents,total_vat_cents,cash_rounding_cents,total_ttc_cents,total_ttc_rounding_policy,customer_type)
 VALUES ($1,$2,$2,'DELIVERY','2026-09-07','Rue test 1','1000','Lausanne','CH',
-        $3,$4,0.000,0,0,0,0,'CASH_0_05')
+        $3,$4,0.000,0,0,0,0,'CASH_0_05','INDIVIDUAL')
 RETURNING id;`
 
 func newIdempotencyIntegrationFixture(t *testing.T) (

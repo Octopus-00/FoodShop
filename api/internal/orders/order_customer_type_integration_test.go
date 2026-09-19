@@ -11,7 +11,7 @@ import (
 
 // The fixture migrates a disposable database through the current migrations.
 func TestOrderCustomerTypeExpandPostgreSQL(t *testing.T) {
-	fixture := newCreditSettlementIntegrationFixture(t)
+	fixture := newCreditSettlementIntegrationFixture(t, 73)
 	ctx := context.Background()
 	stamp := time.Now().UnixNano()
 	individualID := fixture.createUser(t, "customer-type-individual", "INDIVIDUAL", "USER")
@@ -53,6 +53,9 @@ func TestOrderCustomerTypeExpandPostgreSQL(t *testing.T) {
 	}
 	// Legacy SQL writes remain legal during expand and retain NULL.
 	legacyID, _ := fixture.createInvoice(t, individualID, nil, individualID, "100")
+	if _, err := fixture.pool.Exec(ctx, `UPDATE orders SET customer_type=NULL WHERE id=$1`, legacyID); err != nil {
+		t.Fatal(err)
+	}
 	instant := time.Date(2026, 9, 7, 9, 0, 0, 0, mustZurichLocation())
 	service := NewCheckoutServiceWithClock(NewTransactor(fixture.pool), &integrationCheckoutNumbers{}, func() time.Time { return instant })
 	tests := []struct {

@@ -48,10 +48,10 @@ func TestQuantityV2FoundationMigrationPreservesHistoryAndConstrainsFutureLines(t
 		_ = orderID
 	}
 
-	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+	if err := migrations.NewRunner(conn, claimsMigrationDirectoryThrough(t, 71)).Run(); err != nil {
 		t.Fatalf("migrate through 071: %v", err)
 	}
-	if err := migrations.NewRunner(conn, "../../migrations").Run(); err != nil {
+	if err := migrations.NewRunner(conn, claimsMigrationDirectoryThrough(t, 71)).Run(); err != nil {
 		t.Fatalf("second migration run: %v", err)
 	}
 

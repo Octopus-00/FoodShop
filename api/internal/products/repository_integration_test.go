@@ -574,9 +574,9 @@ func createHistoryParents(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 		 (order_number,customer_user_id,created_by_user_id,payment_mode,planned_delivery_date,
 		 delivery_address,delivery_postal_code,delivery_locality,delivery_country,
 		 idempotency_key,idempotency_request_hash,
-		 total_ht_exact_cents,total_ht_cents,total_vat_cents,cash_rounding_cents,total_ttc_cents,total_ttc_rounding_policy)
+		 total_ht_exact_cents,total_ht_cents,total_vat_cents,cash_rounding_cents,total_ttc_cents,total_ttc_rounding_policy,customer_type)
 		VALUES ('FS-20990101-E2E45I',$1,$1,'INVOICE',CURRENT_DATE,'Test','0000','Test','Test',
-		        'e2e45i-history',decode(repeat('00',32),'hex'),0,0,0,0,0,'CENT') RETURNING id`, userID), &orderID)
+		        'e2e45i-history',decode(repeat('00',32),'hex'),0,0,0,0,0,'CENT','INDIVIDUAL') RETURNING id`, userID), &orderID)
 	mustScan(t, pool.QueryRow(ctx, `INSERT INTO invoices
         (invoice_number,order_id,customer_name,billing_address,billing_postal_code,billing_locality,billing_country,
 		 cash_rounding_cents,total_ttc_rounding_policy,

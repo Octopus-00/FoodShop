@@ -7,6 +7,7 @@ import { of, Subject, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { SessionState } from '../../../../core/session/session-state';
+import { FoodShopMascotComponent } from '../../../../shared/foodshop-mascot/foodshop-mascot';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CheckoutResult } from '../../data-access/checkout-api.models';
@@ -87,6 +88,7 @@ describe('CartPage', () => {
     expect(fixture.nativeElement.textContent).toContain('Total HT');
     expect(fixture.nativeElement.textContent).toContain('CHF 0.00');
     expect(linkTo(fixture.nativeElement, '/shop')).toBeTruthy();
+    expect(fixture.debugElement.queryAll(By.directive(FoodShopMascotComponent))).toHaveSize(1);
     expect(fixture.nativeElement.textContent).not.toContain('Vider le panier');
     expect(fixture.nativeElement.textContent).not.toContain('Commander');
   });
@@ -178,6 +180,7 @@ describe('CartPage', () => {
 
     const lines = [...fixture.nativeElement.querySelectorAll('.cart-line')] as HTMLElement[];
     expect(lines.length).toBe(2);
+    expect(fixture.debugElement.queryAll(By.directive(FoodShopMascotComponent))).toHaveSize(0);
     expect(lines[0].textContent).toContain('Produit 1');
     expect(lines[0].textContent).toContain('REF-1');
     expect(lines[0].textContent).toContain('kg');
@@ -503,6 +506,7 @@ describe('CartPage', () => {
       expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
       expect(cartValidationApi.validate).toHaveBeenCalledTimes(validationCalls);
       expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
+      expect(fixture.debugElement.queryAll(By.directive(FoodShopMascotComponent))).toHaveSize(1);
     });
   }
 
@@ -638,6 +642,7 @@ describe('CartPage', () => {
     expect(cart.isEmpty()).toBeTrue();
     expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Votre panier est vide.');
+    expect(fixture.debugElement.queryAll(By.directive(FoodShopMascotComponent))).toHaveSize(1);
   });
 
   it('submits only product identifiers and exact quantity strings, then clears and confirms', async () => {
@@ -877,6 +882,8 @@ describe('CartPage', () => {
     cart.attachUser('42');
     expect(cart.isEmpty()).toBeTrue();
     expect(storage.getItem('foodshop_cart:v1:42')).toBeNull();
+    fixture.detectChanges();
+    expect(fixture.debugElement.queryAll(By.directive(FoodShopMascotComponent))).toHaveSize(1);
   });
 
   it('logs out once, resets the Shop context and preserves persistent lines', async () => {

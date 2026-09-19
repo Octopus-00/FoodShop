@@ -11,6 +11,7 @@
   <section class="cart-content" aria-label="Contenu du panier">
     @if (cart.isEmpty()) {
       <div class="empty-cart">
+        <app-foodshop-mascot />
         <p>Votre panier est vide.</p>
         <p class="empty-total"><span>Total HT</span> <strong>{{ formattedTotalNet() }}</strong></p>
         <a mat-flat-button routerLink="/shop">Retour au catalogue</a>

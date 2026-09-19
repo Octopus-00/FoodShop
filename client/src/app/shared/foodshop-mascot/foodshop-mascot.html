@@ -1,0 +1,17 @@
+<button
+  type="button"
+  class="mascot-button"
+  aria-label="Faire saluer la mascotte FoodShop"
+  (mouseenter)="onHover()"
+  (click)="shake()"
+>
+  <svg viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+    <use href="/brand/mascot/foodshop-mascot.svg#mascot-shadow" />
+    <use href="/brand/mascot/foodshop-mascot.svg#mascot-body" />
+    <use href="/brand/mascot/foodshop-mascot.svg#mascot-bag" />
+    <g class="mascot-head" [class.shaking]="shaking()" (animationend)="finishShake()" (animationcancel)="finishShake()">
+      <use href="/brand/mascot/foodshop-mascot.svg#mascot-head" />
+    </g>
+    <use href="/brand/mascot/foodshop-mascot.svg#mascot-arm" />
+  </svg>
+</button>

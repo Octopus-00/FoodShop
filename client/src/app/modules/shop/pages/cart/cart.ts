@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
+import { FoodShopMascotComponent } from '../../../../shared/foodshop-mascot/foodshop-mascot';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
 import { checkoutRequestFromCart } from '../../data-access/checkout-api.mapper';
@@ -24,7 +25,7 @@ import { CartState } from '../../state/cart-state';
 
 @Component({
   selector: 'app-cart',
-  imports: [MatButtonModule, QuantityInput, RouterLink, ShopHeader],
+  imports: [MatButtonModule, QuantityInput, RouterLink, ShopHeader, FoodShopMascotComponent],
   templateUrl: './cart.html',
   styleUrl: './cart.scss',
 })

@@ -1,0 +1,49 @@
+:host {
+  display: block;
+  line-height: 0;
+}
+
+.mascot-button {
+  display: block;
+  width: clamp(10rem, 35vw, 14rem);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mascot-button:focus-visible {
+  outline: 3px solid #f0a93a;
+  outline-offset: 3px;
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.mascot-head {
+  transform-box: view-box;
+  transform-origin: 267px 251px;
+}
+
+.mascot-head.shaking {
+  animation: mascot-head-shake 800ms ease-in-out;
+}
+
+@keyframes mascot-head-shake {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-7deg); }
+  55% { transform: rotate(7deg); }
+  78% { transform: rotate(-3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-head.shaking {
+    animation: none;
+  }
+}

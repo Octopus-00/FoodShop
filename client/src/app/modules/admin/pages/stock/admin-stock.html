@@ -1,31 +1,27 @@
-<section aria-labelledby="stock-page-title">
-  <header>
-    <div>
-      <p class="eyebrow">Administration</p>
+<section class="stock-page" aria-labelledby="stock-page-title" [attr.aria-busy]="loading()">
+  <header class="page-header">
+    <div class="page-heading">
+      <p class="eyebrow">Stock · Administration</p>
       <h1 id="stock-page-title" tabindex="-1">Stock</h1>
+      <p class="intro">Suivez les quantités disponibles et les produits à surveiller.</p>
     </div>
-    <a mat-stroked-button routerLink="/admin/stock/movements">Historique des mouvements</a>
-    @if (result(); as current) {
-      <strong
-        >{{ current.total }} {{ criticalOnly() ? 'produits critiques' : 'produits actifs' }}</strong
-      >
-    }
+    <a class="history-link" mat-stroked-button routerLink="/admin/stock/movements">Historique des mouvements</a>
   </header>
   <div class="controls">
-    <div class="filters" aria-label="Filtrer le stock">
+    <label class="search-field" for="stock-search">Rechercher par nom ou référence
+      <input id="stock-search" type="search" [formControl]="search" placeholder="Nom ou référence" />
+    </label>
+    <div class="filters" role="group" aria-label="Filtrer le stock">
       <button type="button" [attr.aria-pressed]="!criticalOnly()" (click)="selectCritical(false)">
         Tous</button
       ><button type="button" [attr.aria-pressed]="criticalOnly()" (click)="selectCritical(true)">
         Critiques
       </button>
     </div>
-    <label
-      >Rechercher un produit<input
-        type="search"
-        [formControl]="search"
-        placeholder="Nom ou référence"
-    /></label>
   </div>
+  @if (result(); as current) {
+    <p class="result-count"><strong>{{ current.total }}</strong> {{ criticalOnly() ? (current.total === '1' ? 'produit critique' : 'produits critiques') : (current.total === '1' ? 'produit actif' : 'produits actifs') }}</p>
+  }
   @if (success()) {
     <p class="success" role="status">{{ success() }}</p>
   }
@@ -33,15 +29,15 @@
     <p role="alert">{{ adjustmentError() }}</p>
   }
   @if (loading()) {
-    <p role="status">Chargement du stock…</p>
+    <p class="state-panel" role="status">Chargement du stock…</p>
   } @else if (error()) {
-    <div role="alert">
+    <div class="state-panel" role="alert">
       <p>Impossible de charger le stock.</p>
       <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
     </div>
   } @else if (result(); as current) {
     @if (current.items.length === 0) {
-      <p>
+      <p class="state-panel empty">
         {{
           search.value
             ? 'Aucun produit correspondant.'
@@ -55,43 +51,39 @@
         <table>
           <thead>
             <tr>
-              <th>Référence</th>
-              <th>Produit</th>
-              <th>Unité</th>
-              <th>Stock actuel</th>
-              <th>Seuil critique</th>
-              <th>État</th>
-              <th>Action</th>
+              <th scope="col">Référence</th>
+              <th scope="col">Produit</th>
+              <th scope="col">Unité</th>
+              <th scope="col">Stock actuel</th>
+              <th scope="col">Seuil critique</th>
+              <th scope="col">État</th>
+              <th scope="col">Action</th>
             </tr>
           </thead>
           <tbody>
             @for (item of current.items; track item.productId) {
               <tr [class.critical]="item.critical">
-                <td data-label="Référence">{{ item.reference }}</td>
-                <td data-label="Produit">
+                <td class="reference-cell" data-label="Référence">{{ item.reference }}</td>
+                <td class="product-cell" data-label="Produit">
                   <strong>{{ item.name }}</strong>
                 </td>
-                <td data-label="Unité">{{ unitLabel(item.unit) }}</td>
-                <td data-label="Stock actuel">
+                <td class="unit-cell" data-label="Unité">{{ unitLabel(item.unit) }}</td>
+                <td class="stock-cell" data-label="Stock actuel">
                   @if (item.quantity === null) {
-                    Non renseigné
+                    <strong class="stock-missing">Non renseigné</strong>
                   } @else {
-                    {{ displayQuantity(item.quantity) }} {{ unitLabel(item.unit) }}
+                    <strong class="stock-number">{{ displayQuantity(item.quantity) }} {{ unitLabel(item.unit) }}</strong>
                   }
                 </td>
-                <td data-label="Seuil critique">
-                  {{ displayQuantity(item.minimumStock) }} {{ unitLabel(item.unit) }}
+                <td class="threshold-cell" data-label="Seuil critique">
+                  <span class="threshold-value">{{ displayQuantity(item.minimumStock) }} {{ unitLabel(item.unit) }}</span>
                 </td>
-                <td data-label="État">
-                  {{
-                    item.quantity === null
-                      ? 'Stock non renseigné'
-                      : item.critical
-                        ? 'Critique'
-                        : 'Normal'
-                  }}
+                <td class="state-cell" data-label="État">
+                  <span class="status-badge" [class.is-critical]="item.critical">
+                    {{ item.quantity === null ? 'Stock non renseigné' : item.critical ? 'Critique' : 'Normal' }}
+                  </span>
                 </td>
-                <td data-label="Action">
+                <td class="action-cell" data-label="Action">
                   <button mat-stroked-button type="button" (click)="openAdjustment(item, $event)">
                     Ajuster
                   </button>

@@ -54,6 +54,34 @@ describe('AdminStockPageComponent', () => {
     }
     expect(fixture.nativeElement.querySelector('input[type="number"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/stock/movements"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.result-count')?.textContent).toContain('3 produits actifs');
+    expect(
+      [...fixture.nativeElement.querySelectorAll('thead th')].map((cell: HTMLElement) =>
+        cell.textContent?.trim(),
+      ),
+    ).toEqual([
+      'Référence',
+      'Produit',
+      'Unité',
+      'Stock actuel',
+      'Seuil critique',
+      'État',
+      'Action',
+    ]);
+    expect(
+      [...fixture.nativeElement.querySelectorAll('tbody tr:first-child td')].map(
+        (cell: HTMLElement) => cell.dataset['label'],
+      ),
+    ).toEqual([
+      'Référence',
+      'Produit',
+      'Unité',
+      'Stock actuel',
+      'Seuil critique',
+      'État',
+      'Action',
+    ]);
+    expect(fixture.nativeElement.querySelectorAll('.status-badge.is-critical').length).toBe(2);
   });
 
   it('synchronizes critical and debounced search filters through query parameters', fakeAsync(() => {

@@ -1,1 +1,89 @@
-<section class="page"><p class="eyebrow">Administration</p><div class="heading"><h1>Sociétés</h1><a mat-flat-button routerLink="/admin/companies/new">Créer une société</a></div>@if(message()){<p role="status">{{message()}}</p>}<div class="filters"><mat-form-field><mat-label>Rechercher une société ou un compte</mat-label><input matInput [formControl]="search"></mat-form-field><mat-form-field><mat-label>État société</mat-label><mat-select [formControl]="active"><mat-option value="">Toutes</mat-option><mat-option value="true">Actives</mat-option><mat-option value="false">Inactives</mat-option></mat-select></mat-form-field></div>@if(loading()){<p role="status">Chargement des sociétés…</p>}@else if(error()){<div role="alert"><p>Impossible de charger les sociétés.</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div>}@else if(items().length===0){<p>{{hasFilters()?'Aucune société correspondante.':'Aucune société.'}}</p>}@else{<div class="desktop"><table><thead><tr><th>Société</th><th>Compte principal</th><th>Email</th><th>État compte</th><th>État société</th><th>Employés</th><th>Localité</th><th>Créée le</th><th>Action</th></tr></thead><tbody>@for(x of items();track x.id){<tr><td>{{x.name}}</td><td>{{x.mainAccount.firstName}} {{x.mainAccount.lastName}}</td><td>{{x.mainAccount.email}}</td><td>{{x.mainAccount.active?'Actif':'Inactif'}}</td><td>{{x.active?'Active':'Inactive'}}</td><td>{{x.employeeCount}}</td><td>{{x.postalCode}} {{x.locality}}, {{x.country}}</td><td>{{x.createdAt|date:'dd.MM.yyyy'}}</td><td><a [routerLink]="['/admin/companies',x.id]" [attr.aria-label]="'Voir ou modifier '+x.name">Voir / Modifier</a></td></tr>}</tbody></table></div><div class="mobile">@for(x of items();track x.id){<article><h2>{{x.name}}</h2><p><strong>Compte principal</strong><br>{{x.mainAccount.firstName}} {{x.mainAccount.lastName}}<br>{{x.mainAccount.email}}</p><dl><div><dt>Compte</dt><dd>{{x.mainAccount.active?'Actif':'Inactif'}}</dd></div><div><dt>Société</dt><dd>{{x.active?'Active':'Inactive'}}</dd></div><div><dt>Employés liés</dt><dd>{{x.employeeCount}}</dd></div></dl><address>{{x.address}}<br>{{x.postalCode}} {{x.locality}}<br>{{x.country}}</address><a [routerLink]="['/admin/companies',x.id]">Voir / Modifier</a></article>}</div>}<nav aria-label="Pagination"><button mat-stroked-button [disabled]="page()===1||loading()" (click)="previous()">Précédent</button><span>Page {{page()}}</span><button mat-stroked-button [disabled]="!hasNext()||loading()" (click)="next()">Suivant</button></nav></section>
+<section class="page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">Sociétés</p>
+      <h1>Sociétés</h1>
+      <p class="intro">Consultez les sociétés et leurs comptes principaux.</p>
+    </div>
+    <a class="create-action" mat-flat-button routerLink="/admin/companies/new">Créer une société</a>
+  </header>
+  @if (message()) { <p class="notice" role="status">{{ message() }}</p> }
+  <div class="filters" aria-label="Filtres des sociétés">
+    <mat-form-field>
+      <mat-label>Rechercher</mat-label>
+      <input matInput [formControl]="search" aria-label="Rechercher une société ou un compte">
+    </mat-form-field>
+    <mat-form-field>
+      <mat-label>État de la société</mat-label>
+      <mat-select [formControl]="active">
+        <mat-option value="">Toutes</mat-option>
+        <mat-option value="true">Actives</mat-option>
+        <mat-option value="false">Inactives</mat-option>
+      </mat-select>
+    </mat-form-field>
+  </div>
+  @if (loading()) {
+    <p class="feedback" role="status">Chargement des sociétés…</p>
+  } @else if (error()) {
+    <div class="feedback" role="alert">
+      <p>Impossible de charger les sociétés.</p>
+      <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+    </div>
+  } @else {
+    <p class="result-count" role="status">{{ total() }} {{ total().toString() === '1' ? 'société' : 'sociétés' }}</p>
+    @if (items().length === 0) {
+      <p class="feedback">{{ hasFilters() ? 'Aucune société correspondante.' : 'Aucune société.' }}</p>
+    } @else {
+      <p class="table-hint">Faites défiler le tableau horizontalement pour voir toutes les colonnes.</p>
+      <div class="desktop" tabindex="0" role="region" aria-label="Tableau des sociétés">
+        <table>
+          <thead><tr>
+            <th scope="col">Société</th><th scope="col">Compte principal</th>
+            <th scope="col">État société</th><th scope="col">État compte</th>
+            <th scope="col">Employés liés</th><th scope="col">Localité</th>
+            <th scope="col">Créée le</th><th scope="col">Action</th>
+          </tr></thead>
+          <tbody>
+            @for (x of items(); track x.id) {
+              <tr>
+                <td class="company-name">{{ x.name }}</td>
+                <td class="account-cell"><span>{{ x.mainAccount.firstName }} {{ x.mainAccount.lastName }}</span><span class="account-email">{{ x.mainAccount.email }}</span></td>
+                <td><span class="status" [class.status-muted]="!x.active">{{ x.active ? 'Société active' : 'Société inactive' }}</span></td>
+                <td><span class="status" [class.status-muted]="!x.mainAccount.active">{{ x.mainAccount.active ? 'Compte actif' : 'Compte inactif' }}</span></td>
+                <td>{{ x.employeeCount }} {{ x.employeeCount.toString() === '1' ? 'employé lié' : 'employés liés' }}</td>
+                <td>{{ x.postalCode }} {{ x.locality }}, {{ x.country }}</td>
+                <td>{{ x.createdAt | date:'dd.MM.yyyy' }}</td>
+                <td><a class="detail-action" [routerLink]="['/admin/companies', x.id]" [attr.aria-label]="'Voir ou modifier ' + x.name">Voir / Modifier</a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile">
+        @for (x of items(); track x.id) {
+          <article class="company-card">
+            <div class="card-heading"><h2>{{ x.name }}</h2><span class="status" [class.status-muted]="!x.active">{{ x.active ? 'Société active' : 'Société inactive' }}</span></div>
+            <div class="account-block">
+              <p class="field-label">Compte principal</p>
+              <p>{{ x.mainAccount.firstName }} {{ x.mainAccount.lastName }}</p>
+              <p class="account-email">{{ x.mainAccount.email }}</p>
+              <span class="status" [class.status-muted]="!x.mainAccount.active">{{ x.mainAccount.active ? 'Compte actif' : 'Compte inactif' }}</span>
+            </div>
+            <dl class="card-facts">
+              <div><dt>Employés liés</dt><dd>{{ x.employeeCount }} {{ x.employeeCount.toString() === '1' ? 'employé lié' : 'employés liés' }}</dd></div>
+              <div><dt>Localité</dt><dd>{{ x.postalCode }} {{ x.locality }}, {{ x.country }}</dd></div>
+              <div><dt>Créée le</dt><dd>{{ x.createdAt | date:'dd.MM.yyyy' }}</dd></div>
+            </dl>
+            <address>{{ x.address }}<br>{{ x.postalCode }} {{ x.locality }}<br>{{ x.country }}</address>
+            <a class="detail-action" [routerLink]="['/admin/companies', x.id]" [attr.aria-label]="'Voir ou modifier ' + x.name">Voir / Modifier</a>
+          </article>
+        }
+      </div>
+    }
+  }
+  <nav class="pagination" aria-label="Pagination">
+    <button mat-stroked-button [disabled]="page() === 1 || loading()" (click)="previous()">Précédent</button>
+    <span>Page {{ page() }}</span>
+    <button mat-stroked-button [disabled]="!hasNext() || loading()" (click)="next()">Suivant</button>
+  </nav>
+</section>

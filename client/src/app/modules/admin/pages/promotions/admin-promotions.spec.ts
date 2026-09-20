@@ -150,11 +150,48 @@ describe('AdminPromotionsPage', () => {
     expect(cells[1].textContent).toContain('Conserves végétales');
     expect(cells[2].textContent).toContain('5.00');
     expect(cells[2].textContent).toContain('4.00');
-    expect(cells[4].querySelectorAll('.period span').length).toBe(2);
+    expect(cells[4].querySelectorAll('.period-row').length).toBe(2);
     expect(
       [...cells[5].querySelectorAll('button')].map((button) => button.textContent?.trim()),
     ).toEqual(['Modifier', 'Désactiver']);
     expect(row.style.height).toBe('');
+  });
+
+  it('keeps start and end on separate aligned rows in the table and cards, including missing dates', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', ['list', 'create', 'update', 'disable']);
+    const start = new Date('2026-09-14T14:15:00Z');
+    const end = new Date('2026-09-21T14:15:00Z');
+    const cases = [
+      { ...promotionRow(), productId: 'both', promotion: promotion({ startsAt: start, endsAt: end }) },
+      { ...promotionRow(), productId: 'start', promotion: promotion({ startsAt: start }) },
+      { ...promotionRow(), productId: 'end', promotion: promotion({ endsAt: end }) },
+      { ...promotionRow(), productId: 'none', promotion: promotion() },
+      { ...promotionRow(), productId: 'no-promotion', promotion: null },
+    ];
+    api.list.and.returnValue(of({ items: cases, page: 1, limit: 40, total: 5n }));
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api },
+        { provide: AdminProductsApiService, useValue: jasmine.createSpyObj('AdminProductsApiService', ['search']) }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPromotionsPage);
+    fixture.detectChanges();
+
+    for (const selector of ['tbody tr', '.mobile article']) {
+      const rows = [...fixture.nativeElement.querySelectorAll(selector)] as HTMLElement[];
+      expect(rows.length).toBe(5);
+      rows.forEach((row, index) => {
+        const periodRows = [...row.querySelectorAll('.period-row')] as HTMLElement[];
+        expect(periodRows.length).toBe(2);
+        expect(periodRows.map((periodRow) => periodRow.querySelector('span')?.textContent?.trim()))
+          .toEqual(['Début :', 'Fin :']);
+        expect(getComputedStyle(periodRows[0]).display).toBe('grid');
+        const values = periodRows.map((periodRow) => periodRow.querySelector('span:last-child')?.textContent?.trim());
+        expect(values[0] === '—').toBe(index === 2 || index >= 3);
+        expect(values[1] === '—').toBe(index === 1 || index >= 3);
+      });
+      expect(rows[4].textContent).toContain('Sans promotion');
+    }
   });
 
   it('shows the filtered product total, final price and complete mobile card', async () => {
@@ -224,6 +261,49 @@ describe('AdminPromotionsPage', () => {
 });
 
 describe('AdminPromotionsPage quantity threshold', () => {
+  it('groups Create into product, promotion and optional period with the selected product price', async () => {
+    const { fixture } = await quantityFixture('KG');
+    fixture.componentInstance.openCreate(undefined, promotionRow());
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-labelledby')).toBe('promotion-dialog-title');
+    expect(dialog.querySelector('h2')?.textContent).toContain('Nouvelle promotion');
+    expect(dialog.querySelector('.dialog-header')?.textContent).toContain('Particuliers');
+    expect([...dialog.querySelectorAll('.dialog-section h3')].map((heading) => heading.textContent?.trim()))
+      .toEqual(['Produit', 'Promotion', 'Période']);
+    expect(dialog.querySelector('.product-context')?.textContent).toContain('Produit');
+    expect(dialog.querySelector('.product-context')?.textContent).toContain('REF');
+    expect(dialog.querySelector('.product-context')?.textContent).toContain('5.00');
+    expect(dialog.textContent).toContain('Prix promotionnel final HT');
+    expect(dialog.textContent).toContain('Dates facultatives.');
+    const period = dialog.querySelector('.period-section') as HTMLElement;
+    expect([...period.querySelectorAll('label span')].map((label) => label.textContent?.trim()))
+      .toEqual(['Début :', 'Fin :']);
+    expect([...period.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')].map((input) => input.value))
+      .toEqual(['', '']);
+  });
+
+  it('keeps the product immutable and shows its normal price in Edit', async () => {
+    const { fixture } = await quantityFixture('KG');
+    fixture.componentInstance.audience.set('COMPANY');
+    fixture.componentInstance.openEdit(promotion({
+      productName: 'Ail AGLIONE x7', reference: 'P166683', normalPriceCents: 3500,
+      promotionalPriceCents: 3200, minimumQuantity: 3,
+    }));
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelector('h2')?.textContent).toContain('Modifier la promotion');
+    expect(dialog.querySelector('.dialog-header')?.textContent).toContain('Entreprises');
+    expect(dialog.querySelector('.product-context')?.textContent).toContain('Ail AGLIONE x7');
+    expect(dialog.querySelector('.product-context')?.textContent).toContain('P166683');
+    expect(dialog.querySelector('.product-context')?.textContent).toContain('35.00');
+    expect(dialog.querySelector('[formcontrolname="productId"]')).toBeNull();
+    expect(dialog.querySelector('input[formcontrolname="minimumQuantity"]')).not.toBeNull();
+    expect(dialog.querySelector('input[formcontrolname="price"]')).not.toBeNull();
+    expect(dialog.querySelectorAll('.period-section input[type="datetime-local"]').length).toBe(2);
+  });
+
   it('distinguishes standard and threshold promotions in the list', async () => {
     const { fixture } = await quantityFixture('KG');
     fixture.componentInstance.items.set([

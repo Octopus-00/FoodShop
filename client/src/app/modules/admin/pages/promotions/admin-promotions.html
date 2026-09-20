@@ -51,7 +51,7 @@
             <th scope="col">Classification</th>
             <th scope="col">Prix HT</th>
             <th scope="col">Promotion</th>
-            <th scope="col">État et période</th>
+            <th scope="col" style="width:20%">État et période</th>
             <th scope="col">Actions</th>
           </tr></thead>
           <tbody>
@@ -71,8 +71,8 @@
                 <td class="state-cell">
                   <span class="status-badge" [attr.data-status]="x.promotion?.status ?? 'NONE'">{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</span>
                   <div class="period">
-                    <span>Début : {{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span>
-                    <span>Fin : {{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span>
+                    <div class="period-row"><span>Début :</span><span>{{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span></div>
+                    <div class="period-row"><span>Fin :</span><span>{{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span></div>
                   </div>
                 </td>
                 <td class="action-cell">
@@ -102,7 +102,10 @@
             </div>
             <p class="card-kind">{{ x.promotion ? promotionTypeLabel(x.promotion) : 'Aucune promotion' }}</p>
             <p class="card-classification">{{ x.categoryName }} / {{ x.subcategoryName }}</p>
-            <p class="card-period"><span>Début : {{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span><span>Fin : {{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span></p>
+            <div class="card-period period">
+              <div class="period-row"><span>Début :</span><span>{{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span></div>
+              <div class="period-row"><span>Fin :</span><span>{{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span></div>
+            </div>
             <div class="card-actions">
               @if (x.promotion) {
                 <button mat-button type="button" (click)="openEdit(x.promotion, $event)">Modifier</button>
@@ -132,61 +135,76 @@
         [cdkTrapFocusAutoCapture]="true"
         (keydown.escape)="closeOnEscape($event)"
       >
-        <h2 id="promotion-dialog-title">
-          {{ editing() ? 'Modifier la promotion' : 'Nouvelle promotion' }} — {{ audienceLabel() }}
-        </h2>
+        <header class="dialog-header">
+          <p>PROMOTION</p>
+          <h2 id="promotion-dialog-title">{{ editing() ? 'Modifier la promotion' : 'Nouvelle promotion' }}</h2>
+          <span>Catalogue : {{ audienceLabel() }}</span>
+        </header>
         <form [formGroup]="form" (ngSubmit)="save()">
-          @if (!editing()) {
-            <mat-form-field
-              ><mat-label>Rechercher un produit</mat-label
-              ><input matInput cdkFocusInitial [formControl]="productSearch" /></mat-form-field
-            ><mat-form-field
-              ><mat-label>Produit</mat-label
-              ><mat-select formControlName="productId">
-                @for (p of products(); track p.id) {
-                  <mat-option [value]="p.id">{{ p.reference }} — {{ p.name }}</mat-option>
+          <section class="dialog-section" aria-labelledby="promotion-product-heading">
+            <h3 id="promotion-product-heading">Produit</h3>
+            @if (!editing()) {
+              <mat-form-field
+                ><mat-label>Rechercher un produit</mat-label
+                ><input matInput cdkFocusInitial [formControl]="productSearch" /></mat-form-field
+              ><mat-form-field
+                ><mat-label>Produit</mat-label
+                ><mat-select formControlName="productId">
+                  @for (p of products(); track p.id) {
+                    <mat-option [value]="p.id">{{ p.reference }} — {{ p.name }}</mat-option>
+                  }
+                </mat-select></mat-form-field
+              >
+              @for (p of products(); track p.id) {
+                @if (p.id === form.controls.productId.value) {
+                  <div class="product-context"><strong>{{ p.name }}</strong><div>{{ p.reference }}</div><div>Prix normal HT : {{ chf(p.priceCents) }}</div></div>
                 }
-              </mat-select></mat-form-field
-            >
-          }
-          <mat-form-field>
-            <mat-label>Type de promotion</mat-label>
-            <mat-select formControlName="mode">
-              <mat-option value="STANDARD">Promotion standard</mat-option>
-              <mat-option value="THRESHOLD">Rabais dès quantité</mat-option>
-            </mat-select>
-          </mat-form-field>
-          @if (form.controls.mode.value === 'THRESHOLD') {
+              }
+            } @else if (editing(); as promotion) {
+              <div class="product-context"><strong>{{ promotion.productName }}</strong><div>{{ promotion.reference }}</div><div>Prix normal HT : {{ chf(promotion.normalPriceCents) }}</div></div>
+            }
+          </section>
+          <section class="dialog-section" aria-labelledby="promotion-settings-heading">
+            <h3 id="promotion-settings-heading">Promotion</h3>
             <mat-form-field>
-              <mat-label>Quantité minimale</mat-label>
-              <input matInput type="number" min="1" step="1" formControlName="minimumQuantity" />
-              <mat-hint>Nombre de conditionnements requis.</mat-hint>
-              @if (form.controls.minimumQuantity.invalid && form.controls.minimumQuantity.touched) {
-                <mat-error>Entrez un entier supérieur ou égal à 1.</mat-error>
+              <mat-label>Type de promotion</mat-label>
+              <mat-select formControlName="mode">
+                <mat-option value="STANDARD">Promotion standard</mat-option>
+                <mat-option value="THRESHOLD">Rabais dès quantité</mat-option>
+              </mat-select>
+            </mat-form-field>
+            @if (form.controls.mode.value === 'THRESHOLD') {
+              <mat-form-field>
+                <mat-label>Quantité minimale</mat-label>
+                <input matInput type="number" min="1" step="1" formControlName="minimumQuantity" />
+                <mat-hint>Nombre de conditionnements requis.</mat-hint>
+                @if (form.controls.minimumQuantity.invalid && form.controls.minimumQuantity.touched) {
+                  <mat-error>Entrez un entier supérieur ou égal à 1.</mat-error>
+                }
+              </mat-form-field>
+            }
+            <mat-form-field>
+              <mat-label>Prix promotionnel final HT (CHF)</mat-label>
+              <input matInput inputmode="decimal" [attr.cdkFocusInitial]="editing() ? '' : null" formControlName="price" />
+              @if (form.controls.mode.value === 'THRESHOLD') {
+                <mat-hint>Prix final appliqué dès la quantité minimale.</mat-hint>
               }
             </mat-form-field>
-          }
-          <mat-form-field
-            ><mat-label>{{ form.controls.mode.value === 'THRESHOLD' ? 'Rabais dès quantité' : 'Prix promotionnel HT (CHF)' }}</mat-label
-            ><input
-              matInput
-              inputmode="decimal"
-              [attr.cdkFocusInitial]="editing() ? '' : null"
-              formControlName="price" />
-              @if (form.controls.mode.value === 'THRESHOLD') {
-                <mat-hint>Prix promotionnel final appliqué dès la quantité minimale.</mat-hint>
-              }
-            </mat-form-field
-          ><label><input type="checkbox" formControlName="active" /> Active</label
-          ><label>Début optionnel<input type="datetime-local" formControlName="startsAt" /></label
-          ><label>Fin optionnelle<input type="datetime-local" formControlName="endsAt" /></label>
-          @if (preview(); as preview) {
-            <section class="promotion-preview" [attr.aria-label]="preview.accessible">
-              <span>Dès {{ preview.quantity }} :</span>
-              <del>{{ preview.oldPrice }}</del>
-              <strong>{{ preview.newPrice }}</strong>
-            </section>
-          }
+            <label class="active-control"><input type="checkbox" formControlName="active" /> Active</label>
+            @if (preview(); as preview) {
+              <section class="promotion-preview" [attr.aria-label]="preview.accessible">
+                <span>Dès {{ preview.quantity }} :</span>
+                <del>{{ preview.oldPrice }}</del>
+                <strong>{{ preview.newPrice }}</strong>
+              </section>
+            }
+          </section>
+          <section class="dialog-section period-section" aria-labelledby="promotion-period-heading">
+            <h3 id="promotion-period-heading">Période</h3>
+            <p>Dates facultatives.</p>
+            <label><span style="width:3.5rem">Début :</span><input type="datetime-local" formControlName="startsAt" /></label>
+            <label><span style="width:3.5rem">Fin :</span><input type="datetime-local" formControlName="endsAt" /></label>
+          </section>
           <div class="actions">
             <button mat-button type="button" [disabled]="saving()" (click)="close()">Annuler</button
             ><button mat-flat-button type="submit" [disabled]="!formReady() || saving()">

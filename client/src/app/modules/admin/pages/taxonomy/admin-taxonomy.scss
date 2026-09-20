@@ -17,24 +17,27 @@ h1{font-size:clamp(1.8rem,3vw,2.4rem);line-height:1.1}
 .category-identity{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0}
 .category-identity h2{font-size:1.1rem}
 .badge{display:inline-block;border-radius:999px;background:#edf1e9;padding:.15rem .5rem;font-size:.75rem;font-weight:700}
-.category-actions{display:flex;align-items:center;gap:.25rem;flex-wrap:nowrap}
+.category-actions{display:flex;align-items:center;gap:.25rem}
 .category-context,.category-secondary,.subcategory-actions{display:flex;gap:.25rem;flex-wrap:wrap}
 .category-secondary{flex-wrap:nowrap}
 .page-header>button,.category-actions button,.subcategory-actions button{min-height:44px;padding-inline:.4rem!important;font-size:.82rem}
 .contextual-add{color:#315c45!important;border-color:transparent!important}
 .danger-action{color:#8b3c36!important;border-color:#d8aaa4!important}
 .order-actions{display:inline-flex;gap:.25rem;flex:none}
-.order-button{display:inline-grid;width:44px;height:44px;border:1px solid #77867d;border-radius:8px;place-items:center;background:#fff;color:#193428;cursor:pointer}
+.order-button{display:grid;width:44px;border:1px solid #77867d;border-radius:8px;place-items:center;background:#fff;color:#193428;cursor:pointer}
+.order-button:disabled{background:#eee;opacity:.5;cursor:auto}
 .order-button svg{width:1.4rem;height:1.4rem;fill:none;stroke:currentcolor;stroke-width:2}
 .subcategory-list{margin:.35rem 0 0;padding:0 0 0 .6rem;border-left:2px solid #d6e2d1;list-style:none}
 .subcategory-list li{display:flex;align-items:center;gap:.4rem;padding:.15rem 0 .15rem .6rem;border-bottom:1px solid #ece9e3}
 .subcategory-identity{display:flex;align-items:center;gap:.4rem .65rem;flex-wrap:wrap;min-width:0;flex:1}
 .subcategory-actions{flex:none;flex-wrap:nowrap}
-.backdrop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;overflow:auto;background:#0009;padding:1rem}
-.dialog{display:grid;gap:.8rem;width:min(100%,540px);max-height:90vh;overflow:auto;border-radius:14px;background:#fff;padding:1.25rem}
-.dialog-actions{display:flex;gap:.5rem;flex-wrap:wrap}
-.dialog input[type=text],.dialog select{width:100%;box-sizing:border-box;border:1px solid #767676;border-radius:6px;padding:.7rem;font:inherit}
-.choice{display:flex;align-items:center;gap:.5rem}
+.backdrop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#10251bb3;padding:1rem}
+.dialog{box-sizing:border-box;display:grid;gap:.7rem;width:min(100%,520px);max-height:calc(100dvh - 2rem);overflow:auto;border-radius:16px;background:#fffdf8;padding:1rem;overflow-wrap:anywhere}
+.dialog p{margin:0}
+.dialog-field{display:grid}
+.dialog-field>:last-child,.dialog-actions button{min-height:44px}
+.dialog-actions{display:flex;gap:.75rem}
+.dialog-danger{background:#a33832!important;color:#fff!important}
 @media(max-width:900px){.subcategory-list li{align-items:stretch;flex-direction:column}.subcategory-actions{justify-content:flex-start;flex-wrap:wrap}}
-@media(max-width:560px){.subcategory-count{flex-basis:100%}.category-actions{flex-wrap:wrap}.page-header>button{width:100%}.category-context,.category-secondary{width:100%}.category-context>button{flex:1 1 100%}.category-secondary{display:grid;grid-template-columns:1fr 1fr;margin:0}.category-secondary .danger-action{grid-column:1/-1}.subcategory-actions{display:grid;grid-template-columns:1fr 1fr}.subcategory-actions .order-actions,.subcategory-actions .danger-action{grid-column:1/-1}.dialog-actions>*{flex:1 1 auto}}
+@media(max-width:560px){.subcategory-count{flex-basis:100%}.category-actions{flex-wrap:wrap}.page-header>button{width:100%}.category-context,.category-secondary{width:100%}.category-context>button{flex:1 1 100%}.category-secondary{display:grid;grid-template-columns:1fr 1fr;margin:0}.category-secondary .danger-action{grid-column:1/-1}.subcategory-actions{display:grid;grid-template-columns:1fr 1fr}.subcategory-actions .order-actions,.subcategory-actions .danger-action{grid-column:1/-1}}
 @media(max-width:360px){.audience-control{align-items:stretch;flex-direction:column}.audience-switcher{width:100%}.audience-option{min-width:0;flex:1 1 50%;padding-inline:.5rem}}

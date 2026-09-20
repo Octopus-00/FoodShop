@@ -487,6 +487,96 @@ describe('AdminTaxonomyPage', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('shows the active Catalogue as read-only context in the form dialog', async () => {
+    queryParams.next(convertToParamMap({ customer_type: 'COMPANY' }));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openCreateCategory();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelector('.dialog-context')?.textContent).toContain('Entreprises');
+    expect(dialog.querySelector('#taxonomy-parent')).toBeNull();
+    expect((dialog.querySelector('#taxonomy-name') as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(dialog.querySelector('#taxonomy-name'));
+    expect(dialog.querySelector('.dialog-actions button:last-child')?.textContent).toContain('Créer');
+    expect(api.createCategory).not.toHaveBeenCalled();
+  });
+
+  it('starts a Subcategory with an empty name and retains its fixed parent without submitting it', async () => {
+    const parent = category('1', 'ÉPICERIE', true);
+    api.listCategories.and.returnValue(of([parent]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+    fixture.componentInstance.openCreateSubcategory(parent);
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelector('.dialog-context')?.textContent).toContain('Particuliers');
+    expect(dialog.querySelector('.dialog-parent')?.textContent).toContain('ÉPICERIE');
+    expect((dialog.querySelector('#taxonomy-name') as HTMLInputElement).value).toBe('');
+    expect(fixture.componentInstance.name()).toBe('');
+    expect(fixture.componentInstance.parentID()).toBe(parent.id);
+    expect(dialog.querySelector('#taxonomy-parent')).toBeNull();
+    await fixture.whenStable();
+    fixture.componentInstance.saveSubcategory();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.validation()).toBe('Le nom est obligatoire.');
+    expect(document.activeElement).toBe(dialog.querySelector('#taxonomy-name'));
+    expect(api.createSubcategory).not.toHaveBeenCalled();
+  });
+
+  it('prefills only the edited Category or Subcategory name and retains the Subcategory parent', () => {
+    const parent = category('1', 'ÉPICERIE', true);
+    const child = subcategory('2', parent.id, 'Farines', true);
+    api.listCategories.and.returnValue(of([parent]));
+    api.listSubcategories.and.returnValue(of([child]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.openEditCategory(parent);
+    fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('#taxonomy-name') as HTMLInputElement).value).toBe('ÉPICERIE');
+    fixture.componentInstance.closeDialog();
+
+    fixture.componentInstance.openEditSubcategory(child);
+    fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('#taxonomy-name') as HTMLInputElement).value).toBe('Farines');
+    expect((fixture.nativeElement.querySelector('#taxonomy-parent') as HTMLSelectElement).value).toBe(parent.id);
+    expect(fixture.componentInstance.parentID()).toBe(parent.id);
+    expect(api.updateCategory).not.toHaveBeenCalled();
+    expect(api.updateSubcategory).not.toHaveBeenCalled();
+  });
+
+  it('labels both delete confirmations and initially focuses Cancel', async () => {
+    const parent = category('1', 'ÉPICERIE', true);
+    const child = subcategory('2', parent.id, 'Farines', true);
+    api.listCategories.and.returnValue(of([parent]));
+    api.listSubcategories.and.returnValue(of([child]));
+    const fixture = TestBed.createComponent(AdminTaxonomyPage);
+    fixture.detectChanges();
+
+    for (const [open, descriptionID, resource] of [
+      [() => fixture.componentInstance.openDeleteCategory(parent), 'delete-category-description', 'ÉPICERIE'],
+      [() => fixture.componentInstance.openDeleteSubcategory(child), 'delete-subcategory-description', 'Farines'],
+    ] as const) {
+      open();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+      expect(dialog.getAttribute('aria-describedby')).toBe(descriptionID);
+      expect(dialog.querySelector(`#${descriptionID}`)?.textContent).toBeTruthy();
+      expect(dialog.querySelector('.dialog-resource')?.textContent).toContain(resource);
+      expect(document.activeElement).toBe(dialog.querySelector('.dialog-actions button:first-child'));
+      expect(dialog.querySelector('.dialog-actions button:last-child')?.classList).toContain('dialog-danger');
+      fixture.componentInstance.closeDialog();
+      fixture.detectChanges();
+    }
+    expect(api.deleteCategory).not.toHaveBeenCalled();
+    expect(api.deleteSubcategory).not.toHaveBeenCalled();
+  });
+
   it('moves a Category up with the complete sequence and adopts the server order', () => {
     const a = category('1', 'A', true);
     const b = category('2', 'B inactive', false);
@@ -532,14 +622,32 @@ describe('AdminTaxonomyPage', () => {
     const downA = fixture.nativeElement.querySelector(
       'button[aria-label="Descendre la catégorie A"]',
     ) as HTMLButtonElement;
+    const upB = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la catégorie B"]',
+    ) as HTMLButtonElement;
+    const downB = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la catégorie B"]',
+    ) as HTMLButtonElement;
+    const upC = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la catégorie C"]',
+    ) as HTMLButtonElement;
     const downC = fixture.nativeElement.querySelector(
       'button[aria-label="Descendre la catégorie C"]',
     ) as HTMLButtonElement;
     expect(upA.disabled).toBeTrue();
     expect(downA.disabled).toBeFalse();
+    expect(upB.disabled).toBeFalse();
+    expect(downB.disabled).toBeFalse();
+    expect(upC.disabled).toBeFalse();
     expect(downC.disabled).toBeTrue();
+    expect(getComputedStyle(upA).backgroundColor).toBe('rgb(238, 238, 238)');
+    expect(getComputedStyle(downC).opacity).toBe('0.5');
+    expect(getComputedStyle(downA).backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(upA.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     expect(upA.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     downA.focus();
+    upA.focus();
+    expect(document.activeElement).toBe(downA);
     downA.click();
     fixture.detectChanges();
     expect(api.reorderCategories).toHaveBeenCalledOnceWith(['2', '1', '3'], 'INDIVIDUAL');
@@ -549,13 +657,19 @@ describe('AdminTaxonomyPage', () => {
     );
   });
 
-  it('disables both Category order actions for a single item', () => {
+  it('disables both Company Category order actions for a single item', () => {
+    queryParams.next(convertToParamMap({ customer_type: 'COMPANY' }));
     api.listCategories.and.returnValue(of([category('1', 'Seule', true)]));
     const fixture = TestBed.createComponent(AdminTaxonomyPage);
     fixture.detectChanges();
     const buttons = [...fixture.nativeElement.querySelectorAll('.category-actions .order-button')] as HTMLButtonElement[];
     expect(buttons.length).toBe(2);
     expect(buttons.every((button) => button.disabled)).toBeTrue();
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Monter la catégorie Seule',
+      'Descendre la catégorie Seule',
+    ]);
+    expect(api.reorderCategories).not.toHaveBeenCalled();
   });
 
   it('reorders only siblings and adopts the authoritative Subcategory response', () => {
@@ -574,6 +688,18 @@ describe('AdminTaxonomyPage', () => {
     const upS1 = fixture.nativeElement.querySelector(
       'button[aria-label="Monter la sous-catégorie S1"]',
     ) as HTMLButtonElement;
+    const downS1 = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la sous-catégorie S1"]',
+    ) as HTMLButtonElement;
+    const upS2 = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la sous-catégorie S2 inactive"]',
+    ) as HTMLButtonElement;
+    const downS2 = fixture.nativeElement.querySelector(
+      'button[aria-label="Descendre la sous-catégorie S2 inactive"]',
+    ) as HTMLButtonElement;
+    const upS3 = fixture.nativeElement.querySelector(
+      'button[aria-label="Monter la sous-catégorie S3"]',
+    ) as HTMLButtonElement;
     const downS3 = fixture.nativeElement.querySelector(
       'button[aria-label="Descendre la sous-catégorie S3"]',
     ) as HTMLButtonElement;
@@ -584,9 +710,14 @@ describe('AdminTaxonomyPage', () => {
       'button[aria-label="Descendre la sous-catégorie Other"]',
     ) as HTMLButtonElement;
     expect(upS1.disabled).toBeTrue();
+    expect(downS1.disabled).toBeFalse();
+    expect(upS2.disabled).toBeFalse();
+    expect(downS2.disabled).toBeFalse();
+    expect(upS3.disabled).toBeFalse();
     expect(downS3.disabled).toBeTrue();
     expect(upOther.disabled).toBeTrue();
     expect(downOther.disabled).toBeTrue();
+    expect(getComputedStyle(upOther).backgroundColor).toBe('rgb(238, 238, 238)');
 
     fixture.componentInstance.moveSubcategory(p1.id, s3.id, -1);
     expect(api.reorderSubcategories).toHaveBeenCalledOnceWith(

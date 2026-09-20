@@ -209,6 +209,7 @@
   <div class="backdrop">
     <section
       class="dialog"
+      [class.dialog-delete]="dialogMode === 'delete-category' || dialogMode === 'delete-subcategory'"
       role="dialog"
       aria-modal="true"
       [attr.aria-labelledby]="
@@ -218,12 +219,23 @@
             ? 'delete-subcategory-title'
             : 'taxonomy-form-title'
       "
+      [attr.aria-describedby]="
+        dialogMode === 'delete-category'
+          ? 'delete-category-description'
+          : dialogMode === 'delete-subcategory'
+            ? 'delete-subcategory-description'
+            : null
+      "
       cdkTrapFocus
       [cdkTrapFocusAutoCapture]="true"
     >
       @if (dialogMode === 'delete-category') {
+        <p class="dialog-context">Catalogue : <strong>{{ audienceLabel() }}</strong></p>
         <h2 id="delete-category-title">Supprimer cette catégorie ?</h2>
-        <p>Cette action est possible uniquement si la catégorie n’est plus utilisée.</p>
+        <p class="dialog-resource">{{ selectedCategory()?.name }}</p>
+        <p id="delete-category-description" class="dialog-explanation">
+          Cette action est possible uniquement si la catégorie n’est plus utilisée.
+        </p>
         <div class="dialog-actions">
           <button
             cdkFocusInitial
@@ -234,13 +246,17 @@
           >
             Annuler
           </button>
-          <button mat-flat-button type="button" [disabled]="busy()" (click)="deleteCategory()">
+          <button class="dialog-danger" mat-flat-button type="button" [disabled]="busy()" (click)="deleteCategory()">
             {{ busy() ? 'SUPPRESSION…' : 'Supprimer' }}
           </button>
         </div>
       } @else if (dialogMode === 'delete-subcategory') {
+        <p class="dialog-context">Catalogue : <strong>{{ audienceLabel() }}</strong></p>
         <h2 id="delete-subcategory-title">Supprimer cette sous-catégorie ?</h2>
-        <p>Cette action est possible uniquement si aucun produit ne l’utilise.</p>
+        <p class="dialog-resource">{{ selectedSubcategory()?.name }}</p>
+        <p id="delete-subcategory-description" class="dialog-explanation">
+          Cette action est possible uniquement si aucun produit ne l’utilise.
+        </p>
         <div class="dialog-actions">
           <button
             cdkFocusInitial
@@ -252,6 +268,7 @@
             Annuler
           </button>
           <button
+            class="dialog-danger"
             mat-flat-button
             type="button"
             [disabled]="busy()"
@@ -261,6 +278,7 @@
           </button>
         </div>
       } @else {
+        <p class="dialog-context">Catalogue : <strong>{{ audienceLabel() }}</strong></p>
         <h2 id="taxonomy-form-title">
           @if (dialogMode === 'create-category') {
             Ajouter une catégorie
@@ -273,33 +291,41 @@
           }
         </h2>
 
-        <label for="taxonomy-name">Nom</label>
-        <input
-          #nameInput
-          cdkFocusInitial
-          id="taxonomy-name"
-          type="text"
-          [value]="name()"
-          [attr.aria-invalid]="validation() ? true : null"
-          [attr.aria-describedby]="validation() ? 'taxonomy-validation' : null"
-          (input)="setName($event)"
-        />
+        @if (dialogMode === 'create-subcategory') {
+          <p class="dialog-parent">Catégorie parente <strong>{{ selectedCategory()?.name }}</strong></p>
+        }
 
-        @if (dialogMode === 'edit-subcategory') {
-          <label for="taxonomy-parent">Catégorie parente</label>
-          <select
-            id="taxonomy-parent"
-            [value]="parentID()"
+        <div class="dialog-field">
+          <label for="taxonomy-name">Nom</label>
+          <input
+            #nameInput
+            cdkFocusInitial
+            id="taxonomy-name"
+            type="text"
+            [value]="name()"
             [attr.aria-invalid]="validation() ? true : null"
             [attr.aria-describedby]="validation() ? 'taxonomy-validation' : null"
-            (change)="setParent($event)"
-          >
-            @for (category of availableParents(); track category.id) {
-              <option [value]="category.id">
-                {{ category.name }}{{ category.active ? '' : ' (inactive)' }}
-              </option>
-            }
-          </select>
+            (input)="setName($event)"
+          />
+        </div>
+
+        @if (dialogMode === 'edit-subcategory') {
+          <div class="dialog-field">
+            <label for="taxonomy-parent">Catégorie parente</label>
+            <select
+              id="taxonomy-parent"
+              [value]="parentID()"
+              [attr.aria-invalid]="validation() ? true : null"
+              [attr.aria-describedby]="validation() ? 'taxonomy-validation' : null"
+              (change)="setParent($event)"
+            >
+              @for (category of availableParents(); track category.id) {
+                <option [value]="category.id">
+                  {{ category.name }}{{ category.active ? '' : ' (inactive)' }}
+                </option>
+              }
+            </select>
+          </div>
         }
 
         <label class="choice">
@@ -325,7 +351,7 @@
                 : saveSubcategory()
             "
           >
-            {{ busy() ? 'ENREGISTREMENT…' : 'Enregistrer' }}
+            {{ busy() ? 'ENREGISTREMENT…' : dialogMode === 'create-category' || dialogMode === 'create-subcategory' ? 'Créer' : 'Enregistrer' }}
           </button>
         </div>
       }

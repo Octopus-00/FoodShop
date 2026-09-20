@@ -472,7 +472,7 @@ export class AdminTaxonomyPage implements OnInit {
     this.trigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.selectedCategory.set(category);
     this.selectedSubcategory.set(subcategory);
-    this.name.set(subcategory?.name ?? category?.name ?? '');
+    this.name.set(mode === 'create-subcategory' ? '' : subcategory?.name ?? category?.name ?? '');
     this.active.set(subcategory?.active ?? category?.active ?? true);
     this.parentID.set(subcategory?.categoryId ?? category?.id ?? '');
     this.validation.set('');

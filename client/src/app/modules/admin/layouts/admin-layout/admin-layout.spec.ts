@@ -44,6 +44,45 @@ describe('AdminLayout', () => {
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-days"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-exceptions"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/settings/company-shop-date-exceptions"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('#admin-navigation nav a').length).toBe(14);
+    expect([...fixture.nativeElement.querySelectorAll('.group-label')].map((label: Element) => label.textContent))
+      .toEqual(['Principal', 'Catalogue', 'Clients', 'Paramètres']);
+  });
+  it('opens and closes the mobile navigation with an accessible control', () => {
+    const fixture = TestBed.createComponent(AdminLayout);
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('.menu-toggle') as HTMLButtonElement;
+    const panel = fixture.nativeElement.querySelector('#admin-navigation') as HTMLElement;
+    button.style.display = 'block';
+
+    expect(button.getAttribute('aria-controls')).toBe('admin-navigation');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    button.click();
+    fixture.detectChanges();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.classList.contains('is-open')).toBeTrue();
+
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.classList.contains('is-open')).toBeFalse();
+    expect(document.activeElement).toBe(button);
+  });
+  it('marks the active route and closes the mobile navigation when following a link', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/admin/products?customer_type=INDIVIDUAL');
+    const fixture = TestBed.createComponent(AdminLayout);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const products = fixture.nativeElement.querySelector('a[href="/admin/products?customer_type=INDIVIDUAL"]') as HTMLAnchorElement;
+    expect(products.getAttribute('aria-current')).toBe('page');
+    fixture.componentInstance.menuOpen.set(true);
+    products.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.menuOpen()).toBeFalse();
+    expect(router.url).toContain('/admin/products');
   });
   it('preserves the Company audience across catalogue navigation links', async () => {
     const router = TestBed.inject(Router);
@@ -61,7 +100,7 @@ describe('AdminLayout', () => {
     const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
     const fixture = TestBed.createComponent(AdminLayout);
     fixture.detectChanges();
-    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    (fixture.nativeElement.querySelector('.sidebar-footer button') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(auth.logout).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledOnceWith('/login');

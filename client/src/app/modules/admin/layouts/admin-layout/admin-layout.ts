@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, inject, signal, ViewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -13,17 +13,33 @@ import { CatalogAudience, catalogAudience as parseCatalogAudience } from '../../
   styleUrl: './admin-layout.scss',
 })
 export class AdminLayout {
+  @ViewChild('menuButton') private readonly menuButton!: ElementRef<HTMLButtonElement>;
   private readonly authSession = inject(AuthSessionCoordinator);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   readonly logoutPending = signal(false);
   readonly logoutError = signal<string | null>(null);
   readonly catalogAudience = signal<CatalogAudience>('INDIVIDUAL');
+  readonly menuOpen = signal(false);
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       this.catalogAudience.set(parseCatalogAudience(params.get('customer_type')));
     });
+  }
+
+  toggleMenu(): void {
+    this.menuOpen.update((open) => !open);
+  }
+
+  closeMenu(): void {
+    this.menuOpen.set(false);
+  }
+
+  closeMenuOnEscape(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !this.menuOpen()) return;
+    this.closeMenu();
+    this.menuButton.nativeElement.focus();
   }
 
   logout(): void {

@@ -1,30 +1,64 @@
 <div class="admin-shell">
-  <aside aria-label="Navigation Administration">
-    <p class="brand">FoodShop Admin</p>
-    <nav>
-      <a routerLink="/admin" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
-        >Tableau de bord</a
-      >
-      <a routerLink="/admin/orders" routerLinkActive="active">Commandes</a>
-      <a routerLink="/admin/claims" routerLinkActive="active">Réclamations</a>
-      <a routerLink="/admin/products" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Produits</a>
-      <a routerLink="/admin/catalog/categories" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Catégories</a>
-      <a routerLink="/admin/stock" routerLinkActive="active">Stock</a>
-      <a routerLink="/admin/promotions" [queryParams]="{ customer_type: catalogAudience() }" routerLinkActive="active">Promotions</a>
-      <a routerLink="/admin/users" routerLinkActive="active">Utilisateurs</a>
-      <a routerLink="/admin/companies" routerLinkActive="active">Sociétés</a>
-      <a routerLink="/admin/settings/seller" routerLinkActive="active">Paramètres entreprise</a>
-      <a routerLink="/admin/settings/company-shop-schedule" routerLinkActive="active">Horaires du Shop Company</a>
-      <a routerLink="/admin/settings/delivery-days" routerLinkActive="active">Jours de livraison</a>
-      <a routerLink="/admin/settings/delivery-exceptions" routerLinkActive="active">Exceptions de livraison</a>
-      <a routerLink="/admin/settings/company-shop-date-exceptions" routerLinkActive="active">Exceptions d'ouverture</a>
-    </nav>
-    <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
-      {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
-    </button>
-    @if (logoutError(); as message) {
-      <p class="logout-error" role="alert">{{ message }}</p>
-    }
+  <aside class="sidebar" aria-label="Navigation Administration" (keydown)="closeMenuOnEscape($event)">
+    <div class="sidebar-header">
+      <div class="brand"><strong>FoodShop</strong><span>Administration</span></div>
+      <button #menuButton class="menu-toggle" type="button" [attr.aria-expanded]="menuOpen()"
+        aria-controls="admin-navigation" aria-label="Navigation Admin" (click)="toggleMenu()">
+        {{ menuOpen() ? 'Fermer' : 'Menu' }}
+      </button>
+    </div>
+    <div id="admin-navigation" class="sidebar-content" [class.is-open]="menuOpen()">
+      <nav aria-label="Pages Admin">
+        <div class="nav-group">
+          <p class="group-label">Principal</p>
+          <a routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page"
+            [routerLinkActiveOptions]="{ exact: true }" (click)="closeMenu()">Tableau de bord</a>
+          <a routerLink="/admin/orders" routerLinkActive="active" ariaCurrentWhenActive="page"
+            (click)="closeMenu()">Commandes</a>
+          <a routerLink="/admin/claims" routerLinkActive="active" ariaCurrentWhenActive="page"
+            (click)="closeMenu()">Réclamations</a>
+        </div>
+        <div class="nav-group">
+          <p class="group-label">Catalogue</p>
+          <a routerLink="/admin/products" [queryParams]="{ customer_type: catalogAudience() }"
+            routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMenu()">Produits</a>
+          <a routerLink="/admin/catalog/categories" [queryParams]="{ customer_type: catalogAudience() }"
+            routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMenu()">Catégories</a>
+          <a routerLink="/admin/stock" routerLinkActive="active" ariaCurrentWhenActive="page"
+            (click)="closeMenu()">Stock</a>
+          <a routerLink="/admin/promotions" [queryParams]="{ customer_type: catalogAudience() }"
+            routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMenu()">Promotions</a>
+        </div>
+        <div class="nav-group">
+          <p class="group-label">Clients</p>
+          <a routerLink="/admin/users" routerLinkActive="active" ariaCurrentWhenActive="page"
+            (click)="closeMenu()">Utilisateurs</a>
+          <a routerLink="/admin/companies" routerLinkActive="active" ariaCurrentWhenActive="page"
+            (click)="closeMenu()">Sociétés</a>
+        </div>
+        <div class="nav-group">
+          <p class="group-label">Paramètres</p>
+          <a routerLink="/admin/settings/seller" routerLinkActive="active" ariaCurrentWhenActive="page"
+            (click)="closeMenu()">Paramètres entreprise</a>
+          <a routerLink="/admin/settings/company-shop-schedule" routerLinkActive="active"
+            ariaCurrentWhenActive="page" (click)="closeMenu()">Horaires du Shop Company</a>
+          <a routerLink="/admin/settings/delivery-days" routerLinkActive="active"
+            ariaCurrentWhenActive="page" (click)="closeMenu()">Jours de livraison</a>
+          <a routerLink="/admin/settings/delivery-exceptions" routerLinkActive="active"
+            ariaCurrentWhenActive="page" (click)="closeMenu()">Exceptions de livraison</a>
+          <a routerLink="/admin/settings/company-shop-date-exceptions" routerLinkActive="active"
+            ariaCurrentWhenActive="page" (click)="closeMenu()">Exceptions d'ouverture</a>
+        </div>
+      </nav>
+      <div class="sidebar-footer">
+        <button mat-stroked-button type="button" [disabled]="logoutPending()" (click)="logout()">
+          {{ logoutPending() ? 'DÉCONNEXION…' : 'SE DÉCONNECTER' }}
+        </button>
+        @if (logoutError(); as message) {
+          <p class="logout-error" role="alert">{{ message }}</p>
+        }
+      </div>
+    </div>
   </aside>
-  <main><router-outlet /></main>
+  <main><div class="content"><router-outlet /></div></main>
 </div>

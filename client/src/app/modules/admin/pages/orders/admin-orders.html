@@ -1,8 +1,9 @@
 <section aria-labelledby="orders-title">
-  <header>
+  <header class="page-header">
     <div>
       <p class="eyebrow">Administration</p>
       <h1 id="orders-title">Commandes</h1>
+      <p class="intro">Gérez et suivez les commandes FoodShop.</p>
     </div>
     @if (!loading() && !error() && !customError() && !searchIncomplete() && !searchTooLong()) {
       <p class="count">{{ items().length }} commande(s) affichée(s) sur cette page</p>
@@ -23,7 +24,7 @@
       <mat-hint id="orders-search-hint">Ex. FS-20260919-ABC123 · 2 à 100 caractères</mat-hint>
     </mat-form-field>
 
-    <mat-form-field>
+    <mat-form-field class="type-field">
       <mat-label>Type de client</mat-label>
       <mat-select [value]="state().customerType ?? ''"
         (selectionChange)="selectCustomerType($event.value)">
@@ -34,7 +35,7 @@
     </mat-form-field>
 
     @if (state().view === 'all') {
-      <mat-form-field>
+      <mat-form-field class="period-field">
         <mat-label>Période de création</mat-label>
         <mat-select [value]="state().period" (selectionChange)="selectPeriod($event.value)">
           <mat-option value="today">Aujourd'hui</mat-option>
@@ -104,30 +105,30 @@
           <table>
             <thead>
               <tr>
-                <th>Commande</th><th>Client</th><th>Type</th><th>Date</th>
-                <th>Total TTC</th><th>Paiement</th><th>Statut</th>
-                <th><span class="visually-hidden">Action</span></th>
+                <th scope="col">Commande</th><th scope="col">Statut</th><th scope="col">Client</th><th scope="col">Type</th>
+                <th scope="col">Date</th><th scope="col">Total TTC</th><th scope="col">Paiement</th>
+                <th scope="col"><span class="cdk-visually-hidden">Action</span></th>
               </tr>
             </thead>
             <tbody>
               @for (order of items(); track order.id) {
                 <tr>
                   <td data-label="Commande"><strong>{{ order.orderNumber }}</strong></td>
+                  <td data-label="Statut">
+                    <span class="status" [class.pending]="order.status === 'PENDING'"
+                      [class.delivered]="order.status === 'DELIVERED'"
+                      [class.cancelled]="order.status === 'CANCELLED'">{{ statusLabel(order.status) }}</span>
+                  </td>
                   <td data-label="Client">{{ order.customerDisplayName || '—' }}</td>
-                  <td data-label="Type">
+                  <td data-label="Type" class="customer-type">
                     {{ order.customerType === 'COMPANY' ? 'Entreprise' : 'Particulier' }}
                   </td>
                   <td data-label="Date">{{ formatCreatedAt(order.createdAt) }}</td>
-                  <td data-label="Total TTC">{{ formatCHF(order.totalTtcCents) }}</td>
+                  <td data-label="Total TTC" class="amount">{{ formatCHF(order.totalTtcCents) }}</td>
                   <td data-label="Paiement">{{ paymentLabel(order) }}</td>
-                  <td data-label="Statut">
-                    <span class="status" [class.pending]="order.status === 'PENDING'">{{
-                      statusLabel(order.status)
-                    }}</span>
-                  </td>
                   <td data-label="Action">
                     <a [routerLink]="['/admin/orders', order.id]" [queryParams]="queryParams()"
-                      >Voir<span class="visually-hidden"> {{ order.orderNumber }}</span></a>
+                      >Voir<span class="cdk-visually-hidden"> {{ order.orderNumber }}</span></a>
                   </td>
                 </tr>
               }

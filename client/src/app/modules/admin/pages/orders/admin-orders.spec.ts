@@ -273,6 +273,10 @@ describe('AdminOrdersPage cursor listing', () => {
     await open();
     expect(harness.routeNativeElement?.textContent).toContain('19.09.2026 12:00');
     expect(harness.routeNativeElement?.querySelector('td[data-label="Commande"]')).toBeTruthy();
+    expect(harness.routeNativeElement?.querySelector('td[data-label="Statut"] .status.pending')?.textContent).toContain('À traiter');
+    expect([...harness.routeNativeElement!.querySelectorAll('th[scope="col"]')].length).toBe(8);
+    expect(harness.routeNativeElement?.querySelector('.page-header .intro')?.textContent).toContain('FoodShop');
+    expect(harness.routeNativeElement?.querySelector('.view-filter button[aria-pressed="true"]')?.textContent).toContain('Toutes');
     expect(harness.routeNativeElement?.querySelector('[aria-busy="false"]')).toBeTruthy();
   });
 });

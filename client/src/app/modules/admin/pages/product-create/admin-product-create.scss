@@ -1,1 +1,35 @@
 :host{display:block}.page{max-width:62rem;margin:auto}h1{font-size:clamp(1.8rem,5vw,2.7rem)}form{display:grid;gap:1rem}fieldset{display:grid;grid-template-columns:1fr;gap:.45rem;border:1px solid #ccd7cf;border-radius:.6rem;padding:1rem;background:#fff}legend{font-weight:700}input,select,textarea{box-sizing:border-box;width:100%;min-height:2.75rem;border:1px solid #718078;border-radius:.35rem;padding:.55rem;font:inherit}textarea{min-height:5rem}small,[role=alert]{color:#9a231c}.actions{display:flex;justify-content:flex-end;gap:.75rem}@media(min-width:48rem){form{grid-template-columns:1fr 1fr}fieldset:first-child,fieldset:nth-child(4),.actions{grid-column:1/-1}}
+/* Scoped because the edit page imports this stylesheet. */
+.create-page{min-width:0;color:var(--admin-text)}
+.create-page .back-link{display:inline-block;margin-bottom:1.2rem;color:var(--admin-primary);font-weight:700}
+.create-page .page-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1.5rem}
+.create-page .eyebrow{color:var(--admin-text-muted);font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}
+.create-page h1{margin:.3rem 0;color:var(--admin-text);font:700 clamp(2rem,5vw,3rem)/1.1 Georgia,serif}
+.create-page .intro{margin:.5rem 0 0;color:var(--admin-text-muted)}
+.create-page .audience-badge{padding:.4rem .8rem;border-radius:999px;background:var(--admin-primary-soft)}
+.create-page form{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+.create-page .form-section{display:block;min-width:0;margin:0;padding:1.25rem;border:1px solid var(--admin-border);border-radius:var(--admin-radius-md);background:var(--admin-surface)}
+.create-page legend{padding:0 .35rem;color:var(--admin-text);font:700 1.35rem Georgia,serif}
+.create-page .section-help{margin:0 0 1rem;color:var(--admin-text-muted)}
+.create-page .field-grid{display:grid;gap:1rem}
+.create-page .field{display:grid;min-width:0;gap:.4rem}
+.create-page .field label{font-weight:700;line-height:1.35}
+.create-page .required-hint{margin-left:.35rem;color:var(--admin-text-muted);font-size:.75rem}
+.create-page .field :is(input,select,textarea){min-width:0;border-color:#a9b7aa;background:#fffefa}
+.create-page .reference-field input{background:var(--admin-surface-soft);border-style:dashed;color:var(--admin-text-muted)}
+.create-page .field small{color:var(--admin-danger);overflow-wrap:anywhere}
+.create-page [aria-invalid=true]{border-color:var(--admin-danger)!important}
+.create-page .publication-field{display:flex;align-items:center;padding:.75rem;border:1px solid var(--admin-border);background:var(--admin-surface-soft)}
+.create-page .publication-field label{display:flex;align-items:center;gap:.65rem;font-weight:700}
+.create-page .publication-field input{width:1.25rem;min-height:1.25rem;margin:0;accent-color:var(--admin-primary)}
+.create-page .actions{flex-wrap:wrap;padding:.4rem 0 1rem}
+.create-page .actions a,.create-page .actions button{min-height:2.75rem}
+.create-page :is(a,button,input,select,textarea):focus-visible{outline:3px solid var(--admin-warning);outline-offset:2px}
+@media(min-width:62rem){
+.create-page form{grid-template-columns:repeat(2,minmax(0,1fr))}
+.create-page .general-section,.create-page .conditioning-section,.create-page .visibility-section,.create-page .actions,.create-page .submit-error{grid-column:1/-1}
+.create-page .paired-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.create-page .conditioning-section .field:first-child,.create-page .weight-field{grid-column:1/-1}
+}
+@media(max-width:47.99rem){.create-page .page-header{align-items:flex-start;flex-direction:column}.create-page .form-section{padding:1rem}}
+@media(max-width:23rem){.create-page .actions{display:grid;grid-template-columns:minmax(0,1fr)}.create-page .actions a,.create-page .actions button{width:100%}}

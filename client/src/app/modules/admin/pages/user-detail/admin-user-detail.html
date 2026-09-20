@@ -1,73 +1,113 @@
-<section class="page">
-  <a routerLink="/admin/users">← Retour à la liste des utilisateurs</a>
-  <h1>Modifier un utilisateur</h1>
+<section class="page" aria-labelledby="user-detail-title">
+  <header class="page-header">
+    <a class="back-link" routerLink="/admin/users">← Retour à la liste des utilisateurs</a>
+    <p class="eyebrow">UTILISATEURS</p>
+    <h1 id="user-detail-title">Modifier un utilisateur</h1>
+    @if (user() && !loading() && !loadError()) {
+      <div class="header-identity">
+        <div class="person">
+          <p class="person-name">{{ user()!.firstName }} {{ user()!.lastName }}</p>
+          <p class="person-email">{{ user()!.email }}</p>
+        </div>
+        <span class="status-badge" [attr.data-active]="user()!.active">{{ user()!.active ? 'Actif' : 'Inactif' }}</span>
+      </div>
+    }
+  </header>
 
-  @if (loading()) { <p role="status">Chargement de l'utilisateur…</p> }
+  @if (loading()) { <p class="state-panel" role="status">Chargement de l'utilisateur…</p> }
   @else if (loadError()) {
-    <div role="alert"><p>{{ loadError() }}</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div>
+    <div class="state-panel" role="alert"><p>{{ loadError() }}</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div>
   } @else if (user()) {
-    <dl class="identity">
-      <div><dt>Rôle</dt><dd>{{ roleLabel() }}</dd></div>
-      <div><dt>Type client</dt><dd>{{ typeLabel() }}</dd></div>
-      <div><dt>État</dt><dd>{{ user()!.active ? 'Actif' : 'Inactif' }}</dd></div>
-    </dl>
-    <section class="credentials" aria-labelledby="credentials-title">
-      <h2 id="credentials-title">Accès au compte</h2>
-      <dl>
-        <div><dt>Mot de passe</dt><dd>{{ user()!.passwordSet ? 'Défini' : 'Non défini' }}</dd></div>
-        @if (!user()!.passwordSet) {
-          <div><dt>Invitation</dt><dd>{{ user()!.invitationStatus === 'PENDING' ? 'En attente' : user()!.invitationStatus === 'EXPIRED' ? 'Expirée' : 'Non envoyée' }}</dd></div>
+    @if (message()) { <p class="feedback success" role="status">{{ message() }}</p> }
+    @if (error()) { <p class="feedback error" role="alert">{{ error() }}</p> }
+
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <fieldset class="section">
+        <legend>Compte</legend>
+        <dl class="identity">
+          <div><dt>Rôle</dt><dd>{{ roleLabel() }}</dd></div>
+          <div><dt>Type client</dt><dd>{{ typeLabel() }}</dd></div>
+          <div><dt>État</dt><dd>{{ user()!.active ? 'Actif' : 'Inactif' }}</dd></div>
+        </dl>
+        <div class="field-grid">
+          <mat-form-field><mat-label>Numéro client</mat-label><input #field matInput formControlName="customerNumber" [attr.aria-invalid]="form.controls.customerNumber.invalid && form.controls.customerNumber.touched"></mat-form-field>
+          <mat-form-field><mat-label>Email</mat-label><input #field matInput type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" required></mat-form-field>
+        </div>
+      </fieldset>
+
+      <fieldset class="section">
+        <legend>Identité</legend>
+        <div class="field-grid">
+          <mat-form-field><mat-label>Prénom</mat-label><input #field matInput formControlName="firstName" [attr.aria-invalid]="form.controls.firstName.invalid && form.controls.firstName.touched" required></mat-form-field>
+          <mat-form-field><mat-label>Nom</mat-label><input #field matInput formControlName="lastName" [attr.aria-invalid]="form.controls.lastName.invalid && form.controls.lastName.touched" required></mat-form-field>
+        </div>
+      </fieldset>
+
+      <fieldset class="section">
+        <legend>Coordonnées</legend>
+        <div class="field-grid">
+          <mat-form-field><mat-label>Téléphone</mat-label><input #field matInput formControlName="phone" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched"></mat-form-field>
+          <mat-form-field class="full-width"><mat-label>Adresse</mat-label><input #field matInput formControlName="address" [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched" [required]="addressRequired()"></mat-form-field>
+          <mat-form-field><mat-label>Code postal</mat-label><input #field matInput formControlName="postalCode" [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched" [required]="addressRequired()"></mat-form-field>
+          <mat-form-field><mat-label>Localité</mat-label><input #field matInput formControlName="locality" [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched" [required]="addressRequired()"></mat-form-field>
+          <mat-form-field><mat-label>Pays</mat-label><input #field matInput formControlName="country" [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched" [required]="addressRequired()"></mat-form-field>
+        </div>
+      </fieldset>
+
+      <div class="save-actions">
+        <button mat-flat-button type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
+        @if (saving()) { <span role="status">Enregistrement en cours…</span> }
+      </div>
+    </form>
+
+    <div class="account-actions">
+      <section class="section credentials" aria-labelledby="credentials-title">
+        <h2 id="credentials-title">Accès au compte</h2>
+        <dl>
+          <div><dt>Mot de passe</dt><dd>{{ user()!.passwordSet ? 'Défini' : 'Non défini' }}</dd></div>
+          @if (!user()!.passwordSet) {
+            <div><dt>Invitation</dt><dd>{{ user()!.invitationStatus === 'PENDING' ? 'En attente' : user()!.invitationStatus === 'EXPIRED' ? 'Expirée' : 'Non envoyée' }}</dd></div>
+          }
+        </dl>
+        @if (user()!.role !== 'ADMIN') {
+          @if (!user()!.active) {
+            <p class="section-help">Réactivez d'abord ce compte pour envoyer un lien sécurisé.</p>
+          } @else {
+            <p class="section-help">{{ user()!.passwordSet ? 'Un lien permet de définir un nouveau mot de passe.' : 'Une invitation permet de définir le mot de passe initial.' }}</p>
+            <button mat-stroked-button type="button" (click)="sendPasswordLink()" [disabled]="sendingPasswordLink()">
+              {{ user()!.passwordSet ? 'Envoyer une réinitialisation' : "Renvoyer l'invitation" }}
+            </button>
+            @if (sendingPasswordLink()) { <p role="status">Envoi du lien sécurisé…</p> }
+          }
         }
-      </dl>
-      @if (user()!.role !== 'ADMIN') {
-        @if (!user()!.active) {
-          <p>Réactivez d'abord ce compte pour envoyer un lien sécurisé.</p>
+      </section>
+
+      <section class="section activation" aria-labelledby="account-state-title">
+        <h2 id="account-state-title">État du compte</h2>
+        @if (user()!.active) {
+          <p class="section-help">La désactivation empêche la connexion et révoque les sessions actuelles.</p>
+          <button #deactivateTrigger class="deactivate-action" mat-stroked-button type="button" (click)="requestDeactivation()" [disabled]="changingActive()">Désactiver</button>
         } @else {
-          <button mat-stroked-button type="button" (click)="sendPasswordLink()" [disabled]="sendingPasswordLink()">
-            {{ user()!.passwordSet ? 'Envoyer une réinitialisation' : "Renvoyer l'invitation" }}
-          </button>
-          @if (sendingPasswordLink()) { <p role="status">Envoi du lien sécurisé…</p> }
+          <p class="section-help">La réactivation permet à nouveau l'accès au compte.</p>
+          <button mat-flat-button type="button" (click)="activate()" [disabled]="changingActive()">Réactiver</button>
         }
-      }
-    </section>
-    @if (message()) { <p class="success" role="status">{{ message() }}</p> }
-    @if (error()) { <p role="alert">{{ error() }}</p> }
-    <section class="activation" aria-labelledby="account-state-title">
-      <h2 id="account-state-title">État du compte</h2>
-      @if (user()!.active) {
-        <button #deactivateTrigger mat-stroked-button type="button" (click)="requestDeactivation()" [disabled]="changingActive()">Désactiver</button>
-      } @else {
-        <button mat-flat-button type="button" (click)="activate()" [disabled]="changingActive()">Réactiver</button>
-      }
-      @if (changingActive()) { <p role="status">Modification de l'état en cours…</p> }
-      @if (confirmingDeactivation()) {
-        <div class="dialog-backdrop">
-          <div class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-title" aria-describedby="deactivate-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelDeactivation()">
-            <h3 id="deactivate-title">Confirmer la désactivation</h3>
-            <p id="deactivate-description">L'utilisateur ne pourra plus se connecter. Ses sessions actuelles seront révoquées.</p>
-            @if (user()!.role === 'USER' && user()!.customerType === 'COMPANY') {
-              <p class="warning">La désactivation de ce compte empêchera le compte principal de cette entreprise de se connecter et de passer de nouvelles commandes.</p>
-            }
-            <div class="confirmation-actions">
-              <button mat-stroked-button type="button" (click)="cancelDeactivation()">Annuler</button>
-              <button cdkFocusInitial mat-flat-button type="button" (click)="deactivate()">Confirmer la désactivation</button>
+        @if (changingActive()) { <p role="status">Modification de l'état en cours…</p> }
+        @if (confirmingDeactivation()) {
+          <div class="dialog-backdrop">
+            <div class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-title" aria-describedby="deactivate-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelDeactivation()">
+              <h3 id="deactivate-title">Confirmer la désactivation</h3>
+              <p id="deactivate-description">L'utilisateur ne pourra plus se connecter. Ses sessions actuelles seront révoquées.</p>
+              @if (user()!.role === 'USER' && user()!.customerType === 'COMPANY') {
+                <p class="warning">La désactivation de ce compte empêchera le compte principal de cette entreprise de se connecter et de passer de nouvelles commandes.</p>
+              }
+              <div class="confirmation-actions">
+                <button cdkFocusInitial mat-stroked-button type="button" (click)="cancelDeactivation()">Annuler</button>
+                <button class="confirm-deactivation" mat-flat-button type="button" (click)="deactivate()">Confirmer la désactivation</button>
+              </div>
             </div>
           </div>
-        </div>
-      }
-    </section>
-    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
-      <mat-form-field><mat-label>Numéro client</mat-label><input #field matInput formControlName="customerNumber" [attr.aria-invalid]="form.controls.customerNumber.invalid && form.controls.customerNumber.touched"></mat-form-field>
-      <mat-form-field><mat-label>Email</mat-label><input #field matInput type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" required></mat-form-field>
-      <mat-form-field><mat-label>Prénom</mat-label><input #field matInput formControlName="firstName" [attr.aria-invalid]="form.controls.firstName.invalid && form.controls.firstName.touched" required></mat-form-field>
-      <mat-form-field><mat-label>Nom</mat-label><input #field matInput formControlName="lastName" [attr.aria-invalid]="form.controls.lastName.invalid && form.controls.lastName.touched" required></mat-form-field>
-      <mat-form-field><mat-label>Téléphone</mat-label><input #field matInput formControlName="phone" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched"></mat-form-field>
-      <mat-form-field><mat-label>Adresse</mat-label><input #field matInput formControlName="address" [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched" [required]="addressRequired()"></mat-form-field>
-      <mat-form-field><mat-label>Code postal</mat-label><input #field matInput formControlName="postalCode" [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched" [required]="addressRequired()"></mat-form-field>
-      <mat-form-field><mat-label>Localité</mat-label><input #field matInput formControlName="locality" [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched" [required]="addressRequired()"></mat-form-field>
-      <mat-form-field><mat-label>Pays</mat-label><input #field matInput formControlName="country" [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched" [required]="addressRequired()"></mat-form-field>
-      <button mat-flat-button type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
-      @if (saving()) { <span role="status">Enregistrement en cours…</span> }
-    </form>
+        }
+      </section>
+    </div>
   }
 </section>

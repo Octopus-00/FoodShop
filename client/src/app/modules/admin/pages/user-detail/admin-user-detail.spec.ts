@@ -26,6 +26,22 @@ describe('AdminUserDetailPage', () => {
     const text = fixture.nativeElement.textContent;
     for (const value of ['Client', 'Particulier', 'Actif', 'Enregistrer']) expect(text).toContain(value);
     for (const control of ['role', 'customerType', 'active', 'password']) expect(fixture.nativeElement.querySelector(`[formcontrolname="${control}"]`)).toBeNull();
+    expect(fixture.nativeElement.querySelector('.eyebrow')?.textContent?.trim()).toBe('UTILISATEURS');
+    expect(fixture.nativeElement.querySelector('.person-name')?.textContent).toContain('Alice Exemple');
+    expect(fixture.nativeElement.querySelector('.status-badge')?.textContent?.trim()).toBe('Actif');
+    expect([...fixture.nativeElement.querySelectorAll('fieldset legend')].map((legend: HTMLElement) => legend.textContent?.trim()))
+      .toEqual(['Compte', 'Identité', 'Coordonnées']);
+    expect([...fixture.nativeElement.querySelectorAll('.account-actions h2')].map((heading: HTMLElement) => heading.textContent?.trim()))
+      .toEqual(['Accès au compte', 'État du compte']);
+    expect(fixture.nativeElement.querySelector('.back-link')?.getAttribute('href')).toBe('/admin/users');
+  });
+
+  it('does not invent a company or employee affiliation in the detail', () => {
+    api.getUser.and.returnValue(of({ ...user(), customerType: 'COMPANY' }));
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.identity')?.textContent).toContain('Entreprise');
+    expect(fixture.nativeElement.querySelector('.identity')?.textContent).not.toContain('Société');
+    expect(fixture.nativeElement.querySelector('[formcontrolname="company"]')).toBeNull();
   });
 
   it('renders not found and retries a technical load error', () => {
@@ -128,12 +144,23 @@ describe('AdminUserDetailPage', () => {
     const trigger = fixture.nativeElement.querySelector('.activation > button') as HTMLButtonElement;
     trigger.focus(); trigger.click(); fixture.detectChanges();
     const dialog = fixture.nativeElement.querySelector('[role="alertdialog"]') as HTMLElement;
+    tick();
+    expect(document.activeElement).toBe(dialog.querySelector('.confirmation-actions button'));
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges(); tick();
     expect(fixture.nativeElement.querySelector('[role="alertdialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(api.deactivateUser).not.toHaveBeenCalled();
   }));
+
+  it('keeps the deactivation confirmation open when its backdrop is clicked', () => {
+    api.getUser.and.returnValue(of(user()));
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    fixture.componentInstance.requestDeactivation(); fixture.detectChanges();
+    fixture.nativeElement.querySelector('.dialog-backdrop').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(fixture.nativeElement.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(api.deactivateUser).not.toHaveBeenCalled();
+  });
 
   it('reactivates once, reloads, and never attempts to reuse a session', () => {
     api.getUser.and.returnValues(of({ ...user(), active: false }), of({ ...user(), updatedAt: '2026-09-09T11:00:00Z' }));

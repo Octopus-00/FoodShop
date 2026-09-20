@@ -1,24 +1,87 @@
 <section class="dashboard" aria-labelledby="dashboard-title">
-  <p class="eyebrow">Administration</p><h1 id="dashboard-title">Tableau de bord</h1>
-  @if (loading()) { <p role="status">Chargement du tableau de bord…</p> }
-  @else if (error()) { <div role="alert"><p>Impossible de charger le tableau de bord.</p><button mat-stroked-button type="button" (click)="retry()">Réessayer</button></div> }
-  @else if (dashboard(); as current) {
-    <section aria-labelledby="summary-title"><h2 id="summary-title">Synthèse opérationnelle</h2><div class="summary">
-      <article class="metric priority"><span>Commandes à traiter</span><strong>{{ current.summary.pendingOrders }}</strong><a routerLink="/admin/orders">Voir les commandes à traiter</a></article>
-      <article class="metric"><span>Produits actifs</span><strong>{{ current.summary.activeProducts }}</strong><a routerLink="/admin/products" [queryParams]="{ active: 'true' }">Voir les produits actifs</a></article>
-      <article class="metric warning"><span>Stock critique</span><strong>{{ current.summary.criticalStockProducts }}</strong><small>Produits actifs à surveiller</small><a routerLink="/admin/stock" [queryParams]="{ critical: 'true' }">Voir le stock</a></article>
-      <article class="metric"><span>Promotions actives</span><strong>{{ current.summary.activePromotions }}</strong><a routerLink="/admin/promotions" [queryParams]="{ status: 'EFFECTIVE' }">Voir les promotions</a></article>
-      <article class="metric"><span>Utilisateurs actifs</span><strong>{{ current.summary.activeUsers }}</strong><a routerLink="/admin/users" [queryParams]="{ active: 'true' }">Voir les utilisateurs</a></article>
-    </div></section>
+  <header class="page-header">
+    <p class="eyebrow">Administration</p>
+    <h1 id="dashboard-title">Tableau de bord</h1>
+    <p class="intro">Vue d'ensemble de l'activité FoodShop.</p>
+  </header>
+  @if (loading()) {
+    <p class="feedback" role="status">Chargement du tableau de bord…</p>
+  } @else if (error()) {
+    <div class="feedback" role="alert">
+      <p>Impossible de charger le tableau de bord.</p>
+      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+    </div>
+  } @else if (dashboard(); as current) {
+    <section class="overview" aria-labelledby="summary-title">
+      <h2 id="summary-title">Synthèse opérationnelle</h2>
+      <div class="summary">
+        <article class="metric priority">
+          <span>Commandes à traiter</span><strong>{{ current.summary.pendingOrders }}</strong>
+          <a routerLink="/admin/orders">Voir les commandes à traiter</a>
+        </article>
+        <article class="metric">
+          <span>Produits actifs</span><strong>{{ current.summary.activeProducts }}</strong>
+          <a routerLink="/admin/products" [queryParams]="{ active: 'true' }">Voir les produits actifs</a>
+        </article>
+        <article class="metric warning">
+          <span>Stock critique</span><strong>{{ current.summary.criticalStockProducts }}</strong>
+          <small>Produits actifs à surveiller</small>
+          <a routerLink="/admin/stock" [queryParams]="{ critical: 'true' }">Voir le stock</a>
+        </article>
+        <article class="metric">
+          <span>Promotions actives</span><strong>{{ current.summary.activePromotions }}</strong>
+          <a routerLink="/admin/promotions" [queryParams]="{ status: 'EFFECTIVE' }">Voir les promotions</a>
+        </article>
+        <article class="metric">
+          <span>Utilisateurs actifs</span><strong>{{ current.summary.activeUsers }}</strong>
+          <a routerLink="/admin/users" [queryParams]="{ active: 'true' }">Voir les utilisateurs</a>
+        </article>
+      </div>
+    </section>
     <div class="dashboard-grid">
-      <section class="panel recent" aria-labelledby="recent-title"><div class="panel-title"><h2 id="recent-title">Dernières commandes</h2><a routerLink="/admin/orders">Voir toutes</a></div>
-        @if (current.recentOrders.length === 0) { <p>Aucune commande.</p> } @else { <div class="table-wrap"><table><thead><tr><th>Commande</th><th>Client</th><th>Total TTC</th><th>Statut</th><th>Date</th><th></th></tr></thead><tbody>@for (order of current.recentOrders; track order.id) { <tr><td>{{ order.orderNumber }}</td><td>{{ order.customerDisplayName }}</td><td>{{ formatCHF(order.totalTtcCents) }}</td><td>{{ statusLabel(order.status) }}</td><td>{{ order.createdAt | date:'dd.MM.yyyy HH:mm' }}</td><td><a [routerLink]="['/admin/orders', order.id]">Voir</a></td></tr> }</tbody></table></div> }
+      <section class="panel recent" aria-labelledby="recent-title">
+        <div class="panel-title"><h2 id="recent-title">Commandes récentes</h2><a routerLink="/admin/orders">Voir toutes</a></div>
+        @if (current.recentOrders.length === 0) {
+          <p class="empty">Aucune commande.</p>
+        } @else {
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Commande</th><th scope="col">Client</th><th scope="col">Total TTC</th><th scope="col">Statut</th><th scope="col">Date</th><th scope="col"><span class="cdk-visually-hidden">Détail</span></th></tr></thead>
+              <tbody>
+                @for (order of current.recentOrders; track order.id) {
+                  <tr>
+                    <td data-label="Commande"><strong>{{ order.orderNumber }}</strong></td>
+                    <td data-label="Client">{{ order.customerDisplayName }}</td>
+                    <td data-label="Total TTC" class="amount">{{ formatCHF(order.totalTtcCents) }}</td>
+                    <td data-label="Statut"><span class="status">{{ statusLabel(order.status) }}</span></td>
+                    <td data-label="Date">{{ order.createdAt | date:'dd.MM.yyyy HH:mm' }}</td>
+                    <td class="detail-link"><a [routerLink]="['/admin/orders', order.id]" [attr.aria-label]="'Voir la commande ' + order.orderNumber">Voir</a></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
       </section>
-      <section class="panel" aria-labelledby="statuses-title"><h2 id="statuses-title">Commandes par statut</h2><ul class="statuses">@for (item of current.ordersByStatus; track item.status) { <li><span>{{ statusLabel(item.status) }}</span><strong>{{ item.count }}</strong></li> }</ul></section>
-      <section class="panel" aria-labelledby="stock-title"><h2 id="stock-title">Produits en stock critique</h2>
-        @if (current.criticalStock.length === 0) { <p>Aucun produit en stock critique.</p> } @else { <ul class="stock-list">@for (product of current.criticalStock; track product.id) { <li><div><strong>{{ product.name }}</strong><small>{{ product.reference }}</small></div><span>@if (product.quantity === null) { Stock absent } @else { {{ product.quantity }} {{ product.unit }} } / seuil {{ product.minimumStock }} {{ product.unit }}</span></li> }</ul> }
+      <section class="panel" aria-labelledby="statuses-title">
+        <h2 id="statuses-title">Commandes par statut</h2>
+        <ul class="statuses">@for (item of current.ordersByStatus; track item.status) {
+          <li><span>{{ statusLabel(item.status) }}</span><strong>{{ item.count }}</strong></li>
+        }</ul>
       </section>
-      <section class="panel actions" aria-labelledby="actions-title"><h2 id="actions-title">Actions rapides</h2><a mat-stroked-button routerLink="/admin/orders">Voir les commandes</a><a mat-flat-button routerLink="/admin/stock" [queryParams]="{ critical: 'true' }">Voir le stock critique</a></section>
+      <section class="panel stock-panel" aria-labelledby="stock-title">
+        <h2 id="stock-title">Produits en stock critique</h2>
+        @if (current.criticalStock.length === 0) {
+          <p class="empty">Aucun produit en stock critique.</p>
+        } @else {
+          <ul class="stock-list">@for (product of current.criticalStock; track product.id) {
+            <li>
+              <div><strong>{{ product.name }}</strong><small>{{ product.reference }}</small></div>
+              <span>@if (product.quantity === null) { Stock absent } @else { {{ product.quantity }} {{ product.unit }} } / seuil {{ product.minimumStock }} {{ product.unit }}</span>
+            </li>
+          }</ul>
+        }
+      </section>
     </div>
   }
 </section>

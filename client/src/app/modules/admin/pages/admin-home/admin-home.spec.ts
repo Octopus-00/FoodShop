@@ -17,6 +17,12 @@ describe('AdminHomePage', () => {
     const fixture = TestBed.createComponent(AdminHomePage); fixture.detectChanges(); expect(fixture.nativeElement.textContent).toContain('Chargement');
     pending.next(dashboard()); pending.complete(); fixture.detectChanges(); const text=fixture.nativeElement.textContent;
     for (const value of ['Tableau de bord','Commandes à traiter','2','Produits actifs','10','Stock critique','Promotions actives','Utilisateurs actifs','FS-TEST','Client Test','À traiter','Stock absent']) expect(text).toContain(value);
+    expect(text).toContain("Vue d'ensemble de l'activité FoodShop.");
+    expect(fixture.nativeElement.querySelectorAll('.metric').length).toBe(5);
+    expect(fixture.nativeElement.querySelectorAll('.dashboard-grid > section').length).toBe(3);
+    expect(fixture.nativeElement.querySelector('table th[scope="col"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('td[data-label="Client"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.actions')).toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/orders/42"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/stock?critical=true"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/users?active=true"]')).not.toBeNull();

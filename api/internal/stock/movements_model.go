@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	MovementReceipt    = "RECEIPT"
-	MovementSale       = "SALE"
-	MovementAdjustment = "ADJUSTMENT"
-	MovementLoss       = "LOSS"
-	MovementReturn     = "RETURN"
+	MovementReceipt     = "RECEIPT"
+	MovementSale        = "SALE"
+	MovementAdjustment  = "ADJUSTMENT"
+	MovementLoss        = "LOSS"
+	MovementReturn      = "RETURN"
+	MovementReplacement = "REPLACEMENT"
 )
 
 type MovementOrder struct {
@@ -48,7 +49,7 @@ type MovementReader interface {
 
 func validMovementType(value string) bool {
 	switch value {
-	case "", MovementReceipt, MovementSale, MovementAdjustment, MovementLoss, MovementReturn:
+	case "", MovementReceipt, MovementSale, MovementAdjustment, MovementLoss, MovementReturn, MovementReplacement:
 		return true
 	default:
 		return false

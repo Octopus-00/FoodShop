@@ -30,7 +30,7 @@ func TestServiceRejectsInvalidManualMovementType(t *testing.T) {
 		t.Fatal("repository called")
 		return Item{}, nil
 	}))
-	for _, movementType := range []string{"", MovementSale, "anything", "Réception"} {
+	for _, movementType := range []string{"", MovementSale, MovementReplacement, "anything", "Réception"} {
 		if _, err := service.AdjustStock(context.Background(), 1, 1, "1", nil, movementType); !errors.Is(err, ErrInvalidMovementType) {
 			t.Fatalf("movement=%q err=%v", movementType, err)
 		}

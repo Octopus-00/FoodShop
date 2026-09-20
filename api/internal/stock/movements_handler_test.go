@@ -50,3 +50,17 @@ func TestMovementHandlerRejectsInvalidQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestMovementHandlerAcceptsReplacementFilter(t *testing.T) {
+	handler := NewHandler(nil).WithMovementReader(movementReaderFunc(func(_ context.Context, query MovementQuery) (MovementPage, error) {
+		if query.Type != MovementReplacement {
+			t.Fatalf("type=%q", query.Type)
+		}
+		return MovementPage{Items: []Movement{}, Page: query.Page, Limit: query.Limit}, nil
+	}))
+	w := httptest.NewRecorder()
+	handler.ListMovements(w, httptest.NewRequest(http.MethodGet, "/admin/stock/movements?type=REPLACEMENT", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"items":[]`) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}

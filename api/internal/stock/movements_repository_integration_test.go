@@ -40,7 +40,7 @@ func TestMovementRepositoryPostgreSQLFilters(t *testing.T) {
 			t.Fatal("ordre non déterministe")
 		}
 	}
-	for _, movementType := range []string{MovementReceipt, MovementSale, MovementAdjustment, MovementLoss, MovementReturn} {
+	for _, movementType := range []string{MovementReceipt, MovementSale, MovementAdjustment, MovementLoss, MovementReturn, MovementReplacement} {
 		filtered, err := repository.ListMovements(ctx, MovementQuery{Page: 1, Limit: 1, Type: movementType})
 		if err != nil {
 			t.Fatal(err)

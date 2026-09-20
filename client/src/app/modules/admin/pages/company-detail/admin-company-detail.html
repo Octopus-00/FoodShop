@@ -1,14 +1,55 @@
 <section class="page">
-  <a routerLink="/admin/companies">← Retour à la liste des sociétés</a>
-  <h1>Modifier une société</h1>
+  <a class="back-link" routerLink="/admin/companies">← Sociétés</a>
 
   @if (loading()) { <p role="status">Chargement de la société…</p> }
   @else if (loadError()) {
     <div role="alert"><p>{{ loadError() }}</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div>
   } @else if (company()) {
-    <section aria-labelledby="company-state-title">
-      <h2 id="company-state-title">Entreprise</h2>
-      <p>État : <strong>{{ company()!.active ? 'Active' : 'Inactive' }}</strong></p>
+    <header class="page-header">
+      <p class="eyebrow">SOCIÉTÉS</p>
+      <div class="title-row">
+        <h1>{{ company()!.name }}</h1>
+        <span class="status-badge" [class.inactive]="!company()!.active">Société {{ company()!.active ? 'active' : 'inactive' }}</span>
+      </div>
+    </header>
+
+    <section class="account core-card" aria-labelledby="main-account-title">
+      <div class="core-heading">
+        <div><h2 id="main-account-title">Compte principal</h2><p>Informations du compte, consultables ici.</p></div>
+        <span class="status-badge account-status" [class.inactive]="!company()!.mainAccount.active">Compte {{ company()!.mainAccount.active ? 'actif' : 'inactif' }}</span>
+      </div>
+      <dl>
+        <div><dt>Numéro client</dt><dd>{{ company()!.mainAccount.customerNumber ?? 'Non renseigné' }}</dd></div>
+        <div><dt>Nom</dt><dd>{{ company()!.mainAccount.firstName }} {{ company()!.mainAccount.lastName }}</dd></div>
+        <div><dt>Email de connexion</dt><dd>{{ company()!.mainAccount.email }}</dd></div>
+        <div><dt>Téléphone</dt><dd>{{ company()!.mainAccount.phone ?? 'Non renseigné' }}</dd></div>
+      </dl>
+      <a class="account-link" [routerLink]="['/admin/users', company()!.mainAccount.id]">Voir le compte principal →</a>
+    </section>
+
+    <section class="core-card company-form" aria-labelledby="company-info-title">
+      <h2 id="company-info-title">Informations de la société</h2>
+      <p class="section-help">Modifiez les coordonnées et l’adresse de la société.</p>
+      @if (message()) { <p class="success feedback" role="status">{{ message() }}</p> }
+      @if (error()) { <p class="feedback error" role="alert">{{ error() }}</p> }
+      <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <mat-form-field class="full-width"><mat-label>Nom commercial</mat-label><input #field matInput formControlName="name" maxlength="255" required [attr.aria-invalid]="form.controls.name.invalid && form.controls.name.touched"></mat-form-field>
+        <mat-form-field><mat-label>Email commercial</mat-label><input #field matInput type="email" formControlName="email" maxlength="255" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched"></mat-form-field>
+        <mat-form-field><mat-label>Téléphone commercial</mat-label><input #field matInput type="tel" formControlName="phone" maxlength="50" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched"></mat-form-field>
+        <mat-form-field class="full-width"><mat-label>Adresse</mat-label><input #field matInput formControlName="address" maxlength="255" required [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched"></mat-form-field>
+        <mat-form-field><mat-label>Code postal</mat-label><input #field matInput formControlName="postalCode" maxlength="20" required [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched"></mat-form-field>
+        <mat-form-field><mat-label>Localité</mat-label><input #field matInput formControlName="locality" maxlength="100" required [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched"></mat-form-field>
+        <mat-form-field class="full-width"><mat-label>Pays</mat-label><input #field matInput formControlName="country" maxlength="100" required [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched"></mat-form-field>
+        <div class="form-actions"><button mat-flat-button type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button></div>
+        @if (saving()) { <span role="status">Enregistrement en cours…</span> }
+      </form>
+    </section>
+
+    <section class="core-card company-state" aria-labelledby="company-state-title">
+      <div>
+        <h2 id="company-state-title">État de la société</h2>
+        <p>La désactivation bloque les nouvelles commandes et les mouvements manuels d’emballages. Elle ne désactive pas le compte principal ni les associations employés.</p>
+      </div>
       @if (company()!.active) {
         <button #deactivateTrigger mat-stroked-button type="button" (click)="requestDeactivation()" [disabled]="changingActive()">Désactiver</button>
       } @else {
@@ -17,28 +58,16 @@
       @if (changingActive()) { <p role="status">Modification de l'état en cours…</p> }
       @if (confirmingDeactivation()) {
         <div class="dialog-backdrop">
-          <div class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-company-title" aria-describedby="deactivate-company-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelDeactivation()">
+          <div class="confirmation company-dialog" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-company-title" aria-describedby="deactivate-company-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelDeactivation()">
             <h3 id="deactivate-company-title">Confirmer la désactivation</h3>
             <p id="deactivate-company-description">La société ne pourra plus créer de nouvelles commandes. Son compte principal, ses sessions et l'accès à son historique resteront inchangés.</p>
             <div class="confirmation-actions">
-              <button mat-stroked-button type="button" (click)="cancelDeactivation()">Annuler</button>
-              <button cdkFocusInitial mat-flat-button type="button" (click)="deactivate()">Confirmer la désactivation</button>
+              <button cdkFocusInitial mat-stroked-button type="button" (click)="cancelDeactivation()">Annuler</button>
+              <button mat-flat-button type="button" (click)="deactivate()">Confirmer la désactivation</button>
             </div>
           </div>
         </div>
       }
-    </section>
-
-    <section class="account" aria-labelledby="main-account-title">
-      <h2 id="main-account-title">Compte principal</h2>
-      <dl>
-        <div><dt>Numéro client</dt><dd>{{ company()!.mainAccount.customerNumber ?? 'Non renseigné' }}</dd></div>
-        <div><dt>Nom</dt><dd>{{ company()!.mainAccount.firstName }} {{ company()!.mainAccount.lastName }}</dd></div>
-        <div><dt>Email de connexion</dt><dd>{{ company()!.mainAccount.email }}</dd></div>
-        <div><dt>Téléphone</dt><dd>{{ company()!.mainAccount.phone ?? 'Non renseigné' }}</dd></div>
-        <div><dt>État du compte</dt><dd>{{ company()!.mainAccount.active ? 'Actif' : 'Inactif' }}</dd></div>
-      </dl>
-      <a [routerLink]="['/admin/users', company()!.mainAccount.id]">Voir le compte principal</a>
     </section>
 
     <section class="packaging" aria-labelledby="company-packaging-title">
@@ -183,19 +212,5 @@
       }
     </section>
 
-    @if (message()) { <p class="success" role="status">{{ message() }}</p> }
-    @if (error()) { <p role="alert">{{ error() }}</p> }
-
-    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
-      <mat-form-field><mat-label>Nom commercial</mat-label><input #field matInput formControlName="name" maxlength="255" required [attr.aria-invalid]="form.controls.name.invalid && form.controls.name.touched"></mat-form-field>
-      <mat-form-field><mat-label>Email commercial</mat-label><input #field matInput type="email" formControlName="email" maxlength="255" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched"></mat-form-field>
-      <mat-form-field><mat-label>Téléphone commercial</mat-label><input #field matInput type="tel" formControlName="phone" maxlength="50" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched"></mat-form-field>
-      <mat-form-field><mat-label>Adresse</mat-label><input #field matInput formControlName="address" maxlength="255" required [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched"></mat-form-field>
-      <mat-form-field><mat-label>Code postal</mat-label><input #field matInput formControlName="postalCode" maxlength="20" required [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched"></mat-form-field>
-      <mat-form-field><mat-label>Localité</mat-label><input #field matInput formControlName="locality" maxlength="100" required [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched"></mat-form-field>
-      <mat-form-field><mat-label>Pays</mat-label><input #field matInput formControlName="country" maxlength="100" required [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched"></mat-form-field>
-      <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
-      @if (saving()) { <span role="status">Enregistrement en cours…</span> }
-    </form>
   }
 </section>

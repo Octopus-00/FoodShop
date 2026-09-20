@@ -24,9 +24,19 @@ describe('AdminCompanyDetailPage', () => {
     api.getCompany.and.returnValue(of(companyFixture()));
     const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
-    for (const value of ['Entreprise', 'Inactive', 'Compte principal', 'Actif', 'login@example.invalid', 'CLIENT-1', 'Voir le compte principal']) expect(text).toContain(value);
+    for (const value of ['SOCIÉTÉS', 'Company', 'Société inactive', 'Compte principal', 'Compte actif', 'login@example.invalid', 'CLIENT-1', 'Voir le compte principal']) expect(text).toContain(value);
+    expect(fixture.nativeElement.querySelector('h1')?.textContent?.trim()).toBe('Company');
+    expect(fixture.nativeElement.querySelector('.page-header .status-badge')?.textContent?.trim()).toBe('Société inactive');
+    expect(fixture.nativeElement.querySelector('.account-status')?.textContent?.trim()).toBe('Compte actif');
     expect(fixture.nativeElement.querySelector('a[href="/admin/users/9223372036854775807"]')).not.toBeNull();
     for (const field of ['mainAccountUserId', 'customerNumber', 'loginEmail', 'active', 'companyNumber']) expect(fixture.nativeElement.querySelector(`[formcontrolname="${field}"]`)).toBeNull();
+  });
+
+  it('keeps Company and main-account statuses independent', () => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true, mainAccount: { ...companyFixture().mainAccount, active: false } }));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.page-header .status-badge')?.textContent?.trim()).toBe('Société active');
+    expect(fixture.nativeElement.querySelector('.account-status')?.textContent?.trim()).toBe('Compte inactif');
   });
 
   it('sends only Company fields and exact expected_updated_at, then adopts the response', () => {
@@ -86,7 +96,7 @@ describe('AdminCompanyDetailPage', () => {
     const fixture = TestBed.createComponent(AdminCompanyDetailPage);
     document.body.appendChild(fixture.nativeElement);
     fixture.detectChanges();
-    const trigger = fixture.nativeElement.querySelector('#company-state-title ~ button') as HTMLButtonElement;
+    const trigger = fixture.nativeElement.querySelector('.company-state > button') as HTMLButtonElement;
     trigger.focus(); trigger.click(); fixture.detectChanges();
     const dialog = fixture.nativeElement.querySelector('[role="alertdialog"]') as HTMLElement;
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -95,6 +105,18 @@ describe('AdminCompanyDetailPage', () => {
     expect(document.activeElement).toBe(trigger);
     expect(api.deactivateCompany).not.toHaveBeenCalled();
   }));
+
+  it('focuses Annuler first in the Company deactivation dialog', () => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.company-state > button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('.company-dialog') as HTMLElement;
+    expect(dialog.querySelector('[cdkFocusInitial]')?.textContent?.trim()).toBe('Annuler');
+    expect(document.activeElement).toBe(dialog.querySelector('[cdkFocusInitial]'));
+  });
 
   it('reactivates once and reloads without changing the main account projection', () => {
     const current = companyFixture();

@@ -154,6 +154,48 @@ describe('application routes', () => {
     expect(fixture.nativeElement.textContent).toContain('Page introuvable');
   });
 
+  for (const scenario of [
+    {
+      name: 'anonymous',
+      configure: (session: SessionState) => session.setAnonymous(),
+      destination: '/',
+      page: 'app-home h1',
+    },
+    {
+      name: 'Shop user',
+      configure: authenticated('USER', 'COMPANY'),
+      destination: '/shop',
+      page: 'app-catalog',
+    },
+    {
+      name: 'Admin',
+      configure: authenticated('ADMIN', 'INDIVIDUAL'),
+      destination: '/admin',
+      page: 'app-admin-home',
+    },
+  ]) {
+    it(`returns from a public 404 to the ${scenario.name} home`, async () => {
+      const { fixture, router } = await navigate('/route-inconnue', scenario.configure);
+      const link = fixture.nativeElement.querySelector('app-not-found a') as HTMLAnchorElement;
+
+      expect(router.url).toBe('/route-inconnue');
+      expect(fixture.nativeElement.textContent).toContain('Page introuvable');
+      expect(link.getAttribute('href')).toBe(scenario.destination);
+
+      link.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(router.url).toBe(scenario.destination);
+      expect(fixture.nativeElement.querySelector(scenario.page)).toBeTruthy();
+      if (scenario.destination === '/') {
+        expect(fixture.nativeElement.querySelector('app-home h1')?.textContent)
+          .toContain('Votre épicerie,');
+      }
+      expect(fixture.nativeElement.querySelector('app-login')).toBeNull();
+    });
+  }
+
   it('keeps nested unknown Shop and Admin routes behind their existing guards', async () => {
     let result = await navigate('/shop/inconnu', (session) => session.setAnonymous());
     expect(result.router.url).toBe('/login');

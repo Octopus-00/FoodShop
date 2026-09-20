@@ -2,7 +2,6 @@ import { AfterViewInit, Component, computed, ElementRef, inject, ViewChild } fro
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 
-import { destinationForIdentity } from '../../auth/auth-destination';
 import { SessionState } from '../../session/session-state';
 
 @Component({
@@ -15,10 +14,13 @@ export class NotFoundPage implements AfterViewInit {
   private readonly session = inject(SessionState);
   @ViewChild('heading', { static: true }) private readonly heading!: ElementRef<HTMLHeadingElement>;
 
-  readonly returnDestination = computed(() => {
-    const identity = this.session.identity();
-    if (identity !== null) return destinationForIdentity(identity);
-    return this.session.status() === 'anonymous' ? '/login' : '/';
+  readonly homeDestination = computed(() => {
+    if (this.session.status() !== 'authenticated') return '/';
+
+    const role = this.session.identity()?.role;
+    if (role === 'ADMIN') return '/admin';
+    if (role === 'USER' || role === 'EMPLOYEE') return '/shop';
+    return '/';
   });
 
   ngAfterViewInit(): void {

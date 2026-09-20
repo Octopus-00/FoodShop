@@ -1,58 +1,88 @@
 <section class="page" aria-labelledby="create-user-title">
-  <a routerLink="/admin/users">← Utilisateurs</a>
-  <h1 id="create-user-title">Créer un utilisateur</h1>
-  <p>Le compte sera actif dès sa création.</p>
+  <header class="page-header">
+    <a class="back-link" routerLink="/admin/users">← Utilisateurs</a>
+    <p class="eyebrow">UTILISATEURS</p>
+    <h1 id="create-user-title">Créer un utilisateur</h1>
+    <p class="intro">Le compte sera actif dès sa création.</p>
+  </header>
 
   <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <fieldset>
-      <legend>Type de compte</legend>
-      <label for="role">Rôle</label>
-      <select #field id="role" formControlName="role" [attr.aria-invalid]="form.controls.role.invalid && form.controls.role.touched">
-        @for (role of roles; track role.value) { <option [value]="role.value">{{ role.label }}</option> }
-      </select>
+    <fieldset class="section">
+      <legend>Compte</legend>
+      <div class="field-grid">
+        <div class="field">
+          <span class="field-label">Type client</span>
+          <span class="readonly-value">Particulier</span>
+        </div>
+        <div class="field">
+          <label for="role">Rôle</label>
+          <select #field id="role" formControlName="role" [attr.aria-invalid]="form.controls.role.invalid && form.controls.role.touched">
+            @for (role of roles; track role.value) { <option [value]="role.value">{{ role.label }}</option> }
+          </select>
+        </div>
+        <div class="field">
+          <label for="customer-number">Numéro client <span>(facultatif)</span></label>
+          <input #field id="customer-number" formControlName="customerNumber" maxlength="50" [attr.aria-invalid]="form.controls.customerNumber.invalid && form.controls.customerNumber.touched">
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input #field id="email" type="email" formControlName="email" maxlength="255" autocomplete="email" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" aria-describedby="email-error">
+          @if (form.controls.email.invalid && form.controls.email.touched) { <small id="email-error">Saisissez une adresse email valide, sans espace périphérique.</small> }
+        </div>
+      </div>
+      <p class="section-help">Les comptes principaux Entreprise sont créés depuis Sociétés.</p>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="section">
       <legend>Identité</legend>
-      <label for="customer-number">Numéro client <span>(facultatif)</span></label>
-      <input #field id="customer-number" formControlName="customerNumber" maxlength="50" [attr.aria-invalid]="form.controls.customerNumber.invalid && form.controls.customerNumber.touched">
-
-      <label for="first-name">Prénom</label>
-      <input #field id="first-name" formControlName="firstName" maxlength="100" autocomplete="given-name" [attr.aria-invalid]="form.controls.firstName.invalid && form.controls.firstName.touched" aria-describedby="first-name-error">
-      @if (form.controls.firstName.invalid && form.controls.firstName.touched) { <small id="first-name-error">Prénom obligatoire, 100 caractères maximum.</small> }
-
-      <label for="last-name">Nom</label>
-      <input #field id="last-name" formControlName="lastName" maxlength="100" autocomplete="family-name" [attr.aria-invalid]="form.controls.lastName.invalid && form.controls.lastName.touched" aria-describedby="last-name-error">
-      @if (form.controls.lastName.invalid && form.controls.lastName.touched) { <small id="last-name-error">Nom obligatoire, 100 caractères maximum.</small> }
-
-      <label for="email">Email</label>
-      <input #field id="email" type="email" formControlName="email" maxlength="255" autocomplete="email" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" aria-describedby="email-error">
-      @if (form.controls.email.invalid && form.controls.email.touched) { <small id="email-error">Saisissez une adresse email valide, sans espace périphérique.</small> }
-
-      <label for="phone">Téléphone <span>(facultatif)</span></label>
-      <input #field id="phone" type="tel" formControlName="phone" maxlength="50" autocomplete="tel" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched">
+      <div class="field-grid">
+        <div class="field">
+          <label for="first-name">Prénom</label>
+          <input #field id="first-name" formControlName="firstName" maxlength="100" autocomplete="given-name" [attr.aria-invalid]="form.controls.firstName.invalid && form.controls.firstName.touched" aria-describedby="first-name-error">
+          @if (form.controls.firstName.invalid && form.controls.firstName.touched) { <small id="first-name-error">Prénom obligatoire, 100 caractères maximum.</small> }
+        </div>
+        <div class="field">
+          <label for="last-name">Nom</label>
+          <input #field id="last-name" formControlName="lastName" maxlength="100" autocomplete="family-name" [attr.aria-invalid]="form.controls.lastName.invalid && form.controls.lastName.touched" aria-describedby="last-name-error">
+          @if (form.controls.lastName.invalid && form.controls.lastName.touched) { <small id="last-name-error">Nom obligatoire, 100 caractères maximum.</small> }
+        </div>
+      </div>
     </fieldset>
 
-    <p>Le client recevra un lien sécurisé pour définir son mot de passe.</p>
-
-    <fieldset>
-      <legend>Adresse @if (!addressRequired()) { <span>(facultative)</span> }</legend>
-      <label for="address">Adresse</label>
-      <input #field id="address" formControlName="address" maxlength="255" autocomplete="street-address" [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched">
-      <label for="postal-code">Code postal</label>
-      <input #field id="postal-code" formControlName="postalCode" maxlength="20" autocomplete="postal-code" [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched">
-      <label for="locality">Localité</label>
-      <input #field id="locality" formControlName="locality" maxlength="100" autocomplete="address-level2" [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched">
-      <label for="country">Pays</label>
-      <input #field id="country" formControlName="country" maxlength="100" autocomplete="country-name" [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched">
-      @if (addressRequired() && (form.controls.address.touched || form.controls.postalCode.touched || form.controls.locality.touched || form.controls.country.touched) &&
-        (form.controls.address.invalid || form.controls.postalCode.invalid || form.controls.locality.invalid || form.controls.country.invalid)) {
-        <small>L'adresse complète est obligatoire pour un client particulier.</small>
-      }
+    <fieldset class="section">
+      <legend>Coordonnées et adresse</legend>
+      <div class="field-grid">
+        <div class="field">
+          <label for="phone">Téléphone <span>(facultatif)</span></label>
+          <input #field id="phone" type="tel" formControlName="phone" maxlength="50" autocomplete="tel" [attr.aria-invalid]="form.controls.phone.invalid && form.controls.phone.touched">
+        </div>
+        <p class="address-heading full-width">Adresse postale @if (!addressRequired()) { <span>(facultative)</span> }</p>
+        <div class="field full-width">
+          <label for="address">Adresse</label>
+          <input #field id="address" formControlName="address" maxlength="255" autocomplete="street-address" [attr.aria-invalid]="form.controls.address.invalid && form.controls.address.touched">
+        </div>
+        <div class="field">
+          <label for="postal-code">Code postal</label>
+          <input #field id="postal-code" formControlName="postalCode" maxlength="20" autocomplete="postal-code" [attr.aria-invalid]="form.controls.postalCode.invalid && form.controls.postalCode.touched">
+        </div>
+        <div class="field">
+          <label for="locality">Localité</label>
+          <input #field id="locality" formControlName="locality" maxlength="100" autocomplete="address-level2" [attr.aria-invalid]="form.controls.locality.invalid && form.controls.locality.touched">
+        </div>
+        <div class="field">
+          <label for="country">Pays</label>
+          <input #field id="country" formControlName="country" maxlength="100" autocomplete="country-name" [attr.aria-invalid]="form.controls.country.invalid && form.controls.country.touched">
+        </div>
+        @if (addressRequired() && (form.controls.address.touched || form.controls.postalCode.touched || form.controls.locality.touched || form.controls.country.touched) &&
+          (form.controls.address.invalid || form.controls.postalCode.invalid || form.controls.locality.invalid || form.controls.country.invalid)) {
+          <small class="full-width">L'adresse complète est obligatoire pour un client particulier.</small>
+        }
+      </div>
     </fieldset>
 
-    @if (saving()) { <p role="status">Création de l'utilisateur…</p> }
-    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <p class="invitation-help">Après la création, FoodShop tentera d'envoyer une invitation pour définir le mot de passe.</p>
+    @if (saving()) { <p class="feedback" role="status">Création de l'utilisateur…</p> }
+    @if (error()) { <p class="feedback error" role="alert">{{ error() }}</p> }
     <div class="actions">
       <a mat-stroked-button routerLink="/admin/users">Annuler</a>
       <button mat-flat-button type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'CRÉATION…' : "Créer l'utilisateur" }}</button>

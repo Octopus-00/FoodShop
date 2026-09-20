@@ -22,6 +22,15 @@ describe('AdminUserCreatePage', () => {
     for (const label of ['Client particulier', 'Employé', 'Administrateur']) expect(text).toContain(label);
     expect(text).not.toContain('Compte principal Company');
     expect(fixture.nativeElement.querySelector('[formcontrolname="customerType"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.readonly-value')?.textContent?.trim()).toBe('Particulier');
+    expect([...fixture.nativeElement.querySelectorAll('fieldset legend')].map((legend: HTMLElement) => legend.textContent?.trim()))
+      .toEqual(['Compte', 'Identité', 'Coordonnées et adresse']);
+    expect(fixture.nativeElement.querySelector('.invitation-help')?.textContent).toContain("tentera d'envoyer une invitation");
+    expect(fixture.nativeElement.querySelector('.invitation-help')?.textContent).not.toContain('Le client');
+    expect(fixture.nativeElement.querySelector('.back-link')?.getAttribute('href')).toBe('/admin/users');
+    expect(fixture.nativeElement.querySelector('.actions a')?.getAttribute('href')).toBe('/admin/users');
+    expect([...fixture.nativeElement.querySelectorAll('form input, form select')].map((field: HTMLElement) => field.id))
+      .toEqual(['role', 'customer-number', 'email', 'first-name', 'last-name', 'phone', 'address', 'postal-code', 'locality', 'country']);
   });
 
   it('requires a complete address only for the Individual customer role', () => {
@@ -94,7 +103,7 @@ describe('AdminUserCreatePage', () => {
     fixture.componentInstance.submit();
     fixture.detectChanges();
     tick();
-    expect(document.activeElement?.id).toBe('first-name');
+    expect(document.activeElement?.id).toBe('email');
   }));
 });
 

@@ -159,10 +159,28 @@ describe('AdminCompanyDetailPage', () => {
     ]));
     const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
-    for (const expected of ['Employés associés', 'Employee 2', 'Compte : Inactif', 'Association : Active', 'Compte : Actif', 'Association : Inactive']) expect(text).toContain(expected);
+    for (const expected of ['Employés associés', '2 employés associés', 'Employee 2', 'Compte Employee : inactif', 'Association à cette société : active', 'Compte Employee : actif', 'Association à cette société : inactive']) expect(text).toContain(expected);
     expect(text).toContain("Désactiver l'association");
     expect(text).toContain("Réactiver l'association");
     expect(text).not.toContain('Supprimer association');
+    const list = fixture.nativeElement.querySelector('.employee-list') as HTMLUListElement;
+    expect(list.querySelectorAll(':scope > li').length).toBe(2);
+    expect(list.querySelector('a[href="/admin/users/2"]')?.textContent?.trim()).toBe("Voir l'utilisateur");
+    expect(list.querySelector('a[href="/admin/users/3"]')).not.toBeNull();
+    expect(list.querySelectorAll('.employee-states').length).toBe(2);
+  });
+
+  it('keeps long Employee names and emails inside structured association rows', () => {
+    const longName = 'NomTrèsLong'.repeat(12), longEmail = `${'adresse'.repeat(18)}@example.invalid`;
+    const current = association('3', true, true);
+    api.getCompany.and.returnValue(of(companyFixture()));
+    api.listCompanyEmployees.and.returnValue(of([{ ...current, employee: { ...current.employee, lastName: longName, email: longEmail } }]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    const row = fixture.nativeElement.querySelector('.employee-list li') as HTMLElement;
+    expect(row.querySelector('.employee-identity')?.textContent).toContain(longName);
+    expect(row.querySelector('.employee-identity')?.textContent).toContain(longEmail);
+    expect(row.querySelector('.employee-states')?.textContent).toContain('Compte Employee : actif');
+    expect(row.querySelector('.employee-actions a[href="/admin/users/3"]')).not.toBeNull();
   });
 
   it('isolates employee loading failure and retries without disabling the Company form', () => {
@@ -183,8 +201,12 @@ describe('AdminCompanyDetailPage', () => {
     fixture.componentInstance.openAssociationDialog(); fixture.detectChanges();
     expect(usersApi.list).toHaveBeenCalledWith({ page: 1, limit: 100, search: '', role: 'EMPLOYEE', customerType: 'INDIVIDUAL', active: '' });
     expect(fixture.componentInstance.employeeCandidates().map((x) => x.id)).toEqual(['3']);
-    expect(fixture.nativeElement.textContent).toContain('Inactif');
+    expect(fixture.nativeElement.textContent).toContain('Compte Employee : inactif');
     expect(fixture.nativeElement.textContent).not.toContain('Créer un utilisateur');
+    const dialog = fixture.nativeElement.querySelector('.employee-dialog[role="dialog"]') as HTMLElement;
+    expect(dialog.getAttribute('aria-describedby')).toBe('associate-employee-description');
+    expect(dialog.querySelector('#associate-employee-description')?.textContent).toContain('Company');
+    expect(dialog.querySelector('.employee-picker label')?.textContent).toContain('employee-3@example.invalid');
   });
 
   it('blocks duplicate submit, closes and reloads authoritative associations after success', () => {
@@ -235,6 +257,22 @@ describe('AdminCompanyDetailPage', () => {
     pending.next(); pending.complete(); fixture.detectChanges();
     expect(api.listCompanyEmployees).toHaveBeenCalledTimes(2);
     expect(page.employeeMessage()).toBe('Association désactivée.');
+  });
+
+  it('focuses Annuler first in the Employee association deactivation dialog', () => {
+    const current = association('3', true, true);
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    api.listCompanyEmployees.and.returnValue(of([current]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.employee-actions button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('.employee-dialog[role="alertdialog"]') as HTMLElement;
+    expect(dialog.getAttribute('aria-describedby')).toBe('deactivate-permission-description');
+    expect(dialog.querySelector('[cdkFocusInitial]')?.textContent?.trim()).toBe('Annuler');
+    expect(document.activeElement).toBe(dialog.querySelector('[cdkFocusInitial]'));
+    expect(api.deactivateCompanyEmployee).not.toHaveBeenCalled();
   });
 
   it('reactivates an association despite inactive User and Company while preserving exact version', () => {

@@ -141,9 +141,13 @@
       }
     </section>
 
-    <section class="employees" aria-labelledby="company-employees-title">
-      <div class="section-heading">
-        <h2 #employeeSectionTitle id="company-employees-title" tabindex="-1">Employés associés</h2>
+    <section class="employees core-card" aria-labelledby="company-employees-title">
+      <div class="section-heading employee-heading">
+        <div>
+          <h2 #employeeSectionTitle id="company-employees-title" tabindex="-1">Employés associés</h2>
+          <p>Gérez l'accès des comptes Employee à cette société, sans modifier leur compte utilisateur.</p>
+          @if (!employeesLoading() && !employeesError()) { <span class="employee-count">{{ employees().length }} {{ employees().length === 1 ? 'employé associé' : 'employés associés' }}</span> }
+        </div>
         <button #associateTrigger mat-stroked-button type="button" (click)="openAssociationDialog()">Associer un employé</button>
       </div>
       @if (employeeMessage()) { <p class="success" role="status">{{ employeeMessage() }}</p> }
@@ -152,21 +156,28 @@
       @if (employeesLoading()) { <p role="status">Chargement des employés associés…</p> }
       @else if (employeesError()) {
         <div role="alert"><p>{{ employeesError() }}</p><button mat-stroked-button type="button" (click)="loadEmployees()">Réessayer</button></div>
-      } @else if (employees().length === 0) { <p>Aucun employé associé.</p> }
+      } @else if (employees().length === 0) { <p class="employee-empty">Aucun employé associé.</p> }
       @else {
         <ul class="employee-list">
           @for (association of employees(); track association.employee.id) {
-            <li>
-              <strong>{{ association.employee.firstName }} {{ association.employee.lastName }}</strong>
-              <span>{{ association.employee.email }}</span>
-              <span>Compte : {{ association.employee.active ? 'Actif' : 'Inactif' }}</span>
-              <span>Association : {{ association.active ? 'Active' : 'Inactive' }}</span>
+            <li class="core-card">
+              <div class="employee-identity">
+                <strong>{{ association.employee.firstName }} {{ association.employee.lastName }}</strong><br>
+                <span>{{ association.employee.email }}</span>
+              </div>
+              <div class="employee-states">
+                <span class="status-badge" [class.inactive]="!association.employee.active">Compte Employee : {{ association.employee.active ? 'actif' : 'inactif' }}</span><br>
+                <span class="status-badge" [class.inactive]="!association.active">Association à cette société : {{ association.active ? 'active' : 'inactive' }}</span>
+              </div>
               @if (!association.employee.active) { <span class="warning">Le compte Employee reste inactif et ne pourra pas commander.</span> }
-              @if (association.active) {
-                <button mat-stroked-button type="button" (click)="requestPermissionDeactivation(association, $event.currentTarget)" [disabled]="changingPermissionID() !== ''">Désactiver l'association</button>
-              } @else {
-                <button mat-flat-button type="button" (click)="activatePermission(association)" [disabled]="changingPermissionID() !== ''">Réactiver l'association</button>
-              }
+              <div class="employee-actions section-heading">
+                <a class="account-link" [routerLink]="['/admin/users', association.employee.id]">Voir l'utilisateur</a>
+                @if (association.active) {
+                  <button mat-stroked-button type="button" (click)="requestPermissionDeactivation(association, $event.currentTarget)" [disabled]="changingPermissionID() !== ''">Désactiver l'association</button>
+                } @else {
+                  <button mat-flat-button type="button" (click)="activatePermission(association)" [disabled]="changingPermissionID() !== ''">Réactiver l'association</button>
+                }
+              </div>
               @if (changingPermissionID() === association.employee.id) { <span role="status">Modification de l'association en cours…</span> }
             </li>
           }
@@ -175,22 +186,23 @@
       @if (permissionDeactivation()) {
         <div class="dialog-backdrop">
           <div class="confirmation employee-dialog" role="alertdialog" aria-modal="true" aria-labelledby="deactivate-permission-title" aria-describedby="deactivate-permission-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelPermissionDeactivation()">
-            <h3 id="deactivate-permission-title">Confirmer la désactivation de cette association ?</h3>
+            <h3 id="deactivate-permission-title">Désactiver cette association ?</h3>
             <div id="deactivate-permission-description">
-              <p>L'Employee ne pourra plus créer de nouvelles commandes pour cette société.</p>
-              <p>Son compte utilisateur ne sera pas désactivé, ses autres associations Company ne seront pas modifiées et son historique restera accessible.</p>
+              <p>Ce compte Employee ne pourra plus créer de nouvelles commandes pour cette société.</p>
+              <p>Son compte utilisateur et ses autres associations resteront inchangés. Son historique restera accessible.</p>
             </div>
             <div class="confirmation-actions">
-              <button mat-stroked-button type="button" (click)="cancelPermissionDeactivation()">Annuler</button>
-              <button cdkFocusInitial mat-flat-button type="button" (click)="deactivatePermission()">Confirmer la désactivation</button>
+              <button cdkFocusInitial mat-stroked-button type="button" (click)="cancelPermissionDeactivation()">Annuler</button>
+              <button mat-flat-button type="button" (click)="deactivatePermission()">Confirmer la désactivation</button>
             </div>
           </div>
         </div>
       }
       @if (associationDialog()) {
         <div class="dialog-backdrop">
-          <div class="confirmation employee-dialog" role="dialog" aria-modal="true" aria-labelledby="associate-employee-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeAssociationDialog()">
+          <div class="confirmation employee-dialog" role="dialog" aria-modal="true" aria-labelledby="associate-employee-title" aria-describedby="associate-employee-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeAssociationDialog()">
             <h3 id="associate-employee-title">Associer un employé</h3>
+            <p id="associate-employee-description">Choisissez un compte Employee pour {{ company()!.name }}. Son compte utilisateur ne sera pas modifié.</p>
             <mat-form-field><mat-label>Rechercher un employé</mat-label><input cdkFocusInitial matInput [formControl]="employeeSearch"></mat-form-field>
             <button mat-stroked-button type="button" (click)="searchEmployees()" [disabled]="employeeSearchLoading()">Rechercher</button>
             @if (employeeSearchLoading()) { <p role="status">Recherche en cours…</p> }
@@ -198,7 +210,7 @@
             @if (!employeeSearchLoading() && employeeCandidates().length === 0) { <p>Aucun employé disponible. Créez d'abord le compte dans Admin Users si nécessaire.</p> }
             <ul class="employee-picker">
               @for (employee of employeeCandidates(); track employee.id) {
-                <li><label><input type="radio" name="employee" [checked]="selectedEmployeeID() === employee.id" (change)="selectEmployee(employee.id)"> <span>{{ employee.firstName }} {{ employee.lastName }} — {{ employee.email }} — {{ employee.active ? 'Actif' : 'Inactif' }}</span></label></li>
+                <li><label><input type="radio" name="employee" [checked]="selectedEmployeeID() === employee.id" (change)="selectEmployee(employee.id)"> <span><strong>{{ employee.firstName }} {{ employee.lastName }}</strong><br><small>{{ employee.email }}</small><br><small>Compte Employee : {{ employee.active ? 'actif' : 'inactif' }}</small></span></label></li>
               }
             </ul>
             @if (associationError()) { <p role="alert">{{ associationError() }}</p> }

@@ -121,8 +121,23 @@ describe('AdminProductsPage', () => {
     expect(text).toContain('Sous-catégorie inactive');
     expect(text).toContain('Promotion active');
     expect(text).toContain('Inactif');
-    expect(fixture.nativeElement.querySelector('table th').textContent).toContain('Référence');
+    expect(fixture.nativeElement.querySelector('table th').textContent).toContain('Produit');
     expect(fixture.componentInstance.hasNext()).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.page-header h1')?.textContent).toContain('Produits');
+    expect(fixture.nativeElement.querySelector('.header-actions a')?.getAttribute('href')).toContain('/admin/products/new');
+    expect([...fixture.nativeElement.querySelectorAll('.desktop th[scope="col"]')].map((heading: Element) => heading.textContent?.trim())).toEqual([
+      'Produit', 'Classification', 'Prix', 'Stock', 'Promotion', 'État', 'Actions',
+    ]);
+    const row = fixture.nativeElement.querySelector('.desktop tbody tr') as HTMLElement;
+    expect(row.querySelector('.product-name')?.textContent).toContain('REF');
+    expect(row.querySelector('.classification')?.textContent).toContain('Inactive Sub');
+    expect(row.querySelector('.price')?.textContent).toContain('TVA 8.10 % · pièce');
+    expect(row.querySelector('.stock')?.textContent).toContain('Seuil : 1 pièce');
+    const mobile = fixture.nativeElement.querySelector('.mobile article') as HTMLElement;
+    expect(mobile.textContent).toContain('TVA');
+    expect(mobile.textContent).toContain('Unité');
+    expect(mobile.textContent).toContain('Seuil');
+    expect(mobile.textContent).toContain('Promotion active');
   });
 
   it('renders empty and retryable error states', () => {

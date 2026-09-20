@@ -1,26 +1,101 @@
-<section class="home" aria-labelledby="home-title">
-  <header class="brand-introduction">
-    <p class="eyebrow">Bienvenue chez</p>
-    <h1 id="home-title">FoodShop</h1>
-    <p class="slogan">Des produits frais, simplement.</p>
+<div class="home-page">
+  <header class="home-header">
+    <div class="content header-content">
+      <a class="wordmark" routerLink="/" aria-label="FoodShop, accueil">Food<span>Shop</span><span class="wordmark-dot" aria-hidden="true">.</span></a>
+      <nav class="home-nav" aria-label="Navigation principale">
+        <a routerLink="/" aria-current="page">Accueil</a>
+        <a routerLink="/contact">Contact</a>
+        <a class="header-login" routerLink="/login">Se connecter <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
   </header>
 
-  <div
-    class="hero-visual"
-    role="img"
-    aria-label="Emplacement réservé à la future sélection de produits frais FoodShop"
-  >
-    <span class="hero-caption">Fraîcheur au quotidien</span>
-    <span class="produce produce-leaf" aria-hidden="true"></span>
-    <span class="produce produce-fruit" aria-hidden="true"></span>
-    <span class="produce produce-herb" aria-hidden="true"></span>
-  </div>
+  <section class="delivery-strip" aria-labelledby="delivery-title">
+    <h2 id="delivery-title" class="cdk-visually-hidden">Commande et livraison</h2>
+    <div class="content delivery-content">
+      <div class="delivery-item">
+        <span class="delivery-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 12h22l-2 14H7L5 12Zm5 0 6-8 6 8M11 17v5m5-5v5m5-5v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <p><span>Commandé</span><strong>aujourd’hui</strong></p>
+      </div>
+      <div class="delivery-item">
+        <span class="delivery-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M3 9h16v14H3V9Zm16 5h5l5 5v4H19v-9ZM7 23a3 3 0 1 0 6 0m11 0a3 3 0 1 0 6 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <p><span>Livré</span><strong>demain</strong></p>
+      </div>
+      <div class="delivery-item countdown-item">
+        <span class="delivery-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="17" r="11" stroke="currentColor" stroke-width="1.8"/><path d="M16 10v7l5 3M12 3h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <p><span>Il vous reste</span><strong class="countdown">{{ countdown() }}</strong><span>pour être livré demain</span></p>
+      </div>
+    </div>
+  </section>
 
-  <div class="home-actions" aria-describedby="future-actions-note">
-    <button mat-flat-button type="button" disabled>DÉCOUVRIR NOS PRODUITS</button>
-    <a mat-stroked-button routerLink="/login">SE CONNECTER</a>
-  </div>
-  <p id="future-actions-note" class="future-actions-note">
-    La sélection de produits sera bientôt disponible.
-  </p>
-</section>
+  <section class="hero content" aria-labelledby="home-title">
+    <div class="hero-copy">
+      <span class="eyebrow">Bienvenue chez FoodShop</span>
+      <h1 id="home-title">Votre épicerie,<br><em>en ligne.</em></h1>
+      <p>Parcourez le catalogue, préparez votre panier et commandez depuis votre espace FoodShop.</p>
+      <div class="actions">
+        <a class="button button-primary" routerLink="/login">SE CONNECTER <span aria-hidden="true">↗</span></a>
+        <a class="button button-secondary" routerLink="/contact">NOUS CONTACTER</a>
+      </div>
+      <p class="hero-note">Vos courses commencent ici.</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <span class="art-orbit art-orbit-one"></span><span class="art-orbit art-orbit-two"></span>
+      <span class="art-leaf art-leaf-one"></span><span class="art-leaf art-leaf-two"></span>
+      <div class="art-disc"><img src="/brand/mascot/foodshop-mascot.svg" alt="" width="390" height="390" fetchpriority="high"></div>
+      <span class="art-label art-label-one">Simplement bon.</span>
+      <span class="art-label art-label-two">À votre rythme.</span>
+    </div>
+  </section>
+
+  <section class="why section-space" aria-labelledby="why-title">
+    <div class="content">
+      <p class="eyebrow">Les essentiels, sans détour</p>
+      <h2 id="why-title">Pourquoi FoodShop&nbsp;?</h2>
+      <div class="benefits">
+        <article><span class="benefit-number">01 /</span><h3>Commande en ligne</h3><p>Choisissez vos produits et passez commande depuis votre espace.</p></article>
+        <article><span class="benefit-number">02 /</span><h3>Catalogue organisé</h3><p>Retrouvez les produits dans des familles faciles à parcourir.</p></article>
+        <article><span class="benefit-number">03 /</span><h3>Suivi de vos commandes</h3><p>Consultez vos commandes depuis votre compte FoodShop.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="how section-space" aria-labelledby="how-title">
+    <div class="content">
+      <div class="section-heading"><div><p class="eyebrow">Tout commence en quelques étapes</p><h2 id="how-title">Comment ça marche&nbsp;?</h2></div><p>Un parcours clair, de la sélection à la commande.</p></div>
+      <ol class="steps">
+        <li><span>01</span><h3>Connectez-vous</h3><p>Accédez à votre espace FoodShop.</p></li>
+        <li><span>02</span><h3>Parcourez le catalogue</h3><p>Explorez les univers de produits.</p></li>
+        <li><span>03</span><h3>Préparez votre panier</h3><p>Choisissez ce dont vous avez besoin.</p></li>
+        <li><span>04</span><h3>Passez votre commande</h3><p>Retrouvez-la ensuite dans votre espace.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="universes section-space" aria-labelledby="universes-title">
+    <div class="content">
+      <p class="eyebrow">De quoi remplir votre panier</p>
+      <div class="section-heading"><h2 id="universes-title">Nos univers</h2><p>Des familles de produits pour vos achats du quotidien.</p></div>
+      <div class="universe-grid">
+        @for (universe of universes; track universe.name) {
+          <div class="universe"><img [src]="'/icons/categories/' + universe.icon" alt="" width="64" height="64" aria-hidden="true"><h3>{{ universe.name }}</h3></div>
+        }
+      </div>
+      <a class="text-link" routerLink="/shop">ACCÉDER AU SHOP <span aria-hidden="true">→</span></a>
+    </div>
+  </section>
+
+  <section class="service section-space" aria-labelledby="service-title">
+    <div class="content service-content">
+      <div><p class="eyebrow">Un espace pour vous</p><h2 id="service-title">FoodShop pour vos achats du quotidien.</h2></div>
+      <div><p>Pour particuliers et entreprises. Parcourez le catalogue, passez commande et retrouvez votre suivi dans un même espace.</p><a class="service-link" routerLink="/contact">Une question&nbsp;? Contactez-nous <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </section>
+
+  <section class="final-cta section-space content" aria-labelledby="final-title">
+    <p class="eyebrow">À vous de jouer</p>
+    <h2 id="final-title">Prêt à découvrir FoodShop&nbsp;?</h2>
+    <p>Votre espace vous attend.</p>
+    <div class="actions"><a class="button button-primary" routerLink="/login">SE CONNECTER <span aria-hidden="true">↗</span></a><a class="button button-secondary" routerLink="/contact">NOUS CONTACTER</a></div>
+  </section>
+</div>

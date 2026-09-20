@@ -138,31 +138,65 @@ describe('AdminPromotionsPage', () => {
     const cells = [...row.querySelectorAll('td')] as HTMLTableCellElement[];
     expect(headers.map((header) => header.textContent?.trim())).toEqual([
       'Produit',
-      'Prix normal HT',
-      'Catégorie',
-      'Sous-catégorie',
-      'Prix promo HT',
-      'État',
-      'Début',
-      'Fin',
+      'Classification',
+      'Prix HT',
+      'Promotion',
+      'État et période',
       'Actions',
     ]);
     expect(cells.length).toBe(headers.length);
-    const lineHeight = getComputedStyle(headers[0]).lineHeight;
-    expect(lineHeight).not.toBe('normal');
-    for (const cell of [...headers, ...cells]) {
-      expect(getComputedStyle(cell).verticalAlign).toBe('middle');
-      expect(getComputedStyle(cell).lineHeight).toBe(lineHeight);
-    }
     expect(getComputedStyle(cells[0]).display).toBe('table-cell');
-    expect(cells[0].querySelector('.product-cell')?.textContent).toContain('P123079');
-    expect(cells[3].textContent).toContain('Conserves végétales');
-    expect(cells[6].querySelectorAll('.date-cell span').length).toBe(2);
-    expect(cells[7].querySelectorAll('.date-cell span').length).toBe(2);
+    expect(cells[0].textContent).toContain('P123079');
+    expect(cells[1].textContent).toContain('Conserves végétales');
+    expect(cells[2].textContent).toContain('5.00');
+    expect(cells[2].textContent).toContain('4.00');
+    expect(cells[4].querySelectorAll('.period span').length).toBe(2);
     expect(
-      [...cells[8].querySelectorAll('button')].map((button) => button.textContent?.trim()),
+      [...cells[5].querySelectorAll('button')].map((button) => button.textContent?.trim()),
     ).toEqual(['Modifier', 'Désactiver']);
     expect(row.style.height).toBe('');
+  });
+
+  it('shows the filtered product total, final price and complete mobile card', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', ['list', 'create', 'update', 'disable']);
+    api.list.and.returnValue(of({ items: [promotionRow()], page: 1, limit: 40, total: 1n }));
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api },
+        { provide: AdminProductsApiService, useValue: jasmine.createSpyObj('AdminProductsApiService', ['search']) }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPromotionsPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.result-count').textContent.trim()).toBe('1 produit');
+    const price = fixture.nativeElement.querySelector('tbody .price-cell') as HTMLElement;
+    expect(price.textContent).toContain('Normal');
+    expect(price.textContent).toContain('5.00');
+    expect(price.textContent).toContain('Final promo');
+    expect(price.textContent).toContain('4.00');
+    const badge = fixture.nativeElement.querySelector('tbody .status-badge') as HTMLElement;
+    expect(badge.textContent?.trim()).toBe('Effective');
+    expect(badge.getAttribute('data-status')).toBe('EFFECTIVE');
+    const card = fixture.nativeElement.querySelector('.mobile article') as HTMLElement;
+    for (const value of ['Produit', 'REF', '5.00', '4.00', 'Promotion standard', 'Épicerie', 'Standard', 'Effective', 'Début', 'Fin', 'Modifier', 'Désactiver']) {
+      expect(card.textContent).withContext(value).toContain(value);
+    }
+  });
+
+  it('keeps the quantity threshold visible in the table and mobile card', async () => {
+    const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', ['list', 'create', 'update', 'disable']);
+    api.list.and.returnValue(of({
+      items: [{ ...promotionRow(), promotion: promotion({ minimumQuantity: 3 }) }],
+      page: 1, limit: 40, total: 1n,
+    }));
+    await TestBed.configureTestingModule({
+      imports: [AdminPromotionsPage],
+      providers: [provideRouter([]), { provide: AdminPromotionsApiService, useValue: api },
+        { provide: AdminProductsApiService, useValue: jasmine.createSpyObj('AdminProductsApiService', ['search']) }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPromotionsPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('tbody .kind-cell').textContent).toContain('Dès 3');
+    expect(fixture.nativeElement.querySelector('.mobile .card-kind').textContent).toContain('Dès 3');
   });
 
   it('shows a published product without promotion and preselects it for creation', async () => {

@@ -1,171 +1,125 @@
 <section class="page">
-  <header>
+  <header class="page-header">
     <div>
-      <p class="eyebrow">Administration</p>
+      <p class="eyebrow">Promotions</p>
       <h1 id="promotions-page-title" tabindex="-1">Promotions</h1>
-      <p>Catalogue : {{ audienceLabel() }}</p>
+      <p class="intro">Gérez les prix promotionnels des produits de chaque catalogue.</p>
     </div>
-    <button mat-flat-button type="button" (click)="openCreate($event)">Nouvelle promotion</button>
+    <button class="primary-action" mat-flat-button type="button" (click)="openCreate($event)">Nouvelle promotion</button>
   </header>
-  <div class="audience-control">
-    <span id="promotions-audience-label">Catalogue :</span>
-    <div class="audience-switcher" role="group" aria-labelledby="promotions-audience-label">
-      <button
-        class="audience-option"
-        type="button"
-        [attr.aria-pressed]="audience() === 'INDIVIDUAL'"
-        (click)="selectAudience('INDIVIDUAL')"
-      >
-        Particuliers
-      </button>
-      <button
-        class="audience-option"
-        type="button"
-        [attr.aria-pressed]="audience() === 'COMPANY'"
-        (click)="selectAudience('COMPANY')"
-      >
-        Entreprises
-      </button>
+
+  <div class="toolbar">
+    <div class="audience-control">
+      <span id="promotions-audience-label">Catalogue</span>
+      <div class="audience-switcher" role="group" aria-labelledby="promotions-audience-label">
+        <button class="audience-option" type="button" [attr.aria-pressed]="audience() === 'INDIVIDUAL'" (click)="selectAudience('INDIVIDUAL')">Particuliers</button>
+        <button class="audience-option" type="button" [attr.aria-pressed]="audience() === 'COMPANY'" (click)="selectAudience('COMPANY')">Entreprises</button>
+      </div>
+    </div>
+    <div class="filters">
+      <mat-form-field><mat-label>Rechercher un produit</mat-label><input matInput [formControl]="search" /></mat-form-field>
+      <mat-form-field><mat-label>État</mat-label><mat-select [formControl]="status">
+        <mat-option value="">Toutes</mat-option>
+        <mat-option value="EFFECTIVE">Effectives</mat-option>
+        <mat-option value="SCHEDULED">Programmées</mat-option>
+        <mat-option value="INACTIVE">Inactives</mat-option>
+        <mat-option value="EXPIRED">Expirées</mat-option>
+        <mat-option value="NONE">Sans promotion</mat-option>
+      </mat-select></mat-form-field>
     </div>
   </div>
-  <div class="filters">
-    <mat-form-field
-      ><mat-label>Rechercher un produit</mat-label
-      ><input matInput [formControl]="search" /></mat-form-field
-    ><mat-form-field
-      ><mat-label>État</mat-label
-      ><mat-select [formControl]="status"
-        ><mat-option value="">Toutes</mat-option
-        ><mat-option value="EFFECTIVE">Effectives</mat-option
-        ><mat-option value="SCHEDULED">Programmées</mat-option
-        ><mat-option value="INACTIVE">Inactives</mat-option
-        ><mat-option value="EXPIRED">Expirées</mat-option
-        ><mat-option value="NONE">Sans promotion</mat-option></mat-select
-      ></mat-form-field
-    >
-  </div>
+
   @if (message()) {
     <p role="status">{{ message() }}</p>
   }
   @if (loading()) {
-    <p role="status">Chargement des promotions…</p>
+    <p class="state-panel" role="status">Chargement des promotions…</p>
   } @else if (error()) {
-    <div role="alert">
+    <div class="state-panel" role="alert">
       <p>Impossible de charger les promotions.</p>
-      <button mat-stroked-button (click)="load()">Réessayer</button>
+      <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
     </div>
-  } @else if (items().length === 0) {
-    <p>
-      {{ search.value || status.value ? 'Aucun produit correspondant.' : 'Aucun produit publié.' }}
-    </p>
   } @else {
-    <div class="desktop">
-      <table>
-        <thead>
-          <tr>
-            <th>Produit</th>
-            <th>Prix normal HT</th>
-            <th>Catégorie</th>
-            <th>Sous-catégorie</th>
-            <th>Prix promo HT</th>
-            <th>État</th>
-            <th>Début</th>
-            <th>Fin</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (x of items(); track x.productId) {
-            <tr>
-              <td>
-                <div class="cell-stack product-cell">
-                  <strong>{{ x.productName }}</strong>
-                  <small>{{ x.reference }}</small>
-                </div>
-              </td>
-              <td>{{ chf(x.normalPriceCents) }}</td>
-              <td>{{ x.categoryName }}</td>
-              <td>{{ x.subcategoryName }}</td>
-              <td>
-                @if (x.promotion; as promotion) {
-                  <div class="cell-stack">
-                    <span>{{ chf(promotion.promotionalPriceCents) }}</span>
-                    <small class="promotion-kind">{{ promotionTypeLabel(promotion) }}</small>
+    <p class="result-count"><strong>{{ total() }}</strong> {{ total().toString() === '1' ? 'produit' : 'produits' }}</p>
+    @if (items().length === 0) {
+      <p class="state-panel">{{ search.value || status.value ? 'Aucun produit correspondant.' : 'Aucun produit publié.' }}</p>
+    } @else {
+      <div class="desktop">
+        <table>
+          <thead><tr>
+            <th scope="col">Produit</th>
+            <th scope="col">Classification</th>
+            <th scope="col">Prix HT</th>
+            <th scope="col">Promotion</th>
+            <th scope="col">État et période</th>
+            <th scope="col">Actions</th>
+          </tr></thead>
+          <tbody>
+            @for (x of items(); track x.productId) {
+              <tr>
+                <td class="product-cell"><strong>{{ x.productName }}</strong><small>{{ x.reference }}</small></td>
+                <td class="classification-cell"><span>{{ x.categoryName }}</span><small>{{ x.subcategoryName }}</small></td>
+                <td class="price-cell">
+                  <span class="price-label">Normal</span><span>{{ chf(x.normalPriceCents) }}</span>
+                  <span class="price-arrow" aria-hidden="true">→</span>
+                  <span class="price-label">Final promo</span>
+                  @if (x.promotion; as promotion) {
+                    <strong>{{ chf(promotion.promotionalPriceCents) }}</strong>
+                  } @else { <span>—</span> }
+                </td>
+                <td class="kind-cell">{{ x.promotion ? promotionTypeLabel(x.promotion) : 'Aucune promotion' }}</td>
+                <td class="state-cell">
+                  <span class="status-badge" [attr.data-status]="x.promotion?.status ?? 'NONE'">{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</span>
+                  <div class="period">
+                    <span>Début : {{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span>
+                    <span>Fin : {{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span>
                   </div>
-                } @else {
-                  —
-                }
-              </td>
-              <td>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</td>
-              <td>
-                @if (x.promotion?.startsAt; as startsAt) {
-                  <div class="cell-stack date-cell">
-                    <span>{{ startsAt | date: 'dd.MM.yyyy' }}</span>
-                    <span>{{ startsAt | date: 'HH:mm' }}</span>
-                  </div>
-                } @else {
-                  —
-                }
-              </td>
-              <td>
-                @if (x.promotion?.endsAt; as endsAt) {
-                  <div class="cell-stack date-cell">
-                    <span>{{ endsAt | date: 'dd.MM.yyyy' }}</span>
-                    <span>{{ endsAt | date: 'HH:mm' }}</span>
-                  </div>
-                } @else {
-                  —
-                }
-              </td>
-              <td>
-                <div class="row-actions">
+                </td>
+                <td class="action-cell">
                   @if (x.promotion) {
-                    <button mat-button (click)="openEdit(x.promotion, $event)">Modifier</button>
-                    <button mat-button [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
+                    <button mat-button type="button" (click)="openEdit(x.promotion, $event)">Modifier</button>
+                    <button mat-button type="button" [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
                   } @else {
-                    <button mat-button (click)="openCreate($event, x)">Créer une promotion</button>
+                    <button mat-button type="button" (click)="openCreate($event, x)">Créer une promotion</button>
                   }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    <div class="mobile">
-      @for (x of items(); track x.productId) {
-        <article>
-          <h2>{{ x.productName }}</h2>
-          <small>{{ x.reference }}</small>
-          <p>
-            {{ chf(x.normalPriceCents) }} → <strong>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</strong>
-          </p>
-          @if (x.promotion; as promotion) {
-            <p class="promotion-kind">{{ promotionTypeLabel(promotion) }}</p>
-          }
-          <p>{{ x.categoryName }} / {{ x.subcategoryName }}</p>
-          <p>{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</p>
-          <p>
-            Début : {{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}<br />Fin :
-            {{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}
-          </p>
-          @if (x.promotion) {
-            <button mat-button (click)="openEdit(x.promotion, $event)">Modifier</button
-            ><button mat-button [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
-          } @else {
-            <button mat-button (click)="openCreate($event, x)">Créer une promotion</button>
-          }
-        </article>
-      }
-    </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile">
+        @for (x of items(); track x.productId) {
+          <article>
+            <div class="card-heading">
+              <div><h2>{{ x.productName }}</h2><small>{{ x.reference }}</small></div>
+              <span class="status-badge" [attr.data-status]="x.promotion?.status ?? 'NONE'">{{ x.promotion ? statusLabel(x.promotion.status) : 'Sans promotion' }}</span>
+            </div>
+            <div class="card-prices">
+              <span><small>Prix normal HT</small>{{ chf(x.normalPriceCents) }}</span>
+              <span class="price-arrow" aria-hidden="true">→</span>
+              <span><small>Prix final promo HT</small><strong>{{ x.promotion ? chf(x.promotion.promotionalPriceCents) : '—' }}</strong></span>
+            </div>
+            <p class="card-kind">{{ x.promotion ? promotionTypeLabel(x.promotion) : 'Aucune promotion' }}</p>
+            <p class="card-classification">{{ x.categoryName }} / {{ x.subcategoryName }}</p>
+            <p class="card-period"><span>Début : {{ x.promotion?.startsAt ? (x.promotion?.startsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span><span>Fin : {{ x.promotion?.endsAt ? (x.promotion?.endsAt | date: 'dd.MM.yyyy HH:mm') : '—' }}</span></p>
+            <div class="card-actions">
+              @if (x.promotion) {
+                <button mat-button type="button" (click)="openEdit(x.promotion, $event)">Modifier</button>
+                <button mat-button type="button" [disabled]="!x.promotion.active || saving()" (click)="disable(x.promotion)">Désactiver</button>
+              } @else {
+                <button mat-button type="button" (click)="openCreate($event, x)">Créer une promotion</button>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    }
   }
   <nav aria-label="Pagination">
-    <button mat-stroked-button [disabled]="page() === 1 || loading()" (click)="previous()">
-      Précédent</button
-    ><span>Page {{ page() }}</span
-    ><button mat-stroked-button [disabled]="!hasNext() || loading()" (click)="next()">
-      Suivant
-    </button>
+    <button mat-stroked-button type="button" [disabled]="page() === 1 || loading()" (click)="previous()">Précédent</button>
+    <span>Page {{ page() }}</span>
+    <button mat-stroked-button type="button" [disabled]="!hasNext() || loading()" (click)="next()">Suivant</button>
   </nav>
   @if (dialog()) {
     <div class="backdrop">

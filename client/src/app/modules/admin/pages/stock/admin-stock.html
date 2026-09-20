@@ -105,23 +105,28 @@
   }
 </section>
 @if (selected(); as item) {
-  <div class="dialog-backdrop">
+  <div class="dialog-backdrop" (click)="focusAdjustmentAfterBackdropClick($event)">
     <section
       class="adjust-dialog"
       role="dialog"
       aria-modal="true"
       aria-labelledby="adjust-title"
+      aria-describedby="adjust-description"
       cdkTrapFocus
       [cdkTrapFocusAutoCapture]="true"
       (keydown.escape)="closeAdjustmentOnEscape($event)"
     >
-      <h2 id="adjust-title">Ajuster le stock</h2>
-      <p>
-        <strong>{{ item.name }}</strong
-        ><br />{{ item.reference }}
-      </p>
-      <dl>
-        <div>
+      <header class="dialog-heading">
+        <p class="eyebrow">AJUSTEMENT DE STOCK</p>
+        <h2 id="adjust-title">Ajuster le stock</h2>
+        <p id="adjust-description">Définissez la quantité totale qui doit rester en stock.</p>
+      </header>
+      <div class="dialog-product">
+        <strong>{{ item.name }}</strong><br />
+        <small>{{ item.reference }}</small>
+      </div>
+      <dl class="stock-summary">
+        <div class="current-stock">
           <dt>Stock actuel</dt>
           <dd>
             {{
@@ -136,7 +141,8 @@
           <dd>{{ displayQuantity(item.minimumStock) }} {{ unitLabel(item.unit) }}</dd>
         </div>
       </dl>
-      <label for="adjust-quantity">Nouvelle quantité</label
+      <label for="adjust-quantity"
+        >Nouveau stock total <span class="field-unit">{{ unitLabel(item.unit) }}</span></label
       ><input
         id="adjust-quantity"
         type="text"
@@ -150,15 +156,18 @@
             ? 'adjust-help adjust-validation'
             : 'adjust-help'
         "
-      /><small id="adjust-help"
-        >Nombre positif ou zéro, avec au maximum trois décimales et un point.</small
-      ><label for="adjust-movement-type">Motif</label
+      /><p id="adjust-help">
+        <small>Quantité totale restante : zéro ou plus, avec au maximum trois décimales (point).</small>
+      </p>
+      <label for="adjust-movement-type">Motif du mouvement</label
       ><select
         id="adjust-movement-type"
         [formControl]="movementType"
         [attr.aria-invalid]="adjustmentAttempted() && movementType.value === '' ? true : null"
         [attr.aria-describedby]="
-          adjustmentAttempted() && validationMessage() ? 'adjust-validation' : null
+          adjustmentAttempted() && validationMessage()
+            ? 'adjust-movement-help adjust-validation'
+            : 'adjust-movement-help'
         "
       >
         <option value="">Sélectionner</option>
@@ -166,6 +175,9 @@
           <option [value]="option.value">{{ option.label }}</option>
         }
       </select>
+      <div id="adjust-movement-help">
+        <small>Réception et retour augmentent le stock ; perte le diminue ; ajustement le corrige.</small>
+      </div>
       @if (adjustmentAttempted() && validationMessage()) {
         <p id="adjust-validation" class="field-error" role="alert">{{ validationMessage() }}</p>
       }
@@ -181,7 +193,7 @@
           [disabled]="saving()"
           (click)="submitAdjustment()"
         >
-          {{ saving() ? 'ENREGISTREMENT…' : 'CONFIRMER' }}
+          {{ saving() ? 'ENREGISTREMENT…' : "Confirmer l'ajustement" }}
         </button>
       </div>
     </section>

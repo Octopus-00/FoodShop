@@ -161,6 +161,10 @@ describe('AdminStockPageComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('12.5 kg');
+    expect(fixture.nativeElement.textContent).toContain('Nouveau stock total');
+    expect(fixture.nativeElement.textContent).toContain('Motif du mouvement');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')?.getAttribute('aria-describedby'))
+      .toBe('adjust-description');
     expect(fixture.componentInstance.adjustment.value).toBe('12.5');
     const options = [...fixture.nativeElement.querySelectorAll('#adjust-movement-type option')].map(
       (option: HTMLOptionElement) => option.textContent?.trim(),
@@ -249,7 +253,7 @@ describe('AdminStockPageComponent', () => {
     anchors[0].focus();
     anchors[0].dispatchEvent(new FocusEvent('focus'));
     tick();
-    expect((document.activeElement as HTMLElement).textContent).toContain('CONFIRMER');
+    expect((document.activeElement as HTMLElement).textContent).toContain("Confirmer l'ajustement");
     quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges();
     tick();
@@ -280,6 +284,35 @@ describe('AdminStockPageComponent', () => {
     cancel.click();
     fixture.detectChanges();
     tick();
+    expect(document.activeElement).toBe(trigger);
+  }));
+
+  it('keeps backdrop clicks inside the dialog focus flow without closing it', fakeAsync(() => {
+    api.list.and.returnValue(of(page()));
+    const fixture = TestBed.createComponent(AdminStockPageComponent);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('tbody button') as HTMLButtonElement;
+    trigger.click();
+    fixture.detectChanges();
+    tick();
+    const quantity = fixture.nativeElement.querySelector('#adjust-quantity') as HTMLInputElement;
+    const backdrop = fixture.nativeElement.querySelector('.dialog-backdrop') as HTMLElement;
+    expect(document.activeElement).toBe(quantity);
+
+    quantity.blur();
+    backdrop.click();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(quantity);
+
+    const focus = spyOn(quantity, 'focus').and.callThrough();
+    (fixture.nativeElement.querySelector('.dialog-product') as HTMLElement).click();
+    expect(focus).not.toHaveBeenCalled();
+
+    quantity.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    tick();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
   }));
 
@@ -328,6 +361,16 @@ describe('AdminStockPageComponent', () => {
 
     fixture.componentInstance.movementType.setValue('RECEIPT');
     expect(fixture.componentInstance.validAdjustment()).toBeTrue();
+
+    fixture.componentInstance.movementType.setValue('ADJUSTMENT');
+    for (const quantity of ['-1', '1.2345', '1000000000']) {
+      fixture.componentInstance.adjustment.setValue(quantity);
+      expect(fixture.componentInstance.validAdjustment()).toBeFalse();
+      expect(fixture.componentInstance.validationMessage()).toContain('quantité valide');
+    }
+    fixture.componentInstance.adjustment.setValue('999999999.999');
+    expect(fixture.componentInstance.validAdjustment()).toBeTrue();
+    expect(api.adjustStock).not.toHaveBeenCalled();
   });
 });
 

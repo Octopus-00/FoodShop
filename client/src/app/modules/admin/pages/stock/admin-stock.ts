@@ -92,6 +92,9 @@ export class AdminStockPageComponent implements OnInit {
   closeAdjustment(): void {
     if (!this.saving()) this.closeAdjustmentAndRestoreFocus();
   }
+  focusAdjustmentAfterBackdropClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) document.getElementById('adjust-quantity')?.focus();
+  }
   closeAdjustmentOnEscape(event: Event): void {
     if (this.saving()) return;
     event.preventDefault();

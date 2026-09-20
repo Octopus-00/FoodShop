@@ -21,6 +21,33 @@ describe('AdminUsersPage', () => {
     for (const forbidden of ['Modifier', 'Désactiver', 'Supprimer', 'mot de passe']) expect(text).not.toContain(forbidden);
     expect(fixture.nativeElement.querySelector('a[href="/admin/users/new"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/users/ADMIN"]')?.getAttribute('aria-label')).toContain('Voir ou modifier');
+    expect(fixture.nativeElement.querySelector('.result-count')?.textContent).toContain('3 utilisateurs');
+    const rows = [...fixture.nativeElement.querySelectorAll('tbody tr')] as HTMLElement[];
+    expect(rows.length).toBe(3);
+    expect(rows[0].querySelector('.role-badge')?.getAttribute('data-role')).toBe('ADMIN');
+    expect(rows[1].querySelector('.role-badge')?.getAttribute('data-role')).toBe('EMPLOYEE');
+    expect(rows[1].querySelector('.status-badge')?.textContent).toContain('Inactif');
+    expect(rows[1].querySelectorAll('td')[3].textContent?.trim()).toBe('—');
+    expect(rows[2].querySelectorAll('td')[3].textContent).toContain('Entreprise');
+    expect(rows[0].querySelector('.identity-cell')?.textContent).toContain('test@example.invalid');
+    const cards = [...fixture.nativeElement.querySelectorAll('.mobile article')] as HTMLElement[];
+    expect(cards.length).toBe(3);
+    for (const card of cards) {
+      expect(card.querySelector('h2 a')?.getAttribute('aria-label')).toContain('Voir ou modifier');
+      expect(card.querySelector('.card-identity')?.textContent).toContain('test@example.invalid');
+      expect([...card.querySelectorAll('dt')].map((label) => label.textContent?.trim())).toEqual(['Type', 'Société', 'Créé le']);
+      expect(card.querySelector('dl div:last-child dd')?.textContent).toContain('20.09.2026');
+    }
+    expect(cards[1].querySelector('.role-badge')?.textContent).toContain('Employé');
+    expect(cards[1].querySelector('dl div:nth-child(2) dd')?.textContent?.trim()).toBe('—');
+    expect(cards[2].querySelector('dl div:nth-child(2) dd')?.textContent).toContain('Entreprise');
+  });
+
+  it('shows the filtered total with a singular label', () => {
+    api.list.and.returnValue(of({ items: [user('USER', 'INDIVIDUAL', true, null)], page: 1, limit: 40, total: 1n }));
+    const fixture = TestBed.createComponent(AdminUsersPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.result-count')?.textContent?.trim()).toBe('1 utilisateur');
   });
 
   it('shows controlled error and retries', () => {
@@ -36,5 +63,5 @@ describe('AdminUsersPage', () => {
 });
 
 function user(role: AdminUser['role'], customerType: AdminUser['customerType'], active: boolean, company: AdminUser['company']): AdminUser {
-  return { id: String(role), email: 'test@example.invalid', firstName: 'Test', lastName: 'Compte', role, customerType, active, company, createdAt: new Date(), updatedAt: new Date() };
+  return { id: String(role), email: 'test@example.invalid', firstName: 'Test', lastName: 'Compte', role, customerType, active, company, createdAt: new Date('2026-09-20T10:15:00Z'), updatedAt: new Date('2026-09-20T10:15:00Z') };
 }

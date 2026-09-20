@@ -1,23 +1,62 @@
-<section class="page">
-  <header>
-    <div><p class="eyebrow">Administration</p><h1>Utilisateurs</h1></div>
-    <a mat-flat-button routerLink="/admin/users/new">Créer un utilisateur</a>
+<section class="page" aria-labelledby="users-title">
+  <header class="page-header">
+    <div class="page-heading">
+      <p class="eyebrow">UTILISATEURS</p>
+      <h1 id="users-title">Utilisateurs</h1>
+      <p>Consultez les comptes et accédez à leur fiche.</p>
+    </div>
+    <a class="create-action" mat-flat-button routerLink="/admin/users/new">Créer un utilisateur</a>
   </header>
-  @if (message()) { <p role="status">{{ message() }}</p> }
-  <div class="filters">
-    <mat-form-field><mat-label>Rechercher</mat-label><input matInput [formControl]="search"></mat-form-field>
+
+  @if (message()) { <p class="feedback" role="status">{{ message() }}</p> }
+
+  <section class="filters" aria-label="Filtres utilisateurs">
+    <mat-form-field class="search-field"><mat-label>Rechercher</mat-label><input matInput [formControl]="search"></mat-form-field>
     <mat-form-field><mat-label>Rôle</mat-label><mat-select [formControl]="role"><mat-option value="">Tous</mat-option><mat-option value="USER">Clients</mat-option><mat-option value="ADMIN">Admins</mat-option><mat-option value="EMPLOYEE">Employés</mat-option></mat-select></mat-form-field>
     <mat-form-field><mat-label>Type client</mat-label><mat-select [formControl]="customerType"><mat-option value="">Tous</mat-option><mat-option value="INDIVIDUAL">Particuliers</mat-option><mat-option value="COMPANY">Entreprises</mat-option></mat-select></mat-form-field>
     <mat-form-field><mat-label>État</mat-label><mat-select [formControl]="active"><mat-option value="">Tous</mat-option><mat-option value="true">Actifs</mat-option><mat-option value="false">Inactifs</mat-option></mat-select></mat-form-field>
-  </div>
-  @if (loading()) { <p role="status">Chargement des utilisateurs…</p> }
-  @else if (error()) { <div role="alert"><p>Impossible de charger les utilisateurs.</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div> }
-  @else if (items().length === 0) { <p>{{ hasFilters() ? 'Aucun utilisateur correspondant.' : 'Aucun utilisateur.' }}</p> }
+  </section>
+
+  @if (loading()) { <p class="state-panel" role="status">Chargement des utilisateurs…</p> }
+  @else if (error()) { <div class="state-panel" role="alert"><p>Impossible de charger les utilisateurs.</p><button mat-stroked-button type="button" (click)="load()">Réessayer</button></div> }
   @else {
-    <div class="desktop"><table><thead><tr><th>Utilisateur</th><th>Email</th><th>Rôle</th><th>Type</th><th>Société</th><th>État</th><th>Créé le</th></tr></thead><tbody>
-      @for (user of items(); track user.id) { <tr><td><a [routerLink]="['/admin/users', user.id]" [attr.aria-label]="'Voir ou modifier ' + user.firstName + ' ' + user.lastName">{{ user.firstName }} {{ user.lastName }}</a></td><td>{{ user.email }}</td><td>{{ roleLabel(user.role) }}</td><td>{{ typeLabel(user.customerType) }}</td><td>{{ user.company?.name ?? '—' }}</td><td>{{ user.active ? 'Actif' : 'Inactif' }}</td><td>{{ user.createdAt | date:'dd.MM.yyyy HH:mm' }}</td></tr> }
-    </tbody></table></div>
-    <div class="mobile">@for (user of items(); track user.id) { <article><h2><a [routerLink]="['/admin/users', user.id]" [attr.aria-label]="'Voir ou modifier ' + user.firstName + ' ' + user.lastName">{{ user.firstName }} {{ user.lastName }}</a></h2><p>{{ user.email }}</p><dl><div><dt>Profil</dt><dd>{{ roleLabel(user.role) }} · {{ typeLabel(user.customerType) }}</dd></div><div><dt>Société</dt><dd>{{ user.company?.name ?? '—' }}</dd></div><div><dt>État</dt><dd>{{ user.active ? 'Actif' : 'Inactif' }}</dd></div></dl></article> }</div>
+    <p class="result-count" role="status">{{ total() }} {{ total().toString() === '1' ? 'utilisateur' : 'utilisateurs' }}</p>
+    @if (items().length === 0) { <p class="state-panel">{{ hasFilters() ? 'Aucun utilisateur correspondant.' : 'Aucun utilisateur.' }}</p> }
+    @else {
+      <div class="desktop">
+        <table aria-label="Utilisateurs">
+          <thead><tr><th scope="col">Utilisateur</th><th scope="col">Rôle</th><th scope="col">Type</th><th scope="col">Société</th><th scope="col">État</th><th scope="col">Créé le</th></tr></thead>
+          <tbody>
+            @for (user of items(); track user.id) {
+              <tr>
+                <td class="identity-cell"><a [routerLink]="['/admin/users', user.id]" [attr.aria-label]="'Voir ou modifier ' + user.firstName + ' ' + user.lastName">{{ user.firstName }} {{ user.lastName }}</a><span>{{ user.email }}</span></td>
+                <td><span class="badge role-badge" [attr.data-role]="user.role">{{ roleLabel(user.role) }}</span></td>
+                <td>{{ typeLabel(user.customerType) }}</td>
+                <td>{{ user.company?.name ?? '—' }}</td>
+                <td><span class="badge status-badge" [attr.data-active]="user.active">{{ user.active ? 'Actif' : 'Inactif' }}</span></td>
+                <td class="date-cell">{{ user.createdAt | date:'dd.MM.yyyy HH:mm' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile">
+        @for (user of items(); track user.id) {
+          <article>
+            <div class="card-heading">
+              <div class="card-identity"><h2><a [routerLink]="['/admin/users', user.id]" [attr.aria-label]="'Voir ou modifier ' + user.firstName + ' ' + user.lastName">{{ user.firstName }} {{ user.lastName }}</a></h2><p>{{ user.email }}</p></div>
+              <span class="badge status-badge" [attr.data-active]="user.active">{{ user.active ? 'Actif' : 'Inactif' }}</span>
+            </div>
+            <span class="badge role-badge" [attr.data-role]="user.role">{{ roleLabel(user.role) }}</span>
+            <dl>
+              <div><dt>Type</dt><dd>{{ typeLabel(user.customerType) }}</dd></div>
+              <div><dt>Société</dt><dd>{{ user.company?.name ?? '—' }}</dd></div>
+              <div><dt>Créé le</dt><dd>{{ user.createdAt | date:'dd.MM.yyyy HH:mm' }}</dd></div>
+            </dl>
+          </article>
+        }
+      </div>
+    }
   }
   <nav aria-label="Pagination"><button mat-stroked-button [disabled]="page() === 1 || loading()" (click)="previous()">Précédent</button><span>Page {{ page() }}</span><button mat-stroked-button [disabled]="!hasNext() || loading()" (click)="next()">Suivant</button></nav>
 </section>

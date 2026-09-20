@@ -2,8 +2,8 @@
   <header class="page-header">
     <div>
       <p class="eyebrow">CATALOGUE</p>
-      <h1 id="taxonomy-title">Catégories & sous-catégories</h1>
-      <p>Organisez la hiérarchie visible dans le catalogue FoodShop.</p>
+      <h1 id="taxonomy-title">Catégories</h1>
+      <p>Organisez les catégories et sous-catégories du catalogue.</p>
     </div>
     <button mat-flat-button type="button" [disabled]="busy()" (click)="openCreateCategory($event)">
       Ajouter une catégorie
@@ -49,71 +49,75 @@
       @for (group of hierarchy(); track group.category.id; let categoryFirst = $first; let categoryLast = $last) {
         <article class="category-card">
           <div class="category-heading">
-            <div>
+            <div class="category-identity">
               <h2>{{ group.category.name }}</h2>
-              <p>
-                <span class="badge">{{ group.category.active ? 'Active' : 'Inactive' }}</span>
-                · {{ group.subcategories.length }} sous-catégorie(s)
-              </p>
+              <span class="badge">{{ group.category.active ? 'Active' : 'Inactive' }}</span>
+              <p class="subcategory-count">{{ group.subcategories.length }} sous-catégorie(s)</p>
             </div>
             <div class="actions category-actions" aria-label="Actions de la catégorie">
-              <div class="order-actions" aria-label="Ordre de la catégorie">
+              <div class="category-context">
+                <div class="order-actions" aria-label="Ordre de la catégorie">
+                  <button
+                    class="order-button"
+                    type="button"
+                    [disabled]="busy() || categoryFirst"
+                    [attr.aria-label]="'Monter la catégorie ' + group.category.name"
+                    [attr.title]="'Monter la catégorie ' + group.category.name"
+                    (click)="moveCategory(group.category.id, -1)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
+                  </button>
+                  <button
+                    class="order-button"
+                    type="button"
+                    [disabled]="busy() || categoryLast"
+                    [attr.aria-label]="'Descendre la catégorie ' + group.category.name"
+                    [attr.title]="'Descendre la catégorie ' + group.category.name"
+                    (click)="moveCategory(group.category.id, 1)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                  </button>
+                </div>
                 <button
-                  class="order-button"
+                  class="contextual-add"
+                  mat-stroked-button
                   type="button"
-                  [disabled]="busy() || categoryFirst"
-                  [attr.aria-label]="'Monter la catégorie ' + group.category.name"
-                  [attr.title]="'Monter la catégorie ' + group.category.name"
-                  (click)="moveCategory(group.category.id, -1)"
+                  [disabled]="busy() || !group.category.active"
+                  [attr.aria-describedby]="
+                    group.category.active ? null : 'inactive-category-' + group.category.id
+                  "
+                  (click)="openCreateSubcategory(group.category, $event)"
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
-                </button>
-                <button
-                  class="order-button"
-                  type="button"
-                  [disabled]="busy() || categoryLast"
-                  [attr.aria-label]="'Descendre la catégorie ' + group.category.name"
-                  [attr.title]="'Descendre la catégorie ' + group.category.name"
-                  (click)="moveCategory(group.category.id, 1)"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                  Ajouter une sous-catégorie
                 </button>
               </div>
-              <button
-                mat-stroked-button
-                type="button"
-                [disabled]="busy()"
-                (click)="openEditCategory(group.category, $event)"
-              >
-                Modifier
-              </button>
-              <button
-                mat-stroked-button
-                type="button"
-                [disabled]="busy()"
-                (click)="toggleCategory(group.category)"
-              >
-                {{ group.category.active ? 'Désactiver' : 'Activer' }}
-              </button>
-              <button
-                mat-stroked-button
-                type="button"
-                [disabled]="busy()"
-                (click)="openDeleteCategory(group.category, $event)"
-              >
-                Supprimer
-              </button>
-              <button
-                mat-flat-button
-                type="button"
-                [disabled]="busy() || !group.category.active"
-                [attr.aria-describedby]="
-                  group.category.active ? null : 'inactive-category-' + group.category.id
-                "
-                (click)="openCreateSubcategory(group.category, $event)"
-              >
-                Ajouter une sous-catégorie
-              </button>
+              <div class="category-secondary">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="openEditCategory(group.category, $event)"
+                >
+                  Modifier
+                </button>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="toggleCategory(group.category)"
+                >
+                  {{ group.category.active ? 'Désactiver' : 'Activer' }}
+                </button>
+                <button
+                  class="danger-action"
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="openDeleteCategory(group.category, $event)"
+                >
+                  Supprimer
+                </button>
+              </div>
             </div>
             @if (!group.category.active) {
               <p class="hint" [id]="'inactive-category-' + group.category.id">
@@ -128,11 +132,11 @@
             <ul class="subcategory-list">
               @for (subcategory of group.subcategories; track subcategory.id; let subcategoryFirst = $first; let subcategoryLast = $last) {
                 <li>
-                  <div>
+                  <div class="subcategory-identity">
                     <h3>{{ subcategory.name }}</h3>
                     <span class="badge">{{ subcategory.active ? 'Active' : 'Inactive' }}</span>
                   </div>
-                  <div class="actions" aria-label="Actions de la sous-catégorie">
+                  <div class="actions subcategory-actions" aria-label="Actions de la sous-catégorie">
                     <div class="order-actions" aria-label="Ordre de la sous-catégorie">
                       <button
                         class="order-button"
@@ -172,6 +176,7 @@
                       {{ subcategory.active ? 'Désactiver' : 'Activer' }}
                     </button>
                     <button
+                      class="danger-action"
                       mat-stroked-button
                       type="button"
                       [disabled]="busy()"

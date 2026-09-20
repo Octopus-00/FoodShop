@@ -57,7 +57,7 @@ describe('AdminTaxonomyPage', () => {
     expect(options()[0].parentElement?.getAttribute('role')).toBe('group');
     expect(getComputedStyle(options()[0]).backgroundColor).toBe('rgb(49, 92, 69)');
     expect(getComputedStyle(options()[0]).color).toBe('rgb(255, 255, 255)');
-    expect(getComputedStyle(options()[1]).backgroundColor).toBe('rgb(248, 250, 247)');
+    expect(getComputedStyle(options()[1]).backgroundColor).toBe('rgba(0, 0, 0, 0)');
     options()[1].focus();
     expect(document.activeElement).toBe(options()[1]);
 
@@ -649,9 +649,16 @@ describe('AdminTaxonomyPage', () => {
 
   it('uses responsive cards and lists without a wide table', () => {
     api.listCategories.and.returnValue(of([category('1', 'Fruits', true)]));
+    api.listSubcategories.and.returnValue(of([subcategory('2', '1', 'Agrumes', true)]));
     const fixture = TestBed.createComponent(AdminTaxonomyPage);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.category-card')).not.toBeNull();
+    const card = fixture.nativeElement.querySelector('.category-card') as HTMLElement;
+    expect(card.querySelector('.category-identity h2')?.textContent).toContain('Fruits');
+    expect(card.querySelector('.subcategory-count')?.textContent).toContain('1 sous-catégorie');
+    expect(card.querySelector('.category-context .order-actions')).not.toBeNull();
+    expect(card.querySelector('.category-secondary .danger-action')?.textContent).toContain('Supprimer');
+    expect(card.querySelector('.subcategory-list .subcategory-identity h3')?.textContent).toContain('Agrumes');
+    expect(card.querySelector('.subcategory-actions .danger-action')?.textContent).toContain('Supprimer');
     expect(fixture.nativeElement.querySelector('table')).toBeNull();
   });
 });

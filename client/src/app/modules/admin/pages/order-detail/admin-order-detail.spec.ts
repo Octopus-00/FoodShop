@@ -103,6 +103,10 @@ describe('AdminOrderDetailPage', () => {
     expect(text).toContain('Ajouter un produit');
     expect(text).toContain('Annuler la commande');
     expect(text).not.toContain('Refuser');
+    const sections = [...fixture.nativeElement.querySelectorAll('.grid, .lines, .totals, .history, .order-actions')] as HTMLElement[];
+    expect(sections.map((section) => section.className)).toEqual(['grid', 'lines', 'totals', 'history', 'order-actions']);
+    expect(fixture.nativeElement.querySelectorAll('.lines th[scope="col"]').length).toBe(6);
+    expect(fixture.nativeElement.querySelector('.order-actions .danger-action')?.textContent).toContain('Annuler la commande');
   });
   it('renders invoice and planned delivery civil dates without timezone conversion', () => {
     api.getOrder.and.returnValue(of({

@@ -13,12 +13,14 @@
       <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
     </div>
   } @else if (order(); as current) {
-    <header>
+    <header class="page-header">
       <div>
         <p class="eyebrow">Commande</p>
         <h1 #orderTitle id="order-title" tabindex="-1">{{ current.orderNumber }}</h1>
       </div>
-      <span class="status" [class.pending]="current.status === 'PENDING'">{{
+      <span class="status" [class.pending]="current.status === 'PENDING'"
+        [class.delivered]="current.status === 'DELIVERED'"
+        [class.cancelled]="current.status === 'CANCELLED'">{{
         statusLabel(current.status)
       }}</span>
     </header>
@@ -63,118 +65,6 @@
     }
     @if (cancellationError() && !confirmingCancellation()) {
       <p class="action-error" role="alert">{{ cancellationError() }}</p>
-    }
-    @if (invoice(); as issued) {
-      <section class="invoice-card" aria-labelledby="invoice-card-title">
-        <h2 id="invoice-card-title">Facture</h2>
-        <p>
-          <strong>N° {{ issued.invoice_number }}</strong
-          ><br />Date {{ civilDate(issued.invoice_date) }}
-        </p>
-        <a mat-stroked-button [routerLink]="['/admin/orders', current.id, 'invoice']"
-          >Voir la facture</a
-        >
-        @if (canMarkPaid()) {
-          <button
-            mat-flat-button
-            type="button"
-            [disabled]="markingPaid()"
-            (click)="requestPayment($event)"
-          >
-            Marquer comme payé
-          </button>
-        }
-      </section>
-    }
-    @if (current.status === 'PENDING') {
-      <div class="validation-action">
-        <button mat-stroked-button type="button" [disabled]="editing()" (click)="openAdd($event)">
-          Ajouter un produit
-        </button>
-        @if (canCancel()) {
-          <button
-            mat-stroked-button
-            type="button"
-            [disabled]="cancelling()"
-            (click)="requestCancellation($event)"
-          >
-            {{ cancelling() ? 'ANNULATION…' : 'Annuler la commande' }}
-          </button>
-        }
-        <button
-          mat-flat-button
-          type="button"
-          [disabled]="validating()"
-          (click)="requestValidation()"
-        >
-          {{ validating() ? 'VALIDATION…' : 'VALIDER LA COMMANDE' }}
-        </button>
-      </div>
-    }
-    @if (current.status === 'VALIDATED') {
-      <div class="validation-action">
-        <button
-          mat-flat-button
-          type="button"
-          [disabled]="startingPreparation()"
-          (click)="requestPreparation($event)"
-        >
-          {{ startingPreparation() ? 'MISE EN PRÉPARATION…' : 'Mettre en préparation' }}
-        </button>
-      </div>
-    }
-    @if (current.status === 'PREPARATION') {
-      <div class="validation-action">
-        <button
-          mat-flat-button
-          type="button"
-          [disabled]="startingDelivery()"
-          (click)="requestDelivery($event)"
-        >
-          {{ startingDelivery() ? 'DÉMARRAGE DE LA LIVRAISON…' : 'Démarrer la livraison' }}
-        </button>
-      </div>
-    }
-    @if (current.status === 'DELIVERY') {
-      <div class="validation-action">
-        <button
-          mat-flat-button
-          type="button"
-          [disabled]="markingDelivered()"
-          (click)="requestDelivered($event)"
-        >
-          {{ markingDelivered() ? 'CONFIRMATION DE LIVRAISON…' : 'Marquer comme livrée' }}
-        </button>
-      </div>
-    }
-    @if (confirmingValidation()) {
-      <section
-        class="confirmation"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="validation-confirm-title"
-      >
-        <h2 id="validation-confirm-title">Confirmer la validation</h2>
-        <p>Valider cette commande et déduire les quantités du stock ?</p>
-        <div>
-          <button
-            mat-stroked-button
-            type="button"
-            [disabled]="validating()"
-            (click)="cancelValidation()"
-          >
-            Annuler
-          </button>
-          <button
-            mat-flat-button
-            type="button"
-            [disabled]="validating()"
-            (click)="confirmValidation()"
-          >
-            {{ validating() ? 'VALIDATION…' : 'Confirmer' }}
-          </button>
-        </div>
-      </section>
     }
     <div class="grid">
       <section class="card" aria-labelledby="customer-title">
@@ -235,13 +125,13 @@
         <table>
           <thead>
             <tr>
-              <th>Article</th>
-              <th>Qté</th>
-              <th>Prix HT</th>
-              <th>TVA</th>
-              <th>Total HT</th>
+              <th scope="col">Article</th>
+              <th scope="col">Qté</th>
+              <th scope="col">Prix HT</th>
+              <th scope="col">TVA</th>
+              <th scope="col">Total HT</th>
               @if (current.status === 'PENDING' || current.status === 'DELIVERED') {
-                <th>Actions</th>
+                <th scope="col">Actions</th>
               }
             </tr>
           </thead>
@@ -269,6 +159,7 @@
                       </button>
                       <button
                         mat-stroked-button
+                        class="danger-action"
                         type="button"
                         [disabled]="editing()"
                         (click)="openRemove(item, $event)"
@@ -313,6 +204,28 @@
         </div>
       </dl>
     </section>
+    @if (invoice(); as issued) {
+      <section class="invoice-card" aria-labelledby="invoice-card-title">
+        <h2 id="invoice-card-title">Facture</h2>
+        <p>
+          <strong>N° {{ issued.invoice_number }}</strong
+          ><br />Date {{ civilDate(issued.invoice_date) }}
+        </p>
+        <a mat-stroked-button [routerLink]="['/admin/orders', current.id, 'invoice']"
+          >Voir la facture</a
+        >
+        @if (canMarkPaid()) {
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="markingPaid()"
+            (click)="requestPayment($event)"
+          >
+            Marquer comme payé
+          </button>
+        }
+      </section>
+    }
     <section class="history" aria-labelledby="history-title">
       <h2 id="history-title">Historique</h2>
       @if (current.events.length === 0) {
@@ -335,6 +248,102 @@
         </ol>
       }
     </section>
+    @if (current.status === 'PENDING' || current.status === 'VALIDATED' || current.status === 'PREPARATION' || current.status === 'DELIVERY') {
+      <section class="order-actions" aria-labelledby="order-actions-title">
+        <h2 id="order-actions-title">Actions de la commande</h2>
+        @if (current.status === 'PENDING') {
+          <div class="validation-action">
+            <button mat-stroked-button type="button" [disabled]="editing()" (click)="openAdd($event)">
+              Ajouter un produit
+            </button>
+            @if (canCancel()) {
+              <button
+                mat-stroked-button
+                class="danger-action"
+                type="button"
+                [disabled]="cancelling()"
+                (click)="requestCancellation($event)"
+              >
+                {{ cancelling() ? 'ANNULATION…' : 'Annuler la commande' }}
+              </button>
+            }
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="validating()"
+              (click)="requestValidation()"
+            >
+              {{ validating() ? 'VALIDATION…' : 'VALIDER LA COMMANDE' }}
+            </button>
+          </div>
+        }
+        @if (current.status === 'VALIDATED') {
+          <div class="validation-action">
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="startingPreparation()"
+              (click)="requestPreparation($event)"
+            >
+              {{ startingPreparation() ? 'MISE EN PRÉPARATION…' : 'Mettre en préparation' }}
+            </button>
+          </div>
+        }
+        @if (current.status === 'PREPARATION') {
+          <div class="validation-action">
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="startingDelivery()"
+              (click)="requestDelivery($event)"
+            >
+              {{ startingDelivery() ? 'DÉMARRAGE DE LA LIVRAISON…' : 'Démarrer la livraison' }}
+            </button>
+          </div>
+        }
+        @if (current.status === 'DELIVERY') {
+          <div class="validation-action">
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="markingDelivered()"
+              (click)="requestDelivered($event)"
+            >
+              {{ markingDelivered() ? 'CONFIRMATION DE LIVRAISON…' : 'Marquer comme livrée' }}
+            </button>
+          </div>
+        }
+      </section>
+    }
+    @if (confirmingValidation()) {
+      <section
+        class="confirmation"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="validation-confirm-title"
+      >
+        <h2 id="validation-confirm-title">Confirmer la validation</h2>
+        <p>Valider cette commande et déduire les quantités du stock ?</p>
+        <div>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="validating()"
+            (click)="cancelValidation()"
+          >
+            Annuler
+          </button>
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="validating()"
+            (click)="confirmValidation()"
+          >
+            {{ validating() ? 'VALIDATION…' : 'Confirmer' }}
+          </button>
+        </div>
+      </section>
+    }
   }
 </section>
 

@@ -5,6 +5,55 @@ it('shows loading, list snapshots, large total and detail navigation',()=>{const
 it('shows empty, controlled error and retries',()=>{api.list.and.returnValues(of(page('0',[])),throwError(()=>new Error('SECRET')),of(page()));const fixture=TestBed.createComponent(AdminClaimsPage);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Aucune réclamation');fixture.componentInstance.retry();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Impossible de charger');expect(fixture.nativeElement.textContent).not.toContain('SECRET');fixture.componentInstance.retry();expect(api.list).toHaveBeenCalledTimes(3)});
 it('reflects filters/page in URL and resets the page',()=>{api.list.and.returnValue(of(page()));params.next(convertToParamMap({page:'2',status:'OPEN',order_id:'9007199254740993'}));const fixture=TestBed.createComponent(AdminClaimsPage);fixture.detectChanges();expect(api.list).toHaveBeenCalledWith({page:2,limit:40,status:'OPEN',orderId:'9007199254740993'});const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);fixture.componentInstance.selectStatus('REFUSED');expect(navigate).toHaveBeenCalledWith([],{relativeTo:jasmine.anything(),queryParams:{page:null,status:'REFUSED',order_id:'9007199254740993'}})});
 it('rejects invalid order filter and ignores a stale response',()=>{const first=new Subject<ClaimsPage>(),second=new Subject<ClaimsPage>();api.list.and.returnValues(first,second);const fixture=TestBed.createComponent(AdminClaimsPage);fixture.detectChanges();params.next(convertToParamMap({status:'OPEN'}));second.next(page('1'));first.error(new Error('late'));fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Pommes');expect(fixture.nativeElement.textContent).not.toContain('Impossible');fixture.componentInstance.orderId.setValue('01');fixture.componentInstance.applyOrderFilter();expect(fixture.componentInstance.orderFilterInvalid()).toBeTrue()});
+it('keeps all nine claim fields and distinct order and claim destinations in the responsive row',()=>{api.list.and.returnValue(of(page()));const fixture=TestBed.createComponent(AdminClaimsPage);fixture.detectChanges();const row=fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement;expect(row.querySelectorAll('td').length).toBe(9);expect(row.textContent).toContain('Réclamation #10');expect(row.querySelector('.status-open')?.textContent).toContain('Ouverte');expect(row.querySelector('.order-cell a')?.getAttribute('href')).toBe('/admin/orders/20');expect(row.querySelector('.action-cell a')?.getAttribute('href')).toBe('/admin/claims/10')});
+it('submits a canonical order ID with the selected status and resets page 2 to page 1',()=>{
+  api.list.and.returnValue(of(page()));
+  params.next(convertToParamMap({page:'2',status:'ACCEPTED'}));
+  const fixture=TestBed.createComponent(AdminClaimsPage);
+  fixture.detectChanges();
+  const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
+  const input=fixture.nativeElement.querySelector('#claim-order-id') as HTMLInputElement;
+  input.value=' 44596 ';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  const submit=new Event('submit',{bubbles:true,cancelable:true});
+  fixture.nativeElement.querySelector('form.order-filter').dispatchEvent(submit);
+  expect(submit.defaultPrevented).toBeTrue();
+  expect(navigate).toHaveBeenCalledWith([],{relativeTo:jasmine.anything(),queryParams:{page:null,status:'ACCEPTED',order_id:'44596'}});
+  params.next(convertToParamMap({status:'ACCEPTED',order_id:'44596'}));
+  expect(api.list).toHaveBeenCalledWith({page:1,limit:40,status:'ACCEPTED',orderId:'44596'});
+});
+it('submits a cleared order ID without the order_id query parameter',()=>{
+  api.list.and.returnValue(of(page()));
+  params.next(convertToParamMap({status:'OPEN',order_id:'44596'}));
+  const fixture=TestBed.createComponent(AdminClaimsPage);
+  fixture.detectChanges();
+  const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
+  const input=fixture.nativeElement.querySelector('#claim-order-id') as HTMLInputElement;
+  input.value='';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  const submit=new Event('submit',{bubbles:true,cancelable:true});
+  fixture.nativeElement.querySelector('form.order-filter').dispatchEvent(submit);
+  expect(submit.defaultPrevented).toBeTrue();
+  expect(navigate).toHaveBeenCalledWith([],{relativeTo:jasmine.anything(),queryParams:{page:null,status:'OPEN',order_id:null}});
+  params.next(convertToParamMap({status:'OPEN'}));
+  expect(api.list).toHaveBeenCalledWith({page:1,limit:40,status:'OPEN',orderId:null});
+});
+it('blocks an invalid order ID submitted through the form',()=>{
+  api.list.and.returnValue(of(page()));
+  const fixture=TestBed.createComponent(AdminClaimsPage);
+  fixture.detectChanges();
+  const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
+  const input=fixture.nativeElement.querySelector('#claim-order-id') as HTMLInputElement;
+  input.value='01';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  const submit=new Event('submit',{bubbles:true,cancelable:true});
+  fixture.nativeElement.querySelector('form.order-filter').dispatchEvent(submit);
+  fixture.detectChanges();
+  expect(submit.defaultPrevented).toBeTrue();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('identifiant de commande valide');
+  expect(api.list).toHaveBeenCalledTimes(1);
+});
 });
 function page(total='1',items:ClaimsPage['items']=[entry()]):ClaimsPage{return{items,page:1,limit:40,total}}
 function entry(){return{claim:{id:'10',order_id:'20',order_item_id:'30',reason:'QUALITY_PROBLEM' as const,description:null,status:'OPEN' as const,claimed_quantity:'1.250',created_by_admin_user_id:'9',resolved_by_admin_user_id:null,decision_comment:null,createdAt:new Date('2026-09-15T10:00:00Z'),updatedAt:new Date('2026-09-15T10:00:00Z'),resolvedAt:null},order:{number:'FS-1',customerUserId:'1',companyId:null,createdByUserId:'1',customerNumber:null,customerName:'Client',customerEmail:null,customerPhone:null},item:{productReference:'REF',productName:'Pommes',productUnit:'KG',orderedQuantity:'5.000'}}}

@@ -1,25 +1,27 @@
 <section class="page" aria-labelledby="claim-title">
-  <a routerLink="/admin/claims">← Réclamations</a>
+  <a class="back-link" routerLink="/admin/claims">← Réclamations</a>
   @if (loading()) {
-    <p role="status">Chargement de la réclamation…</p>
+    <div class="state-panel"><p role="status">Chargement de la réclamation…</p></div>
   } @else if (notFound()) {
-    <div role="alert">
+    <div class="state-panel" role="alert">
       <h1 id="claim-title">Réclamation introuvable</h1>
       <p>Cette réclamation n’existe pas.</p>
     </div>
   } @else if (error()) {
-    <div role="alert">
+    <div class="state-panel" role="alert">
       <h1 id="claim-title">Réclamation</h1>
       <p>{{ decisionError() ?? replacementError() ?? 'Impossible de charger la réclamation.' }}</p>
       <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
     </div>
   } @else if (detail(); as current) {
-    <header>
+    <header class="page-header">
       <div>
-        <p class="eyebrow">Réclamation</p>
+        <p class="eyebrow">Suivi · Administration</p>
         <h1 id="claim-title">Réclamation {{ current.claim.id }}</h1>
       </div>
-      <span class="status">{{ statusLabel(current.claim.status) }}</span>
+      <span class="status" [class.status-open]="current.claim.status === 'OPEN'"
+        [class.status-accepted]="current.claim.status === 'ACCEPTED'"
+        [class.status-refused]="current.claim.status === 'REFUSED'">{{ statusLabel(current.claim.status) }}</span>
     </header>
 
     @if (decisionError()) {
@@ -29,8 +31,22 @@
       <p id="replacement-error" class="error" role="alert">{{ replacementError() }}</p>
     }
 
+    <section class="summary" aria-label="Résumé de la réclamation">
+      <div class="summary-main">
+        <p class="eyebrow">En un regard</p>
+        <h2>{{ reasonLabel(current.claim.reason) }}</h2>
+        <p class="summary-product">{{ current.item.productName }}</p>
+        <p class="summary-reference">{{ current.item.productReference }}</p>
+      </div>
+      <div class="summary-facts">
+        <div><span>Quantité réclamée</span><strong>{{ current.claim.claimed_quantity }} {{ current.item.productUnit }}</strong></div>
+        <div><span>Commande liée</span><a class="order-link" [routerLink]="['/admin/orders', current.claim.order_id]">{{ current.order.number }}</a></div>
+      </div>
+    </section>
+
     <div class="grid">
-      <section>
+      <section class="claim-section">
+        <p class="eyebrow">Dossier</p>
         <h2>Réclamation</h2>
         <dl>
           <div><dt>Motif</dt><dd>{{ reasonLabel(current.claim.reason) }}</dd></div>
@@ -46,16 +62,18 @@
           }
         </dl>
       </section>
-      <section>
+      <section class="order-section">
+        <p class="eyebrow">Contexte historique</p>
         <h2>Commande</h2>
         <dl>
-          <div><dt>Numéro</dt><dd><a [routerLink]="['/admin/orders', current.claim.order_id]">{{ current.order.number }}</a></dd></div>
+          <div><dt>Numéro</dt><dd><a class="order-link" [routerLink]="['/admin/orders', current.claim.order_id]">{{ current.order.number }}</a></dd></div>
           <div><dt>Client / Société</dt><dd>{{ customer(current) }} @if (current.order.companyId) {<small>Société {{ current.order.companyId }}</small>}</dd></div>
           <div><dt>Utilisateur propriétaire</dt><dd>{{ current.order.customerUserId }}</dd></div>
           @if (employeeAuthor(current)) {<div><dt>Auteur Employee</dt><dd>{{ current.order.createdByUserId }}</dd></div>}
         </dl>
       </section>
-      <section>
+      <section class="product-section">
+        <p class="eyebrow">Données figées à la commande</p>
         <h2>Ligne historique</h2>
         <dl>
           <div><dt>Produit</dt><dd>{{ current.item.productName }}<small>{{ current.item.productReference }}</small></dd></div>
@@ -69,19 +87,26 @@
       </section>
     </div>
 
-    @if (current.outcome; as outcome) {
-      <section class="decision">
-        <h2>Décision</h2>
+    @if (current.claim.status !== 'OPEN') {
+      <section class="decision" aria-labelledby="decision-title">
+        <p class="eyebrow">Décision définitive</p>
+        <h2 id="decision-title">Décision</h2>
         <dl>
-          <div><dt>Résolution</dt><dd>Décision accordée : {{ outcomeLabel(outcome.type) }}</dd></div>
-          <div><dt>Accordée par</dt><dd>Admin #{{ outcome.createdByAdminUserId }}</dd></div>
-          <div><dt>Date</dt><dd>{{ outcome.createdAt | date: 'dd.MM.yyyy HH:mm' }}</dd></div>
+          @if (current.outcome; as outcome) {
+            <div><dt>Résolution</dt><dd>Décision accordée : {{ outcomeLabel(outcome.type) }}</dd></div>
+            <div><dt>Accordée par</dt><dd>Admin #{{ outcome.createdByAdminUserId }}</dd></div>
+            <div><dt>Date</dt><dd>{{ outcome.createdAt | date: 'dd.MM.yyyy HH:mm' }}</dd></div>
+          } @else {
+            <div><dt>Résolution</dt><dd>Réclamation refusée</dd></div>
+          }
+          <div><dt>Commentaire</dt><dd>{{ current.claim.decision_comment ?? '—' }}</dd></div>
         </dl>
       </section>
     }
 
     @if (current.creditNote; as creditNote) {
       <section class="credit-note" aria-labelledby="credit-note-title">
+        <p class="eyebrow">Issue de la décision</p>
         <h2 id="credit-note-title">Avoir accordé</h2>
         <dl>
           <div><dt>Montant</dt><dd>{{ formatCHF(creditNote.initialAmountCents) }}</dd></div>
@@ -100,6 +125,7 @@
 
     @if (current.replacement; as replacement) {
       <section class="replacement" aria-labelledby="replacement-title">
+        <p class="eyebrow">Suivi logistique</p>
         <h2 id="replacement-title">Remplacement</h2>
         <dl>
           <div><dt>Statut</dt><dd>{{ replacementStatusLabel(replacement.status) }}</dd></div>
@@ -141,6 +167,7 @@
 
     @if (current.claim.status === 'OPEN') {
       <form class="decision-form" [formGroup]="decisionForm">
+        <p class="eyebrow">Action disponible</p>
         <h2>Traiter la réclamation</h2>
         <fieldset [disabled]="decisionPending()" [attr.aria-describedby]="decisionError() ? 'decision-error' : null">
           <legend>Résolution en cas d’acceptation</legend>
@@ -164,8 +191,9 @@
       </form>
     }
 
-    <section class="events">
-      <h2>Historique</h2>
+    <section class="events" aria-labelledby="events-title">
+      <p class="eyebrow">Journal du dossier</p>
+      <h2 id="events-title">Historique</h2>
       @if (current.events.length === 0) {
         <p>Aucun événement.</p>
       } @else {

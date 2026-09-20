@@ -42,6 +42,10 @@ describe('AdminClaimDetailPage', () => {
     expect(button(fixture, 'Refuser').disabled).toBeFalse();
     expect(fixture.componentInstance.decisionForm.controls.outcome.value).toBeNull();
     expect(text).not.toContain('Décision accordée');
+    expect(fixture.nativeElement.querySelector('.summary')?.textContent).toContain('Produit');
+    expect(fixture.nativeElement.querySelector('.status-open')?.textContent).toContain('Ouverte');
+    expect(fixture.nativeElement.querySelector('.summary .order-link')?.getAttribute('href')).toBe('/admin/orders/20');
+    expect(fixture.nativeElement.querySelector('.back-link')?.getAttribute('href')).toBe('/admin/claims');
   });
 
   for (const type of ['CREDIT_NOTE', 'REPLACEMENT'] as const) {
@@ -208,6 +212,8 @@ describe('AdminClaimDetailPage', () => {
     expect(fixture.nativeElement.textContent).toContain('Refusée');
     expect(fixture.nativeElement.textContent).toContain('Réclamation refusée');
     expect(fixture.nativeElement.textContent).not.toContain('Décision accordée');
+    expect(fixture.nativeElement.querySelector('.decision')?.textContent).toContain('Réclamation refusée');
+    expect(fixture.nativeElement.querySelector('.status-refused')?.textContent).toContain('Refusée');
     expect(actions(fixture)).toEqual([]);
   });
 

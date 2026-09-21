@@ -1,20 +1,98 @@
 <section class="schedule" aria-labelledby="schedule-title">
-  <header><p class="eyebrow">ADMINISTRATION</p><h1 id="schedule-title">Horaires du Shop Company</h1>@if(schedule()){<p>Fuseau horaire : <strong>{{schedule()?.timezone}}</strong> <span>(lecture seule)</span></p>}</header>
-  @if(loading()){<p role="status">Chargement des horaires…</p>}@else if(schedule()){
-    <div class="week">@for(day of days();track day.dayOfWeek;let dayIndex=$index){<fieldset><legend>{{dayNames[dayIndex]}}</legend>
-      @if(day.ranges.length===0){<p class="closed">Fermé</p>}
-      @for(range of day.ranges;track $index;let rangeIndex=$index){<div class="range">
-        <label>Début <input type="text" inputmode="numeric" maxlength="5" [value]="range.start" [attr.aria-invalid]="validation()?true:null" (input)="setStart(dayIndex,rangeIndex,$event)"></label>
-        <label>Fin <input type="text" inputmode="numeric" maxlength="5" [value]="range.end" [attr.aria-invalid]="validation()?true:null" (input)="setEnd(dayIndex,rangeIndex,$event)"></label>
-        <button mat-stroked-button type="button" (click)="setMidnight(dayIndex,rangeIndex)">24:00 / Minuit</button>
-        <button mat-stroked-button type="button" [attr.aria-label]="'Supprimer la plage de '+dayNames[dayIndex]" (click)="removeRange(dayIndex,rangeIndex)">Supprimer</button>
-      </div>}
-      <button mat-stroked-button type="button" (click)="addRange(dayIndex)">Ajouter une plage</button>
-    </fieldset>}</div>
-    @if(validation()){<p id="schedule-validation" role="alert" class="error">{{validation()}}</p>}
-    @if(error()){<p role="alert" class="error">{{error()}}</p>}
-    @if(message()){<p role="status" class="success">{{message()}}</p>}
-    <button #saveButton mat-flat-button type="button" [disabled]="saving()" (click)="submit($event)">{{saving()?'ENREGISTREMENT…':'Enregistrer les horaires'}}</button>
+  <header class="page-header">
+    <p class="eyebrow">PARAMÈTRES</p>
+    <h1 id="schedule-title">Horaires d'accès au Shop Entreprises</h1>
+    <p class="intro">Ces plages hebdomadaires contrôlent l'accès au catalogue et le démarrage de nouvelles commandes pour le compte principal des sociétés.</p>
+    <p class="context-note">Les Employees autorisés ne sont pas soumis à ces horaires. Le cut-off et les jours de livraison sont configurés séparément.</p>
+    @if (schedule()) {
+      <p class="timezone">Fuseau horaire <strong>{{ schedule()?.timezone }}</strong> <span>Lecture seule</span></p>
+    }
+  </header>
+
+  @if (loading()) {
+    <p class="load-state" role="status">Chargement des horaires…</p>
+  } @else if (!schedule()) {
+    <div class="load-state">
+      <p role="alert">{{ error() || 'Impossible de charger les horaires.' }}</p>
+      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+    </div>
+  } @else {
+    <section class="week-panel" aria-labelledby="week-title">
+      <div class="week-heading">
+        <div>
+          <p class="eyebrow">PLANNING HEBDOMADAIRE</p>
+          <h2 id="week-title">Semaine type</h2>
+          <p>Début inclus, fin exclue. « Fin à 24:00 » ferme la plage à la fin du jour.</p>
+        </div>
+        <a href="/admin/settings/company-shop-date-exceptions">Gérer les exceptions d'ouverture</a>
+      </div>
+      <div class="week">
+        @for (day of days(); track day.dayOfWeek; let dayIndex = $index) {
+          <fieldset class="day-row">
+            <legend>{{ dayNames[dayIndex] }}</legend>
+            <div class="day-content">
+              <div class="day-tools">
+                <span class="day-status">{{ day.ranges.length === 0 ? 'Fermé' : day.ranges.length + (day.ranges.length === 1 ? ' plage' : ' plages') }}</span>
+                <button mat-stroked-button type="button" [attr.aria-label]="'Ajouter une plage pour ' + dayNames[dayIndex]" (click)="addRange(dayIndex)">Ajouter une plage</button>
+              </div>
+              @if (day.ranges.length > 0) {
+                <div class="ranges">
+                  @for (range of day.ranges; track $index; let rangeIndex = $index) {
+                    <div class="range">
+                      <span class="range-number">Plage {{ rangeIndex + 1 }}</span>
+                      <label [attr.for]="'start-' + dayIndex + '-' + rangeIndex">Début
+                        <input [id]="'start-' + dayIndex + '-' + rangeIndex" type="text" inputmode="numeric" maxlength="5" [value]="range.start"
+                          [attr.aria-invalid]="fieldError(dayIndex, rangeIndex, 'start') ? true : null"
+                          [attr.aria-describedby]="fieldError(dayIndex, rangeIndex, 'start') ? 'start-error-' + dayIndex + '-' + rangeIndex : null"
+                          (input)="setStart(dayIndex, rangeIndex, $event)">
+                      </label>
+                      <label [attr.for]="'end-' + dayIndex + '-' + rangeIndex">Fin
+                        <input [id]="'end-' + dayIndex + '-' + rangeIndex" type="text" inputmode="numeric" maxlength="5" [value]="range.end"
+                          [attr.aria-invalid]="fieldError(dayIndex, rangeIndex, 'end') ? true : null"
+                          [attr.aria-describedby]="fieldError(dayIndex, rangeIndex, 'end') ? 'end-error-' + dayIndex + '-' + rangeIndex : null"
+                          (input)="setEnd(dayIndex, rangeIndex, $event)">
+                      </label>
+                      <button mat-stroked-button type="button" [attr.aria-label]="'Fixer la fin de la plage ' + (rangeIndex + 1) + ' de ' + dayNames[dayIndex] + ' à 24:00'" (click)="setMidnight(dayIndex, rangeIndex)">Fin à 24:00</button>
+                      <button mat-stroked-button type="button" [attr.aria-label]="'Supprimer la plage ' + (rangeIndex + 1) + ' de ' + dayNames[dayIndex]" (click)="removeRange(dayIndex, rangeIndex)">Supprimer</button>
+                      @if (fieldError(dayIndex, rangeIndex, 'start'); as problem) {
+                        <p class="field-error start-error" [id]="'start-error-' + dayIndex + '-' + rangeIndex">{{ problem }}</p>
+                      }
+                      @if (fieldError(dayIndex, rangeIndex, 'end'); as problem) {
+                        <p class="field-error end-error" [id]="'end-error-' + dayIndex + '-' + rangeIndex">{{ problem }}</p>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+              @if (dayError(dayIndex); as problem) {
+                <p class="day-error" role="alert">{{ problem }}</p>
+              }
+            </div>
+          </fieldset>
+        }
+      </div>
+    </section>
+    <div class="save-area">
+      @if (validation()) { <p id="schedule-validation" role="alert" class="error">{{ validation() }}</p> }
+      @if (error()) {
+        <p role="alert" class="error">{{ error() }}</p>
+        @if (reloadNeeded()) { <button mat-stroked-button type="button" (click)="retry()">Réessayer</button> }
+      }
+      @if (message()) { <p role="status" class="success">{{ message() }}</p> }
+      <button class="save-button" mat-flat-button type="button" [disabled]="saving() || reloadNeeded()" (click)="submit($event)">{{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer les horaires' }}</button>
+    </div>
   }
-  @if(confirmClosed()){<div class="backdrop"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="closed-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true"><h2 id="closed-title">Fermer toute la semaine ?</h2><p>Ce planning ferme toutes les plages du Shop Company. L'application de ces horaires aux nouvelles commandes sera activée dans l'étape Checkout prévue séparément.</p><div class="actions"><button mat-stroked-button type="button" cdkFocusInitial (click)="closeDialog()">Annuler</button><button mat-flat-button type="button" (click)="confirmClosedWeek()">Confirmer</button></div></section></div>}
+
+  @if (confirmClosed()) {
+    <div class="backdrop">
+      <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="closed-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+        <h2 id="closed-title">Fermer toute la semaine ?</h2>
+        <p>Les comptes principaux des sociétés ne pourront plus accéder au Shop ni démarrer de nouvelles commandes. Les Employees autorisés restent indépendants de ces horaires.</p>
+        <div class="actions">
+          <button mat-stroked-button type="button" cdkFocusInitial (click)="closeDialog()">Annuler</button>
+          <button mat-flat-button type="button" (click)="confirmClosedWeek()">Confirmer la fermeture</button>
+        </div>
+      </section>
+    </div>
+  }
 </section>

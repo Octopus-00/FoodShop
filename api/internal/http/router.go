@@ -324,6 +324,8 @@ func NewRouter(
 	// contrôler le rôle avant le Handler.
 	mux.Handle("GET /admin/products",
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListAdmin))))
+	mux.Handle("GET /admin/products/export",
+		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ExportAdmin))))
 	mux.Handle("GET /admin/products/unpublished",
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListUnpublishedAdmin))))
 	mux.Handle("GET /admin/product-taxonomy",

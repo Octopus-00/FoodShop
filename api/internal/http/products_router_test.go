@@ -24,10 +24,15 @@ import (
 )
 
 type productServiceDouble struct {
-	listCalls, taxonomyCalls, createCalls, getCalls, updateCalls, deleteCalls int
-	imageCalls, removeImageCalls                                              int
-	createdBy                                                                 *int64
-	listErr, createErr, getErr, updateErr, deleteErr                          error
+	listCalls, taxonomyCalls, exportCalls, createCalls, getCalls, updateCalls, deleteCalls int
+	imageCalls, removeImageCalls                                                           int
+	createdBy                                                                              *int64
+	listErr, createErr, getErr, updateErr, deleteErr                                       error
+}
+
+func (s *productServiceDouble) ExportAdminProducts(context.Context) ([]products.ExportProduct, error) {
+	s.exportCalls++
+	return []products.ExportProduct{}, s.listErr
 }
 
 func (s *productServiceDouble) Create(_ context.Context, input products.CreateInput) (products.AdminProduct, error) {
@@ -132,6 +137,7 @@ func TestRouterProductsReadAuthorization(t *testing.T) {
 		status, list, get        int
 	}{
 		{"admin_list", "GET", "/admin/products", "ADMIN", nil, 200, 1, 0},
+		{"admin_export", "GET", "/admin/products/export", "ADMIN", nil, 200, 0, 0},
 		{"admin_taxonomy", "GET", "/admin/product-taxonomy", "ADMIN", nil, 200, 0, 0},
 		{"admin_tax_categories", "GET", "/admin/tax-categories", "ADMIN", nil, 200, 0, 0},
 		{"head_list", "HEAD", "/admin/products", "ADMIN", nil, 200, 1, 0},
@@ -147,6 +153,9 @@ func TestRouterProductsReadAuthorization(t *testing.T) {
 			newProductRouter(s, v).ServeHTTP(w, productRequest(tc.method, tc.path, ""))
 			if w.Code != tc.status || s.listCalls != tc.list || s.getCalls != tc.get || v.validateCalls != 1 || v.csrfCalls != 0 {
 				t.Fatal("protection lecture Products incorrecte")
+			}
+			if tc.name == "admin_export" && s.exportCalls != 1 {
+				t.Fatal("route export Products non appelée")
 			}
 		})
 	}
@@ -195,7 +204,7 @@ func TestRouterProductsMutationPriority(t *testing.T) {
 }
 
 func TestRouterProductsNoSessionAndUserAllRoutes(t *testing.T) {
-	routes := []struct{ method, path string }{{"GET", "/admin/products"}, {"GET", "/admin/product-taxonomy"}, {"GET", "/admin/tax-categories"}, {"GET", "/admin/products/12"}, {"POST", "/admin/products"}, {"PUT", "/admin/products/12"}, {"POST", "/admin/products/12/activate"}, {"POST", "/admin/products/12/deactivate"}, {"DELETE", "/admin/products/12"}}
+	routes := []struct{ method, path string }{{"GET", "/admin/products"}, {"GET", "/admin/products/export"}, {"GET", "/admin/product-taxonomy"}, {"GET", "/admin/tax-categories"}, {"GET", "/admin/products/12"}, {"POST", "/admin/products"}, {"PUT", "/admin/products/12"}, {"POST", "/admin/products/12/activate"}, {"POST", "/admin/products/12/deactivate"}, {"DELETE", "/admin/products/12"}}
 	for _, route := range routes {
 		t.Run("anonymous_"+route.method+route.path, func(t *testing.T) {
 			s := &productServiceDouble{}
@@ -212,7 +221,7 @@ func TestRouterProductsNoSessionAndUserAllRoutes(t *testing.T) {
 			v := &categorySessionDouble{identity: sessions.Identity{UserID: 7, Role: "USER"}}
 			w := httptest.NewRecorder()
 			newProductRouter(s, v).ServeHTTP(w, productRequest(route.method, route.path, "VALID_CSRF"))
-			if w.Code != 403 || !strings.Contains(w.Body.String(), `"code":"forbidden"`) {
+			if w.Code != 403 || s.exportCalls != 0 || !strings.Contains(w.Body.String(), `"code":"forbidden"`) {
 				t.Fatal("route USER non refusée")
 			}
 		})
@@ -250,6 +259,7 @@ func TestRouterProductsMethodsPathsAndScope(t *testing.T) {
 	}{
 		{"POST", "/admin/products/1", "DELETE, GET, HEAD, PATCH, PUT", 405},
 		{"PUT", "/admin/products", "GET, HEAD, POST", 405},
+		{"POST", "/admin/products/export", "DELETE, GET, HEAD, PATCH, PUT", 405},
 		{"GET", "/admin/products/", "", 404},
 		{"GET", "/admin/products/1/", "", 404},
 		{"GET", "/admin/products/1/image/", "", 404},

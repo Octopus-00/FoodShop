@@ -32,15 +32,18 @@ type handlerService struct {
 	imageReadOut                                               products.ProductImage
 	adminListOut                                               products.AdminProductPage
 	adminTaxonomyOut                                           products.AdminTaxonomy
+	exportOut                                                  []products.ExportProduct
 	listOut                                                    products.ListResult
 	createErr, getErr, listErr, updateErr, deleteErr           error
 	imageErr, removeImageErr                                   error
 	imageReadErr                                               error
 	adminListErr, adminTaxonomyErr                             error
+	exportErr                                                  error
 	createCalls, getCalls, listCalls, updateCalls, deleteCalls int
 	imageCalls, removeImageCalls                               int
 	imageReadCalls                                             int
 	adminListCalls, adminTaxonomyCalls                         int
+	exportCalls                                                int
 	adminListIn                                                products.AdminListInput
 	adminActive                                                bool
 	adminActiveVersion                                         time.Time
@@ -121,6 +124,10 @@ func (s *handlerService) ListAdmin(_ context.Context, in products.AdminListInput
 func (s *handlerService) ListAdminTaxonomy(context.Context) (products.AdminTaxonomy, error) {
 	s.adminTaxonomyCalls++
 	return s.adminTaxonomyOut, s.adminTaxonomyErr
+}
+func (s *handlerService) ExportAdminProducts(context.Context) ([]products.ExportProduct, error) {
+	s.exportCalls++
+	return s.exportOut, s.exportErr
 }
 
 func product() products.AdminProduct {

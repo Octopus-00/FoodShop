@@ -27,10 +27,13 @@ type productRepoDouble struct {
 	taxOut                                                               products.TaxCategory
 	adminListOut                                                         products.AdminProductPage
 	adminTaxonomyOut                                                     products.AdminTaxonomy
+	exportOut                                                            []products.ExportProduct
 	createErr, getErr, listErr, updateErr, deleteErr, taxErr             error
 	adminListErr, adminTaxonomyErr                                       error
+	exportErr                                                            error
 	createCalls, getCalls, listCalls, updateCalls, deleteCalls, taxCalls int
 	adminListCalls, adminTaxonomyCalls                                   int
+	exportCalls                                                          int
 	adminListIn                                                          products.AdminListInput
 }
 
@@ -100,6 +103,11 @@ func (r *productRepoDouble) GetTaxCategoryByID(_ context.Context, id int64) (pro
 	r.taxCalls++
 	r.id = id
 	return r.taxOut, r.taxErr
+}
+
+func (r *productRepoDouble) ExportProducts(context.Context) ([]products.ExportProduct, error) {
+	r.exportCalls++
+	return r.exportOut, r.exportErr
 }
 func (r *productRepoDouble) ListAdmin(_ context.Context, input products.AdminListInput, _ time.Time) (products.AdminProductPage, error) {
 	r.adminListCalls++
@@ -554,6 +562,18 @@ func TestServiceGetListDelete(t *testing.T) {
 	}
 	if err := s.Delete(context.Background(), 9); !errors.Is(err, products.ErrProductNotFound) {
 		t.Fatal("Delete absent mal mappé")
+	}
+}
+
+func TestServiceExportAdminProductsDelegatesWithoutMutationValidation(t *testing.T) {
+	repo := &productRepoDouble{exportOut: []products.ExportProduct{{ID: 7, Unit: "G", MinimumStock: "0", Publications: []products.ExportPublication{}}}}
+	result, err := service(repo).ExportAdminProducts(context.Background())
+	if err != nil || repo.exportCalls != 1 || len(result) != 1 || result[0].Unit != "G" {
+		t.Fatalf("délégation export incorrecte: result=%+v calls=%d err=%v", result, repo.exportCalls, err)
+	}
+	repo.exportErr = errors.New("database failure")
+	if _, err = service(repo).ExportAdminProducts(context.Background()); err == nil || strings.Contains(err.Error(), "database failure") {
+		t.Fatalf("erreur export technique incorrecte: %v", err)
 	}
 }
 

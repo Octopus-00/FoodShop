@@ -24,6 +24,7 @@ var (
 // primitives de requête à l'intérieur des transactions Create et Delete.
 type DB interface {
 	Begin(context.Context) (pgx.Tx, error)
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }

@@ -27,6 +27,9 @@ func (d *updateDBDouble) Begin(ctx context.Context) (pgx.Tx, error) {
 	d.ctx, d.begins = ctx, d.begins+1
 	return d.tx, d.beginErr
 }
+func (d *updateDBDouble) BeginTx(ctx context.Context, _ pgx.TxOptions) (pgx.Tx, error) {
+	return d.Begin(ctx)
+}
 func (*updateDBDouble) QueryRow(context.Context, string, ...any) pgx.Row {
 	panic("QueryRow hors transaction")
 }

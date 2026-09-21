@@ -1,9 +1,10 @@
+import { HttpHeaders, HttpResponse } from '@angular/common/http';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Navigation, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
-import { AdminProductsPage } from './admin-products';
+import { AdminProductsPage, productExportFilename } from './admin-products';
 
 describe('AdminProductsPage', () => {
   let api: jasmine.SpyObj<AdminProductsApiService>;
@@ -23,6 +24,7 @@ describe('AdminProductsPage', () => {
       'deactivateProduct',
       'unpublished',
       'publishExisting',
+      'exportProducts',
     ]);
     api.taxonomy.and.returnValue(of({ categories: [{ id: '1', name: 'Inactive Cat', active: false }], subcategories: [{ id: '2', categoryId: '1', name: 'Inactive Sub', active: false }] }));
     api.list.and.returnValue(of({ items: [product(null), product('0.000')], page: 1, limit: 40, total: 41n }));
@@ -125,6 +127,8 @@ describe('AdminProductsPage', () => {
     expect(fixture.componentInstance.hasNext()).toBeTrue();
     expect(fixture.nativeElement.querySelector('.page-header h1')?.textContent).toContain('Produits');
     expect(fixture.nativeElement.querySelector('.header-actions a')?.getAttribute('href')).toContain('/admin/products/new');
+    expect(fixture.nativeElement.querySelector('.json-management h2')?.textContent).toContain('Gestion JSON');
+    expect(fixture.nativeElement.querySelector('.json-actions a')?.getAttribute('href')).toContain('/admin/products/import');
     expect([...fixture.nativeElement.querySelectorAll('.desktop th[scope="col"]')].map((heading: Element) => heading.textContent?.trim())).toEqual([
       'Produit', 'Classification', 'Prix', 'Stock', 'Promotion', 'État', 'Actions',
     ]);
@@ -250,6 +254,60 @@ describe('AdminProductsPage', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Impossible de modifier l’état de la publication. Réessayez.');
     expect(fixture.nativeElement.textContent).not.toContain('Publication désactivée.');
+  });
+
+  it('downloads the server export filename, revokes the object URL and prevents duplicate requests', () => {
+    const response = new Subject<HttpResponse<Blob>>();
+    api.exportProducts.and.returnValue(response);
+    const createObjectURL = spyOn(URL, 'createObjectURL').and.returnValue('blob:products');
+    const revokeObjectURL = spyOn(URL, 'revokeObjectURL');
+    const click = spyOn(HTMLAnchorElement.prototype, 'click');
+    const fixture = TestBed.createComponent(AdminProductsPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.exportProducts();
+    fixture.componentInstance.exportProducts();
+    expect(api.exportProducts).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.exporting()).toBeTrue();
+    response.next(new HttpResponse({
+      body: new Blob(['{}'], { type: 'application/json' }),
+      headers: new HttpHeaders({ 'Content-Disposition': 'attachment; filename="foodshop-products-2026-09-21.json"' }),
+    }));
+    response.complete();
+
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+    expect(revokeObjectURL).toHaveBeenCalledOnceWith('blob:products');
+    expect(fixture.componentInstance.exporting()).toBeFalse();
+  });
+
+  it('shows a controlled export error without a success toast', () => {
+    api.exportProducts.and.returnValue(throwError(() => new Error('private')));
+    const fixture = TestBed.createComponent(AdminProductsPage);
+    fixture.detectChanges();
+    fixture.componentInstance.exportProducts();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.export-error')?.textContent).toContain('Impossible d’exporter');
+    expect(fixture.nativeElement.textContent).not.toContain('Export terminé');
+  });
+
+  it('renders the imported count from navigation state while loading the server list normally', () => {
+    const router = TestBed.inject(Router);
+    spyOn(router, 'getCurrentNavigation').and.returnValue({ extras: { state: { productsImported: 2 } } } as unknown as Navigation);
+    const fixture = TestBed.createComponent(AdminProductsPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.feedback')?.textContent).toContain('Import terminé : 2 produits modifiés.');
+    expect(api.list).toHaveBeenCalled();
+  });
+});
+
+describe('productExportFilename', () => {
+  it('accepts safe JSON filenames and rejects paths, controls and other extensions', () => {
+    expect(productExportFilename('attachment; filename="foodshop-products-2026-09-21.json"')).toBe('foodshop-products-2026-09-21.json');
+    expect(productExportFilename("attachment; filename*=UTF-8''produits%20%C3%A9t%C3%A9.json")).toBe('produits été.json');
+    for (const value of [null, 'attachment; filename="../secret.json"', 'attachment; filename="secret\\file.json"', 'attachment; filename="products.csv"', 'attachment; filename="bad\n.json"']) {
+      expect(productExportFilename(value)).toBe('foodshop-products.json');
+    }
   });
 });
 

@@ -61,3 +61,37 @@ export interface AdminUpdateProductRequest extends Omit<AdminCreateProductReques
 export interface AdminProductActiveResult { id: string; active: boolean; updated_at: string; }
 export interface AdminUnpublishedProduct { id:string;taxCategoryId:string;reference:string;name:string;minimumStock:string;imageAvailable:boolean;stockQuantity:string|null }
 export interface AdminPublishProductRequest { category_id:string;subcategory_id:string;price_cents:number;active:boolean }
+
+export interface AdminProductImportSummary {
+  total: number;
+  updated: number;
+  unchanged: number;
+}
+
+export interface AdminProductImportChange {
+  id: string;
+  reference: string;
+  fields: string[];
+}
+
+export interface AdminProductImportError {
+  path: string;
+  code: string;
+  message: string;
+}
+
+export interface AdminProductImportPlanDto {
+  valid: boolean;
+  summary: AdminProductImportSummary;
+  changes: AdminProductImportChange[];
+  errors: AdminProductImportError[];
+  errors_truncated: boolean;
+}
+
+export interface AdminProductImportPlan {
+  valid: boolean;
+  summary: AdminProductImportSummary;
+  changes: AdminProductImportChange[];
+  errors: AdminProductImportError[];
+  errorsTruncated: boolean;
+}

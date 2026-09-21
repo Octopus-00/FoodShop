@@ -1,0 +1,126 @@
+<section class="page import-page" aria-labelledby="import-title">
+  <a class="back-link" routerLink="/admin/products" [queryParams]="{customer_type:audience()}">← Retour aux produits</a>
+  <header class="page-header">
+    <p class="eyebrow">Administration · Produits</p>
+    <h1 id="import-title">Importer des produits JSON</h1>
+    <p class="intro">Utilisez un fichier issu de l’export FoodShop. Le fichier est validé avant toute écriture et l’import met uniquement à jour les produits présents. Aucun produit absent du fichier n’est supprimé.</p>
+  </header>
+
+  <section class="panel file-panel" aria-labelledby="file-title">
+    <div>
+      <h2 id="file-title">Fichier JSON</h2>
+      <p>La taille maximale acceptée est de 8 Mio.</p>
+    </div>
+    <label class="file-label" for="products-import-file">Choisir un fichier JSON FoodShop</label>
+    <input id="products-import-file" type="file" accept="application/json,.json"
+      [disabled]="reading()||validating()||importing()" (change)="selectFile($event)">
+    @if (selectedFile(); as file) {
+      <p class="file-info"><strong>{{ file.name }}</strong><span>{{ fileSize() }}</span></p>
+    }
+    @if (reading()) { <p role="status">Lecture du fichier…</p> }
+    @if (localError()) { <p class="error" role="alert">{{ localError() }}</p> }
+    <button mat-flat-button type="button" (click)="validateFile()"
+      [disabled]="selectedContent()===null||reading()||validating()||importing()">
+      {{ validating() ? 'VALIDATION…' : 'Valider le fichier' }}
+    </button>
+    @if (validating()) { <p role="status">Validation du fichier en cours…</p> }
+  </section>
+
+  @if (requestError()) {
+    <div class="request-error" role="alert">
+      <p>{{ requestError() }}</p>
+      @if (importConflict()) {
+        <button mat-stroked-button type="button" [disabled]="validating()||importing()" (click)="revalidateFile()">Revalider le fichier</button>
+      }
+    </div>
+  }
+
+  @if (validationResult(); as result) {
+    <section class="panel result-panel" aria-labelledby="validation-title">
+      <h2 #validationTitle tabindex="-1" id="validation-title">Résultat de la validation</h2>
+      <dl class="summary">
+        <div><dt>Produits dans le fichier</dt><dd>{{ result.summary.total }}</dd></div>
+        <div><dt>À modifier</dt><dd>{{ result.summary.updated }}</dd></div>
+        <div><dt>Inchangés</dt><dd>{{ result.summary.unchanged }}</dd></div>
+      </dl>
+      @if (result.valid && result.summary.updated === 0) {
+        <p class="no-change" role="status">Aucune modification à appliquer.</p>
+      }
+    </section>
+
+    @if (result.changes.length > 0) {
+      <section class="panel" aria-labelledby="changes-title">
+        <h2 id="changes-title">Modifications</h2>
+        <ul class="change-list">
+          @for (change of visibleChanges(); track change.id) {
+            <li>
+              <div class="item-heading"><strong>{{ change.reference }}</strong><span>ID {{ change.id }}</span></div>
+              <ul class="field-list">
+                @for (field of change.fields; track field) {
+                  <li><span>{{ fieldLabel(field) }}</span><code>{{ field }}</code></li>
+                }
+              </ul>
+            </li>
+          }
+        </ul>
+        @if (visibleChanges().length < result.changes.length) {
+          <button mat-stroked-button type="button" (click)="showMoreChanges()">Afficher davantage</button>
+        }
+      </section>
+    }
+
+    @if (result.errors.length > 0) {
+      <section class="panel errors-panel" aria-labelledby="errors-title">
+        <h2 id="errors-title">Erreurs</h2>
+        <ul>
+          @for (error of result.errors; track error.path + error.code) {
+            <li><strong>{{ error.message }}</strong><code>{{ error.path }}</code><span>{{ error.code }}</span></li>
+          }
+        </ul>
+        @if (result.errorsTruncated) {
+          <p class="error" role="alert">D’autres erreurs existent. Corrigez celles affichées puis validez à nouveau.</p>
+        }
+      </section>
+    }
+
+    @if (canImport()) {
+      <div class="import-action">
+        <button mat-flat-button type="button" (click)="requestImport($event)">Importer les modifications</button>
+      </div>
+    }
+  }
+
+  @if (importing()) { <p class="import-status" role="status">Import des modifications en cours…</p> }
+
+  @if (finalResult(); as result) {
+    <section class="panel final-panel" aria-labelledby="final-title">
+      <h2 #finalTitle tabindex="-1" id="final-title">Résultat de l’import</h2>
+      <p>Import terminé : {{ result.summary.updated }} produit{{ result.summary.updated === 1 ? '' : 's' }} modifié{{ result.summary.updated === 1 ? '' : 's' }}.</p>
+      <dl class="summary">
+        <div><dt>Produits traités</dt><dd>{{ result.summary.total }}</dd></div>
+        <div><dt>Modifiés</dt><dd>{{ result.summary.updated }}</dd></div>
+        <div><dt>Inchangés</dt><dd>{{ result.summary.unchanged }}</dd></div>
+      </dl>
+      <button mat-flat-button type="button" (click)="returnAfterSuccess()">Retour aux produits</button>
+    </section>
+  }
+</section>
+
+@if (confirmDialog()) {
+  <div class="dialog-backdrop">
+    <section class="confirm-dialog" role="alertdialog" aria-modal="true"
+      aria-labelledby="confirm-title" aria-describedby="confirm-description"
+      cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelImport()">
+      <h2 id="confirm-title">Confirmer l’import ?</h2>
+      <div id="confirm-description">
+        <p>{{ validationResult()?.summary?.updated }} produits seront modifiés si la revalidation du serveur les accepte.</p>
+        <p>L’import est transactionnel. Aucun produit absent du fichier ne sera supprimé et le stock courant ne sera pas modifié.</p>
+        <p>Le serveur revalidera le document au moment de l’import.</p>
+      </div>
+      <div class="dialog-actions">
+        <button cdkFocusInitial mat-stroked-button type="button" (click)="cancelImport()">Annuler</button>
+        <button mat-flat-button type="button" [disabled]="importing()" (click)="confirmImport()">Confirmer l’import</button>
+      </div>
+    </section>
+  </div>
+}

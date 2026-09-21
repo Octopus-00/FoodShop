@@ -12,6 +12,7 @@ import { AdminCompaniesPage } from './pages/companies/admin-companies';
 import { AdminProductsPage } from './pages/products/admin-products';
 import { AdminProductCreatePage } from './pages/product-create/admin-product-create';
 import { AdminProductEditPage } from './pages/product-edit/admin-product-edit';
+import { AdminProductImportPage } from './pages/product-import/admin-product-import';
 import { AdminSellerSettingsPage } from './pages/seller-settings/admin-seller-settings';
 import { AdminInvoicePage } from './pages/invoice/admin-invoice';
 import { AdminUserCreatePage } from './pages/user-create/admin-user-create';
@@ -41,6 +42,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'claims/new', component: AdminClaimCreatePage },
       { path: 'claims/:id', component: AdminClaimDetailPage },
       { path: 'products/new', component: AdminProductCreatePage },
+      { path: 'products/import', component: AdminProductImportPage },
       { path: 'products/:id/edit', component: AdminProductEditPage },
       { path: 'products', component: AdminProductsPage },
       { path: 'catalog/categories', component: AdminTaxonomyPage },

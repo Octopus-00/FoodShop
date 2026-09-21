@@ -131,6 +131,45 @@ describe('AdminProductsApiService', () => {
 
     expect(api.productImageUrl({ imageUrl: '/admin/products/7/image', updatedAt: '2026-01-03T00:00:00+02:00' })).toBe('/admin/products/7/image?v=2026-01-03T00%3A00%3A00%2B02%3A00');
   });
+
+  it('downloads the Products export as an observed Blob response', () => {
+    api.exportProducts().subscribe((response) => {
+      expect(response.body?.type).toBe('application/json');
+      expect(response.headers.get('Content-Disposition')).toContain('foodshop-products-2026-09-21.json');
+    });
+    const request = http.expectOne('/admin/products/export');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.responseType).toBe('blob');
+    request.flush(new Blob(['{}'], { type: 'application/json' }), {
+      headers: { 'Content-Disposition': 'attachment; filename="foodshop-products-2026-09-21.json"' },
+    });
+  });
+
+  it('sends the exact same JSON string to Validate and Import and maps the plan', () => {
+    const content = '{"schema_version":1,"products":[]}';
+    const response = {
+      valid: true,
+      summary: { total: 0, updated: 0, unchanged: 0 },
+      changes: [],
+      errors: [],
+      errors_truncated: false,
+    };
+    api.validateProductsImport(content).subscribe((plan) => expect(plan.errorsTruncated).toBeFalse());
+    let request = http.expectOne('/admin/products/import/validate');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBe(content);
+    expect(request.request.headers.get('Content-Type')).toBe('application/json');
+    expect(request.request.headers.has('X-CSRF-Token')).toBeFalse();
+    request.flush(response);
+
+    api.importProducts(content).subscribe((plan) => expect(plan.summary.total).toBe(0));
+    request = http.expectOne('/admin/products/import');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toBe(content);
+    expect(request.request.headers.get('Content-Type')).toBe('application/json');
+    expect(request.request.headers.has('X-CSRF-Token')).toBeFalse();
+    request.flush(response);
+  });
 });
 
 function detailDto(updated_at:string, has_custom_image=false) { return {id:'9223372036854775807',reference:'REF',name:'Nom',detail:null,category_id:'9007199254740993',category_name:'Cat',subcategory_id:'2',subcategory_name:'Sub',price_cents:450,unit:'PIECE',unit_quantity:null,unit_content_value:null,unit_content_unit:null,weight_kg:null,origin:null,tax_category_id:'3',tax_category_name:'TVA',tax_rate:'8.10',minimum_stock:'0.000',active:true,current_stock:'7.000',created_at:'2026-01-01T00:00:00Z',updated_at,image_url:'/admin/products/1/image',has_custom_image}; }

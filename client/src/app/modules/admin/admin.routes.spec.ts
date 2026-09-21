@@ -11,8 +11,21 @@ import { AdminTaxonomyPage } from './pages/taxonomy/admin-taxonomy';
 import { AdminClaimsPage } from './pages/claims/admin-claims';
 import { AdminClaimCreatePage } from './pages/claim-create/admin-claim-create';
 import { AdminClaimDetailPage } from './pages/claim-detail/admin-claim-detail';
+import { AdminProductCreatePage } from './pages/product-create/admin-product-create';
+import { AdminProductEditPage } from './pages/product-edit/admin-product-edit';
+import { AdminProductImportPage } from './pages/product-import/admin-product-import';
 
 describe('ADMIN_ROUTES users', () => {
+  it('resolves the static Product routes before the dynamic edit route', () => {
+    const children = ADMIN_ROUTES[0].children ?? [];
+    expect(children.find((route) => route.path === 'products/new')?.component).toBe(AdminProductCreatePage);
+    expect(children.find((route) => route.path === 'products/import')?.component).toBe(AdminProductImportPage);
+    expect(children.find((route) => route.path === 'products/:id/edit')?.component).toBe(AdminProductEditPage);
+    expect(children.findIndex((route) => route.path === 'products/import')).toBeLessThan(
+      children.findIndex((route) => route.path === 'products/:id/edit'),
+    );
+  });
+
   it('resolves the static create route before the dynamic detail route', () => {
     const children = ADMIN_ROUTES[0].children ?? [];
     expect(children.find((route) => route.path === 'users/new')?.component).toBe(AdminUserCreatePage);

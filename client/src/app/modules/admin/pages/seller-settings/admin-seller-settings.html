@@ -1,34 +1,83 @@
 <section class="seller-settings" aria-labelledby="seller-title">
-  <header><p class="eyebrow">ADMINISTRATION</p><h1 id="seller-title">Paramètres entreprise</h1><p>Identité vendeur utilisée pour les futures factures.</p></header>
-  @if (loading()) { <p role="status">Chargement…</p> }
-  @else if (settings()) {
+  <header class="page-header">
+    <p class="eyebrow">PARAMÈTRES</p>
+    <h1 id="seller-title">Identité du vendeur</h1>
+    <p>Ces informations figureront sur les futures factures. Les factures déjà émises conservent leurs données.</p>
+  </header>
+
+  @if (loading() && !settings()) {
+    <p class="notice" role="status">Chargement des informations vendeur…</p>
+  } @else if (!settings()) {
+    <div class="notice error-state">
+      <p role="alert">{{ error() || 'Impossible de charger les paramètres.' }}</p>
+      <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+    </div>
+  } @else {
+    @if (loading()) { <p class="notice" role="status">Actualisation des informations vendeur…</p> }
     <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
-      <div class="fields">
-        <label>Raison sociale<input #field formControlName="legalName" [attr.aria-invalid]="form.controls.legalName.invalid" required></label>
-        <label>Adresse<input #field formControlName="address" [attr.aria-invalid]="form.controls.address.invalid" required></label>
-        <label>Code postal<input #field formControlName="postalCode" [attr.aria-invalid]="form.controls.postalCode.invalid" required></label>
-        <label>Localité<input #field formControlName="locality" [attr.aria-invalid]="form.controls.locality.invalid" required></label>
-        <label>Pays<input #field formControlName="country" [attr.aria-invalid]="form.controls.country.invalid" required></label>
-        <label>IDE <span>(optionnel)</span><input #field formControlName="uid" [attr.aria-invalid]="form.controls.uid.invalid"></label>
-        <label>N° TVA <span>(optionnel)</span><input #field formControlName="vatNumber" [attr.aria-invalid]="form.controls.vatNumber.invalid"></label>
-        <label>Email<input #field type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.invalid" required></label>
-        <label>Téléphone<input #field type="tel" formControlName="phone" [attr.aria-invalid]="form.controls.phone.invalid" required></label>
+      <section class="section-card" aria-labelledby="identity-title">
+        <div class="section-heading"><span class="section-number" aria-hidden="true">01</span><div><h2 id="identity-title">Identité et informations légales</h2><p>La raison sociale identifie le vendeur sur la facture.</p></div></div>
+        <div class="fields">
+          <div class="field full"><label for="seller-legal-name">Raison sociale <span class="required">(obligatoire)</span></label><input #field id="seller-legal-name" formControlName="legalName" [attr.aria-invalid]="form.controls.legalName.touched && form.controls.legalName.invalid" [attr.aria-describedby]="fieldDescription(form.controls.legalName, 'seller-legal-name-error')" required>
+            @if (fieldDescription(form.controls.legalName, 'seller-legal-name-error')) { <p id="seller-legal-name-error" class="field-error">{{ fieldError(form.controls.legalName, 'la raison sociale', 255) }}</p> }</div>
+          <div class="field"><label for="seller-uid">IDE <span>(facultatif)</span></label><input #field id="seller-uid" formControlName="uid" [attr.aria-invalid]="form.controls.uid.touched && form.controls.uid.invalid" [attr.aria-describedby]="fieldDescription(form.controls.uid, 'seller-uid-error')">
+            @if (fieldDescription(form.controls.uid, 'seller-uid-error')) { <p id="seller-uid-error" class="field-error">{{ fieldError(form.controls.uid, 'l’IDE', 50) }}</p> }</div>
+          <div class="field"><label for="seller-vat-number">N° TVA <span>(facultatif)</span></label><input #field id="seller-vat-number" formControlName="vatNumber" [attr.aria-invalid]="form.controls.vatNumber.touched && form.controls.vatNumber.invalid" [attr.aria-describedby]="fieldDescription(form.controls.vatNumber, 'seller-vat-number-error')">
+            @if (fieldDescription(form.controls.vatNumber, 'seller-vat-number-error')) { <p id="seller-vat-number-error" class="field-error">{{ fieldError(form.controls.vatNumber, 'le numéro TVA', 50) }}</p> }</div>
+        </div>
+      </section>
+
+      <section class="section-card" aria-labelledby="address-title">
+        <div class="section-heading"><span class="section-number" aria-hidden="true">02</span><div><h2 id="address-title">Adresse</h2><p>Adresse du vendeur affichée sur les factures.</p></div></div>
+        <div class="fields">
+          <div class="field full"><label for="seller-address">Adresse <span class="required">(obligatoire)</span></label><input #field id="seller-address" formControlName="address" [attr.aria-invalid]="form.controls.address.touched && form.controls.address.invalid" [attr.aria-describedby]="fieldDescription(form.controls.address, 'seller-address-error')" required>
+            @if (fieldDescription(form.controls.address, 'seller-address-error')) { <p id="seller-address-error" class="field-error">{{ fieldError(form.controls.address, 'l’adresse', 255) }}</p> }</div>
+          <div class="field"><label for="seller-postal-code">Code postal <span class="required">(obligatoire)</span></label><input #field id="seller-postal-code" formControlName="postalCode" [attr.aria-invalid]="form.controls.postalCode.touched && form.controls.postalCode.invalid" [attr.aria-describedby]="fieldDescription(form.controls.postalCode, 'seller-postal-code-error')" required>
+            @if (fieldDescription(form.controls.postalCode, 'seller-postal-code-error')) { <p id="seller-postal-code-error" class="field-error">{{ fieldError(form.controls.postalCode, 'le code postal', 20) }}</p> }</div>
+          <div class="field"><label for="seller-locality">Localité <span class="required">(obligatoire)</span></label><input #field id="seller-locality" formControlName="locality" [attr.aria-invalid]="form.controls.locality.touched && form.controls.locality.invalid" [attr.aria-describedby]="fieldDescription(form.controls.locality, 'seller-locality-error')" required>
+            @if (fieldDescription(form.controls.locality, 'seller-locality-error')) { <p id="seller-locality-error" class="field-error">{{ fieldError(form.controls.locality, 'la localité', 100) }}</p> }</div>
+          <div class="field full"><label for="seller-country">Pays <span class="required">(obligatoire)</span></label><input #field id="seller-country" formControlName="country" [attr.aria-invalid]="form.controls.country.touched && form.controls.country.invalid" [attr.aria-describedby]="fieldDescription(form.controls.country, 'seller-country-error')" required>
+            @if (fieldDescription(form.controls.country, 'seller-country-error')) { <p id="seller-country-error" class="field-error">{{ fieldError(form.controls.country, 'le pays', 100) }}</p> }</div>
+        </div>
+      </section>
+
+      <section class="section-card" aria-labelledby="contact-title">
+        <div class="section-heading"><span class="section-number" aria-hidden="true">03</span><div><h2 id="contact-title">Contact</h2><p>Coordonnées du vendeur figurant sur les factures.</p></div></div>
+        <div class="fields">
+          <div class="field"><label for="seller-email">Email <span class="required">(obligatoire)</span></label><input #field id="seller-email" type="email" formControlName="email" [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid" [attr.aria-describedby]="fieldDescription(form.controls.email, 'seller-email-error')" required>
+            @if (fieldDescription(form.controls.email, 'seller-email-error')) { <p id="seller-email-error" class="field-error">{{ fieldError(form.controls.email, 'l’email', 255) }}</p> }</div>
+          <div class="field"><label for="seller-phone">Téléphone <span class="required">(obligatoire)</span></label><input #field id="seller-phone" type="tel" formControlName="phone" [attr.aria-invalid]="form.controls.phone.touched && form.controls.phone.invalid" [attr.aria-describedby]="fieldDescription(form.controls.phone, 'seller-phone-error')" required>
+            @if (fieldDescription(form.controls.phone, 'seller-phone-error')) { <p id="seller-phone-error" class="field-error">{{ fieldError(form.controls.phone, 'le téléphone', 50) }}</p> }</div>
+        </div>
+      </section>
+
+      <div class="save-panel">
+        <div><strong>Enregistrer l’identité du vendeur</strong><p>Les changements seront utilisés pour les futures factures.</p></div>
+        @if (message()) { <p role="status" class="success">{{ message() }}</p> }
+        @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+        @if (reloadNeeded()) { <button mat-stroked-button type="button" (click)="load(true)">Réessayer le chargement</button> }
+        <button mat-flat-button type="submit" [disabled]="saving() || logoBusy() || loading() || reloadNeeded()">{{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer' }}</button>
       </div>
-      @if (message()) { <p role="status" class="success">{{message()}}</p> }
-      @if (error()) { <p role="alert" class="error">{{error()}}</p> }
-      <button mat-flat-button type="submit" [disabled]="saving()||logoBusy()">{{saving()?'ENREGISTREMENT…':'Enregistrer'}}</button>
     </form>
-    <section class="logo" aria-labelledby="logo-title">
-      <h2 id="logo-title">Logo de l’entreprise</h2>
-      @if (previewURL(); as url) { <img [src]="url" alt="Logo de l’entreprise"> }
-      @else { <div class="placeholder" aria-hidden="true">FS</div><p>Aucun logo personnalisé</p> }
-      <label for="seller-logo">Choisir un logo PNG ou JPEG (5 Mio maximum)</label>
-      <input #fileInput id="seller-logo" type="file" accept="image/png,image/jpeg" [disabled]="logoBusy()||saving()" (change)="selectLogo($event)">
-      @if (selectedLogo()) { <p>{{selectedLogo()?.name}}</p> }
-      @if (logoMessage()) { <p role="status" class="success">{{logoMessage()}}</p> }
-      @if (logoError()) { <p role="alert" class="error">{{logoError()}}</p> }
-      <div class="actions"><button mat-flat-button type="button" [disabled]="!selectedLogo()||logoBusy()||saving()" (click)="uploadLogo()">{{logoBusy()?'EN COURS…':settings()?.hasLogo?'Remplacer le logo':'Importer le logo'}}</button>
-      @if (settings()?.hasLogo) { <button mat-stroked-button type="button" [disabled]="logoBusy()||saving()" (click)="deleteLogo()">Supprimer le logo</button> }</div>
+
+    <section class="section-card logo" aria-labelledby="logo-title">
+      <div class="section-heading"><span class="section-number" aria-hidden="true">04</span><div><h2 id="logo-title">Logo</h2><p>PNG ou JPEG, 5 Mio maximum. Le logo des factures émises reste inchangé.</p></div></div>
+      <div class="logo-content">
+        <div class="logo-preview">
+          @if (previewURL(); as url) { <img [src]="url" alt="Logo actuel du vendeur"> }
+          @else { <div class="placeholder" aria-hidden="true">FS</div><p>Aucun logo personnalisé</p> }
+        </div>
+        <div class="logo-controls">
+          <label for="seller-logo">Choisir un logo PNG ou JPEG</label>
+          <input #fileInput id="seller-logo" type="file" accept="image/png,image/jpeg" [disabled]="logoBusy() || saving()" (change)="selectLogo($event)">
+          @if (selectedLogo()) { <p class="selected-file">{{ selectedLogo()?.name }}</p> }
+          @if (logoMessage()) { <p role="status" class="success">{{ logoMessage() }}</p> }
+          @if (logoError()) { <p role="alert" class="error">{{ logoError() }}</p> }
+          <div class="actions"><button mat-flat-button type="button" [disabled]="!selectedLogo() || logoBusy() || saving()" (click)="uploadLogo()">{{ logoBusy() ? 'EN COURS…' : settings()?.hasLogo ? 'Remplacer le logo' : 'Importer le logo' }}</button>
+            @if (settings()?.hasLogo) { <button mat-stroked-button type="button" [disabled]="logoBusy() || saving()" (click)="deleteLogo()">Supprimer le logo</button> }
+          </div>
+        </div>
+      </div>
     </section>
   }
 </section>

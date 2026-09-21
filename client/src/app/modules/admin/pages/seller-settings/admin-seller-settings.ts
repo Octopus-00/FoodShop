@@ -17,6 +17,7 @@ export class AdminSellerSettingsPage implements OnInit {
   private readonly api = inject(AdminSellerSettingsApiService);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
   @ViewChild('fileInput') private fileInput?: ElementRef<HTMLInputElement>;
+  private loadGeneration = 0;
 
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -27,6 +28,7 @@ export class AdminSellerSettingsPage implements OnInit {
   readonly logoMessage = signal('');
   readonly selectedLogo = signal<File | null>(null);
   readonly settings = signal<SellerSettings | null>(null);
+  readonly reloadNeeded = signal(false);
 
   readonly form = new FormGroup({
     legalName: new FormControl('', { nonNullable:true, validators:[Validators.required,Validators.maxLength(255)] }),
@@ -42,21 +44,34 @@ export class AdminSellerSettingsPage implements OnInit {
 
   ngOnInit(): void { this.load(); }
 
-  load(): void {
+  load(preserveDraft = false): void {
+    const generation = ++this.loadGeneration;
+    const before = this.form.getRawValue();
+    const wasDirty = this.form.dirty;
     this.loading.set(true);
     this.api.get().subscribe({
-      next: (settings) => { this.apply(settings); this.loading.set(false); },
-      error: () => { this.loading.set(false); this.error.set('Impossible de charger les paramètres.'); },
+      next: (settings) => {
+        if (generation !== this.loadGeneration) return;
+        this.apply(settings, preserveDraft || wasDirty || !sameValues(before, this.form.getRawValue()));
+        this.reloadNeeded.set(false);
+        this.loading.set(false);
+        if (!preserveDraft) this.error.set('');
+      },
+      error: () => {
+        if (generation !== this.loadGeneration) return;
+        this.loading.set(false);
+        this.error.set('Impossible de charger les paramètres. Réessayez.');
+      },
     });
   }
 
   submit(): void {
     const current = this.settings();
-    if (!current || this.saving() || this.logoBusy()) return;
+    if (!current || this.saving() || this.logoBusy() || this.loading() || this.reloadNeeded()) return;
     this.message.set(''); this.error.set('');
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      queueMicrotask(() => this.fields.toArray().find((field) => field.nativeElement.getAttribute('aria-invalid') === 'true')?.nativeElement.focus());
+      queueMicrotask(() => this.fields.toArray().find((field) => this.form.get(field.nativeElement.getAttribute('formControlName') ?? '')?.invalid)?.nativeElement.focus());
       return;
     }
     const value = this.form.getRawValue();
@@ -70,8 +85,9 @@ export class AdminSellerSettingsPage implements OnInit {
       error: (failure) => {
         this.saving.set(false);
         if (failure.error?.error?.code === 'stale_seller_settings') {
-          this.error.set('Ces paramètres ont été modifiés entre-temps.');
-          this.load();
+          this.error.set('Ces paramètres ont été modifiés entre-temps. Vérifiez vos saisies avant de les enregistrer à nouveau.');
+          this.reloadNeeded.set(true);
+          this.load(true);
         } else this.error.set('Impossible d’enregistrer les paramètres.');
       },
     });
@@ -92,7 +108,7 @@ export class AdminSellerSettingsPage implements OnInit {
     if (!file || this.logoBusy() || this.saving()) return;
     this.logoBusy.set(true); this.logoError.set(''); this.logoMessage.set('');
     this.api.uploadLogo(file).subscribe({
-      next: (settings) => { this.apply(settings); this.selectedLogo.set(null); if(this.fileInput)this.fileInput.nativeElement.value=''; this.logoBusy.set(false); this.logoMessage.set('Logo mis à jour.'); },
+      next: (settings) => { this.apply(settings, this.form.dirty); this.selectedLogo.set(null); if(this.fileInput)this.fileInput.nativeElement.value=''; this.logoBusy.set(false); this.logoMessage.set('Logo mis à jour.'); },
       error: (failure) => { this.logoBusy.set(false); this.logoError.set(failure.status===413?'Image trop volumineuse.':failure.status===400||failure.status===422?'Format d’image non pris en charge.':'Impossible de mettre à jour le logo.'); },
     });
   }
@@ -101,19 +117,30 @@ export class AdminSellerSettingsPage implements OnInit {
     if (!this.settings()?.hasLogo || this.logoBusy() || this.saving()) return;
     this.logoBusy.set(true); this.logoError.set(''); this.logoMessage.set('');
     this.api.deleteLogo().pipe(switchMap(() => this.api.get())).subscribe({
-      next: (settings) => { this.apply(settings); this.logoBusy.set(false); this.logoMessage.set('Logo supprimé.'); },
+      next: (settings) => { this.apply(settings, this.form.dirty); this.logoBusy.set(false); this.logoMessage.set('Logo supprimé.'); },
       error: () => { this.logoBusy.set(false); this.logoError.set('Impossible de supprimer le logo.'); },
     });
   }
 
   previewURL(): string | null { const current=this.settings(); return current ? this.api.logoURL(current) : null; }
 
-  private apply(settings: SellerSettings): void {
+  fieldDescription(control: FormControl<string>, id: string): string | null {
+    return control.touched && control.invalid ? id : null;
+  }
+
+  fieldError(control: FormControl<string>, label: string, maximum: number): string {
+    if (control.hasError('required')) return `Indiquez ${label}.`;
+    if (control.hasError('email')) return 'Saisissez une adresse email valide.';
+    return `${label.charAt(0).toUpperCase()}${label.slice(1)} doit contenir au plus ${maximum} caractères.`;
+  }
+
+  private apply(settings: SellerSettings, preserveDraft = false): void {
     this.settings.set(settings);
-    this.form.setValue({legalName:settings.legalName,address:settings.address,postalCode:settings.postalCode,
+    if (!preserveDraft) this.form.reset({legalName:settings.legalName,address:settings.address,postalCode:settings.postalCode,
       locality:settings.locality,country:settings.country,uid:settings.uid??'',vatNumber:settings.vatNumber??'',
       email:settings.email,phone:settings.phone});
   }
 }
 
 function nullable(value: string): string | null { const trimmed=value.trim(); return trimmed===''?null:trimmed; }
+function sameValues(left: object, right: object): boolean { return JSON.stringify(left) === JSON.stringify(right); }

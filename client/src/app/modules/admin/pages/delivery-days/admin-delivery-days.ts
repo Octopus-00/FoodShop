@@ -19,11 +19,14 @@ const dayNames = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', '
 export class AdminDeliveryDaysPage implements OnInit {
   private readonly api = inject(AdminDeliveryDaysApiService);
   @ViewChildren('dayCheckbox') private checkboxes?: QueryList<ElementRef<HTMLInputElement>>;
+  private loadGeneration = 0;
+  private draftRevision = 0;
 
   readonly dayNames = dayNames;
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly dirty = signal(false);
+  readonly reloadNeeded = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly validation = signal('');
@@ -34,24 +37,33 @@ export class AdminDeliveryDaysPage implements OnInit {
     this.load();
   }
 
-  load(stale = false): void {
+  load(preserveDraft = false, stale = false): void {
+    const generation = ++this.loadGeneration;
+    const revision = this.draftRevision;
+    const draft = preserveDraft || this.dirty() ? copyDays(this.days()) : null;
     this.loading.set(true);
     this.api.getDeliveryDays().subscribe({
       next: (value) => {
-        this.apply(value);
+        if (generation !== this.loadGeneration) return;
+        const changedDuringLoad = this.dirty() && revision !== this.draftRevision;
+        this.apply(value, changedDuringLoad ? copyDays(this.days()) : draft);
+        this.reloadNeeded.set(false);
         this.loading.set(false);
         if (stale) {
           this.error.set(
-            'Les jours de livraison ont été modifiés entre-temps. Les données ont été rechargées.',
+            'La configuration a été modifiée côté serveur. Votre sélection est conservée : vérifiez-la avant de l’enregistrer à nouveau.',
           );
         }
       },
       error: () => {
+        if (generation !== this.loadGeneration) return;
         this.loading.set(false);
-        this.error.set('Impossible de charger les jours de livraison.');
+        this.error.set('Impossible de charger les jours de livraison. Réessayez.');
       },
     });
   }
+
+  retry(): void { this.load(this.dirty(), this.reloadNeeded()); }
 
   setActive(index: number, event: Event): void {
     const active = (event.target as HTMLInputElement).checked;
@@ -59,6 +71,7 @@ export class AdminDeliveryDaysPage implements OnInit {
       dayIndex === index ? { ...day, active } : { ...day },
     );
     this.days.set(days);
+    this.draftRevision++;
     this.dirty.set(true);
     this.message.set('');
     this.validation.set(deliveryDaysValidationError(days) ?? '');
@@ -66,7 +79,7 @@ export class AdminDeliveryDaysPage implements OnInit {
 
   submit(): void {
     const current = this.configuration();
-    if (!current || this.saving()) return;
+    if (!current || this.saving() || this.loading() || this.reloadNeeded()) return;
     const problem = deliveryDaysValidationError(this.days());
     this.validation.set(problem ?? '');
     if (problem) {
@@ -93,7 +106,8 @@ export class AdminDeliveryDaysPage implements OnInit {
         error: (failure: unknown) => {
           this.saving.set(false);
           if (responseErrorCode(failure) === 'stale_delivery_days') {
-            this.load(true);
+            this.reloadNeeded.set(true);
+            this.load(true, true);
           } else {
             this.error.set("Impossible d'enregistrer les jours de livraison.");
           }
@@ -101,13 +115,17 @@ export class AdminDeliveryDaysPage implements OnInit {
       });
   }
 
-  private apply(value: DeliveryDaysConfiguration): void {
+  private apply(value: DeliveryDaysConfiguration, draft: DeliveryDay[] | null = null): void {
     this.configuration.set(value);
-    this.days.set(value.days.map((day) => ({ ...day })));
-    this.dirty.set(false);
-    this.validation.set('');
+    this.days.set(draft ?? copyDays(value.days));
+    this.dirty.set(draft !== null);
+    this.validation.set(deliveryDaysValidationError(this.days()) ?? '');
     this.error.set('');
   }
+}
+
+function copyDays(days: DeliveryDay[]): DeliveryDay[] {
+  return days.map((day) => ({ ...day }));
 }
 
 function responseErrorCode(value: unknown): string | null {

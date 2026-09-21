@@ -1,45 +1,50 @@
 <section class="delivery-days" aria-labelledby="delivery-days-title">
-  <header>
-    <p class="eyebrow">ADMINISTRATION</p>
-    <h1 id="delivery-days-title">Jours de livraison</h1>
-    <p>Ces jours sont utilisés globalement pour les nouvelles commandes Company.</p>
+  <header class="page-header">
+    <p class="eyebrow">PARAMÈTRES</p>
+    <h1 id="delivery-days-title">Jours de livraison Entreprises</h1>
+    <p>Ces jours hebdomadaires servent au calcul de la date de livraison des nouvelles commandes Entreprises.</p>
+    <p class="context-note">Cette configuration est globale pour les commandes Company, y compris celles des Employees autorisés. Les commandes Particuliers suivent une règle distincte.</p>
+    <p class="context-note">Ces jours sont indépendants des horaires d'accès au Shop Entreprises. Un cut-off de commande est appliqué séparément au calcul de la date de livraison.</p>
   </header>
 
   @if (loading()) {
-    <p role="status">Chargement des jours de livraison…</p>
-  } @else if (configuration()) {
-    <fieldset [attr.aria-describedby]="validation() ? 'delivery-days-validation' : null">
-      <legend>Jours actifs</legend>
-      @for (day of days(); track day.dayOfWeek; let index = $index) {
-        <label>
-          <input
-            #dayCheckbox
-            type="checkbox"
-            [checked]="day.active"
-            [attr.aria-invalid]="validation() ? true : null"
-            (change)="setActive(index, $event)"
-          />
-          {{ dayNames[index] }}
-        </label>
+    <p class="notice" role="status">Chargement des jours de livraison…</p>
+  } @else if (!configuration()) {
+    <div class="notice">
+      <p role="alert">{{ error() || 'Impossible de charger les jours de livraison.' }}</p>
+      <button mat-stroked-button type="button" (click)="retry()">Réessayer</button>
+    </div>
+  } @else {
+    <fieldset class="week-panel" [attr.aria-invalid]="validation() ? true : null"
+      [attr.aria-describedby]="validation() ? 'delivery-days-validation' : null">
+      <legend>Semaine type</legend>
+      <div class="week-heading">
+        <p>Un jour sélectionné est normalement disponible pour la livraison. Une exception datée peut modifier cette disponibilité.</p>
+        <a href="/admin/settings/delivery-exceptions">Gérer les exceptions de livraison</a>
+      </div>
+      <div class="week-grid">
+        @for (day of days(); track day.dayOfWeek; let index = $index) {
+          <label class="day-card" [class.active]="day.active">
+            <input #dayCheckbox type="checkbox" [checked]="day.active" (change)="setActive(index, $event)">
+            <span class="day-name">{{ dayNames[index] }}</span>
+            <span class="day-status">{{ day.active ? 'Livraison' : 'Pas de livraison' }}</span>
+          </label>
+        }
+      </div>
+      @if (validation()) {
+        <p id="delivery-days-validation" class="error" role="alert">{{ validation() }}</p>
       }
     </fieldset>
 
-    @if (validation()) {
-      <p id="delivery-days-validation" class="error" role="alert">{{ validation() }}</p>
-    }
-    @if (error()) {
-      <p class="error" role="alert">{{ error() }}</p>
-    }
-    @if (message()) {
-      <p class="success" role="status">{{ message() }}</p>
-    }
-    <button mat-flat-button type="button" [disabled]="saving()" (click)="submit()">
-      {{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer les jours de livraison' }}
-    </button>
-  } @else {
-    @if (error()) {
-      <p class="error" role="alert">{{ error() }}</p>
-    }
-    <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+    <div class="save-panel">
+      @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+        @if (reloadNeeded()) { <button mat-stroked-button type="button" (click)="retry()">Réessayer</button> }
+      }
+      @if (message()) { <p class="success" role="status">{{ message() }}</p> }
+      <button class="save-button" mat-flat-button type="button" [disabled]="saving() || loading() || reloadNeeded()" (click)="submit()">
+        {{ saving() ? 'ENREGISTREMENT…' : 'Enregistrer les jours de livraison' }}
+      </button>
+    </div>
   }
 </section>

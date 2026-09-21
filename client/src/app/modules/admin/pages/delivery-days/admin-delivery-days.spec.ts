@@ -32,6 +32,13 @@ describe('AdminDeliveryDaysPage', () => {
     expect(checkboxes[3].checked).toBeTrue();
     expect(Array.from(checkboxes).filter((input) => input.checked).length).toBe(2);
     expect(fixture.nativeElement.textContent).toContain('Dimanche');
+    expect(fixture.nativeElement.querySelector('h1')?.textContent).toBe('Jours de livraison Entreprises');
+    expect(fixture.nativeElement.querySelector('fieldset legend')?.textContent).toBe('Semaine type');
+    expect(fixture.nativeElement.querySelectorAll('.day-status').length).toBe(7);
+    expect(fixture.nativeElement.textContent).toContain('Pas de livraison');
+    expect(fixture.nativeElement.textContent).toContain('Livraison');
+    expect(fixture.nativeElement.querySelector('a[href="/admin/settings/delivery-exceptions"]')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('10:00');
   });
 
   it('shows an accessible loading state', () => {
@@ -51,6 +58,10 @@ describe('AdminDeliveryDaysPage', () => {
     fixture.detectChanges();
     expect(api.updateDeliveryDays).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain('au moins un jour');
+    const fieldset = fixture.nativeElement.querySelector('fieldset') as HTMLFieldSetElement;
+    expect(fieldset.getAttribute('aria-invalid')).toBe('true');
+    expect(fieldset.getAttribute('aria-describedby')).toBe('delivery-days-validation');
+    expect(fixture.nativeElement.querySelectorAll('input[aria-invalid="true"]').length).toBe(0);
     expect(document.activeElement).toBe(
       fixture.nativeElement.querySelector('input[type="checkbox"]'),
     );
@@ -84,7 +95,60 @@ describe('AdminDeliveryDaysPage', () => {
     expect(api.getDeliveryDays).toHaveBeenCalledTimes(2);
     expect(api.updateDeliveryDays).toHaveBeenCalledTimes(1);
     expect(fixture.componentInstance.configuration()?.version).toBe('server-v2');
-    expect(fixture.nativeElement.textContent).toContain('modifiés entre-temps');
+    expect(fixture.componentInstance.days()[0].active).toBeTrue();
+    expect(fixture.componentInstance.dirty()).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('Votre sélection est conservée');
+  });
+
+  it('keeps all seven local selections after a stale response and does not resubmit automatically', () => {
+    const refreshed = new Subject<DeliveryDaysConfiguration>();
+    api.updateDeliveryDays.and.returnValue(
+      throwError(() => ({ error: { error: { code: 'stale_delivery_days' } } })),
+    );
+    api.getDeliveryDays.and.returnValue(refreshed);
+    setDay(fixture, 0, true);
+    setDay(fixture, 1, false);
+    setDay(fixture, 6, true);
+    const draft = fixture.componentInstance.days().map((day) => ({ ...day }));
+    fixture.componentInstance.submit();
+    expect(fixture.componentInstance.reloadNeeded()).toBeTrue();
+    expect(api.updateDeliveryDays).toHaveBeenCalledTimes(1);
+    refreshed.next({ ...configuration(true), version: 'server-v3' });
+    refreshed.complete();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.configuration()?.version).toBe('server-v3');
+    expect(fixture.componentInstance.days()).toEqual(draft);
+    expect(api.updateDeliveryDays).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.reloadNeeded()).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain('vérifiez-la avant de l’enregistrer à nouveau');
+  });
+
+  it('does not overwrite local edits with a late GET response', () => {
+    const pending = new Subject<DeliveryDaysConfiguration>();
+    api.getDeliveryDays.and.returnValue(pending);
+    fixture.componentInstance.load();
+    setDay(fixture, 0, true);
+    pending.next({ ...configuration(true), version: 'server-v4' });
+    pending.complete();
+    expect(fixture.componentInstance.configuration()?.version).toBe('server-v4');
+    expect(fixture.componentInstance.days()[0].active).toBeTrue();
+    expect(fixture.componentInstance.days()[1].active).toBeTrue();
+    expect(fixture.componentInstance.days()[2].active).toBeFalse();
+    expect(fixture.componentInstance.dirty()).toBeTrue();
+  });
+
+  it('ignores an older GET response after a newer load finishes', () => {
+    const older = new Subject<DeliveryDaysConfiguration>();
+    const newer = new Subject<DeliveryDaysConfiguration>();
+    api.getDeliveryDays.and.returnValues(older, newer);
+    fixture.componentInstance.load();
+    fixture.componentInstance.load();
+    newer.next({ ...configuration(), version: 'newer-version' });
+    newer.complete();
+    older.next({ ...configuration(true), version: 'older-version' });
+    older.complete();
+    expect(fixture.componentInstance.configuration()?.version).toBe('newer-version');
+    expect(fixture.componentInstance.days()[0].active).toBeFalse();
   });
 
   it('keeps dirty state after a technical error', () => {

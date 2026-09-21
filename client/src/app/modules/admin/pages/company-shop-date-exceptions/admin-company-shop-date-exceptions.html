@@ -1,9 +1,119 @@
 <section class="exceptions" aria-labelledby="shop-exceptions-title">
-  <header><p class="eyebrow">ADMINISTRATION</p><h1 id="shop-exceptions-title">Exceptions d'ouverture du Shop Company</h1><p>Une exception remplace les horaires hebdomadaires pour une date. Cette administration n'affecte pas encore Checkout.</p><button mat-flat-button type="button" (click)="openCreate($event)">Ajouter une exception</button></header>
-  @if(loading()){<p role="status">Chargement des exceptions d'ouverture…</p>}@else if(items().length===0){<p class="empty">Aucune exception d'ouverture configurée.</p>}@else{<div class="list">@for(item of items();track item.id){<article><div><h2>{{item.exceptionDate}}</h2><p class="status">{{item.ranges.length===0?'Fermé toute la journée':item.ranges.length+' plage(s) ouverte(s)'}}</p>@for(range of item.ranges;track range.start+'-'+range.end){<p>{{range.start}}–{{range.end}}</p>}@if(item.reason){<p>{{item.reason}}</p>}</div><div class="actions"><button mat-stroked-button type="button" (click)="openEdit(item,$event)">Modifier</button><button mat-stroked-button type="button" (click)="openDelete(item,$event)">Supprimer</button></div></article>}</div>}
-  @if(error()){<p role="alert" class="error">{{error()}}</p>}@if(message()){<p role="status" class="success">{{message()}}</p>}@if(!loading()&&error()&&items().length===0){<button mat-stroked-button type="button" (click)="load()">Réessayer</button>}
+  <header class="page-header">
+    <p class="eyebrow">PARAMÈTRES</p>
+    <h1 id="shop-exceptions-title">Exceptions d'accès au Shop Entreprises</h1>
+    <p>Pour une date civile, ces exceptions remplacent entièrement les horaires hebdomadaires d'accès au Shop du compte principal Company. Elles s'appliquent aussi lors d'un nouveau Checkout de ce compte.</p>
+    <p class="context-note">Les Employees autorisés ne sont pas soumis à ces horaires. Les comptes Particuliers et les règles de livraison sont indépendants. Les commandes déjà créées conservent leur date planifiée.</p>
+    <div class="header-actions">
+      <a href="/admin/settings/company-shop-schedule">Voir les horaires hebdomadaires</a>
+      <button #createButton mat-flat-button type="button" (click)="openCreate($event)">Ajouter une exception</button>
+    </div>
+  </header>
+
+  <section class="list-panel" aria-labelledby="configured-title">
+    <h2 id="configured-title">Exceptions configurées</h2>
+    @if (loading()) {
+      <p role="status">Chargement des exceptions d'accès…</p>
+    } @else if (!loaded()) {
+      <div class="empty">
+        <p role="alert">{{ error() || "Impossible de charger les exceptions d'accès." }}</p>
+        <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+      </div>
+    } @else if (items().length === 0 && error() && !mode()) {
+      <div class="empty">
+        <p role="alert">{{ error() }}</p>
+        <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+      </div>
+    } @else if (items().length === 0) {
+      <p class="empty">Aucune exception d'accès configurée. Les horaires hebdomadaires du Shop Entreprises s'appliquent normalement.</p>
+    } @else {
+      <div class="list">
+        @for (item of items(); track item.id) {
+          <article>
+            <div class="exception-details">
+              <h3>{{ item.exceptionDate }}</h3>
+              <p class="status" [class.open]="item.ranges.length > 0">
+                {{ item.ranges.length === 0 ? 'Fermé toute la journée' : 'Ouvert exceptionnellement' }}
+              </p>
+              @if (item.ranges.length > 0) {
+                <ul class="ranges">
+                  @for (range of item.ranges; track range.start + '-' + range.end) {
+                    <li>{{ range.start }}–{{ range.end }}</li>
+                  }
+                </ul>
+              }
+              @if (item.reason) { <p class="reason">{{ item.reason }}</p> }
+            </div>
+            <div class="actions">
+              <button mat-stroked-button type="button" [attr.aria-label]="'Modifier l’exception du ' + item.exceptionDate" (click)="openEdit(item, $event)">Modifier</button>
+              <button mat-stroked-button type="button" [attr.aria-label]="'Supprimer l’exception du ' + item.exceptionDate" (click)="openDelete(item, $event)">Supprimer</button>
+            </div>
+          </article>
+        }
+      </div>
+    }
+    @if (error() && loaded() && items().length > 0 && !mode()) { <p role="alert" class="error">{{ error() }}</p> }
+    @if (message()) { <p role="status" class="success">{{ message() }}</p> }
+  </section>
 </section>
-@if(mode()){<div class="backdrop"><section class="dialog" role="dialog" aria-modal="true" [attr.aria-labelledby]="mode()==='delete'?'delete-shop-exception-title':'shop-exception-form-title'" cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
-  @if(mode()==='delete'){<h2 id="delete-shop-exception-title">Supprimer cette exception ?</h2><p>La date reviendra aux horaires hebdomadaires.</p><div class="dialog-actions"><button mat-stroked-button cdkFocusInitial type="button" [disabled]="busy()" (click)="close()">Annuler</button><button mat-flat-button type="button" [disabled]="busy()" (click)="remove()">{{busy()?'SUPPRESSION…':'Supprimer'}}</button></div>}
-  @else{<h2 id="shop-exception-form-title">{{mode()==='edit'?"Modifier l'exception":"Ajouter une exception"}}</h2><label>Date<input #dateInput cdkFocusInitial type="date" [value]="date()" [attr.aria-invalid]="validation()?true:null" [attr.aria-describedby]="validation()?'shop-exception-validation':null" (input)="setDate($event)"></label><label>Motif facultatif<textarea maxlength="501" [value]="reason()" (input)="setReason($event)"></textarea></label><fieldset><legend>Plages d'ouverture</legend><p>Sans plage, le Shop est fermé toute la journée.</p>@for(range of ranges();track $index){<div class="range"><label>Début<input type="time" step="60" [value]="range.start" (input)="setRange($index,'start',$event)"></label><label>Fin<input type="text" inputmode="numeric" placeholder="24:00" [value]="range.end" (input)="setRange($index,'end',$event)"></label><button mat-stroked-button type="button" (click)="removeRange($index)">Retirer</button></div>}<button mat-stroked-button type="button" [disabled]="ranges().length>=16" (click)="addRange()">Ajouter une plage</button></fieldset>@if(validation()){<p id="shop-exception-validation" role="alert" class="error">{{validation()}}</p>}<div class="dialog-actions"><button mat-stroked-button type="button" [disabled]="busy()" (click)="close()">Annuler</button><button mat-flat-button type="button" [disabled]="busy()" (click)="save()">{{busy()?'ENREGISTREMENT…':'Enregistrer'}}</button></div>}
-</section></div>}
+
+@if (mode()) {
+  <div class="backdrop">
+    <section class="dialog" role="dialog" aria-modal="true"
+      [attr.aria-labelledby]="mode() === 'delete' ? 'delete-shop-exception-title' : 'shop-exception-form-title'"
+      [attr.aria-describedby]="mode() === 'delete' ? 'delete-shop-exception-description' : 'shop-exception-form-description'"
+      cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+      @if (mode() === 'delete') {
+        <h2 id="delete-shop-exception-title">Supprimer cette exception d'accès ?</h2>
+        <p id="delete-shop-exception-description">La date {{ selected()?.exceptionDate }} reviendra aux horaires hebdomadaires du Shop Entreprises. Les commandes déjà créées ne changent pas.</p>
+        @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+        <div class="dialog-actions">
+          <button mat-stroked-button cdkFocusInitial type="button" [disabled]="busy()" (click)="close()">Annuler</button>
+          <button mat-flat-button type="button" [disabled]="busy()" (click)="remove()">{{ busy() ? 'SUPPRESSION…' : 'Supprimer' }}</button>
+        </div>
+      } @else {
+        <h2 id="shop-exception-form-title">{{ mode() === 'edit' ? "Modifier l'exception d'accès" : "Ajouter une exception d'accès" }}</h2>
+        <p id="shop-exception-form-description">Pour cette date civile, les plages ci-dessous remplacent complètement les horaires hebdomadaires du Shop.</p>
+        <label class="field">Date
+          <input #dateInput cdkFocusInitial type="date" [value]="date()"
+            [attr.aria-invalid]="validation() ? true : null"
+            [attr.aria-describedby]="validation() ? 'shop-exception-validation' : null"
+            (input)="setDate($event)">
+        </label>
+        <label class="field">Motif facultatif
+          <textarea #reasonInput [value]="reason()"
+            [attr.aria-invalid]="validation() ? true : null"
+            [attr.aria-describedby]="validation() ? 'shop-exception-validation' : null"
+            (input)="setReason($event)"></textarea>
+        </label>
+        <fieldset [attr.aria-describedby]="validation() ? 'shop-exception-range-help shop-exception-validation' : 'shop-exception-range-help'">
+          <legend>Plages d'ouverture</legend>
+          <p id="shop-exception-range-help">Sans plage : fermé toute la journée. Avec des plages : début inclus, fin exclue. 24:00 est possible uniquement comme fin.</p>
+          @for (range of ranges(); track $index) {
+            <div class="range">
+              <label>Début
+                <input #rangeStart type="time" step="60" [value]="range.start"
+                  [attr.aria-invalid]="validation() ? true : null"
+                  (input)="setRange($index, 'start', $event)">
+              </label>
+              <label>Fin
+                <input type="text" inputmode="numeric" placeholder="24:00" [value]="range.end"
+                  [attr.aria-invalid]="validation() ? true : null"
+                  (input)="setRange($index, 'end', $event)">
+              </label>
+              <button mat-stroked-button type="button" [attr.aria-label]="'Retirer la plage ' + ($index + 1)" (click)="removeRange($index)">Retirer</button>
+            </div>
+          }
+          <button mat-stroked-button type="button" [disabled]="ranges().length >= 16" (click)="addRange()">Ajouter une plage</button>
+        </fieldset>
+        @if (validation()) { <p id="shop-exception-validation" role="alert" class="error">{{ validation() }}</p> }
+        @if (conflict()) { <p role="alert" class="error">{{ conflict() }}</p> }
+        @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+        <div class="dialog-actions">
+          <button mat-stroked-button type="button" [disabled]="busy()" (click)="close()">Annuler</button>
+          <button mat-flat-button type="button" [disabled]="busy()" (click)="save()">{{ busy() ? 'ENREGISTREMENT…' : 'Enregistrer' }}</button>
+        </div>
+      }
+    </section>
+  </div>
+}

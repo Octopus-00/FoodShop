@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -27,7 +28,8 @@ type productServiceDouble struct {
 	listCalls, taxonomyCalls, exportCalls, importCalls, createCalls, getCalls, updateCalls, deleteCalls int
 	imageCalls, removeImageCalls                                                                        int
 	createdBy                                                                                           *int64
-	listErr, createErr, getErr, updateErr, deleteErr                                                    error
+	importV2In                                                                                          products.ProductImportV2Command
+	listErr, importErr, createErr, getErr, updateErr, deleteErr                                         error
 }
 
 func (s *productServiceDouble) ExportAdminProducts(context.Context) ([]products.ExportProduct, error) {
@@ -43,6 +45,40 @@ func (s *productServiceDouble) ValidateProductImport(context.Context, products.P
 func (s *productServiceDouble) ImportProducts(context.Context, products.ProductImportDocument) (products.ProductImportPlan, error) {
 	s.importCalls++
 	return products.ProductImportPlan{Valid: true, Changes: []products.ProductImportChange{}, Errors: []products.ProductImportError{}}, nil
+}
+
+func (s *productServiceDouble) ImportProductsV2(_ context.Context, command products.ProductImportV2Command) (products.ProductImportPlan, error) {
+	s.importCalls++
+	s.importV2In = command
+	return products.ProductImportPlan{Valid: true, Summary: products.ProductImportSummary{Total: len(command.Document.Products)}, Operations: []products.ProductImportOperation{}, Errors: []products.ProductImportError{}}, s.importErr
+}
+
+func TestRouterProductsImportV2PassesExactBodyIdentityAndKey(t *testing.T) {
+	const body = `{"schema_version":2,"product_count":0,"products":[]}`
+	service := &productServiceDouble{}
+	validator := &categorySessionDouble{identity: sessions.Identity{UserID: 42, Role: "ADMIN"}}
+	request := httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(body))
+	request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-CSRF-Token", "VALID_CSRF")
+	request.Header.Set("Idempotency-Key", "import-v2-key")
+	response := httptest.NewRecorder()
+	newProductRouter(service, validator).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || service.importCalls != 1 || service.importV2In.AdminUserID != 42 || service.importV2In.IdempotencyKey != "import-v2-key" || service.importV2In.RequestSHA256 != sha256.Sum256([]byte(body)) {
+		t.Fatalf("PUT V2 incorrect: status=%d calls=%d command=%+v body=%s", response.Code, service.importCalls, service.importV2In, response.Body.String())
+	}
+
+	service = &productServiceDouble{importErr: products.ErrProductImportIdempotencyConflict}
+	response = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(body))
+	request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-CSRF-Token", "VALID_CSRF")
+	request.Header.Set("Idempotency-Key", "import-v2-key")
+	newProductRouter(service, validator).ServeHTTP(response, request)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"idempotency_conflict"`) {
+		t.Fatalf("conflit idempotence incorrect: status=%d body=%s", response.Code, response.Body.String())
+	}
 }
 
 func (s *productServiceDouble) Create(_ context.Context, input products.CreateInput) (products.AdminProduct, error) {

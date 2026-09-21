@@ -112,8 +112,8 @@ func TestProductImportValidateRealExportRoundTripIsReadOnly(t *testing.T) {
 	request.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()
 	validateV2Handler.Import(response, request)
-	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"unsupported_schema_version"`) || len(validateV2Recording.options) != 1 {
-		t.Fatalf("PUT V2 non bloqué avant repository: status=%d tx=%d body=%s", response.Code, len(validateV2Recording.options), response.Body.String())
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"missing_idempotency_key"`) || len(validateV2Recording.options) != 1 {
+		t.Fatalf("PUT V2 sans clé non bloqué avant repository: status=%d tx=%d body=%s", response.Code, len(validateV2Recording.options), response.Body.String())
 	}
 	if afterPut := captureProductImportState(t, ctx, pool); afterPut != v2Before {
 		t.Fatalf("PUT V2 a muté PostgreSQL: before=%+v after=%+v", v2Before, afterPut)

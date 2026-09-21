@@ -91,7 +91,7 @@ func TestProductImportValidateHandlerAcceptsV2CreateWithoutIdempotencyKey(t *tes
 	}
 }
 
-func TestProductImportV2StrictShapeAndPutRejection(t *testing.T) {
+func TestProductImportV2StrictShapeAndPutKeyRequirement(t *testing.T) {
 	cases := []struct {
 		name, body string
 	}{
@@ -122,8 +122,17 @@ func TestProductImportV2StrictShapeAndPutRejection(t *testing.T) {
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	products.NewHandler(service).Import(response, request)
-	if response.Code != http.StatusBadRequest || service.importCalls != 0 || !strings.Contains(response.Body.String(), `"code":"unsupported_schema_version"`) {
-		t.Fatalf("PUT V2 non refusé: status=%d calls=%d body=%s", response.Code, service.importCalls, response.Body.String())
+	if response.Code != http.StatusBadRequest || service.importCalls != 0 || !strings.Contains(response.Body.String(), `"code":"missing_idempotency_key"`) {
+		t.Fatalf("PUT V2 sans clé non refusé: status=%d calls=%d body=%s", response.Code, service.importCalls, response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(validProductImportV2JSON))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "invalid key")
+	response = httptest.NewRecorder()
+	products.NewHandler(service).Import(response, request)
+	if response.Code != http.StatusBadRequest || service.importCalls != 0 || !strings.Contains(response.Body.String(), `"code":"invalid_idempotency_key"`) {
+		t.Fatalf("PUT V2 avec clé invalide non refusé: status=%d calls=%d body=%s", response.Code, service.importCalls, response.Body.String())
 	}
 }
 
@@ -154,6 +163,7 @@ func TestProductImportHandlerUsesSharedTransportAndResponse(t *testing.T) {
 	}}
 	request := httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(validProductImportJSON))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "ignored-by-v1")
 	response := httptest.NewRecorder()
 	products.NewHandler(service).Import(response, request)
 	if response.Code != http.StatusOK || service.importCalls != 1 || !strings.Contains(response.Body.String(), `"updated":1`) {
@@ -166,6 +176,36 @@ func TestProductImportHandlerUsesSharedTransportAndResponse(t *testing.T) {
 	products.NewHandler(service).Import(response, request)
 	if response.Code != http.StatusBadRequest || service.importCalls != 1 {
 		t.Fatalf("transport PUT non strict: status=%d calls=%d", response.Code, service.importCalls)
+	}
+}
+
+func TestProductImportV2IdempotencyKeyBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		keys       []string
+		wantStatus int
+		wantCalls  int
+	}{
+		{name: "one_byte", keys: []string{"k"}, wantStatus: http.StatusOK, wantCalls: 1},
+		{name: "128_bytes", keys: []string{strings.Repeat("k", 128)}, wantStatus: http.StatusOK, wantCalls: 1},
+		{name: "129_bytes", keys: []string{strings.Repeat("k", 129)}, wantStatus: http.StatusBadRequest},
+		{name: "duplicate", keys: []string{"first", "second"}, wantStatus: http.StatusBadRequest},
+		{name: "non_visible_ascii", keys: []string{"key\tvalue"}, wantStatus: http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &handlerService{importOut: products.ProductImportPlan{Valid: true, Summary: products.ProductImportSummary{Total: 1, Created: 1}, Operations: []products.ProductImportOperation{}, Errors: []products.ProductImportError{}}}
+			request := httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(validProductImportV2JSON))
+			request.Header.Set("Content-Type", "application/json")
+			for _, key := range test.keys {
+				request.Header.Add("Idempotency-Key", key)
+			}
+			request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "token"})
+			response := httptest.NewRecorder()
+			withIdentity(http.HandlerFunc(products.NewHandler(service).Import), 42).ServeHTTP(response, request)
+			if response.Code != test.wantStatus || service.importCalls != test.wantCalls {
+				t.Fatalf("clé %s: status=%d calls=%d body=%s", test.name, response.Code, service.importCalls, response.Body.String())
+			}
+		})
 	}
 }
 

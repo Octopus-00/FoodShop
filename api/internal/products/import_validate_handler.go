@@ -3,6 +3,7 @@ package products
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalogaudience"
 )
 
@@ -24,6 +26,10 @@ type productImportValidationService interface {
 
 type productImportMutationService interface {
 	ImportProducts(context.Context, ProductImportDocument) (ProductImportPlan, error)
+}
+
+type productImportV2MutationService interface {
+	ImportProductsV2(context.Context, ProductImportV2Command) (ProductImportPlan, error)
 }
 
 type productImportDocumentRequest struct {
@@ -110,7 +116,7 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 		writeProductError(w, failure.status, failure.code, failure.message)
 		return
 	}
-	document, failure := toProductImportDocument(payload, !apply)
+	document, failure := toProductImportDocument(payload, true)
 	if failure != nil {
 		writeProductError(w, failure.status, failure.code, failure.message)
 		return
@@ -118,12 +124,16 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 	var plan ProductImportPlan
 	var err error
 	if apply {
-		service, ok := h.service.(productImportMutationService)
-		if !ok {
-			writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
-			return
+		if document.SchemaVersion == 2 {
+			plan, err = h.importProductsV2(r, payload, document)
+		} else {
+			service, ok := h.service.(productImportMutationService)
+			if !ok {
+				writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+				return
+			}
+			plan, err = service.ImportProducts(r.Context(), document)
 		}
-		plan, err = service.ImportProducts(r.Context(), document)
 	} else {
 		service, ok := h.service.(productImportValidationService)
 		if !ok {
@@ -131,6 +141,15 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 			return
 		}
 		plan, err = service.ValidateProductImport(r.Context(), document)
+	}
+	var requestError productImportHTTPError
+	if errors.As(err, &requestError) {
+		writeProductError(w, requestError.status, requestError.code, requestError.message)
+		return
+	}
+	if errors.Is(err, ErrProductImportIdempotencyConflict) {
+		writeProductError(w, http.StatusConflict, "idempotency_conflict", "Cette clé d'idempotence est déjà associée à un autre document.")
+		return
 	}
 	if err != nil {
 		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
@@ -146,6 +165,34 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 	}
 	writeProductJSON(w, status, plan)
 }
+
+func (h *Handler) importProductsV2(r *http.Request, payload []byte, document ProductImportDocument) (ProductImportPlan, error) {
+	values := r.Header.Values("Idempotency-Key")
+	if len(values) == 0 || values[0] == "" {
+		return ProductImportPlan{}, productImportHTTPError{status: http.StatusBadRequest, code: "missing_idempotency_key", message: "Header Idempotency-Key requis."}
+	}
+	if len(values) != 1 || validateProductImportExecutionIdentity(1, values[0]) != nil {
+		return ProductImportPlan{}, productImportHTTPError{status: http.StatusBadRequest, code: "invalid_idempotency_key", message: "Header Idempotency-Key invalide."}
+	}
+	identity, ok := auth.IdentityFromContext(r.Context())
+	if !ok || identity.UserID <= 0 {
+		return ProductImportPlan{}, errors.New("authenticated Admin identity unavailable")
+	}
+	service, ok := h.service.(productImportV2MutationService)
+	if !ok {
+		return ProductImportPlan{}, errors.New("product import V2 mutation service unavailable")
+	}
+	return service.ImportProductsV2(r.Context(), ProductImportV2Command{
+		Document: document, AdminUserID: identity.UserID, IdempotencyKey: values[0], RequestSHA256: sha256.Sum256(payload),
+	})
+}
+
+type productImportHTTPError struct {
+	status        int
+	code, message string
+}
+
+func (e productImportHTTPError) Error() string { return e.code }
 
 type productImportRequestFailure struct {
 	status        int

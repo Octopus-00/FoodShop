@@ -35,6 +35,7 @@ type handlerService struct {
 	exportOut                                                  []products.ExportProduct
 	importOut                                                  products.ProductImportPlan
 	importIn                                                   products.ProductImportDocument
+	importV2In                                                 products.ProductImportV2Command
 	listOut                                                    products.ListResult
 	createErr, getErr, listErr, updateErr, deleteErr           error
 	imageErr, removeImageErr                                   error
@@ -141,6 +142,11 @@ func (s *handlerService) ValidateProductImport(_ context.Context, document produ
 func (s *handlerService) ImportProducts(_ context.Context, document products.ProductImportDocument) (products.ProductImportPlan, error) {
 	s.importCalls++
 	s.importIn = document
+	return s.importOut, s.importErr
+}
+func (s *handlerService) ImportProductsV2(_ context.Context, command products.ProductImportV2Command) (products.ProductImportPlan, error) {
+	s.importCalls++
+	s.importV2In = command
 	return s.importOut, s.importErr
 }
 

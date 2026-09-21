@@ -23,6 +23,7 @@ export class AdminCompanyDetailPage implements OnInit {
   private readonly packagingApi = inject(AdminCompanyPackagingApiService);
   private readonly route = inject(ActivatedRoute);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
+  @ViewChildren('movementField') private movementFields!: { toArray(): ElementRef<HTMLElement>[] };
   @ViewChild('deactivateTrigger', { read: ElementRef }) private deactivateTrigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('associateTrigger', { read: ElementRef }) private associateTrigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('employeeSectionTitle', { read: ElementRef }) private employeeSectionTitle?: ElementRef<HTMLElement>;
@@ -79,17 +80,17 @@ export class AdminCompanyDetailPage implements OnInit {
 
   ngOnInit(): void { this.load(); this.loadEmployees(); this.loadPackaging(); }
 
-  loadPackaging(statusMessage = ''): void {
+  loadPackaging(statusMessage = '', restoreFocus = false): void {
     const companyID = this.route.snapshot.paramMap.get('id') ?? '';
     this.packagingLoading.set(true); this.packagingError.set('');
     this.packagingApi.getBalance(companyID).subscribe({
       next: (balance) => {
         this.packagingApi.getMovements(companyID).subscribe({
-          next: (movements) => { this.packagingBalance.set(balance); this.packagingMovements.set(movements); this.packagingLoading.set(false); if (statusMessage) this.packagingMessage.set(statusMessage); },
-          error: () => { this.packagingLoading.set(false); this.packagingError.set("Impossible de charger l'historique des emballages."); },
+          next: (movements) => { this.packagingBalance.set(balance); this.packagingMovements.set(movements); this.packagingLoading.set(false); if (statusMessage) this.packagingMessage.set(statusMessage); if (restoreFocus) this.restorePackagingFocus(); },
+          error: () => { this.packagingLoading.set(false); this.packagingError.set("Impossible de charger l'historique des emballages."); if (restoreFocus) this.restorePackagingFocus(); },
         });
       },
-      error: () => { this.packagingLoading.set(false); this.packagingError.set('Impossible de charger le solde des emballages.'); },
+      error: () => { this.packagingLoading.set(false); this.packagingError.set('Impossible de charger le solde des emballages.'); if (restoreFocus) this.restorePackagingFocus(); },
     });
   }
 
@@ -103,15 +104,23 @@ export class AdminCompanyDetailPage implements OnInit {
   }
 
   closeMovementDialog(): void {
-    const trigger = this.packagingTrigger;
     this.movementDialog.set(null);
+    this.restorePackagingFocus();
+  }
+
+  private restorePackagingFocus(): void {
+    const trigger = this.packagingTrigger;
     setTimeout(() => (trigger?.isConnected ? trigger : this.packagingSectionTitle?.nativeElement)?.focus());
   }
 
   createMovement(): void {
     const type = this.movementDialog();
     if (!type || this.movementSaving()) return;
-    if (this.movementForm.invalid) { this.movementForm.markAllAsTouched(); return; }
+    if (this.movementForm.invalid) {
+      this.movementForm.markAllAsTouched();
+      setTimeout(() => this.movementFields.toArray().map((field) => field.nativeElement).find((field) => field.getAttribute('aria-invalid') === 'true')?.focus());
+      return;
+    }
     const value = this.movementForm.getRawValue();
     const quantity = Number(value.quantity);
     const request: CreatePackagingMovementRequest = {
@@ -120,7 +129,7 @@ export class AdminCompanyDetailPage implements OnInit {
     };
     this.movementSaving.set(true); this.movementError.set('');
     this.packagingApi.createMovement(this.route.snapshot.paramMap.get('id') ?? '', request).subscribe({
-      next: () => { this.movementSaving.set(false); this.movementDialog.set(null); this.loadPackaging('Mouvement enregistré.'); },
+      next: () => { this.movementSaving.set(false); this.movementDialog.set(null); this.loadPackaging('Mouvement enregistré.', true); },
       error: (failure: unknown) => {
         this.movementSaving.set(false);
         const code = publicErrorCode(failure);

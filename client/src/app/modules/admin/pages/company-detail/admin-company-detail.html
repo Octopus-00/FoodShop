@@ -71,10 +71,13 @@
     </section>
 
     <section class="packaging" aria-labelledby="company-packaging-title">
-      <div class="section-heading">
-        <h2 #packagingSectionTitle id="company-packaging-title" tabindex="-1">Emballages consignés</h2>
+      <div class="section-heading packaging-heading">
+        <div>
+          <h2 #packagingSectionTitle id="company-packaging-title" tabindex="-1">Emballages consignés</h2>
+          <p>Les soldes sont calculés à partir des mouvements enregistrés pour cette société.</p>
+        </div>
         <div class="packaging-actions">
-          <button mat-stroked-button type="button" (click)="openMovementDialog('RETURN', $event.currentTarget)" [disabled]="packagingLoading() || packagingBalance().length === 0 || !company()!.active">Enregistrer un retour</button>
+          <button mat-flat-button type="button" (click)="openMovementDialog('RETURN', $event.currentTarget)" [disabled]="packagingLoading() || packagingBalance().length === 0 || !company()!.active">Enregistrer un retour</button>
           <button mat-stroked-button type="button" (click)="openMovementDialog('ADJUSTMENT', $event.currentTarget)" [disabled]="packagingLoading() || packagingBalance().length === 0 || !company()!.active">Ajouter un ajustement</button>
           <button mat-stroked-button type="button" (click)="openMovementDialog('OPENING_BALANCE', $event.currentTarget)" [disabled]="packagingLoading() || packagingBalance().length === 0 || !company()!.active">Définir un solde initial</button>
         </div>
@@ -88,50 +91,57 @@
         <div class="balance-grid" aria-label="Solde des emballages">
           @for (item of packagingBalance(); track item.packagingTypeId) {
             <article class="balance-card" [class.negative]="isNegative(item.balance)">
-              <h3>{{ item.name }}</h3>
-              <p>{{ formatMoney(item.unitValueCents) }}</p>
+              <div class="balance-card-heading"><h3>{{ item.name }}</h3><span>{{ item.active ? 'Type actif' : 'Type inactif' }}</span></div>
+              <p class="balance-label">Solde net en emballages</p>
               <p class="balance">{{ signedQuantity(item.balance) }}</p>
-              <p>{{ item.active ? 'Type actif' : 'Type inactif' }}</p>
-              @if (isNegative(item.balance)) { <strong>Solde négatif</strong> }
+              <p class="indicative-value">Valeur indicative · {{ formatMoney(item.unitValueCents) }}</p>
+              @if (isNegative(item.balance)) { <strong class="negative-note">Solde négatif</strong> }
             </article>
           }
         </div>
-        <h3>Historique des mouvements</h3>
-        @if (packagingMovements().length === 0) { <p>Aucun mouvement d'emballage.</p> }
+        <h3 class="history-title">Historique des mouvements</h3>
+        @if (packagingMovements().length === 0) { <p class="packaging-empty">Aucun mouvement d'emballage.</p> }
         @else {
-          <div class="movement-list">
+          <ol class="movement-list">
             @for (movement of packagingMovements(); track movement.id) {
-              <article>
-                <div><strong>{{ movementLabel(movement.movementType) }}</strong> <span class="delta">{{ signedQuantity(movement.quantityDelta) }}</span></div>
-                <div>{{ movement.packagingTypeName }} · <time [attr.datetime]="movement.occurredAt">{{ movement.occurredAt }}</time></div>
+              <li class="movement-item">
+                <div class="movement-main"><strong>{{ movementLabel(movement.movementType) }}</strong><span class="delta">{{ signedQuantity(movement.quantityDelta) }}</span></div>
+                <div class="movement-meta"><span>{{ movement.packagingTypeName }}</span><time [attr.datetime]="movement.occurredAt">{{ movement.occurredAt }}</time></div>
                 @if (movement.orderId) { <a [routerLink]="['/admin/orders', movement.orderId]">Commande {{ movement.orderId }}</a> }
                 @if (movement.reason) { <p>Raison : {{ movement.reason }}</p> }
                 <small>Auteur {{ movement.createdByUserId }}</small>
-              </article>
+              </li>
             }
-          </div>
+          </ol>
         }
       }
       @if (movementDialog()) {
         <div class="dialog-backdrop">
-          <div class="confirmation packaging-dialog" role="dialog" aria-modal="true" aria-labelledby="packaging-movement-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeMovementDialog()">
+          <div class="confirmation packaging-dialog" role="dialog" aria-modal="true" aria-labelledby="packaging-movement-title" aria-describedby="packaging-movement-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeMovementDialog()">
             <h3 id="packaging-movement-title">{{ movementLabel(movementDialog()!) }}</h3>
-            @if (movementDialog() === 'OPENING_BALANCE') { <p>Utilisez cette action uniquement pour enregistrer un solde déjà existant avant le démarrage du suivi dans FoodShop.</p> }
+            <p id="packaging-movement-description" class="dialog-description">
+              Mouvement d'emballages pour {{ company()!.name }}.
+              @if (movementDialog() === 'OPENING_BALANCE') { Utilisez cette action uniquement pour enregistrer un solde déjà existant avant le démarrage du suivi dans FoodShop. }
+            </p>
             <form class="movement-form" [formGroup]="movementForm" (ngSubmit)="createMovement()" novalidate>
               <label>Type d'emballage
-                <select formControlName="packagingTypeId">
+                <select #movementField formControlName="packagingTypeId" [attr.aria-invalid]="movementForm.controls.packagingTypeId.invalid && movementForm.controls.packagingTypeId.touched">
                   @for (item of packagingBalance(); track item.packagingTypeId) { <option [value]="item.packagingTypeId">{{ item.name }}{{ item.active ? '' : ' — inactif' }}</option> }
                 </select>
               </label>
               <mat-form-field>
                 <mat-label>{{ movementDialog() === 'RETURN' ? 'Quantité retournée' : 'Variation signée' }}</mat-label>
-                <input cdkFocusInitial matInput inputmode="numeric" formControlName="quantity" [attr.aria-invalid]="movementForm.controls.quantity.invalid && movementForm.controls.quantity.touched" required>
+                <input #movementField cdkFocusInitial matInput inputmode="numeric" formControlName="quantity" [attr.aria-invalid]="movementForm.controls.quantity.invalid && movementForm.controls.quantity.touched" aria-describedby="packaging-quantity-help" required>
               </mat-form-field>
-              <mat-form-field><mat-label>Date et heure RFC 3339</mat-label><input matInput formControlName="occurredAt" [attr.aria-invalid]="movementForm.controls.occurredAt.invalid && movementForm.controls.occurredAt.touched" required></mat-form-field>
-              <mat-form-field><mat-label>Raison</mat-label><textarea matInput formControlName="reason" maxlength="500" [attr.aria-invalid]="movementForm.controls.reason.invalid && movementForm.controls.reason.touched" required></textarea></mat-form-field>
+              <p id="packaging-quantity-help" class="form-hint">
+                @if (movementDialog() === 'RETURN') { Saisissez un nombre entier strictement positif d'emballages retournés. }
+                @else { Saisissez une variation entière signée non nulle du solde en emballages. }
+              </p>
+              <mat-form-field><mat-label>Date et heure RFC 3339</mat-label><input #movementField matInput formControlName="occurredAt" [attr.aria-invalid]="movementForm.controls.occurredAt.invalid && movementForm.controls.occurredAt.touched" required></mat-form-field>
+              <mat-form-field><mat-label>Raison</mat-label><textarea #movementField matInput formControlName="reason" maxlength="500" [attr.aria-invalid]="movementForm.controls.reason.invalid && movementForm.controls.reason.touched" required></textarea></mat-form-field>
               @if (movementError()) { <p role="alert">{{ movementError() }}</p> }
               @if (movementSaving()) { <p role="status">Enregistrement du mouvement…</p> }
-              <div class="confirmation-actions">
+              <div class="confirmation-actions packaging-dialog-actions">
                 <button mat-stroked-button type="button" (click)="closeMovementDialog()" [disabled]="movementSaving()">Annuler</button>
                 <button mat-flat-button type="submit" [disabled]="movementForm.invalid || movementSaving()">Enregistrer</button>
               </div>

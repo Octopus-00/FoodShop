@@ -333,12 +333,33 @@ describe('AdminCompanyDetailPage', () => {
     api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
     packagingApi.getBalance.and.returnValue(of([
       { packagingTypeId: '9007199254740993', name: 'IFCO LL', unitValueCents: 320, active: true, sortOrder: 1, balance: 17n },
-      { packagingTypeId: '2', name: 'Palox historique', unitValueCents: 8000, active: false, sortOrder: 2, balance: -1n },
+      { packagingTypeId: '2', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 2, balance: 0n },
+      { packagingTypeId: '3', name: 'Palox historique', unitValueCents: 8000, active: false, sortOrder: 3, balance: -1n },
     ]));
-    packagingApi.getMovements.and.returnValue(of([{ id: '3', packagingTypeId: '2', packagingTypeName: 'Palox historique', movementType: 'ADJUSTMENT', quantityDelta: -1n, occurredAt: '2026-09-10T08:00:00Z', orderId: null, reason: 'Inventaire', createdByUserId: '7', createdAt: '2026-09-10T08:00:01Z' }]));
+    packagingApi.getMovements.and.returnValue(of([{ id: '3', packagingTypeId: '3', packagingTypeName: 'Palox historique', movementType: 'ADJUSTMENT', quantityDelta: -1n, occurredAt: '2026-09-10T08:00:00Z', orderId: null, reason: 'Inventaire', createdByUserId: '7', createdAt: '2026-09-10T08:00:01Z' }]));
     const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
-    for (const expected of ['Emballages consignés', 'CHF 3.20', '+17', 'Type inactif', '-1', 'Solde négatif', 'Ajustement', 'Inventaire', 'Auteur 7']) expect(text).toContain(expected);
+    for (const expected of ['Emballages consignés', 'Solde net en emballages', 'Valeur indicative', 'CHF 3.20', '+17', '0', 'Type inactif', '-1', 'Solde négatif', 'Ajustement', 'Inventaire', 'Auteur 7']) expect(text).toContain(expected);
+    expect(fixture.nativeElement.querySelectorAll('.balance-card').length).toBe(3);
+    expect(fixture.nativeElement.querySelector('.balance-card:nth-child(2) .balance')?.textContent?.trim()).toBe('0');
+    expect(fixture.nativeElement.querySelector('.movement-list')?.tagName).toBe('OL');
+  });
+
+  it('keeps long history data, signed deltas and the real order link', () => {
+    const reason = 'Inventaire très détaillé '.repeat(20);
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    packagingApi.getMovements.and.returnValue(of([{
+      id: '3', packagingTypeId: '2', packagingTypeName: 'Palox historique', movementType: 'DELIVERY',
+      quantityDelta: 9007199254740993n, occurredAt: '2026-09-10T08:00:00Z', orderId: '25', reason,
+      createdByUserId: '9223372036854775807', createdAt: '2026-09-10T08:00:01Z',
+    }]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); fixture.detectChanges();
+    const row = fixture.nativeElement.querySelector('.movement-item') as HTMLElement;
+    expect(row.textContent).toContain('+9007199254740993');
+    expect(row.textContent).toContain(reason);
+    expect(row.textContent).toContain('Auteur 9223372036854775807');
+    expect(row.querySelector('a[href="/admin/orders/25"]')).not.toBeNull();
+    expect(row.querySelector('time')?.getAttribute('datetime')).toBe('2026-09-10T08:00:00Z');
   });
 
   it('keeps packaging read-only on an inactive Company', () => {
@@ -382,6 +403,54 @@ describe('AdminCompanyDetailPage', () => {
     trigger.focus(); trigger.click(); fixture.detectChanges();
     (fixture.nativeElement.querySelector('#packaging-movement-title')?.closest('[role="dialog"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     fixture.detectChanges(); tick(); expect(fixture.componentInstance.movementDialog()).toBeNull(); expect(document.activeElement).toBe(trigger);
+  }));
+
+  it('describes the movement dialog and focuses the first invalid Packaging field', fakeAsync(() => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    packagingApi.getBalance.and.returnValue(of([{ packagingTypeId: '1', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 1, balance: 0n }]));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); document.body.appendChild(fixture.nativeElement); fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.packaging-actions button') as HTMLButtonElement).click(); fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('.packaging-dialog') as HTMLElement;
+    expect(dialog.getAttribute('aria-describedby')).toBe('packaging-movement-description');
+    expect(dialog.querySelector('#packaging-movement-description')?.textContent).toContain('Company');
+    expect(dialog.querySelector('#packaging-quantity-help')?.textContent).toContain('strictement positif');
+    const page = fixture.componentInstance;
+    page.movementForm.patchValue({ quantity: '0', occurredAt: '2026-09-10T08:00:00Z', reason: 'Retour' });
+    page.createMovement(); fixture.detectChanges(); tick();
+    expect(document.activeElement?.getAttribute('formcontrolname')).toBe('quantity');
+    page.movementForm.patchValue({ quantity: '2', occurredAt: 'invalid', reason: 'Retour' });
+    page.createMovement(); fixture.detectChanges(); tick();
+    expect(document.activeElement?.getAttribute('formcontrolname')).toBe('occurredAt');
+    page.movementForm.patchValue({ quantity: '2', occurredAt: '2026-09-10T08:00:00Z', reason: ' ' });
+    page.createMovement(); fixture.detectChanges(); tick();
+    expect(document.activeElement?.getAttribute('formcontrolname')).toBe('reason');
+    expect(packagingApi.createMovement).not.toHaveBeenCalled();
+    page.closeMovementDialog(); fixture.detectChanges(); tick();
+  }));
+
+  it('restores the Packaging trigger focus after a successful movement and reload', fakeAsync(() => {
+    api.getCompany.and.returnValue(of({ ...companyFixture(), active: true }));
+    const balance = [{ packagingTypeId: '1', name: 'G1', unitValueCents: 1000, active: true, sortOrder: 1, balance: 0n }];
+    const refreshedBalance = new Subject<typeof balance>(), refreshedMovements = new Subject<readonly never[]>();
+    packagingApi.getBalance.and.returnValues(of(balance), refreshedBalance);
+    packagingApi.getMovements.and.returnValues(of([]), refreshedMovements);
+    packagingApi.createMovement.and.returnValue(of({ movement: undefined as never, balance: -2n }));
+    const fixture = TestBed.createComponent(AdminCompanyDetailPage); document.body.appendChild(fixture.nativeElement); fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('.packaging-actions button') as HTMLButtonElement;
+    trigger.focus(); trigger.click(); fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.movementForm.patchValue({ quantity: '2', occurredAt: '2026-09-10T08:00:00Z', reason: 'Retour' });
+    page.createMovement(); fixture.detectChanges();
+    expect(page.movementDialog()).toBeNull();
+    expect(packagingApi.getBalance).toHaveBeenCalledTimes(2);
+    expect(packagingApi.getMovements).toHaveBeenCalledTimes(1);
+    expect(trigger.disabled).toBeTrue();
+    refreshedBalance.next(balance); refreshedBalance.complete(); fixture.detectChanges();
+    expect(packagingApi.getMovements).toHaveBeenCalledTimes(2);
+    expect(trigger.disabled).toBeTrue();
+    refreshedMovements.next([]); refreshedMovements.complete(); fixture.detectChanges(); tick();
+    expect(page.packagingMessage()).toBe('Mouvement enregistré.');
+    expect(document.activeElement).toBe(trigger);
   }));
 });
 

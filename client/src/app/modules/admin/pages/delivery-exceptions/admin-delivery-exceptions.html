@@ -1,12 +1,94 @@
 <section class="exceptions" aria-labelledby="exceptions-title">
-  <header><p class="eyebrow">ADMINISTRATION</p><h1 id="exceptions-title">Exceptions de livraison</h1><p>Ces décisions datées préparent le calendrier de livraison Company. Elles n'affectent pas encore Checkout.</p><button mat-flat-button type="button" (click)="openCreate($event)">Ajouter une exception</button></header>
-  @if(loading()){<p role="status">Chargement des exceptions de livraison…</p>}@else{
-    @if(items().length===0){<p class="empty">Aucune exception de livraison configurée.</p>}@else{<div class="list">@for(item of items();track item.id){<article><div><h2>{{item.exceptionDate}}</h2><p class="status">{{item.available?'Livraison exceptionnellement ouverte':'Livraison fermée'}}</p>@if(item.reason){<p>{{item.reason}}</p>}</div><div class="actions"><button mat-stroked-button type="button" (click)="openEdit(item,$event)">Modifier</button><button mat-stroked-button type="button" (click)="openDelete(item,$event)">Supprimer</button></div></article>}</div>}
-  }
-  @if(error()){<p role="alert" class="error">{{error()}}</p>}@if(message()){<p role="status" class="success">{{message()}}</p>}
-  @if(!loading()&&error()&&items().length===0){<button mat-stroked-button type="button" (click)="load()">Réessayer</button>}
+  <header class="page-header">
+    <p class="eyebrow">PARAMÈTRES</p>
+    <h1 id="exceptions-title">Exceptions de livraison Entreprises</h1>
+    <p>Ces dates remplacent exceptionnellement la semaine type pour le calcul de la livraison des nouvelles commandes Company, y compris celles des Employees autorisés.</p>
+    <p class="context-note">Les commandes Particuliers suivent une autre règle. Les commandes déjà créées conservent leur date de livraison planifiée.</p>
+    <div class="header-actions">
+      <a href="/admin/settings/delivery-days">Voir les jours de livraison</a>
+      <button #createButton mat-flat-button type="button" (click)="openCreate($event)">Ajouter une exception</button>
+    </div>
+  </header>
+
+  <section class="list-panel" aria-labelledby="configured-title">
+    <h2 id="configured-title">Exceptions configurées</h2>
+    @if (loading()) {
+      <p role="status">Chargement des exceptions de livraison…</p>
+    } @else if (!loaded()) {
+      <div class="empty">
+        <p role="alert">{{ error() || 'Impossible de charger les exceptions de livraison.' }}</p>
+        <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+      </div>
+    } @else if (items().length === 0) {
+      <p class="empty">Aucune exception de livraison configurée. La semaine type des jours de livraison s'applique normalement.</p>
+    } @else {
+      <div class="list">
+        @for (item of items(); track item.id) {
+          <article>
+            <div class="exception-details">
+              <h3>{{ item.exceptionDate }}</h3>
+              <p class="status" [class.available]="item.available">
+                {{ item.available ? 'Livraison exceptionnellement disponible' : 'Livraison exceptionnellement indisponible' }}
+              </p>
+              @if (item.reason) { <p class="reason">{{ item.reason }}</p> }
+            </div>
+            <div class="actions">
+              <button mat-stroked-button type="button" [attr.aria-label]="'Modifier l’exception du ' + item.exceptionDate" (click)="openEdit(item, $event)">Modifier</button>
+              <button mat-stroked-button type="button" [attr.aria-label]="'Supprimer l’exception du ' + item.exceptionDate" (click)="openDelete(item, $event)">Supprimer</button>
+            </div>
+          </article>
+        }
+      </div>
+    }
+    @if (error() && loaded() && !mode()) { <p role="alert" class="error">{{ error() }}</p> }
+    @if (message()) { <p role="status" class="success">{{ message() }}</p> }
+  </section>
 </section>
-@if(mode()){<div class="backdrop"><section class="dialog" role="dialog" aria-modal="true" [attr.aria-labelledby]="mode()==='delete'?'delete-title':'form-title'" cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
-  @if(mode()==='delete'){<h2 id="delete-title">Supprimer cette exception ?</h2><p>La date reviendra aux règles normales des jours de livraison.</p><div class="dialog-actions"><button mat-stroked-button type="button" cdkFocusInitial [disabled]="busy()" (click)="close()">Annuler</button><button mat-flat-button type="button" [disabled]="busy()" (click)="remove()">{{busy()?'SUPPRESSION…':'Supprimer'}}</button></div>}
-  @else{<h2 id="form-title">{{mode()==='edit'?'Modifier une exception':'Ajouter une exception'}}</h2><label>Date<input #dateInput cdkFocusInitial type="date" [value]="date()" [attr.aria-invalid]="validation()?true:null" [attr.aria-describedby]="validation()?'exception-validation':null" (input)="setDate($event)"></label><fieldset><legend>Décision de livraison</legend><label class="choice"><input type="checkbox" [checked]="available()" (change)="setAvailable($event)"> Autoriser la livraison ce jour</label><p>{{available()?'Livraison exceptionnellement ouverte':'Interdire la livraison ce jour'}}</p></fieldset><label>Motif facultatif<textarea maxlength="501" [value]="reason()" [attr.aria-invalid]="validation()?true:null" (input)="setReason($event)"></textarea></label>@if(validation()){<p id="exception-validation" role="alert" class="error">{{validation()}}</p>}<div class="dialog-actions"><button mat-stroked-button type="button" [disabled]="busy()" (click)="close()">Annuler</button><button mat-flat-button type="button" [disabled]="busy()" (click)="save()">{{busy()?'ENREGISTREMENT…':'Enregistrer'}}</button></div>}
-</section></div>}
+
+@if (mode()) {
+  <div class="backdrop">
+    <section class="dialog" role="dialog" aria-modal="true"
+      [attr.aria-labelledby]="mode() === 'delete' ? 'delete-title' : 'form-title'"
+      [attr.aria-describedby]="mode() === 'delete' ? 'delete-description' : 'form-description'"
+      cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+      @if (mode() === 'delete') {
+        <h2 id="delete-title">Supprimer cette exception ?</h2>
+        <p id="delete-description">La date {{ selected()?.exceptionDate }} reviendra à la règle normale de la semaine type. Les commandes déjà créées ne changent pas.</p>
+        @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+        <div class="dialog-actions">
+          <button mat-stroked-button type="button" cdkFocusInitial [disabled]="busy()" (click)="close()">Annuler</button>
+          <button mat-flat-button type="button" [disabled]="busy()" (click)="remove()">{{ busy() ? 'SUPPRESSION…' : 'Supprimer' }}</button>
+        </div>
+      } @else {
+        <h2 id="form-title">{{ mode() === 'edit' ? 'Modifier une exception de livraison' : 'Ajouter une exception de livraison' }}</h2>
+        <p id="form-description">Pour cette date civile, la décision remplace exceptionnellement la semaine type des livraisons Entreprises.</p>
+        <label class="field">Date
+          <input #dateInput cdkFocusInitial type="date" [value]="date()"
+            [attr.aria-invalid]="validation() ? true : null"
+            [attr.aria-describedby]="validation() ? 'exception-validation' : null"
+            (input)="setDate($event)">
+        </label>
+        <fieldset>
+          <legend>Décision de livraison</legend>
+          <label class="choice">
+            <input type="checkbox" [checked]="available()" (change)="setAvailable($event)">
+            <span>Livraison exceptionnellement disponible</span>
+          </label>
+          <p class="choice-state">{{ available() ? 'Cette date est livrable, même si son jour est normalement inactif.' : 'Livraison exceptionnellement indisponible : cette date n’est pas livrable, même si son jour est normalement actif.' }}</p>
+        </fieldset>
+        <label class="field">Motif facultatif
+          <textarea [value]="reason()" [attr.aria-invalid]="validation() ? true : null"
+            [attr.aria-describedby]="validation() ? 'exception-validation' : null"
+            (input)="setReason($event)"></textarea>
+        </label>
+        @if (validation()) { <p id="exception-validation" role="alert" class="error">{{ validation() }}</p> }
+        @if (conflict()) { <p role="alert" class="error">{{ conflict() }}</p> }
+        @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+        <div class="dialog-actions">
+          <button mat-stroked-button type="button" [disabled]="busy()" (click)="close()">Annuler</button>
+          <button mat-flat-button type="button" [disabled]="busy()" (click)="save()">{{ busy() ? 'ENREGISTREMENT…' : 'Enregistrer' }}</button>
+        </div>
+      }
+    </section>
+  </div>
+}

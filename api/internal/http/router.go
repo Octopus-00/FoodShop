@@ -326,6 +326,8 @@ func NewRouter(
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListAdmin))))
 	mux.Handle("GET /admin/products/export",
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ExportAdmin))))
+	mux.Handle("POST /admin/products/import/validate",
+		requireMutationAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ValidateImport))))
 	mux.Handle("GET /admin/products/unpublished",
 		requireAuthentication(auth.RequireAdmin(http.HandlerFunc(productHandler.ListUnpublishedAdmin))))
 	mux.Handle("GET /admin/product-taxonomy",

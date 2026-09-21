@@ -105,8 +105,10 @@ class CaddyConfigTest(unittest.TestCase):
         self.assertIn('Cache-Control "public, max-age=31536000, immutable"', CADDYFILE)
         self.assertIn('Cache-Control "no-cache, must-revalidate"', CADDYFILE)
         self.assertIn("max_size 6MB", CADDYFILE)
+        self.assertIn("max_size 8MB", CADDYFILE)
         self.assertIn("max_size 64KB", CADDYFILE)
         self.assertIn("path /admin/products/*/image /admin/settings/seller/logo", CADDYFILE)
+        self.assertIn("path /admin/products/import/validate", CADDYFILE)
         self.assertNotRegex(CADDYFILE, r"header_down\s+Cache-Control")
 
     def test_transport_boundaries_and_neutral_errors(self):

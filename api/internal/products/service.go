@@ -396,9 +396,9 @@ func validateCreate(in CreateInput) (CreateParams, error) {
 	if err != nil {
 		return CreateParams{}, err
 	}
-	common, err := validateCommon(in.Name, in.Detail, in.CategoryID, in.SubcategoryID, in.PriceCents,
+	common, err := normalizeProductMutation(productMutationFromFields(catalogaudience.Individual, in.Name, in.Detail, in.CategoryID, in.SubcategoryID, in.PriceCents,
 		in.Unit, in.UnitQuantity, in.UnitContentValue, in.UnitContentUnit, in.WeightKg,
-		in.Origin, in.TaxCategoryID, in.MinimumStock, in.Active)
+		in.Origin, in.TaxCategoryID, in.MinimumStock, in.Active))
 	if err != nil {
 		return CreateParams{}, err
 	}
@@ -415,69 +415,9 @@ func validateCreate(in CreateInput) (CreateParams, error) {
 }
 
 func validateUpdate(in UpdateInput) (UpdateParams, error) {
-	return validateCommon(in.Name, in.Detail, in.CategoryID, in.SubcategoryID, in.PriceCents,
+	return normalizeProductMutation(productMutationFromFields(catalogaudience.Individual, in.Name, in.Detail, in.CategoryID, in.SubcategoryID, in.PriceCents,
 		in.Unit, in.UnitQuantity, in.UnitContentValue, in.UnitContentUnit, in.WeightKg,
-		in.Origin, in.TaxCategoryID, in.MinimumStock, in.Active)
-}
-
-func validateCommon(name string, detail *string, categoryID, subcategoryID int64, price int32,
-	unit string, quantity, contentValue, contentUnit, weight, origin *string,
-	taxCategoryID int64, minimumStock string, active bool) (UpdateParams, error) {
-	name, err := requiredText("name", name, 255)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	detail, err = optionalText("detail", detail, 255)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	origin, err = optionalText("origin", origin, 100)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	unit = strings.Trim(unit, " ")
-	if !validProductUnit(unit) {
-		return UpdateParams{}, invalid("unit", "is not supported")
-	}
-	if price <= 0 {
-		return UpdateParams{}, invalid("price_cents", "must be greater than zero")
-	}
-	quantity, err = optionalDecimal("unit_quantity", quantity, true)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	contentValue, err = optionalDecimal("unit_content_value", contentValue, true)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	weight, err = optionalDecimal("weight_kg", weight, true)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	// Pour un produit vendu au kg, weight_kg est le poids exact en kg d'un
-	// conditionnement. Il participe au pricing PACKAGE_V2. Pour les unités
-	// discrètes, il reste une caractéristique logistique facultative.
-	if unit == "KG" && weight == nil {
-		return UpdateParams{}, invalid("weight_kg", "is required for KG products")
-	}
-	contentUnit, err = optionalUnit("unit_content_unit", contentUnit)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	if (contentValue == nil) != (contentUnit == nil) {
-		return UpdateParams{}, invalid("unit_content", "value and unit must be provided together")
-	}
-	minimumStock, err = decimal("minimum_stock", minimumStock, true, false)
-	if err != nil {
-		return UpdateParams{}, err
-	}
-	if taxCategoryID <= 0 {
-		return UpdateParams{}, invalid("tax_category_id", "must be greater than zero")
-	}
-	return UpdateParams{Name: name, Detail: detail, CategoryID: categoryID, SubcategoryID: subcategoryID,
-		PriceCents: price, Unit: unit, UnitQuantity: quantity, UnitContentValue: contentValue,
-		UnitContentUnit: contentUnit, WeightKg: weight, Origin: origin, TaxCategoryID: taxCategoryID,
-		MinimumStock: minimumStock, Active: active}, nil
+		in.Origin, in.TaxCategoryID, in.MinimumStock, in.Active))
 }
 
 func requiredText(field, value string, max int) (string, error) {

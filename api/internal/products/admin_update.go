@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -37,9 +38,9 @@ func (s *Service) UpdateAdminProduct(ctx context.Context, id int64, input AdminU
 	if err != nil {
 		return AdminProduct{}, mapServiceError("admin update get", err)
 	}
-	common, err := validateCommon(input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
+	common, err := normalizeProductMutation(productMutationFromFields(catalogaudience.Individual, input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
 		input.Unit, input.UnitQuantity, input.UnitContentValue, input.UnitContentUnit, input.WeightKg,
-		input.Origin, input.TaxCategoryID, input.MinimumStock, current.Active)
+		input.Origin, input.TaxCategoryID, input.MinimumStock, current.Active))
 	if err != nil {
 		return AdminProduct{}, err
 	}

@@ -39,7 +39,7 @@ func (s *Service) CreateAdminProductForAudience(ctx context.Context, audience ca
 	if !catalogaudience.Valid(audience) {
 		return AdminProduct{}, invalid("customer_type", "is invalid")
 	}
-	p, err := validateCreateProductWithoutReference(input)
+	p, err := validateCreateProductWithoutReference(audience, input)
 	if err != nil {
 		return AdminProduct{}, err
 	}
@@ -70,10 +70,10 @@ func (s *Service) CreateAdminProductForAudience(ctx context.Context, audience ca
 // validateCreateProductWithoutReference valide les données choisies par
 // l'Admin. La référence est réservée par PostgreSQL dans la transaction de
 // création et ne fait donc pas partie de l'entrée HTTP.
-func validateCreateProductWithoutReference(input CreateInput) (CreateParams, error) {
-	common, err := validateCommon(input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
+func validateCreateProductWithoutReference(audience catalogaudience.Audience, input CreateInput) (CreateParams, error) {
+	common, err := normalizeProductMutation(productMutationFromFields(audience, input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
 		input.Unit, input.UnitQuantity, input.UnitContentValue, input.UnitContentUnit, input.WeightKg,
-		input.Origin, input.TaxCategoryID, input.MinimumStock, input.Active)
+		input.Origin, input.TaxCategoryID, input.MinimumStock, input.Active))
 	if err != nil {
 		return CreateParams{}, err
 	}
@@ -112,9 +112,9 @@ func (s *Service) UpdateAdminProductForAudience(ctx context.Context, audience ca
 	if err != nil {
 		return AdminProduct{}, mapServiceError("admin publication get", err)
 	}
-	common, err := validateCommon(input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
+	common, err := normalizeProductMutation(productMutationFromFields(audience, input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
 		input.Unit, input.UnitQuantity, input.UnitContentValue, input.UnitContentUnit, input.WeightKg,
-		input.Origin, input.TaxCategoryID, input.MinimumStock, current.Active)
+		input.Origin, input.TaxCategoryID, input.MinimumStock, current.Active))
 	if err != nil {
 		return AdminProduct{}, err
 	}
@@ -222,45 +222,56 @@ func (r *Repository) CreateAdminForAudience(ctx context.Context, audience catalo
 		return AdminProduct{}, repositoryError("create audience begin", err)
 	}
 	defer tx.Rollback(ctx)
+	result, err := createAdminForAudience(ctx, tx, audience, params)
+	if err != nil {
+		return AdminProduct{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return AdminProduct{}, repositoryError("create audience commit", err)
+	}
+	return result, nil
+}
+
+// createAdminForAudience exécute la mutation sur la frontière transactionnelle
+// fournie. Le wrapper public conserve seul la responsabilité du cycle de vie de
+// la transaction.
+func createAdminForAudience(ctx context.Context, db productDBTX, audience catalogaudience.Audience, params CreateParams) (AdminProduct, error) {
 	legacy := params
 	if audience == catalogaudience.Company {
-		if err = tx.QueryRow(ctx, `SELECT subcategory.category_id,subcategory.id FROM subcategories subcategory
+		if err := db.QueryRow(ctx, `SELECT subcategory.category_id,subcategory.id FROM subcategories subcategory
 JOIN categories category ON category.id=subcategory.category_id AND category.customer_type=subcategory.customer_type
 WHERE subcategory.customer_type='INDIVIDUAL' ORDER BY category.id,subcategory.id LIMIT 1`).Scan(&legacy.CategoryID, &legacy.SubcategoryID); err != nil {
 			return AdminProduct{}, repositoryError("create audience legacy taxonomy", err)
 		}
 	}
-	product, err := createGeneratedProduct(ctx, tx, legacy)
+	product, err := createGeneratedProduct(ctx, db, legacy)
 	if err != nil {
 		return AdminProduct{}, mapWriteError("create audience product", err)
 	}
-	if _, err = tx.Exec(ctx, createStockSQL, product.ID, params.InitialStock); err != nil {
+	if _, err = db.Exec(ctx, createStockSQL, product.ID, params.InitialStock); err != nil {
 		return AdminProduct{}, repositoryError("create audience stock", err)
 	}
 	var positive bool
-	if err = tx.QueryRow(ctx, `SELECT $1::numeric > 0`, params.InitialStock).Scan(&positive); err != nil {
+	if err = db.QueryRow(ctx, `SELECT $1::numeric > 0`, params.InitialStock).Scan(&positive); err != nil {
 		return AdminProduct{}, repositoryError("create audience inspect initial stock", err)
 	}
 	if positive {
-		if _, err = tx.Exec(ctx, createInitialMovementSQL, product.ID, params.InitialStock, params.CreatedBy, product.Reference, product.Name); err != nil {
+		if _, err = db.Exec(ctx, createInitialMovementSQL, product.ID, params.InitialStock, params.CreatedBy, product.Reference, product.Name); err != nil {
 			return AdminProduct{}, repositoryError("create audience initial movement", err)
 		}
 	}
 	if audience == catalogaudience.Company {
-		if _, err = tx.Exec(ctx, `DELETE FROM catalog_product_publications WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, product.ID); err != nil {
+		if _, err = db.Exec(ctx, `DELETE FROM catalog_product_publications WHERE product_id=$1 AND customer_type='INDIVIDUAL'`, product.ID); err != nil {
 			return AdminProduct{}, repositoryError("create audience remove bridge publication", err)
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO catalog_product_publications(product_id,customer_type,category_id,subcategory_id,price_cents,active,created_at,updated_at)
+		if _, err = db.Exec(ctx, `INSERT INTO catalog_product_publications(product_id,customer_type,category_id,subcategory_id,price_cents,active,created_at,updated_at)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, product.ID, audience, params.CategoryID, params.SubcategoryID, params.PriceCents, params.Active, product.CreatedAt, product.UpdatedAt); err != nil {
 			return AdminProduct{}, mapPublicationWriteError("create audience publication", err)
 		}
 	}
-	result, err := getAdminPublication(ctx, tx, audience, product.ID)
+	result, err := getAdminPublication(ctx, db, audience, product.ID)
 	if err != nil {
 		return AdminProduct{}, repositoryError("create audience read", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return AdminProduct{}, repositoryError("create audience commit", err)
 	}
 	return result, nil
 }
@@ -271,8 +282,21 @@ func (r *Repository) UpdateAdminForAudience(ctx context.Context, audience catalo
 		return AdminProduct{}, repositoryError("update audience begin", err)
 	}
 	defer tx.Rollback(ctx)
+	result, err := updateAdminForAudience(ctx, tx, audience, id, params)
+	if err != nil {
+		return AdminProduct{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return AdminProduct{}, repositoryError("update audience commit", err)
+	}
+	return result, nil
+}
+
+// updateAdminForAudience conserve l'ordre Product puis Publication et suppose
+// que l'appelant possède la transaction qui lui est fournie.
+func updateAdminForAudience(ctx context.Context, db productDBTX, audience catalogaudience.Audience, id int64, params AdminUpdateParams) (AdminProduct, error) {
 	var current time.Time
-	if err = tx.QueryRow(ctx, `SELECT updated_at FROM products WHERE id=$1 FOR UPDATE`, id).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
+	if err := db.QueryRow(ctx, `SELECT updated_at FROM products WHERE id=$1 FOR UPDATE`, id).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
 		return AdminProduct{}, ErrProductNotFound
 	} else if err != nil {
 		return AdminProduct{}, repositoryError("update audience lock product", err)
@@ -281,29 +305,26 @@ func (r *Repository) UpdateAdminForAudience(ctx context.Context, audience catalo
 		return AdminProduct{}, ErrProductVersionConflict
 	}
 	var publicationID int64
-	if err = tx.QueryRow(ctx, `SELECT id FROM catalog_product_publications WHERE product_id=$1 AND customer_type=$2 FOR UPDATE`, id, audience).Scan(&publicationID); errors.Is(err, pgx.ErrNoRows) {
+	if err := db.QueryRow(ctx, `SELECT id FROM catalog_product_publications WHERE product_id=$1 AND customer_type=$2 FOR UPDATE`, id, audience).Scan(&publicationID); errors.Is(err, pgx.ErrNoRows) {
 		return AdminProduct{}, ErrProductNotFound
 	} else if err != nil {
 		return AdminProduct{}, repositoryError("update audience lock publication", err)
 	}
 	var changedAt time.Time
-	if err = tx.QueryRow(ctx, `UPDATE products SET name=$2,detail=$3,unit=$4,unit_quantity=$5,unit_content_value=$6,
+	if err := db.QueryRow(ctx, `UPDATE products SET name=$2,detail=$3,unit=$4,unit_quantity=$5,unit_content_value=$6,
 unit_content_unit=$7,weight_kg=$8,origin=$9,tax_category_id=$10,minimum_stock=$11,
 updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond') WHERE id=$1 RETURNING updated_at`, id, params.Name, params.Detail,
 		params.Unit, params.UnitQuantity, params.UnitContentValue, params.UnitContentUnit, params.WeightKg, params.Origin,
 		params.TaxCategoryID, params.MinimumStock).Scan(&changedAt); err != nil {
 		return AdminProduct{}, mapWriteError("update audience product", err)
 	}
-	if _, err = tx.Exec(ctx, `UPDATE catalog_product_publications SET category_id=$2,subcategory_id=$3,price_cents=$4,updated_at=$5 WHERE id=$1`,
+	if _, err := db.Exec(ctx, `UPDATE catalog_product_publications SET category_id=$2,subcategory_id=$3,price_cents=$4,updated_at=$5 WHERE id=$1`,
 		publicationID, params.CategoryID, params.SubcategoryID, params.PriceCents, changedAt); err != nil {
 		return AdminProduct{}, mapPublicationWriteError("update audience publication", err)
 	}
-	result, err := getAdminPublication(ctx, tx, audience, id)
+	result, err := getAdminPublication(ctx, db, audience, id)
 	if err != nil {
 		return AdminProduct{}, repositoryError("update audience read", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return AdminProduct{}, repositoryError("update audience commit", err)
 	}
 	return result, nil
 }

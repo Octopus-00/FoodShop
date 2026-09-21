@@ -28,6 +28,16 @@ type DB interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
+// productDBTX est la frontière minimale commune au pool et à pgx.Tx pour les
+// mutations Products. Les primitives qui la reçoivent ne gèrent jamais le
+// cycle Begin/Commit/Rollback, ce qui permettra leur composition dans une
+// transaction multi-produits sans modifier les wrappers actuels.
+type productDBTX interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 type Repository struct{ db DB }
 
 func NewRepository(db DB) *Repository { return &Repository{db: db} }
@@ -82,12 +92,12 @@ RETURNING
     unit_content_unit, weight_kg, origin, image_path,
     tax_category_id, minimum_stock, active, created_at, updated_at;`
 
-func createGeneratedProduct(ctx context.Context, tx pgx.Tx, p CreateParams) (Product, error) {
+func createGeneratedProduct(ctx context.Context, db productDBTX, p CreateParams) (Product, error) {
 	args := []any{p.Name, p.Detail, p.CategoryID, p.SubcategoryID, p.PriceCents,
 		p.Unit, p.UnitQuantity, p.UnitContentValue, p.UnitContentUnit, p.WeightKg,
 		p.Origin, p.TaxCategoryID, p.MinimumStock, p.Active}
 	for {
-		product, err := scanProduct(tx.QueryRow(ctx, createGeneratedProductSQL, args...))
+		product, err := scanProduct(db.QueryRow(ctx, createGeneratedProductSQL, args...))
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Une ancienne référence saisie manuellement peut occuper ce numéro.
 			continue

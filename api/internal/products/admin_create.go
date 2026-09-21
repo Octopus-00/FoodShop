@@ -43,9 +43,9 @@ func validateCreateProductOnly(input CreateInput) (CreateParams, error) {
 	if err != nil {
 		return CreateParams{}, err
 	}
-	common, err := validateCommon(input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
+	common, err := normalizeProductMutation(productMutationFromFields(catalogaudience.Individual, input.Name, input.Detail, input.CategoryID, input.SubcategoryID, input.PriceCents,
 		input.Unit, input.UnitQuantity, input.UnitContentValue, input.UnitContentUnit, input.WeightKg,
-		input.Origin, input.TaxCategoryID, input.MinimumStock, input.Active)
+		input.Origin, input.TaxCategoryID, input.MinimumStock, input.Active))
 	if err != nil {
 		return CreateParams{}, err
 	}

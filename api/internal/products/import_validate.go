@@ -2,8 +2,10 @@ package products
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/big"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +15,11 @@ import (
 
 const maxProductImportErrors = 100
 
+const (
+	productImportOperationCreate = "create"
+	productImportOperationUpdate = "update"
+)
+
 type ProductImportDocument struct {
 	SchemaVersion int
 	ExportedAt    time.Time
@@ -21,6 +28,8 @@ type ProductImportDocument struct {
 }
 
 type ProductImportProduct struct {
+	Operation         string
+	ImportID          string
 	ID                int64
 	Reference         string
 	ExpectedUpdatedAt time.Time
@@ -35,6 +44,12 @@ type ProductImportProduct struct {
 	TaxCategoryID     int64
 	MinimumStock      string
 	Publications      []ProductImportPublication
+	identity          productImportIdentityPresence
+}
+
+type productImportIdentityPresence struct {
+	ImportID, ID, Reference, ExpectedUpdatedAt bool
+	IDValid, ExpectedUpdatedAtValid            bool
 }
 
 type ProductImportPublication struct {
@@ -47,8 +62,26 @@ type ProductImportPublication struct {
 
 type ProductImportSummary struct {
 	Total     int `json:"total"`
+	Created   int `json:"-"`
 	Updated   int `json:"updated"`
 	Unchanged int `json:"unchanged"`
+}
+
+type productImportSummaryV2 struct {
+	Total     int `json:"total"`
+	Created   int `json:"created"`
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+}
+
+type ProductImportOperation struct {
+	Operation     string                     `json:"operation"`
+	ImportID      string                     `json:"import_id,omitempty"`
+	Name          string                     `json:"name,omitempty"`
+	CustomerTypes []catalogaudience.Audience `json:"customer_types,omitempty"`
+	ID            string                     `json:"id,omitempty"`
+	Reference     string                     `json:"reference,omitempty"`
+	Fields        []string                   `json:"fields,omitempty"`
 }
 
 type ProductImportChange struct {
@@ -64,12 +97,37 @@ type ProductImportError struct {
 }
 
 type ProductImportPlan struct {
-	Valid           bool                  `json:"valid"`
-	Summary         ProductImportSummary  `json:"summary"`
-	Changes         []ProductImportChange `json:"changes"`
-	Errors          []ProductImportError  `json:"errors"`
-	ErrorsTruncated bool                  `json:"errors_truncated"`
-	HasStale        bool                  `json:"-"`
+	SchemaVersion   int                      `json:"-"`
+	Valid           bool                     `json:"valid"`
+	Summary         ProductImportSummary     `json:"summary"`
+	Changes         []ProductImportChange    `json:"changes"`
+	Operations      []ProductImportOperation `json:"-"`
+	Errors          []ProductImportError     `json:"errors"`
+	ErrorsTruncated bool                     `json:"errors_truncated"`
+	HasStale        bool                     `json:"-"`
+}
+
+func (plan ProductImportPlan) MarshalJSON() ([]byte, error) {
+	if plan.SchemaVersion == 2 {
+		return json.Marshal(struct {
+			Valid           bool                     `json:"valid"`
+			Summary         productImportSummaryV2   `json:"summary"`
+			Operations      []ProductImportOperation `json:"operations"`
+			Errors          []ProductImportError     `json:"errors"`
+			ErrorsTruncated bool                     `json:"errors_truncated"`
+		}{
+			Valid:      plan.Valid,
+			Summary:    productImportSummaryV2{plan.Summary.Total, plan.Summary.Created, plan.Summary.Updated, plan.Summary.Unchanged},
+			Operations: plan.Operations, Errors: plan.Errors, ErrorsTruncated: plan.ErrorsTruncated,
+		})
+	}
+	return json.Marshal(struct {
+		Valid           bool                  `json:"valid"`
+		Summary         ProductImportSummary  `json:"summary"`
+		Changes         []ProductImportChange `json:"changes"`
+		Errors          []ProductImportError  `json:"errors"`
+		ErrorsTruncated bool                  `json:"errors_truncated"`
+	}{plan.Valid, plan.Summary, plan.Changes, plan.Errors, plan.ErrorsTruncated})
 }
 
 type productImportPublicationKey struct {
@@ -118,7 +176,9 @@ func (s *Service) ValidateProductImport(ctx context.Context, document ProductImp
 	}
 	ids := make([]int64, 0, len(document.Products))
 	for _, product := range document.Products {
-		ids = append(ids, product.ID)
+		if document.SchemaVersion == 1 || product.Operation == productImportOperationUpdate {
+			ids = append(ids, product.ID)
+		}
 	}
 	snapshot, err := repository.LoadProductImportSnapshot(ctx, ids)
 	if err != nil {
@@ -145,6 +205,9 @@ func (c *importErrorCollector) add(path, code, message string) {
 }
 
 func buildProductImportPlan(document ProductImportDocument, snapshot productImportSnapshot) ProductImportPlan {
+	if document.SchemaVersion == 2 {
+		return buildProductImportPlanV2(document, snapshot)
+	}
 	plan := ProductImportPlan{Summary: ProductImportSummary{Total: len(document.Products)}, Changes: []ProductImportChange{}, Errors: []ProductImportError{}}
 	collector := &importErrorCollector{errors: []ProductImportError{}}
 	seenIDs, seenReferences := make(map[int64]int), make(map[string]int)
@@ -189,6 +252,177 @@ func buildProductImportPlan(document ProductImportDocument, snapshot productImpo
 	plan.Valid = len(plan.Errors) == 0
 	sortImportPlan(&plan)
 	return plan
+}
+
+var productImportIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func buildProductImportPlanV2(document ProductImportDocument, snapshot productImportSnapshot) ProductImportPlan {
+	plan := ProductImportPlan{
+		SchemaVersion: 2,
+		Summary:       ProductImportSummary{Total: len(document.Products)},
+		Changes:       []ProductImportChange{},
+		Operations:    []ProductImportOperation{},
+		Errors:        []ProductImportError{},
+	}
+	collector := &importErrorCollector{errors: []ProductImportError{}}
+	importIDCount := make(map[string]int)
+	for _, product := range document.Products {
+		if product.Operation == productImportOperationCreate && product.identity.ImportID {
+			importIDCount[product.ImportID]++
+		}
+	}
+	seenIDs, seenReferences := make(map[int64]int), make(map[string]int)
+	for index, desired := range document.Products {
+		base := importProductPath(index)
+		switch desired.Operation {
+		case productImportOperationCreate:
+			planImportedCreate(base, desired, snapshot, importIDCount, &plan, collector)
+		case productImportOperationUpdate:
+			planImportedUpdateV2(index, base, desired, snapshot, seenIDs, seenReferences, &plan, collector)
+		default:
+			collector.add(base+".operation", "invalid_operation", "Opération d'import invalide.")
+		}
+	}
+	plan.Errors, plan.ErrorsTruncated, plan.HasStale = collector.errors, collector.truncated, collector.hasStale
+	plan.Valid = len(plan.Errors) == 0
+	sortImportPlan(&plan)
+	return plan
+}
+
+func planImportedCreate(base string, desired ProductImportProduct, snapshot productImportSnapshot, importIDCount map[string]int, plan *ProductImportPlan, collector *importErrorCollector) {
+	valid := true
+	if !desired.identity.ImportID || !productImportIDPattern.MatchString(desired.ImportID) {
+		collector.add(base+".import_id", "invalid_import_id", "Identifiant temporaire d'import invalide.")
+		valid = false
+	} else if importIDCount[desired.ImportID] > 1 {
+		collector.add(base+".import_id", "duplicate_import_id", "Identifiant temporaire d'import dupliqué dans le document.")
+		valid = false
+	}
+	for _, forbidden := range []struct {
+		present bool
+		field   string
+	}{
+		{desired.identity.ID, "id"},
+		{desired.identity.Reference, "reference"},
+		{desired.identity.ExpectedUpdatedAt, "expected_updated_at"},
+	} {
+		if forbidden.present {
+			collector.add(base+"."+forbidden.field, "forbidden_create_field", "Champ interdit pour une création.")
+			valid = false
+		}
+	}
+	if len(desired.Publications) < 1 || len(desired.Publications) > 2 {
+		collector.add(base+".publications", "invalid_publication_count", "Une création exige une ou deux publications.")
+		valid = false
+	}
+	seenAudiences := make(map[catalogaudience.Audience]struct{})
+	for publicationIndex, publication := range desired.Publications {
+		publicationPath := base + ".publications[" + formatIndex(publicationIndex) + "]"
+		if !catalogaudience.Valid(publication.Audience) {
+			collector.add(publicationPath+".customer_type", "invalid_customer_type", "Type de clientèle invalide.")
+			valid = false
+			continue
+		}
+		if _, duplicate := seenAudiences[publication.Audience]; duplicate {
+			collector.add(publicationPath+".customer_type", "duplicate_audience", "Audience dupliquée pour ce produit.")
+			valid = false
+		}
+		seenAudiences[publication.Audience] = struct{}{}
+		if _, err := normalizeProductMutation(productMutationFromFields(publication.Audience, desired.Name, desired.Detail,
+			publication.CategoryID, publication.SubcategoryID, publication.PriceCents, desired.Unit, desired.UnitQuantity,
+			desired.UnitContentValue, desired.UnitContentUnit, desired.WeightKg, desired.Origin, desired.TaxCategoryID,
+			desired.MinimumStock, publication.Active)); err != nil {
+			addMutationValidationError(collector, base, publicationPath, err)
+			valid = false
+		}
+		active, exists := snapshot.Taxonomy[productImportTaxonomyKey{Audience: publication.Audience, CategoryID: publication.CategoryID, SubcategoryID: publication.SubcategoryID}]
+		if !exists {
+			collector.add(publicationPath+".category_id", "unknown_taxonomy", "Paire catégorie/sous-catégorie inconnue.")
+			valid = false
+		} else if !active {
+			collector.add(publicationPath+".category_id", "inactive_taxonomy", "La paire catégorie/sous-catégorie doit être active.")
+			valid = false
+		}
+	}
+	activeTax, taxExists := snapshot.TaxCategories[desired.TaxCategoryID]
+	if !taxExists {
+		collector.add(base+".tax_category_id", "unknown_tax_category", "Catégorie de taxe inconnue.")
+		valid = false
+	} else if !activeTax {
+		collector.add(base+".tax_category_id", "inactive_tax_category", "La catégorie de taxe doit être active.")
+		valid = false
+	}
+	if !valid {
+		return
+	}
+	audiences := make([]catalogaudience.Audience, 0, len(seenAudiences))
+	for audience := range seenAudiences {
+		audiences = append(audiences, audience)
+	}
+	sort.Slice(audiences, func(i, j int) bool { return audienceOrder(audiences[i]) < audienceOrder(audiences[j]) })
+	plan.Summary.Created++
+	plan.Operations = append(plan.Operations, ProductImportOperation{
+		Operation: productImportOperationCreate, ImportID: desired.ImportID, Name: strings.Trim(desired.Name, " "), CustomerTypes: audiences,
+	})
+}
+
+func planImportedUpdateV2(index int, base string, desired ProductImportProduct, snapshot productImportSnapshot, seenIDs map[int64]int, seenReferences map[string]int, plan *ProductImportPlan, collector *importErrorCollector) {
+	valid := true
+	if desired.identity.ImportID {
+		collector.add(base+".import_id", "forbidden_update_field", "Champ interdit pour une mise à jour.")
+		valid = false
+	}
+	if !desired.identity.ID || !desired.identity.IDValid {
+		collector.add(base+".id", "invalid_product_id", "Identifiant produit requis et invalide.")
+		valid = false
+	}
+	if !desired.identity.Reference || desired.Reference == "" {
+		collector.add(base+".reference", "invalid_reference", "Référence produit requise.")
+		valid = false
+	}
+	if !desired.identity.ExpectedUpdatedAt || !desired.identity.ExpectedUpdatedAtValid || desired.ExpectedUpdatedAt.IsZero() {
+		collector.add(base+".expected_updated_at", "invalid_expected_updated_at", "Version produit requise et invalide.")
+		valid = false
+	}
+	if !valid {
+		return
+	}
+	if previous, duplicate := seenIDs[desired.ID]; duplicate {
+		collector.add(base+".id", "duplicate_product_id", "Identifiant produit dupliqué dans le document.")
+		collector.add(importProductPath(previous)+".id", "duplicate_product_id", "Identifiant produit dupliqué dans le document.")
+		return
+	}
+	seenIDs[desired.ID] = index
+	if previous, duplicate := seenReferences[desired.Reference]; duplicate {
+		collector.add(base+".reference", "duplicate_reference", "Référence produit dupliquée dans le document.")
+		collector.add(importProductPath(previous)+".reference", "duplicate_reference", "Référence produit dupliquée dans le document.")
+		return
+	}
+	seenReferences[desired.Reference] = index
+	current, exists := snapshot.Products[desired.ID]
+	if !exists {
+		collector.add(base+".id", "unknown_product", "Produit inconnu.")
+		return
+	}
+	if desired.Reference != current.Reference {
+		collector.add(base+".reference", "reference_mismatch", "L'identifiant et la référence ne désignent pas le même produit.")
+		return
+	}
+	fields, valid := compareImportedProduct(base, desired, current, snapshot, collector)
+	if !valid {
+		return
+	}
+	if len(fields) == 0 {
+		plan.Summary.Unchanged++
+		return
+	}
+	plan.Summary.Updated++
+	plan.Operations = append(plan.Operations, ProductImportOperation{
+		Operation: productImportOperationUpdate, ID: formatProductID(desired.ID), Reference: desired.Reference, Fields: fields,
+	})
+	if !desired.ExpectedUpdatedAt.Equal(current.UpdatedAt) {
+		collector.add(base+".expected_updated_at", "stale_product", "Le produit a été modifié entre-temps.")
+	}
 }
 
 func compareImportedProduct(base string, desired ProductImportProduct, current productImportCurrent, snapshot productImportSnapshot, collector *importErrorCollector) ([]string, bool) {
@@ -406,5 +640,8 @@ func formatProductID(value int64) string { return new(big.Int).SetInt64(value).S
 func sortImportPlan(plan *ProductImportPlan) {
 	for i := range plan.Changes {
 		sort.Strings(plan.Changes[i].Fields)
+	}
+	for i := range plan.Operations {
+		sort.Strings(plan.Operations[i].Fields)
 	}
 }

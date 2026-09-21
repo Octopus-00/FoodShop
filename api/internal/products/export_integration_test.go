@@ -17,11 +17,26 @@ import (
 type recordingProductExportDB struct {
 	*pgxpool.Pool
 	options []pgx.TxOptions
+	queries int
 }
 
 func (db *recordingProductExportDB) BeginTx(ctx context.Context, options pgx.TxOptions) (pgx.Tx, error) {
 	db.options = append(db.options, options)
-	return db.Pool.BeginTx(ctx, options)
+	tx, err := db.Pool.BeginTx(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	return &recordingProductTransaction{Tx: tx, queries: &db.queries}, nil
+}
+
+type recordingProductTransaction struct {
+	pgx.Tx
+	queries *int
+}
+
+func (tx *recordingProductTransaction) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	(*tx.queries)++
+	return tx.Tx.Query(ctx, sql, args...)
 }
 
 func TestProductExportRepositorySnapshot(t *testing.T) {

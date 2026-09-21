@@ -34,6 +34,7 @@ type handlerService struct {
 	adminTaxonomyOut                                           products.AdminTaxonomy
 	exportOut                                                  []products.ExportProduct
 	importOut                                                  products.ProductImportPlan
+	importIn                                                   products.ProductImportDocument
 	listOut                                                    products.ListResult
 	createErr, getErr, listErr, updateErr, deleteErr           error
 	imageErr, removeImageErr                                   error
@@ -132,12 +133,14 @@ func (s *handlerService) ExportAdminProducts(context.Context) ([]products.Export
 	s.exportCalls++
 	return s.exportOut, s.exportErr
 }
-func (s *handlerService) ValidateProductImport(context.Context, products.ProductImportDocument) (products.ProductImportPlan, error) {
+func (s *handlerService) ValidateProductImport(_ context.Context, document products.ProductImportDocument) (products.ProductImportPlan, error) {
 	s.importCalls++
+	s.importIn = document
 	return s.importOut, s.importErr
 }
-func (s *handlerService) ImportProducts(context.Context, products.ProductImportDocument) (products.ProductImportPlan, error) {
+func (s *handlerService) ImportProducts(_ context.Context, document products.ProductImportDocument) (products.ProductImportPlan, error) {
 	s.importCalls++
+	s.importIn = document
 	return s.importOut, s.importErr
 }
 

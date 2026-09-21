@@ -33,6 +33,31 @@ type productImportDocumentRequest struct {
 	Products      []productImportProductRequest `json:"products"`
 }
 
+type productImportDocumentRequestV2 struct {
+	SchemaVersion int                             `json:"schema_version"`
+	ProductCount  int                             `json:"product_count"`
+	Products      []productImportProductRequestV2 `json:"products"`
+}
+
+type productImportProductRequestV2 struct {
+	Operation         string                            `json:"operation"`
+	ImportID          json.RawMessage                   `json:"import_id"`
+	ID                json.RawMessage                   `json:"id"`
+	Reference         json.RawMessage                   `json:"reference"`
+	ExpectedUpdatedAt json.RawMessage                   `json:"expected_updated_at"`
+	Name              string                            `json:"name"`
+	Detail            *string                           `json:"detail"`
+	Unit              string                            `json:"unit"`
+	UnitQuantity      *string                           `json:"unit_quantity"`
+	UnitContentValue  *string                           `json:"unit_content_value"`
+	UnitContentUnit   *string                           `json:"unit_content_unit"`
+	WeightKg          *string                           `json:"weight_kg"`
+	Origin            *string                           `json:"origin"`
+	TaxCategoryID     string                            `json:"tax_category_id"`
+	MinimumStock      string                            `json:"minimum_stock"`
+	Publications      []productImportPublicationRequest `json:"publications"`
+}
+
 type productImportProductRequest struct {
 	ID                string                            `json:"id"`
 	Reference         string                            `json:"reference"`
@@ -63,6 +88,11 @@ var (
 	productImportProductKeys = keySet("id", "reference", "expected_updated_at", "name", "detail", "unit", "unit_quantity",
 		"unit_content_value", "unit_content_unit", "weight_kg", "origin", "tax_category_id", "minimum_stock", "publications")
 	productImportPublicationKeys = keySet("customer_type", "category_id", "subcategory_id", "price_cents", "active")
+	productImportV2RootKeys      = keySet("schema_version", "product_count", "products")
+	productImportV2ProductKeys   = keySet("operation", "import_id", "id", "reference", "expected_updated_at", "name", "detail", "unit",
+		"unit_quantity", "unit_content_value", "unit_content_unit", "weight_kg", "origin", "tax_category_id", "minimum_stock", "publications")
+	productImportV2RequiredProductKeys = keySet("name", "detail", "unit", "unit_quantity", "unit_content_value", "unit_content_unit",
+		"weight_kg", "origin", "tax_category_id", "minimum_stock", "publications")
 )
 
 func (h *Handler) ValidateImport(w http.ResponseWriter, r *http.Request) {
@@ -75,12 +105,12 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, apply bool) {
 	setProductJSONHeaders(w)
-	request, failure := decodeProductImportRequest(r)
+	payload, failure := decodeProductImportRequest(r)
 	if failure != nil {
 		writeProductError(w, failure.status, failure.code, failure.message)
 		return
 	}
-	document, failure := toProductImportDocument(request)
+	document, failure := toProductImportDocument(payload, !apply)
 	if failure != nil {
 		writeProductError(w, failure.status, failure.code, failure.message)
 		return
@@ -106,6 +136,7 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
+	plan.SchemaVersion = document.SchemaVersion
 	status := http.StatusOK
 	if !plan.Valid {
 		status = http.StatusUnprocessableEntity
@@ -121,43 +152,30 @@ type productImportRequestFailure struct {
 	code, message string
 }
 
-func decodeProductImportRequest(r *http.Request) (productImportDocumentRequest, *productImportRequestFailure) {
+func decodeProductImportRequest(r *http.Request) ([]byte, *productImportRequestFailure) {
 	mediaType, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	charset, hasCharset := parameters["charset"]
 	if err != nil || mediaType != "application/json" || (hasCharset && !strings.EqualFold(charset, "utf-8")) {
-		return productImportDocumentRequest{}, &productImportRequestFailure{http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis."}
+		return nil, &productImportRequestFailure{http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis."}
 	}
 	payload, err := io.ReadAll(io.LimitReader(r.Body, maxProductImportBody+1))
 	if err != nil {
-		return productImportDocumentRequest{}, invalidProductImportRequest()
+		return nil, invalidProductImportRequest()
 	}
 	if len(payload) > maxProductImportBody {
-		return productImportDocumentRequest{}, &productImportRequestFailure{http.StatusRequestEntityTooLarge, "payload_too_large", "Corps de requête trop volumineux."}
+		return nil, &productImportRequestFailure{http.StatusRequestEntityTooLarge, "payload_too_large", "Corps de requête trop volumineux."}
 	}
 	trimmed := bytes.TrimSpace(payload)
 	if !utf8.Valid(payload) || len(trimmed) == 0 || trimmed[0] != '{' {
-		return productImportDocumentRequest{}, invalidProductImportRequest()
+		return nil, invalidProductImportRequest()
 	}
 	if err = rejectDuplicateProductJSONFields(json.NewDecoder(bytes.NewReader(payload))); err != nil {
-		return productImportDocumentRequest{}, invalidProductImportRequest()
+		return nil, invalidProductImportRequest()
 	}
-	if err = validateProductImportShape(payload); err != nil {
-		return productImportDocumentRequest{}, invalidProductImportRequest()
-	}
-	var request productImportDocumentRequest
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&request); err != nil {
-		return productImportDocumentRequest{}, invalidProductImportRequest()
-	}
-	var extra any
-	if err = decoder.Decode(&extra); err != io.EOF {
-		return productImportDocumentRequest{}, invalidProductImportRequest()
-	}
-	return request, nil
+	return payload, nil
 }
 
-func validateProductImportShape(payload []byte) error {
+func validateProductImportShapeV1(payload []byte) error {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &root); err != nil || !sameKeys(root, productImportRootKeys) {
 		return errors.New("invalid import root")
@@ -185,7 +203,36 @@ func validateProductImportShape(payload []byte) error {
 	return nil
 }
 
-func toProductImportDocument(request productImportDocumentRequest) (ProductImportDocument, *productImportRequestFailure) {
+func toProductImportDocument(payload []byte, allowV2 bool) (ProductImportDocument, *productImportRequestFailure) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return ProductImportDocument{}, invalidProductImportRequest()
+	}
+	var schemaVersion int
+	if raw, exists := root["schema_version"]; !exists || json.Unmarshal(raw, &schemaVersion) != nil {
+		return ProductImportDocument{}, invalidProductImportRequest()
+	}
+	switch schemaVersion {
+	case productExportSchemaVersion:
+		if err := validateProductImportShapeV1(payload); err != nil {
+			return ProductImportDocument{}, invalidProductImportRequest()
+		}
+		var request productImportDocumentRequest
+		if err := decodeStrictProductImportJSON(payload, &request); err != nil {
+			return ProductImportDocument{}, invalidProductImportRequest()
+		}
+		return toProductImportDocumentV1(request)
+	case 2:
+		if !allowV2 {
+			return ProductImportDocument{}, unsupportedProductImportSchema()
+		}
+		return toProductImportDocumentV2(payload)
+	default:
+		return ProductImportDocument{}, unsupportedProductImportSchema()
+	}
+}
+
+func toProductImportDocumentV1(request productImportDocumentRequest) (ProductImportDocument, *productImportRequestFailure) {
 	if request.SchemaVersion != productExportSchemaVersion {
 		return ProductImportDocument{}, &productImportRequestFailure{http.StatusBadRequest, "unsupported_schema_version", "Version du schéma d'import non supportée."}
 	}
@@ -219,6 +266,123 @@ func toProductImportDocument(request productImportDocumentRequest) (ProductImpor
 	return document, nil
 }
 
+func toProductImportDocumentV2(payload []byte) (ProductImportDocument, *productImportRequestFailure) {
+	if err := validateProductImportShapeV2(payload); err != nil {
+		return ProductImportDocument{}, invalidProductImportRequest()
+	}
+	var request productImportDocumentRequestV2
+	if err := decodeStrictProductImportJSON(payload, &request); err != nil {
+		return ProductImportDocument{}, invalidProductImportRequest()
+	}
+	if request.SchemaVersion != 2 || request.ProductCount != len(request.Products) || len(request.Products) > maxProductImportProducts {
+		return ProductImportDocument{}, invalidProductImportRequest()
+	}
+	var rawRoot map[string]json.RawMessage
+	_ = json.Unmarshal(payload, &rawRoot)
+	var rawProducts []json.RawMessage
+	_ = json.Unmarshal(rawRoot["products"], &rawProducts)
+	document := ProductImportDocument{SchemaVersion: 2, ProductCount: request.ProductCount, Products: make([]ProductImportProduct, len(request.Products))}
+	for index, raw := range request.Products {
+		taxID, taxOK := parseProductID(raw.TaxCategoryID)
+		if !taxOK {
+			return ProductImportDocument{}, invalidProductImportRequest()
+		}
+		product := ProductImportProduct{
+			Operation: raw.Operation, Name: raw.Name, Detail: raw.Detail, Unit: raw.Unit, UnitQuantity: raw.UnitQuantity,
+			UnitContentValue: raw.UnitContentValue, UnitContentUnit: raw.UnitContentUnit, WeightKg: raw.WeightKg,
+			Origin: raw.Origin, TaxCategoryID: taxID, MinimumStock: raw.MinimumStock,
+			Publications: make([]ProductImportPublication, len(raw.Publications)),
+		}
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(rawProducts[index], &fields)
+		readProductImportV2Identity(fields, &product)
+		for publicationIndex, rawPublication := range raw.Publications {
+			categoryID, categoryOK := parseProductID(rawPublication.CategoryID)
+			subcategoryID, subcategoryOK := parseProductID(rawPublication.SubcategoryID)
+			if !categoryOK || !subcategoryOK {
+				return ProductImportDocument{}, invalidProductImportRequest()
+			}
+			product.Publications[publicationIndex] = ProductImportPublication{
+				Audience: catalogaudience.Audience(rawPublication.CustomerType), CategoryID: categoryID,
+				SubcategoryID: subcategoryID, PriceCents: rawPublication.PriceCents, Active: rawPublication.Active,
+			}
+		}
+		document.Products[index] = product
+	}
+	return document, nil
+}
+
+func validateProductImportShapeV2(payload []byte) error {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &root); err != nil || !sameKeys(root, productImportV2RootKeys) {
+		return errors.New("invalid import V2 root")
+	}
+	var products []json.RawMessage
+	if err := json.Unmarshal(root["products"], &products); err != nil || products == nil {
+		return errors.New("invalid import V2 products")
+	}
+	for _, rawProduct := range products {
+		var product map[string]json.RawMessage
+		if err := json.Unmarshal(rawProduct, &product); err != nil || !onlyKeys(product, productImportV2ProductKeys) || !containsKeys(product, productImportV2RequiredProductKeys) {
+			return errors.New("invalid import V2 product")
+		}
+		var publications []json.RawMessage
+		if err := json.Unmarshal(product["publications"], &publications); err != nil || publications == nil {
+			return errors.New("invalid import V2 publications")
+		}
+		for _, rawPublication := range publications {
+			var publication map[string]json.RawMessage
+			if err := json.Unmarshal(rawPublication, &publication); err != nil || !sameKeys(publication, productImportPublicationKeys) {
+				return errors.New("invalid import V2 publication")
+			}
+		}
+	}
+	return nil
+}
+
+func readProductImportV2Identity(fields map[string]json.RawMessage, product *ProductImportProduct) {
+	if raw, exists := fields["import_id"]; exists {
+		product.identity.ImportID = true
+		_ = json.Unmarshal(raw, &product.ImportID)
+	}
+	if raw, exists := fields["id"]; exists {
+		product.identity.ID = true
+		var value string
+		if json.Unmarshal(raw, &value) == nil {
+			product.ID, product.identity.IDValid = parseProductID(value)
+		}
+	}
+	if raw, exists := fields["reference"]; exists {
+		product.identity.Reference = true
+		_ = json.Unmarshal(raw, &product.Reference)
+	}
+	if raw, exists := fields["expected_updated_at"]; exists {
+		product.identity.ExpectedUpdatedAt = true
+		var value string
+		if json.Unmarshal(raw, &value) == nil {
+			product.ExpectedUpdatedAt, _ = time.Parse(time.RFC3339Nano, value)
+			product.identity.ExpectedUpdatedAtValid = !product.ExpectedUpdatedAt.IsZero()
+		}
+	}
+}
+
+func decodeStrictProductImportJSON(payload []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errors.New("trailing import JSON")
+	}
+	return nil
+}
+
+func unsupportedProductImportSchema() *productImportRequestFailure {
+	return &productImportRequestFailure{http.StatusBadRequest, "unsupported_schema_version", "Version du schéma d'import non supportée."}
+}
+
 func invalidProductImportRequest() *productImportRequestFailure {
 	return &productImportRequestFailure{http.StatusBadRequest, "invalid_request", "Requête invalide."}
 }
@@ -237,6 +401,24 @@ func sameKeys(object map[string]json.RawMessage, expected map[string]struct{}) b
 	}
 	for key := range object {
 		if _, ok := expected[key]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func onlyKeys(object map[string]json.RawMessage, allowed map[string]struct{}) bool {
+	for key := range object {
+		if _, ok := allowed[key]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func containsKeys(object map[string]json.RawMessage, required map[string]struct{}) bool {
+	for key := range required {
+		if _, ok := object[key]; !ok {
 			return false
 		}
 	}

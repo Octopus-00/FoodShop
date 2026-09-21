@@ -2,7 +2,11 @@ package products_test
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +76,47 @@ func TestProductImportValidateRealExportRoundTripIsReadOnly(t *testing.T) {
 	if !plan.Valid || plan.Summary.Total != len(exported) || plan.Summary.Updated != 0 || plan.Summary.Unchanged != len(exported) ||
 		len(plan.Changes) != 0 || len(plan.Errors) != 0 || plan.ErrorsTruncated {
 		t.Fatalf("round-trip export/validate incorrect: %+v", plan)
+	}
+
+	validateV2Recording := &recordingProductExportDB{Pool: pool}
+	validateV2Service := products.NewProductService(products.NewRepository(validateV2Recording), nil, nil)
+	validateV2Handler := products.NewHandler(validateV2Service)
+	v2Body := fmt.Sprintf(`{"schema_version":2,"product_count":1,"products":[{"operation":"create","import_id":"temporary-create-1","name":"Nouveau produit sec","detail":null,"unit":"KG","unit_quantity":null,"unit_content_value":"500","unit_content_unit":"G","weight_kg":"1.5","origin":"CH","tax_category_id":%q,"minimum_stock":"0","publications":[{"customer_type":"COMPANY","category_id":%q,"subcategory_id":%q,"price_cents":3500,"active":true},{"customer_type":"INDIVIDUAL","category_id":%q,"subcategory_id":%q,"price_cents":3400,"active":true}]}]}`,
+		fmt.Sprint(fixture.taxCategoryID), fmt.Sprint(fixture.companyCategoryID), fmt.Sprint(fixture.companySubcategoryID), fmt.Sprint(fixture.categoryID), fmt.Sprint(fixture.subcategoryID))
+	var executionsBefore int64
+	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM product_import_executions`).Scan(&executionsBefore); err != nil {
+		t.Fatal(err)
+	}
+	v2Before := captureProductImportState(t, ctx, pool)
+	request := httptest.NewRequest(http.MethodPost, "/admin/products/import/validate", strings.NewReader(v2Body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	validateV2Handler.ValidateImport(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"created":1`) || !strings.Contains(response.Body.String(), `"customer_types":["INDIVIDUAL","COMPANY"]`) {
+		t.Fatalf("Validate V2 réel incorrect: status=%d body=%s", response.Code, response.Body.String())
+	}
+	v2After := captureProductImportState(t, ctx, pool)
+	if v2Before != v2After {
+		t.Fatalf("Validate V2 a muté PostgreSQL: before=%+v after=%+v", v2Before, v2After)
+	}
+	var executionsAfter int64
+	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM product_import_executions`).Scan(&executionsAfter); err != nil || executionsAfter != executionsBefore {
+		t.Fatalf("Validate V2 a écrit l'idempotence: before=%d after=%d err=%v", executionsBefore, executionsAfter, err)
+	}
+	assertReadOnlyRepeatableRead(t, validateV2Recording.options)
+	if validateV2Recording.queries != 5 {
+		t.Fatalf("Validate V2 doit conserver cinq lectures bulk, obtenu %d", validateV2Recording.queries)
+	}
+
+	request = httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(v2Body))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	validateV2Handler.Import(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"unsupported_schema_version"`) || len(validateV2Recording.options) != 1 {
+		t.Fatalf("PUT V2 non bloqué avant repository: status=%d tx=%d body=%s", response.Code, len(validateV2Recording.options), response.Body.String())
+	}
+	if afterPut := captureProductImportState(t, ctx, pool); afterPut != v2Before {
+		t.Fatalf("PUT V2 a muté PostgreSQL: before=%+v after=%+v", v2Before, afterPut)
 	}
 }
 

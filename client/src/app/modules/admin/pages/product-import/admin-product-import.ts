@@ -7,6 +7,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   AdminProductImportPlan,
   AdminProductImportPlanDto,
+  AdminProductImportResult,
 } from '../../data-access/admin-products-api.models';
 import {
   AdminProductsApiService,
@@ -52,8 +53,9 @@ export class AdminProductImportPage {
   readonly selectedFile = signal<File | null>(null);
   readonly selectedContent = signal<string | null>(null);
   readonly validatedContent = signal<string | null>(null);
+  readonly idempotencyKey = signal<string | null>(null);
   readonly validationResult = signal<AdminProductImportPlan | null>(null);
-  readonly finalResult = signal<AdminProductImportPlan | null>(null);
+  readonly finalResult = signal<AdminProductImportResult | null>(null);
   readonly reading = signal(false);
   readonly validating = signal(false);
   readonly importing = signal(false);
@@ -62,6 +64,7 @@ export class AdminProductImportPage {
   readonly requestError = signal('');
   readonly importConflict = signal(false);
   readonly changeLimit = signal(initialChangeLimit);
+  readonly createLimit = signal(initialChangeLimit);
 
   async selectFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
@@ -109,13 +112,12 @@ export class AdminProductImportPage {
     this.importConflict.set(false);
     this.finalResult.set(null);
     this.changeLimit.set(initialChangeLimit);
+    this.createLimit.set(initialChangeLimit);
+    this.idempotencyKey.set(null);
     this.api.validateProductsImport(content).subscribe({
       next: (plan) => {
         if (generation !== this.requestGeneration) return;
-        this.validating.set(false);
-        this.validationResult.set(plan);
-        this.validatedContent.set(content);
-        this.focusValidationResult();
+        void this.acceptValidatedPlan(plan, content, generation);
       },
       error: (failure: unknown) => {
         if (generation !== this.requestGeneration) return;
@@ -135,17 +137,49 @@ export class AdminProductImportPage {
   }
 
   visibleChanges() {
-    return this.validationResult()?.changes.slice(0, this.changeLimit()) ?? [];
+    const plan = this.validationResult();
+    const changes = plan === null ? [] : plan.schemaVersion === 1
+      ? plan.changes
+      : plan.operations.filter((operation) => operation.operation === 'update');
+    return changes.slice(0, this.changeLimit());
+  }
+
+  visibleCreates() {
+    const plan = this.validationResult();
+    return plan?.schemaVersion === 2
+      ? plan.operations.filter((operation) => operation.operation === 'create').slice(0, this.createLimit())
+      : [];
+  }
+
+  createdResults() {
+    const result = this.finalResult();
+    return result?.schemaVersion === 2
+      ? result.operations.filter((operation) => operation.operation === 'create')
+      : [];
   }
 
   showMoreChanges(): void {
     this.changeLimit.update((value) => value + initialChangeLimit);
   }
 
+  showMoreCreates(): void {
+    this.createLimit.update((value) => value + initialChangeLimit);
+  }
+
+  actionableCount(plan: AdminProductImportPlan | AdminProductImportResult | null = this.validationResult()): number {
+    if (plan === null) return 0;
+    return plan.schemaVersion === 1 ? plan.summary.updated : plan.summary.created + plan.summary.updated;
+  }
+
+  audienceLabel(audience: CatalogAudience): string {
+    return audience === 'INDIVIDUAL' ? 'Particuliers' : 'Entreprises';
+  }
+
   canImport(): boolean {
     const plan = this.validationResult();
-    return plan !== null && plan.valid && plan.summary.updated > 0 &&
+    return plan !== null && plan.valid && this.actionableCount(plan) > 0 &&
       this.validatedContent() !== null && this.finalResult() === null &&
+      (plan.schemaVersion === 1 || this.idempotencyKey() !== null) &&
       !this.validating() && !this.importing();
   }
 
@@ -164,13 +198,19 @@ export class AdminProductImportPage {
 
   confirmImport(): void {
     const content = this.validatedContent();
-    if (content === null || !this.canImport()) return;
+    const validation = this.validationResult();
+    if (content === null || validation === null || !this.canImport()) return;
+    const key = validation.schemaVersion === 2 ? this.idempotencyKey() : null;
+    if (validation.schemaVersion === 2 && key === null) return;
     const generation = ++this.requestGeneration;
     this.confirmDialog.set(false);
     this.importing.set(true);
     this.requestError.set('');
     this.importConflict.set(false);
-    this.api.importProducts(content).subscribe({
+    const request = validation.schemaVersion === 2
+      ? this.api.importProducts(content, key ?? undefined)
+      : this.api.importProducts(content);
+    request.subscribe({
       next: (plan) => {
         if (generation !== this.requestGeneration) return;
         this.importing.set(false);
@@ -183,7 +223,9 @@ export class AdminProductImportPage {
         this.importing.set(false);
         const plan = importPlanFromFailure(failure);
         if (plan !== null) this.validationResult.set(plan);
-        if (failure instanceof HttpErrorResponse && failure.status === 409) {
+        if (failure instanceof HttpErrorResponse && failure.status === 409 && httpErrorCode(failure) === 'idempotency_conflict') {
+          this.requestError.set('La clé de sécurité de cet import ne correspond plus au contenu.');
+        } else if (failure instanceof HttpErrorResponse && failure.status === 409) {
           this.importConflict.set(true);
           this.requestError.set('Le catalogue a changé depuis la validation. Revalidez le fichier.');
         } else if (failure instanceof HttpErrorResponse && failure.status === 422) {
@@ -205,7 +247,10 @@ export class AdminProductImportPage {
     if (result === null) return;
     void this.router.navigate(['/admin/products'], {
       queryParams: { customer_type: this.audience() },
-      state: { productsImported: result.summary.updated },
+      state: { productsImportResult: {
+        created: result.schemaVersion === 2 ? result.summary.created : 0,
+        updated: result.summary.updated,
+      } },
     });
   }
 
@@ -234,12 +279,37 @@ export class AdminProductImportPage {
 
   private clearResults(): void {
     this.validatedContent.set(null);
+    this.idempotencyKey.set(null);
     this.validationResult.set(null);
     this.finalResult.set(null);
     this.requestError.set('');
     this.importConflict.set(false);
     this.confirmDialog.set(false);
     this.changeLimit.set(initialChangeLimit);
+    this.createLimit.set(initialChangeLimit);
+  }
+
+  private async acceptValidatedPlan(plan: AdminProductImportPlan, content: string, generation: number): Promise<void> {
+    let key: string | null = null;
+    if (plan.schemaVersion === 2 && plan.valid) {
+      try {
+        key = await productImportIdempotencyKey(content);
+      } catch {
+        if (generation !== this.requestGeneration) return;
+        this.validating.set(false);
+        this.validationResult.set(plan);
+        this.validatedContent.set(content);
+        this.requestError.set('Impossible de préparer cet import sécurisé. Réessayez.');
+        this.focusValidationResult();
+        return;
+      }
+    }
+    if (generation !== this.requestGeneration) return;
+    this.idempotencyKey.set(key);
+    this.validating.set(false);
+    this.validationResult.set(plan);
+    this.validatedContent.set(content);
+    this.focusValidationResult();
   }
 
   private focusValidationResult(): void {
@@ -256,10 +326,25 @@ function importPlanFromFailure(failure: unknown): AdminProductImportPlan | null 
 
 function isImportPlanDto(value: unknown): value is AdminProductImportPlanDto {
   if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<AdminProductImportPlanDto>;
-  return typeof candidate.valid === 'boolean' && typeof candidate.summary === 'object' &&
-    candidate.summary !== null && Array.isArray(candidate.changes) && Array.isArray(candidate.errors) &&
-    typeof candidate.errors_truncated === 'boolean';
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate['valid'] === 'boolean' && typeof candidate['summary'] === 'object' && candidate['summary'] !== null &&
+    (Array.isArray(candidate['changes']) || Array.isArray(candidate['operations'])) && Array.isArray(candidate['errors']) &&
+    typeof candidate['errors_truncated'] === 'boolean';
+}
+
+function httpErrorCode(failure: HttpErrorResponse): string | null {
+  const body = failure.error;
+  if (typeof body !== 'object' || body === null) return null;
+  const error = (body as Record<string, unknown>)['error'];
+  if (typeof error !== 'object' || error === null) return null;
+  const code = (error as Record<string, unknown>)['code'];
+  return typeof code === 'string' ? code : null;
+}
+
+export async function productImportIdempotencyKey(content: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
+  const hex = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
+  return `product-import-v2-${hex}`;
 }
 
 function validationFailureMessage(failure: unknown): string {

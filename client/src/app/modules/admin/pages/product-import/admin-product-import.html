@@ -3,7 +3,7 @@
   <header class="page-header">
     <p class="eyebrow">Administration · Produits</p>
     <h1 id="import-title">Importer des produits JSON</h1>
-    <p class="intro">Utilisez un fichier issu de l’export FoodShop. Le fichier est validé avant toute écriture et l’import met uniquement à jour les produits présents. Aucun produit absent du fichier n’est supprimé.</p>
+    <p class="intro">Le fichier est validé avant toute écriture. Un export FoodShop peut modifier les produits existants, tandis qu’un fichier d’import récent peut aussi en créer. Aucun produit absent du fichier n’est supprimé.</p>
   </header>
 
   <section class="panel file-panel" aria-labelledby="file-title">
@@ -38,17 +38,41 @@
   @if (validationResult(); as result) {
     <section class="panel result-panel" aria-labelledby="validation-title">
       <h2 #validationTitle tabindex="-1" id="validation-title">Résultat de la validation</h2>
-      <dl class="summary">
+      <dl class="summary" [class.v2-summary]="result.schemaVersion===2">
         <div><dt>Produits dans le fichier</dt><dd>{{ result.summary.total }}</dd></div>
+        @if (result.schemaVersion === 2) {
+          <div><dt>À créer</dt><dd>{{ result.summary.created }}</dd></div>
+        }
         <div><dt>À modifier</dt><dd>{{ result.summary.updated }}</dd></div>
         <div><dt>Inchangés</dt><dd>{{ result.summary.unchanged }}</dd></div>
       </dl>
-      @if (result.valid && result.summary.updated === 0) {
+      @if (result.valid && actionableCount(result) === 0) {
         <p class="no-change" role="status">Aucune modification à appliquer.</p>
       }
     </section>
 
-    @if (result.changes.length > 0) {
+    @if (result.schemaVersion === 2 && result.summary.created > 0) {
+      <section class="panel" aria-labelledby="creates-title">
+        <h2 id="creates-title">Produits à créer</h2>
+        <ul class="create-list">
+          @for (operation of visibleCreates(); track operation.importId) {
+            <li>
+              <div class="item-heading"><strong>{{ operation.name }}</strong><span>Identifiant d’import : {{ operation.importId }}</span></div>
+              <p class="audiences">
+                @for (audience of operation.customerTypes; track audience; let last=$last) {
+                  {{ audienceLabel(audience) }}{{ last ? '' : ' · ' }}
+                }
+              </p>
+            </li>
+          }
+        </ul>
+        @if (visibleCreates().length < result.summary.created) {
+          <button mat-stroked-button type="button" (click)="showMoreCreates()">Afficher davantage</button>
+        }
+      </section>
+    }
+
+    @if (result.summary.updated > 0) {
       <section class="panel" aria-labelledby="changes-title">
         <h2 id="changes-title">Modifications</h2>
         <ul class="change-list">
@@ -63,7 +87,7 @@
             </li>
           }
         </ul>
-        @if (visibleChanges().length < result.changes.length) {
+        @if (visibleChanges().length < result.summary.updated) {
           <button mat-stroked-button type="button" (click)="showMoreChanges()">Afficher davantage</button>
         }
       </section>
@@ -85,22 +109,47 @@
 
     @if (canImport()) {
       <div class="import-action">
-        <button mat-flat-button type="button" (click)="requestImport($event)">Importer les modifications</button>
+        <button mat-flat-button type="button" (click)="requestImport($event)">{{ result.schemaVersion === 2 ? 'Importer les produits' : 'Importer les modifications' }}</button>
       </div>
     }
   }
 
-  @if (importing()) { <p class="import-status" role="status">Import des modifications en cours…</p> }
+  @if (importing()) { <p class="import-status" role="status">Import des produits en cours…</p> }
 
   @if (finalResult(); as result) {
     <section class="panel final-panel" aria-labelledby="final-title">
       <h2 #finalTitle tabindex="-1" id="final-title">Résultat de l’import</h2>
-      <p>Import terminé : {{ result.summary.updated }} produit{{ result.summary.updated === 1 ? '' : 's' }} modifié{{ result.summary.updated === 1 ? '' : 's' }}.</p>
-      <dl class="summary">
+      @if (result.schemaVersion === 1) {
+        <p>Import terminé : {{ result.summary.updated }} produit{{ result.summary.updated === 1 ? '' : 's' }} modifié{{ result.summary.updated === 1 ? '' : 's' }}.</p>
+      } @else {
+        <p>Import terminé : {{ result.summary.created }} produit{{ result.summary.created === 1 ? '' : 's' }} créé{{ result.summary.created === 1 ? '' : 's' }} et {{ result.summary.updated }} produit{{ result.summary.updated === 1 ? '' : 's' }} modifié{{ result.summary.updated === 1 ? '' : 's' }}.</p>
+      }
+      <dl class="summary" [class.v2-summary]="result.schemaVersion===2">
         <div><dt>Produits traités</dt><dd>{{ result.summary.total }}</dd></div>
+        @if (result.schemaVersion === 2) {
+          <div><dt>Créés</dt><dd>{{ result.summary.created }}</dd></div>
+        }
         <div><dt>Modifiés</dt><dd>{{ result.summary.updated }}</dd></div>
         <div><dt>Inchangés</dt><dd>{{ result.summary.unchanged }}</dd></div>
       </dl>
+      @if (createdResults().length > 0) {
+        <section class="created-results" aria-labelledby="created-results-title">
+          <h3 id="created-results-title">Produits créés</h3>
+          <ul class="create-list">
+            @for (operation of createdResults(); track operation.id) {
+              <li>
+                <div class="item-heading"><strong>{{ operation.name }}</strong><span>{{ operation.reference }} · ID {{ operation.id }}</span></div>
+                <p class="audiences">
+                  @for (audience of operation.customerTypes; track audience; let last=$last) {
+                    {{ audienceLabel(audience) }}{{ last ? '' : ' · ' }}
+                  }
+                </p>
+                <p class="import-correlation">Identifiant d’import : {{ operation.importId }}</p>
+              </li>
+            }
+          </ul>
+        </section>
+      }
       <button mat-flat-button type="button" (click)="returnAfterSuccess()">Retour aux produits</button>
     </section>
   }
@@ -113,8 +162,15 @@
       cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelImport()">
       <h2 id="confirm-title">Confirmer l’import ?</h2>
       <div id="confirm-description">
-        <p>{{ validationResult()?.summary?.updated }} produits seront modifiés si la revalidation du serveur les accepte.</p>
-        <p>L’import est transactionnel. Aucun produit absent du fichier ne sera supprimé et le stock courant ne sera pas modifié.</p>
+        @if (validationResult(); as result) {
+          @if (result.schemaVersion === 2) {
+            @if (result.summary.created > 0) { <p>{{ result.summary.created }} produit{{ result.summary.created === 1 ? '' : 's' }} {{ result.summary.created === 1 ? 'sera' : 'seront' }} créé{{ result.summary.created === 1 ? '' : 's' }}.</p> }
+            @if (result.summary.updated > 0) { <p>{{ result.summary.updated }} produit{{ result.summary.updated === 1 ? '' : 's' }} {{ result.summary.updated === 1 ? 'sera' : 'seront' }} modifié{{ result.summary.updated === 1 ? '' : 's' }}.</p> }
+          } @else {
+            <p>{{ result.summary.updated }} produit{{ result.summary.updated === 1 ? '' : 's' }} {{ result.summary.updated === 1 ? 'sera' : 'seront' }} modifié{{ result.summary.updated === 1 ? '' : 's' }} si la revalidation du serveur l’accepte.</p>
+          }
+        }
+        <p>L’import est transactionnel. Aucun produit absent du fichier ne sera supprimé. Le stock courant des produits existants n’est pas modifié et les nouveaux produits commencent avec un stock nul.</p>
         <p>Le serveur revalidera le document au moment de l’import.</p>
       </div>
       <div class="dialog-actions">

@@ -159,6 +159,7 @@ describe('AdminProductsApiService', () => {
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toBe(content);
     expect(request.request.headers.get('Content-Type')).toBe('application/json');
+    expect(request.request.headers.has('Idempotency-Key')).toBeFalse();
     expect(request.request.headers.has('X-CSRF-Token')).toBeFalse();
     request.flush(response);
 
@@ -167,8 +168,41 @@ describe('AdminProductsApiService', () => {
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toBe(content);
     expect(request.request.headers.get('Content-Type')).toBe('application/json');
+    expect(request.request.headers.has('Idempotency-Key')).toBeFalse();
     expect(request.request.headers.has('X-CSRF-Token')).toBeFalse();
     request.flush(response);
+  });
+
+  it('maps V2 validation and sends its deterministic key only on Import', () => {
+    const content = '{"schema_version":2,"products":[]}';
+    const validation = {
+      valid: true,
+      summary: { total: 2, created: 1, updated: 1, unchanged: 0 },
+      operations: [
+        { operation: 'create' as const, import_id: 'new-1', name: 'Nouveau', customer_types: ['INDIVIDUAL' as const, 'COMPANY' as const] },
+        { operation: 'update' as const, id: '7', reference: 'REF-7', fields: ['name'] },
+      ],
+      errors: [], errors_truncated: false,
+    };
+    api.validateProductsImport(content).subscribe((plan) => {
+      expect(plan.schemaVersion).toBe(2);
+      if (plan.schemaVersion === 2) expect(plan.operations[0]).toEqual({ operation: 'create', importId: 'new-1', name: 'Nouveau', customerTypes: ['INDIVIDUAL', 'COMPANY'] });
+    });
+    let request = http.expectOne('/admin/products/import/validate');
+    expect(request.request.headers.has('Idempotency-Key')).toBeFalse();
+    request.flush(validation);
+
+    api.importProducts(content, 'product-import-v2-abc').subscribe((plan) => {
+      expect(plan.schemaVersion).toBe(2);
+      if (plan.schemaVersion === 2 && plan.operations[0].operation === 'create') {
+        expect(plan.operations[0].id).toBe('9007199254740993');
+        expect(plan.operations[0].reference).toBe('NEW-001');
+      }
+    });
+    request = http.expectOne('/admin/products/import');
+    expect(request.request.body).toBe(content);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('product-import-v2-abc');
+    request.flush({ ...validation, operations: [{ ...validation.operations[0], id: '9007199254740993', reference: 'NEW-001' }, validation.operations[1]] });
   });
 });
 

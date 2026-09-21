@@ -62,10 +62,14 @@ export interface AdminProductActiveResult { id: string; active: boolean; updated
 export interface AdminUnpublishedProduct { id:string;taxCategoryId:string;reference:string;name:string;minimumStock:string;imageAvailable:boolean;stockQuantity:string|null }
 export interface AdminPublishProductRequest { category_id:string;subcategory_id:string;price_cents:number;active:boolean }
 
-export interface AdminProductImportSummary {
+export interface AdminProductImportV1Summary {
   total: number;
   updated: number;
   unchanged: number;
+}
+
+export interface AdminProductImportV2Summary extends AdminProductImportV1Summary {
+  created: number;
 }
 
 export interface AdminProductImportChange {
@@ -80,18 +84,91 @@ export interface AdminProductImportError {
   message: string;
 }
 
-export interface AdminProductImportPlanDto {
+interface AdminProductImportPlanBaseDto {
   valid: boolean;
-  summary: AdminProductImportSummary;
-  changes: AdminProductImportChange[];
   errors: AdminProductImportError[];
   errors_truncated: boolean;
 }
 
-export interface AdminProductImportPlan {
-  valid: boolean;
-  summary: AdminProductImportSummary;
+export interface AdminProductImportV1PlanDto extends AdminProductImportPlanBaseDto {
+  summary: AdminProductImportV1Summary;
   changes: AdminProductImportChange[];
+}
+
+export interface AdminProductImportV2CreateOperationDto {
+  operation: 'create';
+  import_id: string;
+  name: string;
+  customer_types: CatalogAudience[];
+}
+
+export interface AdminProductImportV2CreatedOperationDto extends AdminProductImportV2CreateOperationDto {
+  id: string;
+  reference: string;
+}
+
+export interface AdminProductImportV2UpdateOperationDto {
+  operation: 'update';
+  id: string;
+  reference: string;
+  fields: string[];
+}
+
+export interface AdminProductImportV2ValidationPlanDto extends AdminProductImportPlanBaseDto {
+  summary: AdminProductImportV2Summary;
+  operations: (AdminProductImportV2CreateOperationDto | AdminProductImportV2UpdateOperationDto)[];
+}
+
+export interface AdminProductImportV2ResultDto extends AdminProductImportPlanBaseDto {
+  summary: AdminProductImportV2Summary;
+  operations: (AdminProductImportV2CreatedOperationDto | AdminProductImportV2UpdateOperationDto)[];
+}
+
+export type AdminProductImportPlanDto = AdminProductImportV1PlanDto | AdminProductImportV2ValidationPlanDto;
+export type AdminProductImportResultDto = AdminProductImportV1PlanDto | AdminProductImportV2ResultDto;
+
+interface AdminProductImportPlanBase {
+  valid: boolean;
   errors: AdminProductImportError[];
   errorsTruncated: boolean;
 }
+
+export interface AdminProductImportV1Plan extends AdminProductImportPlanBase {
+  schemaVersion: 1;
+  summary: AdminProductImportV1Summary;
+  changes: AdminProductImportChange[];
+}
+
+export interface AdminProductImportV2CreateOperation {
+  operation: 'create';
+  importId: string;
+  name: string;
+  customerTypes: CatalogAudience[];
+}
+
+export interface AdminProductImportV2CreatedOperation extends AdminProductImportV2CreateOperation {
+  id: string;
+  reference: string;
+}
+
+export interface AdminProductImportV2UpdateOperation {
+  operation: 'update';
+  id: string;
+  reference: string;
+  fields: string[];
+}
+
+export interface AdminProductImportV2ValidationPlan extends AdminProductImportPlanBase {
+  schemaVersion: 2;
+  summary: AdminProductImportV2Summary;
+  operations: (AdminProductImportV2CreateOperation | AdminProductImportV2UpdateOperation)[];
+}
+
+export interface AdminProductImportV2Result extends AdminProductImportPlanBase {
+  schemaVersion: 2;
+  summary: AdminProductImportV2Summary;
+  operations: (AdminProductImportV2CreatedOperation | AdminProductImportV2UpdateOperation)[];
+}
+
+export type AdminProductImportPlan = AdminProductImportV1Plan | AdminProductImportV2ValidationPlan;
+export type AdminProductImportResult = AdminProductImportV1Plan | AdminProductImportV2Result;

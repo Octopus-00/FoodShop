@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, Navigation, provideRouter, Router } 
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
-import { AdminProductsPage, productExportFilename } from './admin-products';
+import { AdminProductsPage, productExportFilename, productsImportResultMessage } from './admin-products';
 
 describe('AdminProductsPage', () => {
   let api: jasmine.SpyObj<AdminProductsApiService>;
@@ -291,13 +291,31 @@ describe('AdminProductsPage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Export terminé');
   });
 
-  it('renders the imported count from navigation state while loading the server list normally', () => {
+  it('renders the structured import result while loading the server list normally', () => {
     const router = TestBed.inject(Router);
-    spyOn(router, 'getCurrentNavigation').and.returnValue({ extras: { state: { productsImported: 2 } } } as unknown as Navigation);
+    spyOn(router, 'getCurrentNavigation').and.returnValue({ extras: { state: { productsImportResult: { created: 2, updated: 3 } } } } as unknown as Navigation);
     const fixture = TestBed.createComponent(AdminProductsPage);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.feedback')?.textContent).toContain('Import terminé : 2 produits modifiés.');
+    expect(fixture.nativeElement.querySelector('.feedback')?.textContent).toContain('Import terminé : 2 produits créés et 3 produits modifiés.');
     expect(api.list).toHaveBeenCalled();
+  });
+});
+
+describe('productsImportResultMessage', () => {
+  for (const [created, updated, expected] of [
+    [0, 1, 'Import terminé : 1 produit modifié.'],
+    [0, 3, 'Import terminé : 3 produits modifiés.'],
+    [1, 0, 'Import terminé : 1 produit créé.'],
+    [2, 0, 'Import terminé : 2 produits créés.'],
+    [1, 1, 'Import terminé : 1 produit créé et 1 produit modifié.'],
+    [2, 3, 'Import terminé : 2 produits créés et 3 produits modifiés.'],
+  ] as const) {
+    it(`formats created=${created}, updated=${updated}`, () => expect(productsImportResultMessage({ created, updated })).toBe(expected));
+  }
+  it('ignores zero, absent, invalid and legacy navigation state', () => {
+    for (const value of [{ created: 0, updated: 0 }, undefined, { created: -1, updated: 2 }, { productsImported: 2 }]) {
+      expect(productsImportResultMessage(value)).toBe('');
+    }
   });
 });
 

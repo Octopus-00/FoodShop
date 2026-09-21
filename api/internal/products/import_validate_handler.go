@@ -22,6 +22,10 @@ type productImportValidationService interface {
 	ValidateProductImport(context.Context, ProductImportDocument) (ProductImportPlan, error)
 }
 
+type productImportMutationService interface {
+	ImportProducts(context.Context, ProductImportDocument) (ProductImportPlan, error)
+}
+
 type productImportDocumentRequest struct {
 	SchemaVersion int                           `json:"schema_version"`
 	ExportedAt    string                        `json:"exported_at"`
@@ -62,15 +66,18 @@ var (
 )
 
 func (h *Handler) ValidateImport(w http.ResponseWriter, r *http.Request) {
+	h.handleProductImport(w, r, false)
+}
+
+func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
+	h.handleProductImport(w, r, true)
+}
+
+func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, apply bool) {
 	setProductJSONHeaders(w)
 	request, failure := decodeProductImportRequest(r)
 	if failure != nil {
 		writeProductError(w, failure.status, failure.code, failure.message)
-		return
-	}
-	service, ok := h.service.(productImportValidationService)
-	if !ok {
-		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return
 	}
 	document, failure := toProductImportDocument(request)
@@ -78,7 +85,23 @@ func (h *Handler) ValidateImport(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, failure.status, failure.code, failure.message)
 		return
 	}
-	plan, err := service.ValidateProductImport(r.Context(), document)
+	var plan ProductImportPlan
+	var err error
+	if apply {
+		service, ok := h.service.(productImportMutationService)
+		if !ok {
+			writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+			return
+		}
+		plan, err = service.ImportProducts(r.Context(), document)
+	} else {
+		service, ok := h.service.(productImportValidationService)
+		if !ok {
+			writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
+			return
+		}
+		plan, err = service.ValidateProductImport(r.Context(), document)
+	}
 	if err != nil {
 		writeProductError(w, http.StatusInternalServerError, "internal_error", "Une erreur interne est survenue.")
 		return

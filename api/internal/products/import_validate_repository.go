@@ -46,23 +46,8 @@ func (r *Repository) LoadProductImportSnapshot(ctx context.Context, ids []int64)
 		return productImportSnapshot{}, repositoryError("import validate begin", err)
 	}
 	defer tx.Rollback(ctx)
-	snapshot := productImportSnapshot{
-		Products: make(map[int64]productImportCurrent), TaxCategories: make(map[int64]bool),
-		Taxonomy: make(map[productImportTaxonomyKey]bool), PromotionPrices: make(map[productImportPublicationKey]int32),
-	}
-	if err = loadImportProducts(ctx, tx, ids, &snapshot); err != nil {
-		return productImportSnapshot{}, err
-	}
-	if err = loadImportPublications(ctx, tx, ids, &snapshot); err != nil {
-		return productImportSnapshot{}, err
-	}
-	if err = loadImportTaxCategories(ctx, tx, &snapshot); err != nil {
-		return productImportSnapshot{}, err
-	}
-	if err = loadImportTaxonomy(ctx, tx, &snapshot); err != nil {
-		return productImportSnapshot{}, err
-	}
-	if err = loadImportPromotionPrices(ctx, tx, ids, &snapshot); err != nil {
+	snapshot, err := loadProductImportSnapshot(ctx, tx, ids)
+	if err != nil {
 		return productImportSnapshot{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -71,7 +56,30 @@ func (r *Repository) LoadProductImportSnapshot(ctx context.Context, ids []int64)
 	return snapshot, nil
 }
 
-func loadImportProducts(ctx context.Context, tx pgx.Tx, ids []int64, snapshot *productImportSnapshot) error {
+func loadProductImportSnapshot(ctx context.Context, db productDBTX, ids []int64) (productImportSnapshot, error) {
+	snapshot := productImportSnapshot{
+		Products: make(map[int64]productImportCurrent), TaxCategories: make(map[int64]bool),
+		Taxonomy: make(map[productImportTaxonomyKey]bool), PromotionPrices: make(map[productImportPublicationKey]int32),
+	}
+	if err := loadImportProducts(ctx, db, ids, &snapshot); err != nil {
+		return productImportSnapshot{}, err
+	}
+	if err := loadImportPublications(ctx, db, ids, &snapshot); err != nil {
+		return productImportSnapshot{}, err
+	}
+	if err := loadImportTaxCategories(ctx, db, &snapshot); err != nil {
+		return productImportSnapshot{}, err
+	}
+	if err := loadImportTaxonomy(ctx, db, &snapshot); err != nil {
+		return productImportSnapshot{}, err
+	}
+	if err := loadImportPromotionPrices(ctx, db, ids, &snapshot); err != nil {
+		return productImportSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func loadImportProducts(ctx context.Context, tx productDBTX, ids []int64, snapshot *productImportSnapshot) error {
 	rows, err := tx.Query(ctx, importProductsSQL, ids)
 	if err != nil {
 		return repositoryError("import validate products", err)
@@ -93,7 +101,7 @@ func loadImportProducts(ctx context.Context, tx pgx.Tx, ids []int64, snapshot *p
 	return nil
 }
 
-func loadImportPublications(ctx context.Context, tx pgx.Tx, ids []int64, snapshot *productImportSnapshot) error {
+func loadImportPublications(ctx context.Context, tx productDBTX, ids []int64, snapshot *productImportSnapshot) error {
 	rows, err := tx.Query(ctx, importPublicationsSQL, ids)
 	if err != nil {
 		return repositoryError("import validate publications", err)
@@ -118,7 +126,7 @@ func loadImportPublications(ctx context.Context, tx pgx.Tx, ids []int64, snapsho
 	return nil
 }
 
-func loadImportTaxCategories(ctx context.Context, tx pgx.Tx, snapshot *productImportSnapshot) error {
+func loadImportTaxCategories(ctx context.Context, tx productDBTX, snapshot *productImportSnapshot) error {
 	rows, err := tx.Query(ctx, importTaxCategoriesSQL)
 	if err != nil {
 		return repositoryError("import validate tax categories", err)
@@ -138,7 +146,7 @@ func loadImportTaxCategories(ctx context.Context, tx pgx.Tx, snapshot *productIm
 	return nil
 }
 
-func loadImportTaxonomy(ctx context.Context, tx pgx.Tx, snapshot *productImportSnapshot) error {
+func loadImportTaxonomy(ctx context.Context, tx productDBTX, snapshot *productImportSnapshot) error {
 	rows, err := tx.Query(ctx, importTaxonomySQL)
 	if err != nil {
 		return repositoryError("import validate taxonomy", err)
@@ -161,7 +169,7 @@ func loadImportTaxonomy(ctx context.Context, tx pgx.Tx, snapshot *productImportS
 	return nil
 }
 
-func loadImportPromotionPrices(ctx context.Context, tx pgx.Tx, ids []int64, snapshot *productImportSnapshot) error {
+func loadImportPromotionPrices(ctx context.Context, tx productDBTX, ids []int64, snapshot *productImportSnapshot) error {
 	rows, err := tx.Query(ctx, importPromotionPricesSQL, ids)
 	if err != nil {
 		return repositoryError("import validate promotions", err)

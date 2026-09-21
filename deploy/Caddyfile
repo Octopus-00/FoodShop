@@ -69,6 +69,10 @@ http://{$FOODSHOP_DOMAIN} {
 		method POST
 		path /admin/products/import/validate
 	}
+	@product_import_apply {
+		method PUT
+		path /admin/products/import
+	}
 	@api_mutation {
 		method POST PUT PATCH DELETE OPTIONS
 		path /auth /auth/* /catalog /catalog/* /contact /admin /admin/* /orders /orders/* /profile /profile/* /shop /shop/*
@@ -101,6 +105,13 @@ http://{$FOODSHOP_DOMAIN} {
 		}
 
 		handle @product_import_validate {
+			request_body {
+				max_size 8MB
+			}
+			import foodshop_api
+		}
+
+		handle @product_import_apply {
 			request_body {
 				max_size 8MB
 			}

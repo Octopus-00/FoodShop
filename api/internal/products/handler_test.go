@@ -136,6 +136,10 @@ func (s *handlerService) ValidateProductImport(context.Context, products.Product
 	s.importCalls++
 	return s.importOut, s.importErr
 }
+func (s *handlerService) ImportProducts(context.Context, products.ProductImportDocument) (products.ProductImportPlan, error) {
+	s.importCalls++
+	return s.importOut, s.importErr
+}
 
 func product() products.AdminProduct {
 	detail := "d"

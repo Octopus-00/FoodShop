@@ -112,7 +112,8 @@ func assertReadOnlyRepeatableRead(t *testing.T, options []pgx.TxOptions) {
 
 type productImportDatabaseState struct {
 	Products, Publications, Stocks, LegacyPromotions, CatalogPromotions int64
-	ProductVersions                                                     string
+	ProductVersions, StockValues, Images                                string
+	LegacyPromotionValues, CatalogPromotionValues                       string
 }
 
 func captureProductImportState(t *testing.T, ctx context.Context, pool *pgxpool.Pool) productImportDatabaseState {
@@ -124,9 +125,14 @@ func captureProductImportState(t *testing.T, ctx context.Context, pool *pgxpool.
 		(SELECT COUNT(*) FROM stocks),
 		(SELECT COUNT(*) FROM product_promotions),
 		(SELECT COUNT(*) FROM catalog_product_promotions),
-		(SELECT COALESCE(md5(string_agg(id::text || ':' || updated_at::text, ',' ORDER BY id)), '') FROM products)`).Scan(
+		(SELECT COALESCE(md5(string_agg(id::text || ':' || updated_at::text, ',' ORDER BY id)), '') FROM products),
+		(SELECT COALESCE(md5(string_agg(product_id::text || ':' || quantity::text, ',' ORDER BY product_id)), '') FROM stocks),
+		(SELECT COALESCE(md5(string_agg(id::text || ':' || COALESCE(image_path, ''), ',' ORDER BY id)), '') FROM products),
+		(SELECT COALESCE(md5(string_agg(id::text || ':' || promotional_price_cents::text || ':' || active::text, ',' ORDER BY id)), '') FROM product_promotions),
+		(SELECT COALESCE(md5(string_agg(id::text || ':' || promotional_price_cents::text || ':' || active::text, ',' ORDER BY id)), '') FROM catalog_product_promotions)`).Scan(
 		&state.Products, &state.Publications, &state.Stocks, &state.LegacyPromotions,
-		&state.CatalogPromotions, &state.ProductVersions)
+		&state.CatalogPromotions, &state.ProductVersions, &state.StockValues, &state.Images,
+		&state.LegacyPromotionValues, &state.CatalogPromotionValues)
 	if err != nil {
 		t.Fatalf("capture état import: %v", err)
 	}

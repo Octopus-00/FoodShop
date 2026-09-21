@@ -68,12 +68,65 @@ func TestProductImportValidateHandlerStrictTransport(t *testing.T) {
 }
 
 func TestProductImportValidateHandlerEightMiBBound(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/admin/products/import/validate", strings.NewReader(strings.Repeat(" ", 8*1024*1024+1)))
+	for _, test := range []struct {
+		method, path string
+		serve        func(*products.Handler, http.ResponseWriter, *http.Request)
+	}{
+		{http.MethodPost, "/admin/products/import/validate", (*products.Handler).ValidateImport},
+		{http.MethodPut, "/admin/products/import", (*products.Handler).Import},
+	} {
+		request := httptest.NewRequest(test.method, test.path, strings.NewReader(strings.Repeat(" ", 8*1024*1024+1)))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		service := &handlerService{}
+		test.serve(products.NewHandler(service), response, request)
+		if response.Code != http.StatusRequestEntityTooLarge || service.importCalls != 0 || !strings.Contains(response.Body.String(), `"code":"payload_too_large"`) {
+			t.Fatalf("limite 8 MiB %s incorrecte: status=%d calls=%d", test.method, response.Code, service.importCalls)
+		}
+	}
+}
+
+func TestProductImportHandlerUsesSharedTransportAndResponse(t *testing.T) {
+	service := &handlerService{importOut: products.ProductImportPlan{
+		Valid: true, Summary: products.ProductImportSummary{Total: 1, Updated: 1},
+		Changes: []products.ProductImportChange{{ID: "1", Reference: "P000001", Fields: []string{"name"}}},
+		Errors:  []products.ProductImportError{},
+	}}
+	request := httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(validProductImportJSON))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
-	service := &handlerService{}
-	products.NewHandler(service).ValidateImport(response, request)
-	if response.Code != http.StatusRequestEntityTooLarge || service.importCalls != 0 || !strings.Contains(response.Body.String(), `"code":"payload_too_large"`) {
-		t.Fatalf("limite 8 MiB incorrecte: status=%d calls=%d", response.Code, service.importCalls)
+	products.NewHandler(service).Import(response, request)
+	if response.Code != http.StatusOK || service.importCalls != 1 || !strings.Contains(response.Body.String(), `"updated":1`) {
+		t.Fatalf("import response incorrecte: status=%d calls=%d body=%s", response.Code, service.importCalls, response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(strings.Replace(validProductImportJSON, `"name":"Produit"`, `"name":"Produit","extra":true`, 1)))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	products.NewHandler(service).Import(response, request)
+	if response.Code != http.StatusBadRequest || service.importCalls != 1 {
+		t.Fatalf("transport PUT non strict: status=%d calls=%d", response.Code, service.importCalls)
+	}
+}
+
+func TestProductImportHandlerMapsSharedValidationStatuses(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		plan   products.ProductImportPlan
+		status int
+	}{
+		{"business", products.ProductImportPlan{Valid: false, Changes: []products.ProductImportChange{}, Errors: []products.ProductImportError{{Code: "invalid_value"}}}, 422},
+		{"stale", products.ProductImportPlan{Valid: false, HasStale: true, Changes: []products.ProductImportChange{}, Errors: []products.ProductImportError{{Code: "stale_product"}}}, 409},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &handlerService{importOut: test.plan}
+			request := httptest.NewRequest(http.MethodPut, "/admin/products/import", strings.NewReader(validProductImportJSON))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			products.NewHandler(service).Import(response, request)
+			if response.Code != test.status {
+				t.Fatalf("status PUT=%d attendu=%d", response.Code, test.status)
+			}
+		})
 	}
 }

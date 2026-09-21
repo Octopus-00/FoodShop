@@ -109,6 +109,11 @@ class CaddyConfigTest(unittest.TestCase):
         self.assertIn("max_size 64KB", CADDYFILE)
         self.assertIn("path /admin/products/*/image /admin/settings/seller/logo", CADDYFILE)
         self.assertIn("path /admin/products/import/validate", CADDYFILE)
+        self.assertRegex(
+            CADDYFILE,
+            r"@product_import_apply\s*\{\s*method PUT\s*path /admin/products/import\s*\}",
+        )
+        self.assertEqual(CADDYFILE.count("max_size 8MB"), 2)
         self.assertNotRegex(CADDYFILE, r"header_down\s+Cache-Control")
 
     def test_transport_boundaries_and_neutral_errors(self):

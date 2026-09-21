@@ -40,6 +40,11 @@ func (s *productServiceDouble) ValidateProductImport(context.Context, products.P
 	return products.ProductImportPlan{Valid: true, Changes: []products.ProductImportChange{}, Errors: []products.ProductImportError{}}, nil
 }
 
+func (s *productServiceDouble) ImportProducts(context.Context, products.ProductImportDocument) (products.ProductImportPlan, error) {
+	s.importCalls++
+	return products.ProductImportPlan{Valid: true, Changes: []products.ProductImportChange{}, Errors: []products.ProductImportError{}}, nil
+}
+
 func (s *productServiceDouble) Create(_ context.Context, input products.CreateInput) (products.AdminProduct, error) {
 	s.createCalls++
 	s.createdBy = input.CreatedBy
@@ -114,7 +119,7 @@ func newProductRouter(service *productServiceDouble, validator *categorySessionD
 
 func productRequest(method, path, csrf string) *http.Request {
 	body := ""
-	if method == http.MethodPost && path == "/admin/products/import/validate" {
+	if (method == http.MethodPost && path == "/admin/products/import/validate") || (method == http.MethodPut && path == "/admin/products/import") {
 		body = `{"schema_version":1,"exported_at":"2026-01-01T00:00:00Z","product_count":0,"products":[]}`
 	} else if method == http.MethodPost && (strings.HasSuffix(path, "/activate") || strings.HasSuffix(path, "/deactivate")) {
 		body = `{"expected_updated_at":"2026-01-01T00:00:00Z"}`
@@ -123,7 +128,7 @@ func productRequest(method, path, csrf string) *http.Request {
 	}
 	if method == http.MethodPatch {
 		body = `{"name":"Produit","category_id":"1","subcategory_id":"2","price_cents":100,"unit":"PIECE","tax_category_id":"3","minimum_stock":"0","expected_updated_at":"2026-01-01T00:00:00Z"}`
-	} else if method == http.MethodPut {
+	} else if method == http.MethodPut && path != "/admin/products/import" {
 		body = `{"name":"Produit","category_id":"1","subcategory_id":"2","price_cents":100,"unit":"PIECE","tax_category_id":"3","minimum_stock":"0","active":false}`
 	}
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -179,15 +184,18 @@ func TestRouterProductsMutationPriority(t *testing.T) {
 		{"csrf_absent", "POST", "/admin/products", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"csrf_incorrect", "POST", "/admin/products", "ADMIN", "WRONG", nil, 403, 0, "csrf_invalid"},
 		{"import_csrf_absent", "POST", "/admin/products/import/validate", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
+		{"import_apply_csrf_absent", "PUT", "/admin/products/import", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"put_csrf_absent", "PUT", "/admin/products/12", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"deactivate_csrf_absent", "POST", "/admin/products/12/deactivate", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"delete_csrf_absent", "DELETE", "/admin/products/12", "ADMIN", "", nil, 403, 0, "csrf_invalid"},
 		{"delete_csrf_malformed", "DELETE", "/admin/products/12", "ADMIN", "!", nil, 403, 0, "csrf_invalid"},
 		{"user_after_csrf", "POST", "/admin/products", "USER", "VALID_CSRF", nil, 403, 0, "forbidden"},
 		{"import_user_after_csrf", "POST", "/admin/products/import/validate", "USER", "VALID_CSRF", nil, 403, 0, "forbidden"},
+		{"import_apply_user_after_csrf", "PUT", "/admin/products/import", "USER", "VALID_CSRF", nil, 403, 0, "forbidden"},
 		{"employee_after_csrf", "DELETE", "/admin/products/12", "EMPLOYEE", "VALID_CSRF", nil, 403, 0, "forbidden"},
 		{"admin_post", "POST", "/admin/products", "ADMIN", "VALID_CSRF", nil, 201, 1, ""},
 		{"admin_import_validate", "POST", "/admin/products/import/validate", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
+		{"admin_import_apply", "PUT", "/admin/products/import", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
 		{"admin_put", "PUT", "/admin/products/12", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
 		{"admin_patch", "PATCH", "/admin/products/12", "ADMIN", "VALID_CSRF", nil, 200, 1, ""},
 		{"admin_delete", "DELETE", "/admin/products/12", "ADMIN", "VALID_CSRF", nil, 204, 1, ""},
@@ -214,7 +222,7 @@ func TestRouterProductsMutationPriority(t *testing.T) {
 }
 
 func TestRouterProductsNoSessionAndUserAllRoutes(t *testing.T) {
-	routes := []struct{ method, path string }{{"GET", "/admin/products"}, {"GET", "/admin/products/export"}, {"GET", "/admin/product-taxonomy"}, {"GET", "/admin/tax-categories"}, {"GET", "/admin/products/12"}, {"POST", "/admin/products"}, {"POST", "/admin/products/import/validate"}, {"PUT", "/admin/products/12"}, {"POST", "/admin/products/12/activate"}, {"POST", "/admin/products/12/deactivate"}, {"DELETE", "/admin/products/12"}}
+	routes := []struct{ method, path string }{{"GET", "/admin/products"}, {"GET", "/admin/products/export"}, {"GET", "/admin/product-taxonomy"}, {"GET", "/admin/tax-categories"}, {"GET", "/admin/products/12"}, {"POST", "/admin/products"}, {"POST", "/admin/products/import/validate"}, {"PUT", "/admin/products/import"}, {"PUT", "/admin/products/12"}, {"POST", "/admin/products/12/activate"}, {"POST", "/admin/products/12/deactivate"}, {"DELETE", "/admin/products/12"}}
 	for _, route := range routes {
 		t.Run("anonymous_"+route.method+route.path, func(t *testing.T) {
 			s := &productServiceDouble{}
@@ -272,6 +280,7 @@ func TestRouterProductsMethodsPathsAndScope(t *testing.T) {
 		{"POST", "/admin/products/export", "DELETE, GET, HEAD, PATCH, PUT", 405},
 		{"GET", "/admin/products/import/validate", "POST", 405},
 		{"PUT", "/admin/products/import/validate", "POST", 405},
+		{"POST", "/admin/products/import", "DELETE, GET, HEAD, PATCH, PUT", 405},
 		{"GET", "/admin/products/", "", 404},
 		{"GET", "/admin/products/1/", "", 404},
 		{"GET", "/admin/products/1/image/", "", 404},

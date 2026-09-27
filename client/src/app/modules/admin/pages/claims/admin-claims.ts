@@ -17,6 +17,7 @@ const ORDER_NUMBER = /^FS-[0-9]{8}-[A-Z0-9]{6}$/;
   templateUrl: './admin-claims.html',
   styleUrl: './admin-claims.scss',
 })
+/** Liste les Claims avec pagination, statut et numéro métier de commande conservés dans l'URL. */
 export class AdminClaimsPage implements OnInit {
   private readonly api = inject(AdminClaimsApiService);
   private readonly route = inject(ActivatedRoute);
@@ -40,6 +41,7 @@ export class AdminClaimsPage implements OnInit {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const page = Number(params.get('page') ?? '1');
       const status = params.get('status');
+      // order_number correspond à la référence FS-… visible et communiquée, pas à l'identifiant DB de l'Order.
       const orderNumber = params.get('order_number') ?? '';
       this.page.set(Number.isSafeInteger(page) && page > 0 ? page : 1);
       this.status.set(isStatus(status) ? status : null);
@@ -51,6 +53,7 @@ export class AdminClaimsPage implements OnInit {
   selectStatus(status: AdminClaimStatus | null): void {
     if (status !== this.status()) this.navigate(1, status, this.orderNumber.value);
   }
+  // Une forme invalide bloque la recherche ; une forme valide sans correspondance produit simplement une liste vide.
   applyOrderFilter(): void {
     const value = this.orderNumber.value.trim();
     this.orderFilterInvalid.set(value !== '' && !ORDER_NUMBER.test(value));
@@ -68,6 +71,7 @@ export class AdminClaimsPage implements OnInit {
       page: page === 1 ? null : page, status, order_number: orderNumber === '' ? null : orderNumber,
     } });
   }
+  // La génération empêche une réponse plus ancienne de remplacer les résultats du filtre courant.
   private load(): void {
     const generation = ++this.loadGeneration;
     this.loading.set(true); this.error.set(false);

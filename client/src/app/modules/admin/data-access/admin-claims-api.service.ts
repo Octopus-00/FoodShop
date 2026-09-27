@@ -9,12 +9,14 @@ import {
 } from './admin-claims-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Frontière HTTP de création, lecture, décision et suivi logistique des Claims Admin. */
 export class AdminClaimsApiService {
   private readonly http = inject(HttpClient);
 
   list(query: AdminClaimsQuery): Observable<AdminClaimsPage> {
     let params = new HttpParams().set('page', query.page).set('limit', query.limit);
     if (query.status !== null) params = params.set('status', query.status);
+    // L'API reçoit la référence métier FS-… afin d'aligner le filtre avec ce que l'Admin voit.
     if (query.orderNumber !== null) params = params.set('order_number', query.orderNumber);
     return this.http.get<AdminClaimsPageDto>('/admin/claims', { params }).pipe(map(mapAdminClaimsPage));
   }
@@ -26,6 +28,7 @@ export class AdminClaimsApiService {
       headers: { 'Content-Type': 'application/json' },
     }).pipe(map(mapAdminClaim));
   }
+  // Accept/Refuse portent la décision ; l'outcome demandé à Accept choisit son traitement concret.
   acceptClaim(id: string, request: AdminAcceptClaimRequest): Observable<AdminClaimDetail> {
     return this.http.post<AdminClaimDetailDto>(`/admin/claims/${id}/accept`, request, {
       headers: { 'Content-Type': 'application/json' },
@@ -36,6 +39,7 @@ export class AdminClaimsApiService {
       headers: { 'Content-Type': 'application/json' },
     }).pipe(map(mapAdminClaimDetail));
   }
+  // Les transitions Replacement retournent le détail complet, incluant la chronologie mise à jour.
   prepareReplacement(id: string): Observable<AdminClaimDetail> {
     return this.http.post<AdminClaimDetailDto>(`/admin/replacements/${id}/prepare`, {}, {
       headers: { 'Content-Type': 'application/json' },

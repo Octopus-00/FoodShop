@@ -1,3 +1,4 @@
+// Les bornes de recherche sont des dates civiles Europe/Zurich, pas des instants UTC.
 export type AdminOrdersPeriod = 'today' | '7d' | '30d' | 'year' | 'custom' | 'all';
 
 export interface CivilDateRange {

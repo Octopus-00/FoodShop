@@ -1,3 +1,4 @@
+// Une Claim cible une ligne historique de commande, puis peut recevoir une décision et un traitement concret distincts.
 export type AdminClaimReason =
   | 'MISSING_PRODUCT'
   | 'WRONG_PRODUCT'
@@ -66,6 +67,7 @@ export interface AdminClaimSummaryItemDto {
   readonly ordered_quantity: string;
 }
 
+/** Snapshot OrderItem : les informations produit et l'unité ne sont pas reconstruites depuis le catalogue courant. */
 export interface AdminClaimDetailItemDto extends AdminClaimSummaryItemDto {
   readonly product_detail: string | null;
   readonly product_origin: string | null;
@@ -96,6 +98,7 @@ export interface AdminClaimEventDto {
   readonly created_at: string;
 }
 
+// La décision résout la Claim ; l'outcome décrit l'exécution accordée après une acceptation.
 export interface AdminClaimOutcomeDto {
   readonly id: string;
   readonly claim_id: string;
@@ -124,6 +127,7 @@ export interface AdminReplacementEventDto {
   readonly created_at: string;
 }
 
+// Le Replacement conserve son produit, sa quantité, son unité et sa chronologie logistique propres.
 export interface AdminReplacementDto {
   readonly id: string;
   readonly claim_outcome_id: string;

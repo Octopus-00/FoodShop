@@ -1,3 +1,4 @@
+// Ce DTO transporte l'historique de la commande, ses lignes snapshot et la chronologie de ses événements.
 export interface AdminOrderDetailDto {
   readonly id: string;
   readonly order_number: string;
@@ -34,6 +35,7 @@ export interface AdminOrderDetailDto {
   readonly items: readonly AdminOrderItemDto[];
   readonly events: readonly AdminOrderEventDto[];
 }
+/** Photographie de la ligne commandée : nom, unité, prix et TVA ne sont pas relus depuis le Product courant. */
 export interface AdminOrderItemDto {
   readonly id: string;
   readonly product_id: string | null;

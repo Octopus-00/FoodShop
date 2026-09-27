@@ -16,6 +16,7 @@ import {
 import { AdminDeliveredPackagingInput } from './admin-packaging-types-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Frontière HTTP des projections Order Admin, de leur workflow et des mutations de lignes. */
 export class AdminOrdersApiService {
   private readonly http = inject(HttpClient);
 
@@ -29,6 +30,7 @@ export class AdminOrdersApiService {
       .pipe(map(mapAdminOrdersPage));
   }
 
+  // Seuls les filtres présents sont sérialisés ; le curseur demeure opaque pour le frontend.
   listCursor(filter: AdminOrdersCursorRequest): Observable<AdminOrdersCursorPage> {
     let params = new HttpParams().set('mode', 'cursor').set('limit', filter.limit);
     if (filter.cursor !== undefined) params = params.set('cursor', filter.cursor);
@@ -49,6 +51,7 @@ export class AdminOrdersApiService {
     return this.http.post<void>(`/admin/orders/${id}/validate`, null);
   }
 
+  // expected_updated_at empêche une transition fondée sur une version devenue obsolète.
   markPaid(id: string, expectedUpdatedAt: string): Observable<void> {
     return this.http.post<void>(`/admin/orders/${id}/mark-paid`, {
       expected_updated_at: expectedUpdatedAt,
@@ -87,6 +90,7 @@ export class AdminOrdersApiService {
     });
   }
 
+  // Chaque mutation renvoie le snapshot Order complet recalculé par l'autorité backend.
   addOrderItem(
     orderId: string,
     productId: string,

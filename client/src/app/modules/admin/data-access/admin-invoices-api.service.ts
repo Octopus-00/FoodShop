@@ -4,6 +4,7 @@ import { map, Observable } from 'rxjs';
 import { AdminInvoice } from './admin-invoices-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Charge la facture d'une Order et pilote la génération de son PDF côté serveur. */
 export class AdminInvoicesApiService {
   private readonly http = inject(HttpClient);
   getByOrder(orderId: string): Observable<AdminInvoice> {
@@ -22,6 +23,7 @@ export class AdminInvoicesApiService {
 const CENTS = /^(0|[1-9][0-9]{0,20})$/;
 const PACKAGE_QUANTITY = /^[1-9][0-9]*(?:\.0+)?$/;
 
+// La validation protège les invariants de totaux et la coexistence des quantités LEGACY/PACKAGE_V2.
 function validateInvoice(invoice: AdminInvoice): AdminInvoice {
   const delta = invoice.totals?.cash_rounding_cents;
   const policy = invoice.totals?.total_ttc_rounding_policy;

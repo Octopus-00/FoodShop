@@ -38,6 +38,7 @@ type EditDialog = 'add' | 'update' | 'remove' | null;
   templateUrl: './admin-order-detail.html',
   styleUrl: './admin-order-detail.scss',
 })
+/** Orchestre le snapshot historique, le workflow Order, la facture et les mutations de lignes. */
 export class AdminOrderDetailPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(AdminOrdersApiService);
@@ -173,6 +174,7 @@ export class AdminOrderDetailPage implements OnInit {
       this.closePaymentAndRestoreFocus();
     }
   }
+  // L'interface propose une transition compatible avec l'état connu ; le backend la revalide avec sa version courante.
   confirmPayment(): void {
     const order = this.order();
     if (this.markingPaid() || !this.confirmingPayment() || !order || !this.canMarkPaid()) return;
@@ -499,11 +501,13 @@ export class AdminOrderDetailPage implements OnInit {
       this.closeDialogAndRestoreFocus();
     }
   }
+  // La projection de recherche contient déjà stockQuantity : aucun appel Stock supplémentaire n'est requis par résultat.
   searchProducts(): void {
     if (this.searchingProducts()) return;
     this.searchingProducts.set(true);
     this.productsApi.search(this.productSearch.value).subscribe({
       next: (items) => {
+        // Un stock strictement positif protège le choix utilisateur, sans remplacer la validation atomique du backend.
         const available = items.filter(isAvailableAdminProduct);
         this.productOptions.set(available);
         const selected = this.selectedProduct();
@@ -528,6 +532,7 @@ export class AdminOrderDetailPage implements OnInit {
     return /^[1-9][0-9]{0,8}$/.test(this.quantity.value);
   }
 
+  // Le stock peut changer après la recherche ou être inférieur à la quantité saisie : l'API tranche à la soumission.
   submitAdd(): void {
     const order = this.order(),
       product = this.selectedProduct();
@@ -592,6 +597,7 @@ export class AdminOrderDetailPage implements OnInit {
     this.editPageError.set('');
     this.editMessage.set('');
   }
+  // La réponse complète remplace le modèle local car totaux, événements et horodatage peuvent tous avoir changé.
   private completeEdit(updated: AdminOrderDetail, message: string): void {
     this.order.set(updated);
     this.editing.set(false);
@@ -675,6 +681,7 @@ export class AdminOrderDetailPage implements OnInit {
       else this.orderTitle?.nativeElement.focus();
     });
   }
+  // L'identifiant de route charge le snapshot Order ; la facture est une projection associée après validation.
   private load(): void {
     this.loading.set(true);
     this.error.set(false);

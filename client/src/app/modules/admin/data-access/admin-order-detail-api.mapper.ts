@@ -12,6 +12,7 @@ const MONEY = /^(0|[1-9][0-9]*)$/;
 const QUANTITY = /^(0|[1-9][0-9]*)\.[0-9]{3}$/;
 const CASH_ROUNDING = /^-?[0-2]$/;
 
+/** Valide à l'exécution le snapshot Order imbriqué, ses montants, lignes et événements. */
 export function mapAdminOrderDetail(dto: AdminOrderDetailDto): AdminOrderDetail {
   const createdAt = new Date(dto.created_at);
   const updatedAt = new Date(dto.updated_at);
@@ -88,6 +89,7 @@ function mapAdminOrderEvent(event: AdminOrderEventDto): AdminOrderEvent {
   });
 }
 
+// Les formes before/after dépendent de l'événement et préservent l'historique des mutations de ligne.
 function mapAdminOrderEventItem(
   eventType: AdminOrderEventType,
   item: AdminOrderEventItemChangeDto | null,

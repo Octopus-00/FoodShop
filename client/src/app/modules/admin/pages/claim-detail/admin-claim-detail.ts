@@ -29,6 +29,7 @@ const ID = /^[1-9][0-9]*$/;
   templateUrl: './admin-claim-detail.html',
   styleUrl: './admin-claim-detail.scss',
 })
+/** Présente la Claim sur son OrderItem snapshot, sa décision, son outcome et son éventuel Replacement. */
 export class AdminClaimDetailPage implements OnInit {
   private readonly api = inject(AdminClaimsApiService);
   private readonly route = inject(ActivatedRoute);
@@ -53,6 +54,7 @@ export class AdminClaimDetailPage implements OnInit {
   readonly eventLabel = adminClaimEventLabel;
   readonly outcomeLabel = adminClaimOutcomeLabel;
   readonly formatCHF = formatAdminCHF;
+  // Le formatter agit sur la présentation ; productUnit reste celle du snapshot historique concerné.
   readonly formatQuantity = formatProductQuantity;
   readonly replacementStatusLabel = adminReplacementStatusLabel;
   readonly replacementEventLabel = adminReplacementEventLabel;
@@ -66,6 +68,7 @@ export class AdminClaimDetailPage implements OnInit {
     if (!this.loading()) this.load();
   }
 
+  // Accepter ou refuser décide la Claim ; accepter exige en plus le traitement concret à matérialiser.
   accept(): void {
     const outcome = this.decisionForm.controls.outcome.value;
     if (this.decisionPending()) return;
@@ -94,6 +97,7 @@ export class AdminClaimDetailPage implements OnInit {
     }));
   }
 
+  // Les boutons reflètent le statut connu, tandis que l'API valide réellement chaque transition logistique.
   prepareReplacement(): void {
     const replacement = this.detail()?.replacement;
     if (!replacement || replacement.status !== 'PENDING' || this.replacementPending()) return;
@@ -115,6 +119,7 @@ export class AdminClaimDetailPage implements OnInit {
       ?? `Client ${current.order.customerUserId}`;
   }
 
+  // La réponse terminale remplace directement le détail car plusieurs relations peuvent être créées atomiquement.
   private mutate(request: () => ReturnType<AdminClaimsApiService['acceptClaim']>): void {
     this.decisionPending.set(true);
     this.decisionError.set(null);
@@ -189,6 +194,7 @@ export class AdminClaimDetailPage implements OnInit {
     }
   }
 
+  // La génération protège la page contre une réponse de rechargement devenue obsolète après une action.
   private load(preserveDecisionError = false, preserveReplacementError = false): void {
     const generation = ++this.loadGeneration;
     this.detail.set(null);

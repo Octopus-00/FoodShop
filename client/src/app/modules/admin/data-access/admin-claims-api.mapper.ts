@@ -49,6 +49,7 @@ const PRODUCT_UNITS = new Set<AdminReplacementProductUnit>(['PIECE', 'KG', 'G', 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const invalid = (): never => { throw new Error('Invalid admin claims response'); };
 
+/** Valide les unions, identifiants, quantités et dates avant d'exposer une Claim aux pages. */
 export function mapAdminClaim(dto: AdminClaimDto): AdminClaim {
   if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.order_id) || !ID.test(dto.order_item_id) ||
       !ID.test(dto.created_by_admin_user_id) || !REASONS.has(dto.reason) || !STATUSES.has(dto.status) ||
@@ -75,6 +76,7 @@ export function mapAdminClaimsPage(dto: AdminClaimsPageDto): AdminClaimsPage {
   });
 }
 
+// Les invariants lient statut, décision, outcome et matérialisation exclusive Avoir ou Replacement.
 export function mapAdminClaimDetail(dto: AdminClaimDetailDto): AdminClaimDetail {
   if (!isObject(dto) || !Array.isArray(dto.events)) invalid();
   const claim = mapAdminClaim(dto.claim);
@@ -122,6 +124,7 @@ function mapSummaryItem(dto: AdminClaimSummaryItemDto): AdminClaimSummaryItem {
     productUnit: dto.product_unit, orderedQuantity: dto.ordered_quantity });
 }
 
+// Le mapping conserve les valeurs historiques de l'OrderItem, y compris productUnit pour leur présentation.
 function mapDetailItem(dto: AdminClaimDetailItemDto): AdminClaimDetailItem {
   const summary = mapSummaryItem(dto);
   if (!isNullableString(dto.product_detail) || !isNullableString(dto.product_origin) ||
@@ -161,6 +164,7 @@ function mapCreditNote(dto: AdminCreditNoteDto): AdminCreditNote {
   });
 }
 
+// Chaque statut logistique impose ses acteurs, dates et événements avant que le modèle soit accepté.
 function mapReplacement(dto: AdminReplacementDto): AdminReplacement {
   if (!isObject(dto) || !ID.test(dto.id) || !ID.test(dto.claim_outcome_id) ||
       (dto.product_id !== null && !ID.test(dto.product_id)) || !nonEmpty(dto.product_reference) ||

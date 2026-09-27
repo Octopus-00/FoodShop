@@ -3,6 +3,7 @@ import { AdminOrder, AdminOrdersCursorPage, AdminOrdersCursorPageDto, AdminOrder
 const POSITIVE_ID = /^[1-9][0-9]*$/;
 const NON_NEGATIVE_INTEGER = /^(0|[1-9][0-9]*)$/;
 
+/** Valide les projections de liste avant de les exposer aux pages Admin. */
 export function mapAdminOrdersPage(dto: AdminOrdersPageDto): AdminOrdersPage {
   if (
     !Number.isSafeInteger(dto.page) ||
@@ -22,6 +23,7 @@ export function mapAdminOrdersPage(dto: AdminOrdersPageDto): AdminOrdersPage {
   });
 }
 
+// La présence des curseurs doit rester cohérente avec les indicateurs de navigation retournés.
 export function mapAdminOrdersCursorPage(dto: AdminOrdersCursorPageDto): AdminOrdersCursorPage {
   if (
     !Number.isSafeInteger(dto.limit) || dto.limit < 1 || dto.limit > 100 ||

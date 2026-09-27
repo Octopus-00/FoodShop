@@ -25,6 +25,7 @@ import {
   templateUrl: './admin-orders.html',
   styleUrl: './admin-orders.scss',
 })
+/** Liste les commandes Admin en conservant filtres et curseur dans l'URL partageable. */
 export class AdminOrdersPage implements OnInit {
   private readonly api = inject(AdminOrdersApiService);
   private readonly route = inject(ActivatedRoute);
@@ -66,6 +67,7 @@ export class AdminOrdersPage implements OnInit {
       this.navigate({ ...this.state(), q, cursor: null }, true);
     });
 
+    // L'URL est la source de vérité : chaque filtre normalisé déclenche une seule requête cohérente.
     combineLatest([this.route.queryParamMap, this.retryRequests.pipe(startWith(undefined))]).pipe(
       switchMap(([params]) => {
         const state = readAdminOrdersState(params);
@@ -137,6 +139,7 @@ export class AdminOrdersPage implements OnInit {
     this.navigate({ ...this.state(), [field]: value, cursor: null });
   }
 
+  // Les curseurs opaques restent stables quand la liste grandit, contrairement à un déplacement par offset.
   previous(): void {
     const result = this.result();
     if (!this.loading() && result?.hasPrevious && result.previousCursor !== null) {

@@ -5,6 +5,7 @@ import { AdminOrdersPeriod, isCivilDate, periodRange } from './admin-orders-date
 export type AdminOrdersView = 'all' | 'pending';
 export type AdminOrdersCustomerType = 'INDIVIDUAL' | 'COMPANY' | null;
 
+/** Représentation canonique des filtres et du curseur portés par la query string. */
 export interface AdminOrdersState {
   readonly view: AdminOrdersView;
   readonly q: string;
@@ -23,6 +24,7 @@ export const DEFAULT_ADMIN_ORDERS_STATE: AdminOrdersState = {
 const URL_KEYS = ['view', 'q', 'customer_type', 'period', 'created_from', 'created_to', 'cursor'] as const;
 const PERIODS: readonly AdminOrdersPeriod[] = ['today', '7d', '30d', 'year', 'custom', 'all'];
 
+// Les valeurs inconnues ou non canoniques retombent sur un état sûr avant tout appel API.
 export function readAdminOrdersState(params: ParamMap): AdminOrdersState {
   const view = params.get('view') === 'pending' ? 'pending' : 'all';
   const qCandidate = (params.get('q') ?? '').trim();
@@ -70,6 +72,7 @@ export function customPeriodError(state: AdminOrdersState): string | null {
   return null;
 }
 
+// La vue PENDING ignore volontairement la période ; les autres vues envoient des dates civiles.
 export function effectiveAdminOrdersDates(
   state: AdminOrdersState, today: string,
 ): { readonly createdFrom?: string; readonly createdTo?: string } {

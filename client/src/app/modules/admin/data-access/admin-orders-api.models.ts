@@ -1,3 +1,4 @@
+// id pilote les routes techniques ; order_number est la référence métier affichée et recherchée.
 export interface AdminOrderDto {
   readonly id: string;
   readonly order_number: string;
@@ -42,6 +43,7 @@ export interface AdminOrdersPage {
 
 export type AdminOrderStatusFilter = 'PENDING' | null;
 
+/** Contrat de la liste scalable : filtres normalisés et curseur opaque fourni par l'API. */
 export interface AdminOrdersCursorRequest {
   readonly limit: number;
   readonly cursor?: string;

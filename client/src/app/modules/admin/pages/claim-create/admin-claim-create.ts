@@ -10,6 +10,7 @@ import { AdminClaimReason, AdminCreateClaimRequest } from '../../data-access/adm
 import { adminClaimReasonLabel } from '../../shared/admin-formatters';
 const ID=/^[1-9][0-9]*$/;const QUANTITY=/^(?=.*[1-9])(?:0|[1-9][0-9]*)(?:\.[0-9]{1,3})?$/;
 @Component({selector:'app-admin-claim-create',imports:[MatButtonModule,ReactiveFormsModule,RouterLink],templateUrl:'./admin-claim-create.html',styleUrl:'./admin-claim-create.scss'})
+/** Crée une Claim à partir d'une Order livrée et de l'OrderItem historique désigné dans l'URL. */
 export class AdminClaimCreatePage implements OnInit{
   private readonly claims=inject(AdminClaimsApiService);private readonly orders=inject(AdminOrdersApiService);private readonly route=inject(ActivatedRoute);private readonly router=inject(Router);
   @ViewChildren('field')private fields!: {toArray():ElementRef<HTMLElement>[]};
@@ -21,12 +22,14 @@ export class AdminClaimCreatePage implements OnInit{
   constructor(){this.form.controls.description.setValidators(unicodeDescriptionValidator(()=>this.form.controls.reason.value==='OTHER'));this.form.controls.reason.valueChanges.subscribe(()=>this.form.controls.description.updateValueAndValidity())}
   ngOnInit():void{this.loadContext()}
   retry():void{if(!this.loading())this.loadContext()}
+  // La quantité et le motif sont validés localement, puis l'API contrôle les invariants métier restants.
   submit():void{
     if(this.saving()||this.loading()||this.contextError()||!this.item())return;
     this.clearServerErrors();if(this.form.invalid){this.form.markAllAsTouched();setTimeout(()=>this.focusFirstInvalid());return}
     const value=this.form.getRawValue();const request:AdminCreateClaimRequest={order_id:this.orderId,order_item_id:this.orderItemId,claimed_quantity:value.claimedQuantity,reason:value.reason as AdminClaimReason,description:value.description.trim()===''?null:value.description};
     this.saving.set(true);this.claims.createClaim(request).subscribe({next:claim=>{void this.router.navigateByUrl(`/admin/claims/${claim.id}`)},error:failure=>{this.saving.set(false);this.classifyError(failure)}})
   }
+  // Le contexte chargé confirme que la ligne appartient bien au snapshot de l'Order livrée.
   private loadContext():void{
     this.contextError.set('');this.order.set(null);this.item.set(null);
     if(!ID.test(this.orderId)||!ID.test(this.orderItemId)){this.loading.set(false);this.contextError.set('Le contexte de réclamation est invalide.');return}

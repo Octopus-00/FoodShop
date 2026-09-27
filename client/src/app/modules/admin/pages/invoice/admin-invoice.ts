@@ -8,6 +8,7 @@ import { AdminInvoicesApiService } from '../../data-access/admin-invoices-api.se
 import { formatCivilDate } from '../../../../shared/civil-date';
 
 @Component({ selector:'app-admin-invoice', imports:[MatButtonModule,RouterLink], templateUrl:'./admin-invoice.html', styleUrl:'./admin-invoice.scss' })
+/** Présente la facture liée à l'Order et recharge sa projection après génération du PDF. */
 export class AdminInvoicePage implements OnInit {
   private readonly api=inject(AdminInvoicesApiService);
   readonly orderId=inject(ActivatedRoute).snapshot.paramMap.get('id')??'';
@@ -44,6 +45,7 @@ export class AdminInvoicePage implements OnInit {
   pdfUrl(): string { return this.api.pdfUrl(this.orderId); }
 }
 
+// Seul PACKAGE_V2 représente une quantité entière ; LEGACY conserve sa représentation historique exacte.
 export function formatAdminInvoiceQuantity(item: Pick<AdminInvoiceItem, 'pricing_model' | 'quantity'>): string {
   return item.pricing_model === 'PACKAGE_V2' ? item.quantity.replace(/\.0+$/, '') : item.quantity;
 }

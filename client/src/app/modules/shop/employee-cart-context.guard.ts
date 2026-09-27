@@ -4,6 +4,11 @@ import { CanActivateFn, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { ShopContextService } from './shell/shop-context';
 
+/**
+ * Un Employee possède une identité, mais son panier exige aussi une Company active :
+ * l'identité indique qui agit, tandis que le contexte indique pour qui il agit.
+ * Le guard parent conserve la responsabilité des autres profils et états de session.
+ */
 export const employeeCartContextGuard: CanActivateFn = () => {
   const session = inject(SessionState);
   const context = inject(ShopContextService);

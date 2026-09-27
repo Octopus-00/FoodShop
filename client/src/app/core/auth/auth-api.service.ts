@@ -13,6 +13,11 @@ import {
 } from './auth-api.models';
 import { AuthIdentity } from './auth.models';
 
+/**
+ * Frontière de transport HTTP des parcours Auth. Les URL relatives laissent le
+ * navigateur joindre les cookies same-origin applicables : Angular ne lit ni ne
+ * stocke lui-même le secret de session.
+ */
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
@@ -24,6 +29,7 @@ export class AuthApiService {
   }
 
   me(): Observable<AuthIdentity> {
+    // `/auth/me` restaure une identité depuis la session détenue par le navigateur.
     return this.http
       .get<MeResponseDto>('/auth/me')
       .pipe(map(({ user }) => authIdentityFromDto(user)));

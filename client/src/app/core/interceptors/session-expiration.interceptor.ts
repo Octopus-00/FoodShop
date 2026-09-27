@@ -8,6 +8,10 @@ import { SessionState } from '../session/session-state';
 
 const EXCLUDED_AUTH_POSTS = new Set(['/auth/login', '/auth/logout']);
 
+/**
+ * Observe globalement les 401 same-origin pour synchroniser l'interface lorsqu'une
+ * session authentifiée expire, tout en retransmettant l'erreur au demandeur initial.
+ */
 export const sessionExpirationInterceptor: HttpInterceptorFn = (request, next) => {
   const document = inject(DOCUMENT);
   const session = inject(SessionState);
@@ -25,6 +29,9 @@ export const sessionExpirationInterceptor: HttpInterceptorFn = (request, next) =
         !isExcludedAuthPost &&
         session.status() === 'authenticated'
       ) {
+        // Un 401 de Login ne décrit pas l'expiration d'une session existante ; Logout
+        // gère son propre échec. `/auth/me` en phase unknown est pareillement exclu
+        // par l'état et reste sous la responsabilité de l'initializer.
         expiration.expire();
       }
 

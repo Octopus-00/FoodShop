@@ -1,5 +1,7 @@
 import { ApiId, CustomerType, UserRole } from './auth.models';
 
+// Ces DTO décrivent le contrat HTTP, notamment son snake_case. Ils restent distincts
+// du modèle utilisé dans l'application afin de localiser l'adaptation de l'API.
 export interface LoginRequestDto {
   readonly email: string;
   readonly password: string;

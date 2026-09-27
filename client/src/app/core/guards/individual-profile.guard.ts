@@ -4,6 +4,10 @@ import { CanActivateFn, Router } from '@angular/router';
 import { destinationForIdentity } from '../auth/auth-destination';
 import { SessionState } from '../session/session-state';
 
+/**
+ * Le profil individuel exige plus qu'une session USER : le type client doit aussi
+ * être INDIVIDUAL, car un compte principal Company suit un autre parcours.
+ */
 export const individualProfileGuard: CanActivateFn = () => {
   const session = inject(SessionState);
   const router = inject(Router);

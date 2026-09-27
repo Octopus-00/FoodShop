@@ -32,8 +32,9 @@ Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.m
 [DOC-F — Catalogue et composants Shop](DOC-F-catalogue-et-composants-shop.md), puis
 [DOC-G — Panier, contexte Company et Checkout](DOC-G-panier-contexte-company-checkout.md), puis
 [DOC-H — Commandes et factures client](DOC-H-commandes-factures-client.md), puis
-[DOC-I — Architecture Admin et data-access](DOC-I-architecture-admin-data-access.md). Lorsque les
-documents suivants seront disponibles, poursuivez avec DOC-J, puis les autres chapitres du parcours.
+[DOC-I — Architecture Admin et data-access](DOC-I-architecture-admin-data-access.md), puis
+[DOC-J — Orders et Claims Admin](DOC-J-orders-claims-admin.md). Lorsque les documents suivants seront
+disponibles, poursuivez avec DOC-K, puis les autres chapitres du parcours.
 
 Pendant la lecture :
 
@@ -57,7 +58,7 @@ Pendant la lecture :
 | DOC-G | [Panier, contexte Company et checkout](DOC-G-panier-contexte-company-checkout.md) — terminé |
 | DOC-H | [Commandes et factures client](DOC-H-commandes-factures-client.md) — terminé |
 | DOC-I | [Architecture Admin et couche data-access](DOC-I-architecture-admin-data-access.md) — terminé |
-| DOC-J | Orders et Claims Admin |
+| DOC-J | [Orders et Claims Admin](DOC-J-orders-claims-admin.md) — terminé |
 | DOC-K | Products, Taxonomy, Stock et Promotions |
 | DOC-L | Import et export JSON |
 | DOC-M | Tests Angular |

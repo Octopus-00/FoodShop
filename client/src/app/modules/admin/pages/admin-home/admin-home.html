@@ -77,7 +77,7 @@
           <ul class="stock-list">@for (product of current.criticalStock; track product.id) {
             <li>
               <div><strong>{{ product.name }}</strong><small>{{ product.reference }}</small></div>
-              <span>@if (product.quantity === null) { Stock absent } @else { {{ product.quantity }} {{ product.unit }} } / seuil {{ product.minimumStock }} {{ product.unit }}</span>
+              <span>@if (product.quantity === null) { Stock absent } @else { {{ formatQuantity(product.quantity, product.unit) }} } / seuil {{ formatQuantity(product.minimumStock, product.unit) }}</span>
             </li>
           }</ul>
         }

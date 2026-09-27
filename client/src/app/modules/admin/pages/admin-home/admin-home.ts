@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { adminStatusLabel, formatAdminCHF } from '../../shared/admin-formatters';
 import { AdminDashboardApiService } from '../../data-access/admin-dashboard-api.service';
 import { AdminDashboard } from '../../data-access/admin-dashboard-api.models';
+import { formatProductQuantity } from '../../shared/product-quantity-display';
 
 @Component({
   selector: 'app-admin-home',
@@ -19,6 +20,7 @@ export class AdminHomePage implements OnInit {
   readonly loading = signal(true);
   readonly error = signal(false);
   readonly formatCHF = formatAdminCHF;
+  readonly formatQuantity = formatProductQuantity;
   readonly statusLabel = adminStatusLabel;
   ngOnInit(): void { this.load(); }
   retry(): void { if (!this.loading()) this.load(); }

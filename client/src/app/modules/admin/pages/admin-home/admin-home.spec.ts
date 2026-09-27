@@ -28,6 +28,19 @@ describe('AdminHomePage', () => {
     expect(fixture.nativeElement.querySelector('a[href="/admin/users?active=true"]')).not.toBeNull();
   });
   it('renders truthful zero empty states', () => { const value=dashboard();api.get.and.returnValue(of({...value,summary:{pendingOrders:'0',activeProducts:'0',criticalStockProducts:'0',activePromotions:'0',activeUsers:'0'},recentOrders:[],criticalStock:[]}));const fixture=TestBed.createComponent(AdminHomePage);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Aucune commande.');expect(fixture.nativeElement.textContent).toContain('Aucun produit en stock critique.'); });
+  it('formats critical stock quantities and unit plurals without changing absent stock', () => {
+    const value = dashboard();
+    api.get.and.returnValue(of({ ...value, criticalStock: [
+      { id:'1',reference:'PIECE',name:'Pièces',unit:'PIECE',quantity:'0.000',minimumStock:'10.000' },
+      { id:'2',reference:'BOTTLE',name:'Bouteilles',unit:'BOUTEILLE',quantity:'1.000',minimumStock:'2.000' },
+      { id:'3',reference:'BOX',name:'Colis',unit:'COLIS',quantity:'1.000',minimumStock:'5.000' },
+      { id:'4',reference:'KG',name:'Poids',unit:'KG',quantity:'0.250',minimumStock:'1.500' },
+      { id:'5',reference:'NONE',name:'Absent',unit:'PIECE',quantity:null,minimumStock:'1.000' },
+    ] }));
+    const fixture = TestBed.createComponent(AdminHomePage); fixture.detectChanges();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+    for (const expected of ['0 PIECE / seuil 10 PIECES', '1 BOUTEILLE / seuil 2 BOUTEILLES', '1 COLIS / seuil 5 COLIS', '0.250 KG / seuil 1.5 KG', 'Stock absent / seuil 1 PIECE']) expect(text).toContain(expected);
+  });
   it('shows a controlled error and retries', () => { api.get.and.returnValues(throwError(()=>new HttpErrorResponse({status:500})),of(dashboard()));const fixture=TestBed.createComponent(AdminHomePage);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Impossible de charger le tableau de bord.');fixture.componentInstance.retry();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('FS-TEST');expect(api.get).toHaveBeenCalledTimes(2); });
 });
 

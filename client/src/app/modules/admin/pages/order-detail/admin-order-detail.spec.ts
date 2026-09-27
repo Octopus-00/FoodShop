@@ -418,7 +418,7 @@ describe('AdminOrderDetailPage', () => {
   it('opens an accessible add dialog, enforces integer quantity and prevents double submit', () => {
     const mutation = new Subject<AdminOrderDetail>();
     productsApi.search.and.returnValue(
-      of([{ id: '77', reference: 'REF-77', name: 'Produit B', priceCents: 500, active: true }]),
+      of([{ id: '77', reference: 'REF-77', name: 'Produit B', priceCents: 500, active: true, stockQuantity: '3.000' }]),
     );
     api.getOrder.and.returnValue(of(detail()));
     api.addOrderItem.and.returnValue(mutation);
@@ -443,6 +443,62 @@ describe('AdminOrderDetailPage', () => {
     mutation.complete();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Produit ajouté à la commande.');
+  });
+  it('only proposes active products with an exact positive stock in one search request', () => {
+    productsApi.search.and.returnValue(of([
+      productOption('1', 'Zéro pièce', '0'),
+      productOption('2', 'Une pièce', '1'),
+      productOption('3', 'Trois pièces', '3'),
+      productOption('4', 'Zéro kilo', '0.000', 'KG'),
+      productOption('5', 'Quart de kilo', '0.250', 'KG'),
+      productOption('6', 'Inactif', '5', 'PIECE', false),
+    ]));
+    api.getOrder.and.returnValue(of(detail()));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+
+    fixture.componentInstance.searchProducts();
+
+    expect(productsApi.search).toHaveBeenCalledOnceWith('');
+    expect(fixture.componentInstance.productOptions().map((product) => product.id)).toEqual(['2', '3', '5']);
+    fixture.componentInstance.chooseProduct(productOption('1', 'Zéro pièce', '0'));
+    expect(fixture.componentInstance.selectedProduct()).toBeNull();
+  });
+  it('shows the available-products empty state when search only returns unavailable products', () => {
+    productsApi.search.and.returnValue(of([productOption('1', 'Zéro pièce', '0')]));
+    api.getOrder.and.returnValue(of(detail()));
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const add = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Ajouter un produit'),
+    ) as HTMLButtonElement;
+
+    add.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Aucun produit disponible trouvé.');
+  });
+  it('keeps the backend authoritative when the requested quantity exceeds current stock', () => {
+    api.getOrder.and.returnValue(of(detail()));
+    api.addOrderItem.and.returnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 409, error: { error: { code: 'insufficient_stock' } } }),
+      ),
+    );
+    const fixture = TestBed.createComponent(AdminOrderDetailPage);
+    fixture.detectChanges();
+    const add = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Ajouter un produit'),
+    ) as HTMLButtonElement;
+    add.click();
+    fixture.componentInstance.chooseProduct(productOption('3', 'Trois pièces', '3'));
+    fixture.componentInstance.quantity.setValue('4');
+
+    fixture.componentInstance.submitAdd();
+    fixture.detectChanges();
+
+    expect(api.addOrderItem).toHaveBeenCalledOnceWith('3466', '3', '4', '2026-09-07T10:00:00Z');
+    expect(fixture.nativeElement.textContent).toContain('Stock insuffisant pour cette quantité.');
   });
   it('hides every edit action once the order is no longer pending', () => {
     api.getOrder.and.returnValue(of({ ...detail(), status: 'VALIDATED' }));
@@ -1115,7 +1171,11 @@ function detail(): AdminOrderDetail {
 }
 
 function productsApiResult() {
-  return { id: '77', reference: 'REF-77', name: 'Produit B', priceCents: 500, active: true };
+  return productOption('77', 'Produit B', '3');
+}
+
+function productOption(id: string, name: string, stockQuantity: string | null, unit = 'PIECE', active = true) {
+  return { id, reference: `REF-${id}`, name, priceCents: 500, unit, active, stockQuantity };
 }
 
 function invoiceFixture(): AdminInvoice {

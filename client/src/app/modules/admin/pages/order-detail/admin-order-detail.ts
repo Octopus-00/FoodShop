@@ -504,7 +504,12 @@ export class AdminOrderDetailPage implements OnInit {
     this.searchingProducts.set(true);
     this.productsApi.search(this.productSearch.value).subscribe({
       next: (items) => {
-        this.productOptions.set(items);
+        const available = items.filter(isAvailableAdminProduct);
+        this.productOptions.set(available);
+        const selected = this.selectedProduct();
+        if (selected && !available.some((product) => product.id === selected.id)) {
+          this.selectedProduct.set(null);
+        }
         this.searchingProducts.set(false);
       },
       error: () => {
@@ -515,6 +520,7 @@ export class AdminOrderDetailPage implements OnInit {
     });
   }
   chooseProduct(product: AdminProductOption): void {
+    if (!isAvailableAdminProduct(product)) return;
     this.selectedProduct.set(product);
     this.editError.set('');
   }
@@ -525,7 +531,7 @@ export class AdminOrderDetailPage implements OnInit {
   submitAdd(): void {
     const order = this.order(),
       product = this.selectedProduct();
-    if (!order || !product || !this.validIntegerQuantity() || this.editing()) return;
+    if (!order || !product || !isAvailableAdminProduct(product) || !this.validIntegerQuantity() || this.editing()) return;
     this.editing.set(true);
     this.editError.set('');
     this.api.addOrderItem(order.id, product.id, this.quantity.value, order.updatedAt).subscribe({
@@ -702,6 +708,16 @@ export class AdminOrderDetailPage implements OnInit {
     const envelope = failure.error as { error?: { code?: unknown } };
     return typeof envelope.error?.code === 'string' ? envelope.error.code : '';
   }
+}
+
+function isAvailableAdminProduct(product: AdminProductOption): boolean {
+  const quantity = product.stockQuantity;
+  return (
+    product.active &&
+    quantity != null &&
+    /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(quantity) &&
+    /[1-9]/.test(quantity)
+  );
 }
 
 export function adminOrderEventLabel(event: AdminOrderEventType): string {

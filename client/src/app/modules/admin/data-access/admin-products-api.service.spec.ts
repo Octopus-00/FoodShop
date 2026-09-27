@@ -47,8 +47,11 @@ describe('AdminProductsApiService', () => {
     });
   });
 
-  it('keeps the product unit in promotion search options', () => {
-    api.search('ail', 'COMPANY').subscribe((items) => expect(items[0].unit).toBe('KG'));
+  it('keeps the product unit and exact stock in search options', () => {
+    api.search('ail', 'COMPANY').subscribe((items) => {
+      expect(items[0].unit).toBe('KG');
+      expect(items[0].stockQuantity).toBe('10.000');
+    });
     const request = http.expectOne((candidate) => candidate.url === '/admin/products');
     expect(request.request.params.get('customer_type')).toBe('COMPANY');
     request.flush({

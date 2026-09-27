@@ -34,8 +34,9 @@ Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.m
 [DOC-H — Commandes et factures client](DOC-H-commandes-factures-client.md), puis
 [DOC-I — Architecture Admin et data-access](DOC-I-architecture-admin-data-access.md), puis
 [DOC-J — Orders et Claims Admin](DOC-J-orders-claims-admin.md), puis
-[DOC-K — Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md).
-Lorsque les documents suivants seront disponibles, poursuivez avec DOC-L, puis les autres chapitres du parcours.
+[DOC-K — Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md), puis
+[DOC-L — Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md).
+Lorsque les documents suivants seront disponibles, poursuivez avec DOC-M, puis les autres chapitres du parcours.
 
 Pendant la lecture :
 
@@ -61,7 +62,7 @@ Pendant la lecture :
 | DOC-I | [Architecture Admin et couche data-access](DOC-I-architecture-admin-data-access.md) — terminé |
 | DOC-J | [Orders et Claims Admin](DOC-J-orders-claims-admin.md) — terminé |
 | DOC-K | [Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md) — terminé |
-| DOC-L | Import et export JSON |
+| DOC-L | [Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md) — terminé |
 | DOC-M | Tests Angular |
 | DOC-N | Styles, responsive et Angular Material |
 | DOC-O | Exercices et parcours pratiques |

@@ -39,6 +39,10 @@ Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.m
 [DOC-M — Comprendre et tester une application Angular](DOC-M-tests-angular.md), puis
 [DOC-N — Styles, responsive et Angular Material](DOC-N-styles-responsive-angular-material.md), puis
 [DOC-O — Exercices guidés et parcours de lecture autonome](DOC-O-exercices-parcours-lecture.md).
+Consultez ensuite les compléments [DOC-P1 — Public, Auth, Profile et shell Shop](DOC-P1-public-auth-profile-shell-shop.md)
+et [DOC-P2 — Admin Users, Companies, Settings et services transverses](DOC-P2-admin-users-companies-settings.md),
+puis l'[audit final DOC-P](DOC-P-audit-exhaustivite.md) et sa
+[matrice exhaustive](DOC-P-matrice-fichiers.md).
 
 Pendant la lecture :
 
@@ -68,9 +72,45 @@ Pendant la lecture :
 | DOC-M | [Comprendre et tester une application Angular](DOC-M-tests-angular.md) — terminé |
 | DOC-N | [Styles, responsive et Angular Material](DOC-N-styles-responsive-angular-material.md) — terminé |
 | DOC-O | [Exercices guidés et parcours de lecture autonome](DOC-O-exercices-parcours-lecture.md) — terminé |
+| DOC-P1 | [Public, Auth, Profile et shell Shop](DOC-P1-public-auth-profile-shell-shop.md) — complément terminé |
+| DOC-P2 | [Admin Users, Companies, Settings et services transverses](DOC-P2-admin-users-companies-settings.md) — complément terminé |
+| DOC-P | [Audit final d'exhaustivité](DOC-P-audit-exhaustivite.md) et [matrice fichier par fichier](DOC-P-matrice-fichiers.md) — terminé |
 
 DOC-A est un audit de référence. Il n'est pas nécessairement matérialisé par un document
 dans ce dossier. DOC-B constitue le premier cours pédagogique complet.
+
+## Parcours débutant final
+
+- **Découverte** : DOC-B → DOC-C → DOC-D → DOC-E.
+- **Shop** : DOC-F → DOC-G → DOC-H → DOC-P1.
+- **Admin** : DOC-I → DOC-J → DOC-K → DOC-L → DOC-P2.
+- **Autonomie** : DOC-M → DOC-N → DOC-O.
+- **Vérification** : DOC-P et sa matrice exhaustive.
+
+## Index par sujet
+
+| Je veux comprendre… | Document |
+|---|---|
+| Démarrage et structure | DOC-B |
+| Routing et layouts | DOC-C |
+| Authentification et guards | DOC-D |
+| Signals, RxJS et état | DOC-E |
+| Catalogue Shop | DOC-F |
+| Panier, Company et checkout | DOC-G |
+| Commandes et factures client | DOC-H |
+| Architecture Admin | DOC-I |
+| Orders et Claims Admin | DOC-J |
+| Products, Taxonomy, Stock et Promotions | DOC-K |
+| Import/Export JSON | DOC-L |
+| Tests | DOC-M |
+| Styles et responsive | DOC-N |
+| Lecture autonome du code | DOC-O |
+| Public, Profile et shell Shop | DOC-P1 |
+| Users, Companies, Settings et Packaging | DOC-P2 |
+| Couverture d'un fichier précis | DOC-P et sa matrice |
+
+La couverture finale auditée est de 422 fichiers pertinents : 151 `COMPLETE`, 271
+`SUFFICIENT`, 0 `PARTIAL` et 0 `MISSING`.
 
 ## Méthode pédagogique
 

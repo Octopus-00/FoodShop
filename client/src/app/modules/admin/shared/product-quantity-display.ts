@@ -1,4 +1,5 @@
 const exactProductQuantity = /^\d{1,9}(?:\.\d{1,3})?$/;
+// Les unités discrètes pilotent uniquement la présentation du singulier/pluriel.
 const discreteProductUnits = new Set(['PIECE', 'BOUTEILLE', 'COLIS']);
 
 // Compacte uniquement l'affichage. La quantité reste une chaîne décimale exacte.
@@ -10,11 +11,13 @@ export function compactProductQuantity(value: string): string {
   return compactFraction === '' ? integer : `${integer}.${compactFraction}`;
 }
 
+/** Associe quantité et unité pour tous les écrans Admin sans modifier la chaîne métier reçue. */
 export function formatProductQuantity(value: string, unit: string): string {
   const quantity = measuredProductQuantity(value, unit);
   return `${quantity} ${productUnitLabel(quantity, unit)}`;
 }
 
+// Une mesure strictement inférieure à un conserve son zéro décimal ; les zéros finaux restent seulement visuels.
 function measuredProductQuantity(value: string, unit: string): string {
   if (
     !discreteProductUnits.has(unit) &&

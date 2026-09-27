@@ -1,3 +1,4 @@
+/** Représente les deux catalogues Admin et centralise leur valeur par défaut et leur libellé. */
 export type CatalogAudience = 'INDIVIDUAL' | 'COMPANY';
 
 export function catalogAudience(value: string | null): CatalogAudience {

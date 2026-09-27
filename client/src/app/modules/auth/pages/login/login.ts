@@ -24,6 +24,7 @@ interface PublicApiError {
   templateUrl: './login.html',
   styleUrl: './login.scss',
 })
+/** Relie le formulaire à l'API, publie l'identité dans SessionState puis choisit la destination du rôle. */
 export class LoginPage {
   private readonly authApi = inject(AuthApiService);
   private readonly session = inject(SessionState);
@@ -62,6 +63,7 @@ export class LoginPage {
       .login(this.loginForm.getRawValue())
       .pipe(finalize(() => this.isSubmitting.set(false)))
       .subscribe({
+        // La navigation intervient après la publication de l'identité pour que guards et layouts voient la session.
         next: (identity) => {
           this.session.setAuthenticated(identity);
           void this.router.navigateByUrl(destinationForIdentity(identity)).then(

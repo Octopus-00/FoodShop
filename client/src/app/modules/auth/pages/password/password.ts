@@ -21,6 +21,7 @@ type PasswordMode = 'set' | 'reset';
 export class PasswordPage {
   private readonly api = inject(AuthApiService);
   private readonly mode: PasswordMode = inject(ActivatedRoute).snapshot.data['mode'] as PasswordMode;
+  // Le token opaque est consommé depuis le fragment puis retiré de l'URL par le service dédié.
   private token: string | null = inject(PasswordTokenFragmentService).consume();
   @ViewChildren('passwordField') private passwordFields!: { toArray(): ElementRef<HTMLInputElement>[] };
   @ViewChild('feedback') private feedback?: ElementRef<HTMLElement>;
@@ -38,6 +39,7 @@ export class PasswordPage {
     return this.mode === 'set' ? 'Définir votre mot de passe' : 'Réinitialiser votre mot de passe';
   }
 
+  // Set et reset partagent le formulaire, mais sélectionnent l'endpoint selon la donnée de route.
   submit(): void {
     if (this.submitting() || this.success() || this.token === null) return;
     this.error.set('');
@@ -51,6 +53,7 @@ export class PasswordPage {
     const response = this.mode === 'set' ? this.api.setPassword(request) : this.api.resetPassword(request);
     response.pipe(finalize(() => this.submitting.set(false))).subscribe({
       next: () => {
+        // Une réussite rend le token inutilisable dans cette instance et efface les mots de passe saisis.
         this.token = null;
         this.hasToken.set(false);
         this.form.reset();

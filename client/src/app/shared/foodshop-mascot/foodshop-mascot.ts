@@ -14,6 +14,7 @@ export class FoodShopMascotComponent {
     }
   }
 
+  // L'animation ne se superpose pas et respecte la préférence système de réduction des mouvements.
   shake(): void {
     if (this.shaking() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;

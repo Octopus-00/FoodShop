@@ -18,6 +18,7 @@ const UNAVAILABLE_MESSAGE =
   'Le message n’a pas pu être envoyé pour le moment. Veuillez réessayer plus tard.';
 const GENERIC_ERROR_MESSAGE = 'Une erreur est survenue lors de l’envoi du message.';
 
+// Array.from compte les points de code affichés plutôt que les unités UTF-16 de String.length.
 function unicodeMaxLength(limit: number): ValidatorFn {
   return (control: AbstractControl<string>): ValidationErrors | null =>
     Array.from(control.value).length > limit ? { maxlength: { requiredLength: limit } } : null;
@@ -38,6 +39,7 @@ function trimmedEmail(control: AbstractControl<string>): ValidationErrors | null
   templateUrl: './contact.html',
   styleUrl: './contact.scss',
 })
+/** Valide et normalise le formulaire public avant de déléguer l'envoi et l'anti-abus au backend. */
 export class ContactPage {
   private readonly api = inject(ContactApiService);
   @ViewChildren('field', { read: ElementRef }) private fields?: QueryList<ElementRef<HTMLElement>>;
@@ -89,6 +91,7 @@ export class ContactPage {
       return;
     }
 
+    // Les champs structurés sont nettoyés ; le message conserve volontairement sa mise en forme saisie.
     const value = this.form.getRawValue();
     this.submitting.set(true);
     this.api

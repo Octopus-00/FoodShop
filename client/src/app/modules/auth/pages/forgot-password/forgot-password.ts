@@ -8,6 +8,7 @@ import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 
+// Le même message couvre compte absent, demande acceptée et limitation pour éviter l'énumération d'adresses.
 const OPAQUE_MESSAGE = 'Si un compte correspond à cette adresse, un lien a été envoyé.';
 
 @Component({
@@ -16,6 +17,7 @@ const OPAQUE_MESSAGE = 'Si un compte correspond à cette adresse, un lien a ét�
   templateUrl: './forgot-password.html',
   styleUrl: '../password-flow.scss',
 })
+/** Orchestre le formulaire public sans déduire côté client si le compte existe. */
 export class ForgotPasswordPage {
   private readonly api = inject(AuthApiService);
   @ViewChild('emailInput') private emailInput?: ElementRef<HTMLInputElement>;

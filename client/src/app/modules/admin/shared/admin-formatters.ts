@@ -1,13 +1,16 @@
+/** Formate les centimes exacts reçus en chaîne sans passer par un nombre flottant. */
 export function formatAdminCHF(cents: string): string {
   const value = BigInt(cents);
   return `${value / 100n}.${(value % 100n).toString().padStart(2, '0')} CHF`;
 }
+// L'arrondi de caisse peut être signé ; le signe est séparé de la valeur absolue affichée.
 export function formatAdminCashRounding(cents: string): string {
   const value = BigInt(cents);
   const absolute = value < 0n ? -value : value;
   const sign = value > 0n ? '+' : value < 0n ? '-' : '';
   return `${sign}${absolute / 100n}.${(absolute % 100n).toString().padStart(2, '0')} CHF`;
 }
+// Les libellés partagés gardent les écrans Admin cohérents tout en préservant une valeur inconnue.
 export function adminStatusLabel(status: string): string {
   return (
     (
@@ -22,6 +25,7 @@ export function adminStatusLabel(status: string): string {
     )[status] ?? status
   );
 }
+// Une commande annulée expose explicitement l'absence de paiement avant de combiner mode et statut.
 export function adminPaymentLabel(modeValue: string, statusValue: string, orderStatus?: string): string {
   if (orderStatus === 'CANCELLED') return 'Sans paiement — commande annulée';
   const mode =

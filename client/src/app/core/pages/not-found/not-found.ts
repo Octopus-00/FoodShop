@@ -14,6 +14,7 @@ export class NotFoundPage implements AfterViewInit {
   private readonly session = inject(SessionState);
   @ViewChild('heading', { static: true }) private readonly heading!: ElementRef<HTMLHeadingElement>;
 
+  // Le retour dépend de la session afin de rejoindre l'espace cohérent avec le rôle courant.
   readonly homeDestination = computed(() => {
     if (this.session.status() !== 'authenticated') return '/';
 
@@ -23,6 +24,7 @@ export class NotFoundPage implements AfterViewInit {
     return '/';
   });
 
+  // Placer le focus sur le titre annonce immédiatement la page d'erreur aux technologies d'assistance.
   ngAfterViewInit(): void {
     this.heading.nativeElement.focus();
   }

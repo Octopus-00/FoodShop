@@ -40,6 +40,7 @@ export class HomePage implements OnInit, OnDestroy {
 
   private timer: ReturnType<typeof setInterval> | null = null;
 
+  // Le timer tourne hors Angular ; seule la mise à jour visible du signal réentre dans la zone.
   ngOnInit(): void {
     this.zone.runOutsideAngular(() => {
       this.timer = setInterval(() => {

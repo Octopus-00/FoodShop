@@ -1,3 +1,4 @@
+/** Formate une date civile YYYY-MM-DD sans conversion Date ni décalage de fuseau horaire. */
 export function formatCivilDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (match === null) throw new TypeError('civil date is invalid');

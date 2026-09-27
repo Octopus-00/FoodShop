@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { AdminTaxonomyApiService } from './admin-taxonomy-api.service';
 
+// Captured requests exercise Category and Subcategory CRUD, complete reordering and optimistic timestamps; flush() provides authoritative DTOs without network traffic.
 describe('AdminTaxonomyApiService', () => {
   let api: AdminTaxonomyApiService;
   let http: HttpTestingController;

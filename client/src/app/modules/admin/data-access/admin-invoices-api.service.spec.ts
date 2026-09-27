@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { AdminInvoicesApiService } from './admin-invoices-api.service';
 
+// HttpTestingController supplies persisted Invoice snapshots locally while the service validates exact string totals, pricing models and PDF transport without a real backend.
 describe('AdminInvoicesApiService', () => {
   it('loads an invoice by its order without changing string identifiers', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });

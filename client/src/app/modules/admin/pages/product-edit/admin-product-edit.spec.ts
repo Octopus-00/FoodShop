@@ -5,6 +5,7 @@ import { AdminProductsApiService } from '../../data-access/admin-products-api.se
 import { AdminProductDetail } from '../../data-access/admin-products-api.models';
 import { AdminProductEditPage } from './admin-product-edit';
 
+// Pending service Subjects keep metadata and image mutations in flight so the suite can verify duplicate-submit guards, historical-unit migration and focus restoration together.
 describe('AdminProductEditPage',()=>{
   let api:jasmine.SpyObj<AdminProductsApiService>;
   beforeEach(async()=>{api=jasmine.createSpyObj('AdminProductsApiService',['getProduct','taxonomy','taxCategories','updateProduct','uploadProductImage','deleteProductImage','productImageUrl']);api.getProduct.and.returnValue(of(product()));api.productImageUrl.and.callFake(p=>`${p.imageUrl}?v=${p.updatedAt}`);api.taxonomy.and.returnValue(of({categories:[{id:'9007199254740993',name:'Legacy',active:false}],subcategories:[{id:'2',categoryId:'9007199254740993',name:'Legacy Sub',active:false}]}));api.taxCategories.and.returnValue(of([{id:'3',name:'TVA legacy',rate:'8.10',active:false}]));await TestBed.configureTestingModule({imports:[AdminProductEditPage],providers:[provideRouter([{path:'admin/products/:id/edit',component:AdminProductEditPage}]),{provide:AdminProductsApiService,useValue:api}]}).compileComponents()});

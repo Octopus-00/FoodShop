@@ -19,6 +19,7 @@ import { ClientOrderDetailPage } from './client-order-detail';
 @Component({ template: '' })
 class RouteStub {}
 
+// The real Shop shell, controlled responses and deliberately historical lines verify session changes, late-response rejection and LEGACY/PACKAGE_V2 rendering from immutable snapshots.
 describe('ClientOrderDetailPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
 

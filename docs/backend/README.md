@@ -1,0 +1,69 @@
+# FoodShop — Documentation pédagogique du backend Go
+
+## Objectif
+
+Cette documentation apprend le backend Go à partir du vrai serveur FoodShop. Chaque notion
+est reliée à un fichier, un flux ou un choix présent dans le dépôt. Elle s'adresse à une
+personne qui connaît les bases de la programmation, mais découvre Go ou l'architecture d'un
+serveur HTTP.
+
+Le parcours expliquera progressivement comment le processus démarre, reçoit une requête,
+applique les règles de sécurité et de métier, dialogue avec PostgreSQL, produit une réponse,
+travaille en arrière-plan et s'arrête proprement.
+
+## Comment utiliser cette documentation
+
+Les documents sont conçus pour être lus dans l'ordre. Gardez le dépôt ouvert à côté du cours,
+suivez les liens vers le code et reformulez chaque schéma avec vos propres mots.
+
+Commencez par [SERVER-B — Démarrage, composition et architecture](SERVER-B-demarrage-et-architecture.md).
+Ce premier chapitre donne la carte nécessaire pour aborder les flux HTTP et les domaines
+métier dans les chapitres suivants.
+
+## Parcours prévu
+
+| Phase | Sujet |
+|---|---|
+| SERVER-A | Audit global du backend, utilisé comme référence de départ |
+| SERVER-B | [Démarrage, composition et architecture du serveur](SERVER-B-demarrage-et-architecture.md) |
+| SERVER-C | Requête HTTP, router, handlers et réponses |
+| SERVER-D | Authentification, session, cookies, CSRF et autorisations |
+| SERVER-E | PostgreSQL, repositories, transactions et concurrence |
+| SERVER-O | Observabilité et exploitation |
+| SERVER-P | Stratégie de tests du backend |
+
+SERVER-A est un audit de référence et n'est pas matérialisé par un cours dans ce dossier.
+SERVER-B constitue le premier cours pédagogique complet.
+
+## Méthode pédagogique
+
+Chaque sujet suit autant que possible cette progression :
+
+```text
+concept
+  → fichier réel
+  → extrait court
+  → explication
+  → schéma
+  → exemple FoodShop
+  → exercice
+```
+
+## Conventions de lecture
+
+- Un chemin comme [`api/cmd/server/main.go`](../../api/cmd/server/main.go) est un lien vers le code.
+- Les blocs `text` représentent des structures ou des flux conceptuels.
+- Les blocs Go proviennent du projet, sauf lorsqu'ils sont signalés comme pseudo-code.
+- Les diagrammes montrent les relations principales ; le code reste l'autorité.
+- Aucune valeur de secret ou de credential n'est reproduite dans cette documentation.
+
+## Baseline
+
+SERVER-B a été rédigé à partir du commit :
+
+```text
+a9c4cccf39cb20e3f463773ccef545e9a96a9ac2
+docs(angular): complete source comment coverage
+```
+
+Si le serveur évolue, les extraits, les nombres et les liens devront être revérifiés.

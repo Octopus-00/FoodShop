@@ -16,9 +16,10 @@ travaille en arrière-plan et s'arrête proprement.
 Les documents sont conçus pour être lus dans l'ordre. Gardez le dépôt ouvert à côté du cours,
 suivez les liens vers le code et reformulez chaque schéma avec vos propres mots.
 
-Commencez par [SERVER-B — Démarrage, composition et architecture](SERVER-B-demarrage-et-architecture.md).
-Ce premier chapitre donne la carte nécessaire pour aborder les flux HTTP et les domaines
-métier dans les chapitres suivants.
+Commencez par [SERVER-B — Démarrage, composition et architecture](SERVER-B-demarrage-et-architecture.md),
+puis lisez [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-validation-erreurs.md).
+Ces premiers chapitres donnent la carte nécessaire pour aborder la sécurité, PostgreSQL et les
+domaines métier dans les chapitres suivants.
 
 ## Parcours prévu
 
@@ -26,7 +27,7 @@ métier dans les chapitres suivants.
 |---|---|
 | SERVER-A | Audit global du backend, utilisé comme référence de départ |
 | SERVER-B | [Démarrage, composition et architecture du serveur](SERVER-B-demarrage-et-architecture.md) |
-| SERVER-C | Requête HTTP, router, handlers et réponses |
+| SERVER-C | [HTTP, routeur, handlers, validation JSON et erreurs](SERVER-C-http-routeur-validation-erreurs.md) |
 | SERVER-D | Authentification, session, cookies, CSRF et autorisations |
 | SERVER-E | PostgreSQL, repositories, transactions et concurrence |
 | SERVER-O | Observabilité et exploitation |

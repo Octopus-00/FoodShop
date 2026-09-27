@@ -35,8 +35,9 @@ Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.m
 [DOC-I — Architecture Admin et data-access](DOC-I-architecture-admin-data-access.md), puis
 [DOC-J — Orders et Claims Admin](DOC-J-orders-claims-admin.md), puis
 [DOC-K — Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md), puis
-[DOC-L — Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md).
-Lorsque les documents suivants seront disponibles, poursuivez avec DOC-M, puis les autres chapitres du parcours.
+[DOC-L — Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md), puis
+[DOC-M — Comprendre et tester une application Angular](DOC-M-tests-angular.md).
+Lorsque les documents suivants seront disponibles, poursuivez avec DOC-N, puis les autres chapitres du parcours.
 
 Pendant la lecture :
 
@@ -63,7 +64,7 @@ Pendant la lecture :
 | DOC-J | [Orders et Claims Admin](DOC-J-orders-claims-admin.md) — terminé |
 | DOC-K | [Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md) — terminé |
 | DOC-L | [Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md) — terminé |
-| DOC-M | Tests Angular |
+| DOC-M | [Comprendre et tester une application Angular](DOC-M-tests-angular.md) — terminé |
 | DOC-N | Styles, responsive et Angular Material |
 | DOC-O | Exercices et parcours pratiques |
 

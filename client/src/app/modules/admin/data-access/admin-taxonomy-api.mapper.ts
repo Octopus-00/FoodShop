@@ -1,3 +1,4 @@
+// Le mapper traduit le snake_case HTTP sans reconstruire la hiérarchie ni son ordre côté client.
 import {
   AdminCategory,
   AdminCategoryDto,

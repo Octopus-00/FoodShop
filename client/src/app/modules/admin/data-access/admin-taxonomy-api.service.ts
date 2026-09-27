@@ -18,6 +18,7 @@ import {
 } from './admin-taxonomy-api.models';
 import { CatalogAudience } from '../shared/catalog-audience';
 
+// Tous les appels sont qualifiés par audience ; l'API reste l'autorité sur l'ordre et les conflits de version.
 @Injectable({ providedIn: 'root' })
 export class AdminTaxonomyApiService {
   private readonly http = inject(HttpClient);

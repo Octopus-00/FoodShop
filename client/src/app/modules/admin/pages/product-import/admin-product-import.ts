@@ -30,6 +30,7 @@ const coreFieldLabels: Readonly<Record<string, string>> = {
   minimum_stock: 'Seuil de stock',
 };
 
+// Cette page orchestre lecture locale, dry-run serveur, confirmation puis application du même contenu validé.
 @Component({
   selector: 'app-admin-product-import',
   imports: [CdkTrapFocus, MatButtonModule, RouterLink],
@@ -66,6 +67,7 @@ export class AdminProductImportPage {
   readonly changeLimit = signal(initialChangeLimit);
   readonly createLimit = signal(initialChangeLimit);
 
+  // file.text() préserve le JSON brut ; choisir un fichier invalide les résultats de la sélection précédente.
   async selectFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.item(0) ?? null;
@@ -103,6 +105,7 @@ export class AdminProductImportPage {
     }
   }
 
+  // Le dry-run serveur produit le plan V1 ou V2 sans appliquer de mutation au catalogue.
   validateFile(): void {
     const content = this.selectedContent();
     if (content === null || this.reading() || this.validating() || this.importing()) return;
@@ -196,6 +199,7 @@ export class AdminProductImportPage {
     queueMicrotask(() => target?.focus());
   }
 
+  // L'application réutilise exactement validatedContent et ajoute la clé d'idempotence exigée par V2.
   confirmImport(): void {
     const content = this.validatedContent();
     const validation = this.validationResult();

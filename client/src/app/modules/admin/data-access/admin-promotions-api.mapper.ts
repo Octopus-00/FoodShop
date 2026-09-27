@@ -1,3 +1,4 @@
+// Le mapper constitue la frontière de confiance entre les enveloppes JSON et le modèle Admin typé.
 import {
   AdminPromotion,
   AdminPromotionDto,

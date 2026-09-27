@@ -20,6 +20,7 @@ import {
   AdminPromotionWrite,
 } from '../../data-access/admin-promotions-api.models';
 import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
+// Cette page édite les promotions séparément des produits ; l'API reste l'autorité du statut effectif.
 @Component({
   selector: 'app-admin-promotions',
   imports: [
@@ -104,6 +105,7 @@ export class AdminPromotionsPage implements OnInit {
   selectAudience(audience: CatalogAudience) {
     if (audience !== this.audience()) void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: audience, page: null }, queryParamsHandling: 'merge' });
   }
+  // Les filtres et la pagination sélectionnent une projection qui inclut prix normal et promotion éventuelle.
   load() {
     const generation = ++this.loadGeneration;
     this.loading.set(true);
@@ -219,6 +221,7 @@ export class AdminPromotionsPage implements OnInit {
       },
     });
   }
+  // Désactiver clôt le cycle de vie sans supprimer la promotion ni son historique.
   disable(x: AdminPromotion) {
     if (this.saving() || !confirm('Désactiver cette promotion ?')) return;
     this.saving.set(true);

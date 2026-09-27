@@ -8,9 +8,11 @@ import { AdminCreateProductRequest, AdminTaxonomy, AdminTaxCategory } from '../.
 import { CatalogAudience, catalogAudience, catalogAudienceLabel } from '../../shared/catalog-audience';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
 
+// L'unité de vente décrit le conditionnement vendu ; son contenu éventuel décrit ce qu'il renferme.
 export const PRODUCT_SELLABLE_UNITS = ['PIECE', 'COLIS', 'BOUTEILLE', 'KG'] as const;
 export const PRODUCT_CONTENT_UNITS = ['PIECE', 'COLIS', 'BOUTEILLE', 'KG', 'G', 'L', 'ML'] as const;
 
+// Cette page assemble les références Admin et construit une commande Product conforme à PACKAGE_V2.
 @Component({ selector: 'app-admin-product-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-product-create.html', styleUrl: './admin-product-create.scss' })
 export class AdminProductCreatePage implements OnInit {
   private readonly api = inject(AdminProductsApiService);
@@ -70,6 +72,7 @@ export class AdminProductCreatePage implements OnInit {
       default: return 'Prix HT (CHF)';
     }
   }
+  // Les montants affichés en CHF sont convertis en centimes avant de franchir la frontière HTTP.
   submit(): void {
     if (this.saving()) return;
     this.error.set('');

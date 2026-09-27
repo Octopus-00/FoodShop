@@ -1,3 +1,4 @@
+// Les tableaux suivent l'ordre persistant du catalogue ; updatedAt porte la version utilisée lors des mutations.
 export interface AdminCategoryDto {
   id: string;
   name: string;

@@ -26,6 +26,7 @@ interface CategoryGroup {
   subcategories: AdminSubcategory[];
 }
 
+// Cette page compose catégories et sous-catégories d'une audience sans devenir l'autorité de leur ordre.
 @Component({
   selector: 'app-admin-taxonomy',
   imports: [A11yModule, MatButtonModule],
@@ -92,6 +93,7 @@ export class AdminTaxonomyPage implements OnInit {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_type: audience }, queryParamsHandling: 'merge' });
   }
 
+  // Les deux listes sont chargées ensemble puis vérifiées avant de construire la hiérarchie locale.
   load(staleMessage = ''): void {
     const generation = ++this.loadGeneration;
     this.loading.set(true);
@@ -266,6 +268,7 @@ export class AdminTaxonomyPage implements OnInit {
     });
   }
 
+  // L'ordre proposé est persistant seulement après la réponse autoritaire du backend.
   moveCategory(categoryID: string, offset: -1 | 1): void {
     if (this.busy()) return;
     const current = this.categories();
@@ -412,6 +415,7 @@ export class AdminTaxonomyPage implements OnInit {
     });
   }
 
+  // Le réordonnancement reste limité aux enfants de la catégorie sélectionnée.
   moveSubcategory(categoryID: string, subcategoryID: string, offset: -1 | 1): void {
     if (this.busy()) return;
     const siblings = this.subcategories().filter(

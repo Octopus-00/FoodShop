@@ -1,3 +1,5 @@
+// L'id identifie techniquement le produit ; la référence est son identifiant métier et le nom son libellé.
+// Le résumé agrège les données nécessaires à la liste Admin ; il ne remplace pas le détail éditable.
 export type AdminProductPromotionStatus='NONE'|'EFFECTIVE'|'SCHEDULED'|'EXPIRED'|'INACTIVE';
 export interface AdminProductSummaryDto{id:string;reference:string;name:string;detail:string|null;category_id:string;category_name:string;category_active:boolean;subcategory_id:string;subcategory_name:string;subcategory_active:boolean;price_cents:number;tax_category_id:string;tax_rate:string;unit:string;origin:string|null;stock_quantity:string|null;minimum_stock:string;critical:boolean;active:boolean;image_available:boolean;promotion_exists:boolean;promotion_status:AdminProductPromotionStatus;updated_at:string}
 export interface AdminProductSummary{id:string;reference:string;name:string;detail:string|null;categoryId:string;categoryName:string;categoryActive:boolean;subcategoryId:string;subcategoryName:string;subcategoryActive:boolean;priceCents:number;taxCategoryId:string;taxRate:string;unit:string;origin:string|null;stockQuantity:string|null;minimumStock:string;critical:boolean;active:boolean;imageAvailable:boolean;promotionExists:boolean;promotionStatus:AdminProductPromotionStatus;updatedAt:string}
@@ -17,6 +19,7 @@ export interface AdminTaxCategory {
   active: boolean;
 }
 
+// Le contrat d'écriture conserve les champs PACKAGE_V2 tels que le backend les valide et les persiste.
 export interface AdminCreateProductRequest {
   name: string;
   detail: string | null;
@@ -63,6 +66,7 @@ export interface AdminProductActiveResult { id: string; active: boolean; updated
 export interface AdminUnpublishedProduct { id:string;taxCategoryId:string;reference:string;name:string;minimumStock:string;imageAvailable:boolean;stockQuantity:string|null }
 export interface AdminPublishProductRequest { category_id:string;subcategory_id:string;price_cents:number;active:boolean }
 
+// Ces unions discriminées reflètent les deux versions du protocole d'import renvoyées par le serveur.
 export interface AdminProductImportV1Summary {
   total: number;
   updated: number;

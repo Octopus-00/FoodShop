@@ -14,6 +14,7 @@ import {
 } from '../../data-access/admin-stock-api.models';
 import { compactProductQuantity } from '../../shared/product-quantity-display';
 
+// Cette page compare stock courant et seuil, puis délègue toute écriture atomique à l'API Stock.
 @Component({
   selector: 'app-admin-stock',
   imports: [A11yModule, ReactiveFormsModule, MatButtonModule, RouterLink],
@@ -101,6 +102,7 @@ export class AdminStockPageComponent implements OnInit {
     event.stopPropagation();
     this.closeAdjustmentAndRestoreFocus();
   }
+  // Ces contrôles donnent un retour immédiat ; le backend revalide direction, précision et concurrence.
   validAdjustment(): boolean {
     const canonical = canonicalQuantity(this.adjustment.value);
     const current = canonicalQuantity(this.selected()?.quantity ?? '0');
@@ -134,6 +136,7 @@ export class AdminStockPageComponent implements OnInit {
       return 'Une perte doit diminuer le stock.';
     return '';
   }
+  // La quantité observée est envoyée avec la nouvelle valeur pour détecter un stock devenu obsolète.
   submitAdjustment(): void {
     const item = this.selected();
     if (item === null || this.saving()) return;

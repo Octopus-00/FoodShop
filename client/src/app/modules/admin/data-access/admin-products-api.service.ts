@@ -12,6 +12,7 @@ import { CatalogAudience } from '../shared/catalog-audience';
 interface CreatedProductEnvelopeDto { product: AdminCreatedProduct }
 interface ProductDetailEnvelopeDto { product: AdminProductDetailDto }
 
+// Cette façade centralise le transport HTTP Products et adapte les DTO sans porter les règles métier serveur.
 @Injectable({ providedIn: 'root' })
 export class AdminProductsApiService {
   private readonly http = inject(HttpClient);
@@ -40,7 +41,9 @@ export class AdminProductsApiService {
   search(q: string, audience: CatalogAudience = 'INDIVIDUAL'): Observable<AdminProductOption[]> { return this.list({ page: 1, limit: 20, search: q, active: 'true', categoryId: '', subcategoryId: '', customerType: audience }).pipe(map((x) => x.items.map((p) => ({ id: p.id, reference: p.reference, name: p.name, priceCents: p.priceCents, unit: p.unit, active: p.active, stockQuantity: p.stockQuantity })))); }
   unpublished(q:string,audience:CatalogAudience):Observable<AdminUnpublishedProduct[]>{return this.http.get<{items:{id:string;tax_category_id:string;reference:string;name:string;minimum_stock:string;image_available:boolean;stock_quantity:string|null}[]}>('/admin/products/unpublished',{params:{q,customer_type:audience}}).pipe(map(x=>x.items.map(item=>({id:item.id,taxCategoryId:item.tax_category_id,reference:item.reference,name:item.name,minimumStock:item.minimum_stock,imageAvailable:item.image_available,stockQuantity:item.stock_quantity}))))}
   publishExisting(id:string,body:AdminPublishProductRequest,audience:CatalogAudience):Observable<AdminProductDetail>{return this.http.post<ProductDetailEnvelopeDto>(`/admin/products/${id}/publications`,body,{params:{customer_type:audience}}).pipe(map(x=>mapProductDetail(x.product)))}
+  // L'export reste un Blob afin de préserver exactement le document produit par l'API.
   exportProducts(): Observable<HttpResponse<Blob>> { return this.http.get('/admin/products/export', { observe: 'response', responseType: 'blob' }); }
+  // Le JSON brut est transmis au serveur : Angular ne le parse pas et ne duplique pas son schéma de validation.
   validateProductsImport(content: string): Observable<AdminProductImportPlan> { return this.http.post<AdminProductImportPlanDto>('/admin/products/import/validate', content, { headers: jsonHeaders }).pipe(map(mapProductImportPlan)); }
   importProducts(content: string, idempotencyKey?: string): Observable<AdminProductImportResult> {
     const headers = idempotencyKey === undefined ? jsonHeaders : jsonHeaders.set('Idempotency-Key', idempotencyKey);
@@ -48,6 +51,7 @@ export class AdminProductsApiService {
   }
 }
 const jsonHeaders = new HttpHeaders({ 'Content-Type': 'application/json' });
+// Ces mappers adaptent le résultat serveur V1/V2 ; ils ne lisent jamais le fichier JSON source.
 export function mapProductImportPlan(x: AdminProductImportPlanDto): AdminProductImportPlan {
   if ('operations' in x) {
     return { schemaVersion:2,valid:x.valid,summary:x.summary,operations:x.operations.map((operation) => operation.operation === 'create'
@@ -64,5 +68,6 @@ export function mapProductImportResult(x: AdminProductImportResultDto): AdminPro
   }
   return { schemaVersion:1,valid:x.valid,summary:x.summary,changes:x.changes,errors:x.errors,errorsTruncated:x.errors_truncated };
 }
+// Les mappers Product traduisent les conventions HTTP vers le modèle Admin sans recalcul métier.
 function mapProductDetail(x: AdminProductDetailDto): AdminProductDetail { return { id:x.id,reference:x.reference,name:x.name,detail:x.detail,categoryId:x.category_id,categoryName:x.category_name,subcategoryId:x.subcategory_id,subcategoryName:x.subcategory_name,priceCents:x.price_cents,unit:x.unit,unitQuantity:x.unit_quantity,unitContentValue:x.unit_content_value,unitContentUnit:x.unit_content_unit,weightKg:x.weight_kg,origin:x.origin,taxCategoryId:x.tax_category_id,taxCategoryName:x.tax_category_name,taxRate:x.tax_rate,minimumStock:x.minimum_stock,active:x.active,currentStock:x.current_stock,createdAt:x.created_at,updatedAt:x.updated_at,imageUrl:x.image_url,hasCustomImage:x.has_custom_image }; }
 function mapProduct(x: AdminProductSummaryDto) { return { id: x.id, reference: x.reference, name: x.name, detail: x.detail, categoryId: x.category_id, categoryName: x.category_name, categoryActive: x.category_active, subcategoryId: x.subcategory_id, subcategoryName: x.subcategory_name, subcategoryActive: x.subcategory_active, priceCents: x.price_cents, taxCategoryId: x.tax_category_id, taxRate: x.tax_rate, unit: x.unit, origin: x.origin, stockQuantity: x.stock_quantity, minimumStock: x.minimum_stock, critical: x.critical, active: x.active, imageAvailable: x.image_available, promotionExists: x.promotion_exists, promotionStatus: x.promotion_status, updatedAt: x.updated_at }; }

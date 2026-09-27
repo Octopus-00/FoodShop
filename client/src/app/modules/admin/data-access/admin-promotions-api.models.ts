@@ -1,5 +1,6 @@
 import { CatalogAudience } from '../shared/catalog-audience';
 
+// Une promotion est une ressource distincte : le prix normal reste porté par le produit.
 export type AdminPromotionStatus = 'EFFECTIVE' | 'SCHEDULED' | 'EXPIRED' | 'INACTIVE';
 export type AdminPromotionListStatus = 'NONE' | AdminPromotionStatus;
 
@@ -85,6 +86,7 @@ export interface AdminPromotionQuery {
   status: '' | AdminPromotionListStatus;
   customerType?: CatalogAudience;
 }
+// Le serveur demeure responsable des chevauchements, des dates et de la cohérence avec le prix normal.
 export interface AdminPromotionWrite {
   productId?: string;
   promotionalPriceNetCents: number;

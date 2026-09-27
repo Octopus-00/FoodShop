@@ -1,6 +1,7 @@
 import {HttpClient,HttpParams} from '@angular/common/http';import{inject,Injectable}from'@angular/core';import{map,Observable}from'rxjs';
 import{mapAdminPromotion,mapAdminPromotionPage}from'./admin-promotions-api.mapper';import{AdminPromotion,AdminPromotionDto,AdminPromotionPage,AdminPromotionPageDto,AdminPromotionQuery,AdminPromotionWrite}from'./admin-promotions-api.models';
 import{CatalogAudience}from'../shared/catalog-audience';
+// Cette façade expose le cycle de vie des promotions ; désactiver conserve leur historique.
 @Injectable({providedIn:'root'})export class AdminPromotionsApiService{private readonly http=inject(HttpClient);
 list(q:AdminPromotionQuery):Observable<AdminPromotionPage>{let p=new HttpParams().set('page',q.page).set('limit',q.limit).set('customer_type',q.customerType??'INDIVIDUAL');if(q.search)p=p.set('q',q.search);if(q.status)p=p.set('status',q.status);return this.http.get<AdminPromotionPageDto>('/admin/promotions',{params:p}).pipe(map(mapAdminPromotionPage))}
 create(x:AdminPromotionWrite,audience:CatalogAudience='INDIVIDUAL'):Observable<AdminPromotion>{return this.http.post<AdminPromotionDto>('/admin/promotions',body(x),{params:{customer_type:audience}}).pipe(map(mapAdminPromotion))}

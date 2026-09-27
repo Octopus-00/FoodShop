@@ -6,6 +6,12 @@ import { shopGuard } from './core/guards/shop.guard';
 import { customerOrdersGuard } from './core/guards/customer-orders.guard';
 import { NotFoundPage } from './core/pages/not-found/not-found';
 
+/**
+ * Table de routes racine de FoodShop.
+ * Les grandes features sont chargées à la demande avec `loadChildren`, qui retourne ici
+ * des tableaux de routes standalone. Les guards orientent la navigation ; l'API Go reste
+ * l'autorité pour les permissions. Voir docs/angular/DOC-C-routing-lazy-loading-layouts.md.
+ */
 export const routes: Routes = [
   {
     path: 'admin',
@@ -40,6 +46,8 @@ export const routes: Routes = [
     loadChildren: () =>
       import('./modules/shop/orders/client-orders.routes').then(({ CLIENT_ORDER_ROUTES }) => CLIENT_ORDER_ROUTES),
   },
+  // La branche spécialisée `/shop/orders` doit précéder `/shop`. Sinon la branche Shop
+  // pourrait consommer le préfixe puis traiter `orders` avec sa propre wildcard.
   {
     path: 'shop',
     canActivate: [shopGuard],
@@ -51,5 +59,6 @@ export const routes: Routes = [
     loadChildren: () =>
       import('./modules/public/public.routes').then(({ PUBLIC_ROUTES }) => PUBLIC_ROUTES),
   },
+  // Toujours garder la wildcard en dernier : elle capture toute URL racine non reconnue.
   { path: '**', component: NotFoundPage },
 ];

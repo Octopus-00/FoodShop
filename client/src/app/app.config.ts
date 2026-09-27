@@ -14,12 +14,25 @@ import { AuthSessionCoordinator } from './core/auth/auth-session-coordinator';
 import { initializeAuthSession } from './core/auth/auth-session.initializer';
 import { routes } from './app.routes';
 
+/**
+ * Configuration globale utilisée pendant le bootstrap standalone de FoodShop.
+ * Les providers déclarés ici sont disponibles dans toute l'application.
+ * Voir docs/angular/DOC-B-demarrage-et-structure.md.
+ */
 export const appConfig: ApplicationConfig = {
   providers: [
+    // Remonte les erreurs navigateur non prises en charge vers le mécanisme global d'Angular.
     provideBrowserGlobalErrorListeners(),
+    // Regroupe plusieurs événements proches dans un même cycle de détection afin d'éviter
+    // des rafraîchissements inutiles de l'interface.
     provideZoneChangeDetection({ eventCoalescing: true }),
+    // Installe le Router avec la table de routes racine de FoodShop.
     provideRouter(routes),
+    // Installe un HttpClient partagé. Les interceptors s'appliquent à toutes les requêtes ;
+    // leur logique de sécurité et d'expiration est détaillée dans DOC-D.
     provideHttpClient(withInterceptors([csrfInterceptor, sessionExpirationInterceptor])),
+    // La session est restaurée pendant l'initialisation afin que les premières décisions
+    // de navigation reposent sur un état déjà déterminé.
     provideAppInitializer(() => initializeAuthSession(inject(AuthSessionCoordinator))),
   ]
 };

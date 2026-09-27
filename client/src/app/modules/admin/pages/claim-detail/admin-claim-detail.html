@@ -39,7 +39,7 @@
         <p class="summary-reference">{{ current.item.productReference }}</p>
       </div>
       <div class="summary-facts">
-        <div><span>Quantité réclamée</span><strong>{{ current.claim.claimed_quantity }} {{ current.item.productUnit }}</strong></div>
+        <div><span>Quantité réclamée</span><strong>{{ formatQuantity(current.claim.claimed_quantity, current.item.productUnit) }}</strong></div>
         <div><span>Commande liée</span><a class="order-link" [routerLink]="['/admin/orders', current.claim.order_id]">{{ current.order.number }}</a></div>
       </div>
     </section>
@@ -50,7 +50,7 @@
         <h2>Réclamation</h2>
         <dl>
           <div><dt>Motif</dt><dd>{{ reasonLabel(current.claim.reason) }}</dd></div>
-          <div><dt>Quantité</dt><dd>{{ current.claim.claimed_quantity }} {{ current.item.productUnit }}</dd></div>
+          <div><dt>Quantité</dt><dd>{{ formatQuantity(current.claim.claimed_quantity, current.item.productUnit) }}</dd></div>
           <div><dt>Description</dt><dd>{{ current.claim.description ?? '—' }}</dd></div>
           <div><dt>Créée par Admin</dt><dd>{{ current.claim.created_by_admin_user_id }}</dd></div>
           <div><dt>Créée le</dt><dd>{{ current.claim.createdAt | date: 'dd.MM.yyyy HH:mm' }}</dd></div>
@@ -79,7 +79,7 @@
           <div><dt>Produit</dt><dd>{{ current.item.productName }}<small>{{ current.item.productReference }}</small></dd></div>
           <div><dt>Détail</dt><dd>{{ current.item.productDetail ?? '—' }}</dd></div>
           <div><dt>Origine</dt><dd>{{ current.item.productOrigin ?? '—' }}</dd></div>
-          <div><dt>Quantité commandée</dt><dd>{{ current.item.orderedQuantity }} {{ current.item.productUnit }}</dd></div>
+          <div><dt>Quantité commandée</dt><dd>{{ formatQuantity(current.item.orderedQuantity, current.item.productUnit) }}</dd></div>
           <div><dt>Prix unitaire HT</dt><dd>{{ formatCHF(current.item.unitPriceCents.toString()) }}</dd></div>
           <div><dt>TVA</dt><dd>{{ current.item.vatRate }} %</dd></div>
           <div><dt>Total HT historique</dt><dd>{{ formatCHF(current.item.lineTotalCents) }}</dd></div>
@@ -130,7 +130,7 @@
         <dl>
           <div><dt>Statut</dt><dd>{{ replacementStatusLabel(replacement.status) }}</dd></div>
           <div><dt>Produit</dt><dd>{{ replacement.productName }}<small>{{ replacement.productReference }}</small></dd></div>
-          <div><dt>Quantité</dt><dd>{{ formatQuantity(replacement.quantity) }} {{ replacement.productUnit }}</dd></div>
+          <div><dt>Quantité</dt><dd>{{ formatQuantity(replacement.quantity, replacement.productUnit) }}</dd></div>
           <div><dt>Adresse de livraison</dt><dd>{{ replacement.deliveryAddress }}<small>{{ replacement.deliveryPostalCode }} {{ replacement.deliveryLocality }} · {{ replacement.deliveryCountry }}</small></dd></div>
           @if (replacement.plannedDeliveryDate) {
             <div><dt>Date de livraison prévue</dt><dd>{{ formatDateOnly(replacement.plannedDeliveryDate) }}</dd></div>

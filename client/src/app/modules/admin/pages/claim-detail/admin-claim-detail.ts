@@ -18,7 +18,7 @@ import {
   adminReplacementStatusLabel,
   formatAdminCHF,
 } from '../../shared/admin-formatters';
-import { compactProductQuantity } from '../../shared/product-quantity-display';
+import { formatProductQuantity } from '../../shared/product-quantity-display';
 import { formatCivilDate } from '../../../../shared/civil-date';
 
 const ID = /^[1-9][0-9]*$/;
@@ -53,7 +53,7 @@ export class AdminClaimDetailPage implements OnInit {
   readonly eventLabel = adminClaimEventLabel;
   readonly outcomeLabel = adminClaimOutcomeLabel;
   readonly formatCHF = formatAdminCHF;
-  readonly formatQuantity = compactProductQuantity;
+  readonly formatQuantity = formatProductQuantity;
   readonly replacementStatusLabel = adminReplacementStatusLabel;
   readonly replacementEventLabel = adminReplacementEventLabel;
   readonly formatDateOnly = formatCivilDate;

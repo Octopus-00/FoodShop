@@ -48,6 +48,38 @@ describe('AdminClaimDetailPage', () => {
     expect(fixture.nativeElement.querySelector('.back-link')?.getAttribute('href')).toBe('/admin/claims');
   });
 
+  it('formats every Claim and historical OrderItem quantity with the shared formatter', async () => {
+    await configure();
+    const value = detail();
+    api.getClaim.and.returnValue(of({
+      ...value,
+      claim: { ...value.claim, claimed_quantity: '5.000' },
+      item: { ...value.item, productUnit: 'PIECE', orderedQuantity: '10.000' },
+    }));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.summary-facts strong')?.textContent.trim()).toBe('5 PIECES');
+    expect(definitionValue(fixture, '.claim-section', 'Quantité')).toBe('5 PIECES');
+    expect(definitionValue(fixture, '.product-section', 'Quantité commandée')).toBe('10 PIECES');
+  });
+
+  it('preserves useful measured-unit precision through the shared formatter', async () => {
+    await configure();
+    const value = detail();
+    api.getClaim.and.returnValue(of({
+      ...value,
+      claim: { ...value.claim, claimed_quantity: '1.500' },
+      item: { ...value.item, productUnit: 'KG', orderedQuantity: '1.500' },
+    }));
+    const fixture = TestBed.createComponent(AdminClaimDetailPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.summary-facts strong')?.textContent.trim()).toBe('1.5 KG');
+    expect(definitionValue(fixture, '.claim-section', 'Quantité')).toBe('1.5 KG');
+    expect(definitionValue(fixture, '.product-section', 'Quantité commandée')).toBe('1.5 KG');
+  });
+
   for (const type of ['CREDIT_NOTE', 'REPLACEMENT'] as const) {
     it(`accepts with ${type}, preserves the comment and applies the response without a GET`, async () => {
       await configure();
@@ -104,7 +136,7 @@ describe('AdminClaimDetailPage', () => {
       expect(section.textContent).toContain(status === 'PENDING' ? 'À préparer' : status === 'PREPARED' ? 'Préparé' : 'Livré');
       expect(section.textContent).toContain('Produit');
       expect(section.textContent).toContain('REF');
-      expect(section.textContent).toContain('1 PIECE');
+      expect(section.textContent).toContain('5 PIECES');
       expect(section.textContent).toContain('Rue 1');
       expect(section.textContent).toContain('Remplacement créé');
       expect(section.textContent).not.toContain('StockMovement');
@@ -401,6 +433,12 @@ function replacementActions(fixture: ComponentFixture<AdminClaimDetailPage>): st
     .map((candidate) => candidate.textContent?.trim() ?? '');
 }
 
+function definitionValue(fixture: ComponentFixture<AdminClaimDetailPage>, section: string, label: string): string {
+  const rows = Array.from(fixture.nativeElement.querySelectorAll(`${section} dl > div`) as NodeListOf<HTMLElement>);
+  const row = rows.find((candidate) => candidate.querySelector('dt')?.textContent?.trim() === label);
+  return row?.querySelector('dd')?.textContent?.trim() ?? '';
+}
+
 function detail(): AdminClaimDetail {
   return {
     claim: {
@@ -436,7 +474,7 @@ function replacement(status: 'PENDING' | 'PREPARED' | 'DELIVERED', productId: st
   const delivered = status === 'DELIVERED';
   return {
     id: '30', claimOutcomeId: '40', productId, productReference: 'REF', productName: 'Produit', productUnit: 'PIECE' as const,
-    quantity: '1.000', deliveryAddress: 'Rue 1', deliveryPostalCode: '1000', deliveryLocality: 'Lausanne', deliveryCountry: 'CH', status,
+    quantity: '5.000', deliveryAddress: 'Rue 1', deliveryPostalCode: '1000', deliveryLocality: 'Lausanne', deliveryCountry: 'CH', status,
     plannedDeliveryDate: prepared ? '2026-09-18' : null, createdByAdminUserId: '9', createdAt: new Date('2026-09-15T11:00:00Z'),
     updatedAt: new Date(delivered ? '2026-09-17T11:00:00Z' : prepared ? '2026-09-16T11:00:00Z' : '2026-09-15T11:00:00Z'),
     preparedByAdminUserId: prepared ? '9' : null, preparedAt: prepared ? new Date('2026-09-16T11:00:00Z') : null,

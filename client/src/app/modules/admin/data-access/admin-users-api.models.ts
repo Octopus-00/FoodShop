@@ -1,3 +1,4 @@
+// Ces modèles décrivent les comptes administrables ; l'Identity de session est définie dans le socle Auth.
 export type AdminUserRole = 'ADMIN' | 'USER' | 'EMPLOYEE';
 export type AdminCustomerType = 'INDIVIDUAL' | 'COMPANY';
 export type AdminCreatableUserRole = 'USER' | 'EMPLOYEE' | 'ADMIN';

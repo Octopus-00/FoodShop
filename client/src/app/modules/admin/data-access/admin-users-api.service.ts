@@ -13,6 +13,7 @@ import {
 } from './admin-users-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Regroupe les lectures et mutations Admin des comptes, invitations, mots de passe et statuts. */
 export class AdminUsersApiService {
   private readonly http = inject(HttpClient);
 

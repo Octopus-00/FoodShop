@@ -4,6 +4,7 @@ import { map, Observable } from 'rxjs';
 import { SellerSettings, SellerSettingsDto, UpdateSellerSettingsRequest } from './admin-seller-settings-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Charge et sauvegarde l'identité globale du vendeur, avec un flux binaire séparé pour le logo. */
 export class AdminSellerSettingsApiService {
   private readonly http = inject(HttpClient);
 
@@ -30,6 +31,7 @@ export class AdminSellerSettingsApiService {
   }
 }
 
+// La conversion conserve les valeurs serveur et ajoute seulement la forme utilisée par le formulaire.
 export function mapSettings(dto: SellerSettingsDto): SellerSettings {
   return {
     legalName: dto.legal_name,

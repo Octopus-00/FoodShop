@@ -4,6 +4,7 @@ const ID = /^[1-9][0-9]*$/;
 const COUNT = /^(0|[1-9][0-9]*)$/;
 const QUANTITY = /^(0|[1-9][0-9]*)(\.[0-9]{1,3})?$/;
 
+/** Convertit les agrégats de transport en valeurs d'affichage sans recalculer les métriques métier. */
 export function mapAdminDashboard(dto: AdminDashboardDto): AdminDashboard {
   const counts = [dto.summary.pending_orders, dto.summary.active_products, dto.summary.critical_stock_products, dto.summary.active_promotions, dto.summary.active_users];
   if (!counts.every((value) => COUNT.test(value)) || !Array.isArray(dto.recent_orders) || !Array.isArray(dto.orders_by_status) || !Array.isArray(dto.critical_stock)) throw new Error('Invalid admin dashboard response');

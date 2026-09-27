@@ -1,5 +1,6 @@
 import { AdminCompany, AdminCompanyDetail, AdminCompanyDetailDto, AdminCompanyDto, AdminCompanyEmployeeAssociation, AdminCompanyPage, AdminCompanyPageDto, AdminCreatedCompany, AdminCreatedCompanyDto } from './admin-companies-api.models';
 
+/** Transforme les enveloppes Company, compte principal et associations Employee en modèles stricts. */
 export function mapAdminCompany(x: AdminCompanyDto): AdminCompany {
   return { id: x.id, name: x.name, mainAccount: { id: x.main_account.id, email: x.main_account.email, firstName: x.main_account.first_name, lastName: x.main_account.last_name, active: x.main_account.active }, employeeCount: BigInt(x.employee_count), address: x.address, postalCode: x.postal_code, locality: x.locality, country: x.country, phone: x.phone, email: x.email, active: x.active, createdAt: new Date(x.created_at), updatedAt: new Date(x.updated_at) };
 }
@@ -42,6 +43,7 @@ function requireString(value: unknown): asserts value is string { if (typeof val
 function requireNullableString(value: unknown): asserts value is string | null { if (value !== null && typeof value !== 'string') throw new Error('Invalid company response'); }
 function requireBoolean(value: unknown): asserts value is boolean { if (typeof value !== 'boolean') throw new Error('Invalid company response'); }
 
+// Les permissions exposées à l'interface restent une configuration ; le backend les impose à chaque action.
 export function mapCompanyEmployeeAssociations(value: unknown): AdminCompanyEmployeeAssociation[] {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid employee associations response');
   const envelope = value as Record<string, unknown>;

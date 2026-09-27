@@ -7,6 +7,7 @@ import { CompanyShopDateException, CompanyShopExceptionRange, companyShopExcepti
 type DialogMode = 'create' | 'edit' | 'delete' | null;
 
 @Component({ selector: 'app-admin-company-shop-date-exceptions', imports: [A11yModule, MatButtonModule], templateUrl: './admin-company-shop-date-exceptions.html', styleUrl: './admin-company-shop-date-exceptions.scss' })
+/** Gère les ouvertures ou fermetures datées qui remplacent ponctuellement le planning Company récurrent. */
 export class AdminCompanyShopDateExceptionsPage implements OnInit {
   private readonly api = inject(AdminCompanyShopDateExceptionsApiService);
   @ViewChild('dateInput') private dateInput?: ElementRef<HTMLInputElement>;
@@ -70,6 +71,7 @@ export class AdminCompanyShopDateExceptionsPage implements OnInit {
     this.clearFeedback();
   }
 
+  // La date est civile ; les plages sont normalisées avant de former le DTO de création ou d'édition.
   save(): void {
     if (this.busy() || (this.mode() !== 'create' && this.mode() !== 'edit')) return;
     const problem = companyShopExceptionValidation(this.date(), this.reason(), this.ranges());

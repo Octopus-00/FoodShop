@@ -4,6 +4,7 @@ import { map, Observable } from 'rxjs';
 import { CompanyShopSchedule, mapCompanyShopSchedule, UpdateCompanyShopScheduleRequest } from './admin-company-shop-schedule.models';
 
 @Injectable({ providedIn: 'root' })
+/** Frontière HTTP du planning Shop récurrent commun aux Company. */
 export class AdminCompanyShopScheduleApiService {
   private readonly http = inject(HttpClient);
   getCompanyShopSchedule(): Observable<CompanyShopSchedule> {

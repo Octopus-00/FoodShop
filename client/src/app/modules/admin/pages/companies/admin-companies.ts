@@ -11,6 +11,7 @@ import { AdminCompaniesApiService } from '../../data-access/admin-companies-api.
 import { AdminCompany } from '../../data-access/admin-companies-api.models';
 
 @Component({ selector: 'app-admin-companies', imports: [DatePipe, ReactiveFormsModule, MatButtonModule, MatInputModule, MatSelectModule, RouterLink], templateUrl: './admin-companies.html', styleUrl: './admin-companies.scss' })
+/** Liste les Company clientes avec recherche, statut et pagination délégués à l'API. */
 export class AdminCompaniesPage implements OnInit {
   private readonly api = inject(AdminCompaniesApiService);
   private readonly route = inject(ActivatedRoute);
@@ -25,6 +26,7 @@ export class AdminCompaniesPage implements OnInit {
   readonly search = new FormControl('', { nonNullable: true });
   readonly active = new FormControl<'' | 'true' | 'false'>('', { nonNullable: true });
   ngOnInit(): void { const q = this.route.snapshot.queryParamMap; this.page.set(Number(q.get('page') ?? 1)); this.search.setValue(q.get('q') ?? ''); this.active.setValue((q.get('active') ?? '') as '' | 'true' | 'false'); this.search.valueChanges.pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroy)).subscribe(() => this.apply()); this.active.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => this.apply()); this.load(); }
+  // Les filtres sont envoyés au backend : le total et les éléments décrivent donc le même périmètre.
   load(): void { this.loading.set(true); this.error.set(false); this.api.list({ page: this.page(), limit: 40, search: this.search.value, active: this.active.value }).subscribe({ next: (r) => { this.items.set(r.items); this.total.set(r.total); this.loading.set(false); }, error: () => { this.items.set([]); this.error.set(true); this.loading.set(false); } }); }
   apply(): void { this.page.set(1); void this.router.navigate([], { relativeTo: this.route, queryParams: { page: null, q: this.search.value || null, active: this.active.value || null }, queryParamsHandling: 'merge' }); this.load(); }
   previous(): void { if (this.page() > 1) { this.page.update((x) => x - 1); this.load(); } }

@@ -12,6 +12,7 @@ import { CatalogAudience, catalogAudience as parseCatalogAudience } from '../../
   templateUrl: './admin-layout.html',
   styleUrl: './admin-layout.scss',
 })
+/** Shell de l'espace Admin : il porte la navigation, l'audience catalogue et la déconnexion de l'identité courante. */
 export class AdminLayout {
   @ViewChild('menuButton') private readonly menuButton!: ElementRef<HTMLButtonElement>;
   private readonly authSession = inject(AuthSessionCoordinator);
@@ -28,6 +29,7 @@ export class AdminLayout {
     });
   }
 
+  // Le menu mobile est un état d'interface local ; Escape le referme sans modifier la navigation active.
   toggleMenu(): void {
     this.menuOpen.update((open) => !open);
   }
@@ -42,6 +44,7 @@ export class AdminLayout {
     this.menuButton.nativeElement.focus();
   }
 
+  // La coordination de session centralise la révocation et la redirection après déconnexion.
   logout(): void {
     if (this.logoutPending()) return;
     this.logoutPending.set(true);

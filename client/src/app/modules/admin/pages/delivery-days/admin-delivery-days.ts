@@ -16,6 +16,7 @@ const dayNames = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', '
   templateUrl: './admin-delivery-days.html',
   styleUrl: './admin-delivery-days.scss',
 })
+/** Édite la règle hebdomadaire générale des jours de livraison. */
 export class AdminDeliveryDaysPage implements OnInit {
   private readonly api = inject(AdminDeliveryDaysApiService);
   @ViewChildren('dayCheckbox') private checkboxes?: QueryList<ElementRef<HTMLInputElement>>;
@@ -37,6 +38,7 @@ export class AdminDeliveryDaysPage implements OnInit {
     this.load();
   }
 
+  // La génération ignore les réponses anciennes ; preserveDraft évite de perdre une saisie lors d'un conflit.
   load(preserveDraft = false, stale = false): void {
     const generation = ++this.loadGeneration;
     const revision = this.draftRevision;
@@ -77,6 +79,7 @@ export class AdminDeliveryDaysPage implements OnInit {
     this.validation.set(deliveryDaysValidationError(days) ?? '');
   }
 
+  // Les sept jours ISO sont renvoyés ensemble afin de sauvegarder une configuration hebdomadaire cohérente.
   submit(): void {
     const current = this.configuration();
     if (!current || this.saving() || this.loading() || this.reloadNeeded()) return;

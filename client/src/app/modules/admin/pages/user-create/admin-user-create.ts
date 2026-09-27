@@ -11,6 +11,7 @@ import { AdminCreatableUserRole, AdminCreateUserRequest } from '../../data-acces
   templateUrl: './admin-user-create.html',
   styleUrl: './admin-user-create.scss',
 })
+/** Construit la demande de création d'un compte selon son rôle et son type de client. */
 export class AdminUserCreatePage {
   private readonly api = inject(AdminUsersApiService);
   private readonly router = inject(Router);
@@ -51,8 +52,10 @@ export class AdminUserCreatePage {
     });
   }
 
+  // L'adresse appartient au contrat des clients USER, pas aux comptes opérationnels ADMIN ou EMPLOYEE.
   addressRequired(): boolean { return this.form.controls.role.value === 'USER'; }
 
+  // Le formulaire réactif valide d'abord la combinaison de champs avant de produire le DTO attendu par l'API.
   submit(): void {
     if (this.saving()) return;
     this.error.set('');

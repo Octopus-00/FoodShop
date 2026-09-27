@@ -1,3 +1,4 @@
+// Une Company est l'entité cliente ; son compte principal et ses Employees sont des relations distinctes.
 export interface AdminCompanyDto {
   id: string; name: string;
   main_account: { id: string; email: string; first_name: string; last_name: string; active: boolean };

@@ -14,12 +14,14 @@ import { formatProductQuantity } from '../../shared/product-quantity-display';
   templateUrl: './admin-home.html',
   styleUrl: './admin-home.scss',
 })
+/** Présente la synthèse calculée par l'API (métriques et stock critique) et les accès aux domaines Admin. */
 export class AdminHomePage implements OnInit {
   private readonly api = inject(AdminDashboardApiService);
   readonly dashboard = signal<AdminDashboard | null>(null);
   readonly loading = signal(true);
   readonly error = signal(false);
   readonly formatCHF = formatAdminCHF;
+  // Le formatter partagé adapte uniquement l'affichage à l'unité ; la quantité API reste inchangée.
   readonly formatQuantity = formatProductQuantity;
   readonly statusLabel = adminStatusLabel;
   ngOnInit(): void { this.load(); }

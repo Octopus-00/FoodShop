@@ -5,6 +5,7 @@ import { mapAdminCompanyDetail, mapAdminCompanyPage, mapAdminCreatedCompany, map
 import { AdminCompanyDetail, AdminCompanyDetailDto, AdminCompanyEmployeeAssociation, AdminCompanyPage, AdminCompanyPageDto, AdminCompanyQuery, AdminCreateCompanyRequest, AdminCreatedCompany, AdminCreatedCompanyDto, AdminUpdateCompanyRequest } from './admin-companies-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Frontière HTTP des Company, de leur compte principal et de leurs associations Employee. */
 export class AdminCompaniesApiService {
   private readonly http = inject(HttpClient);
   list(query: AdminCompanyQuery): Observable<AdminCompanyPage> {

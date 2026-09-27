@@ -1,3 +1,4 @@
+// La semaine ISO forme la règle régulière ; les exceptions datées sont modélisées séparément.
 export type DeliveryDayNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface DeliveryDay {
@@ -15,6 +16,7 @@ export interface UpdateDeliveryDaysRequest {
   days: Array<{ day_of_week: DeliveryDayNumber; active: boolean }>;
 }
 
+/** Valide à l'exécution la collection complète et sa version de concurrence. */
 export function mapDeliveryDays(value: unknown): DeliveryDaysConfiguration {
   const root = exactObject(value, ['version', 'days']);
   if (

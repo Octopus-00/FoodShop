@@ -17,6 +17,7 @@ import { AdminUser } from '../../data-access/admin-users-api.models';
   templateUrl: './admin-company-detail.html',
   styleUrl: './admin-company-detail.scss',
 })
+/** Agrège la Company, son compte principal, ses Employees et son suivi d'emballages sur une même page Admin. */
 export class AdminCompanyDetailPage implements OnInit {
   private readonly api = inject(AdminCompaniesApiService);
   private readonly usersApi = inject(AdminUsersApiService);
@@ -80,6 +81,7 @@ export class AdminCompanyDetailPage implements OnInit {
 
   ngOnInit(): void { this.load(); this.loadEmployees(); this.loadPackaging(); }
 
+  // Solde et mouvements sont deux projections complémentaires du suivi d'emballages de cette Company.
   loadPackaging(statusMessage = '', restoreFocus = false): void {
     const companyID = this.route.snapshot.paramMap.get('id') ?? '';
     this.packagingLoading.set(true); this.packagingError.set('');
@@ -150,6 +152,7 @@ export class AdminCompanyDetailPage implements OnInit {
   signedQuantity(value: bigint): string { return `${value > BigInt(0) ? '+' : ''}${value}`; }
   formatMoney(cents: number): string { return `CHF ${(cents / 100).toFixed(2)}`; }
 
+  // Une association Employee autorise un utilisateur à agir pour la Company sans en faire le compte principal.
   loadEmployees(statusMessage = ''): void {
     const companyID = this.route.snapshot.paramMap.get('id') ?? '';
     this.employeesLoading.set(true); this.employeesError.set('');
@@ -223,6 +226,7 @@ export class AdminCompanyDetailPage implements OnInit {
     this.changePermission(association, true);
   }
 
+  // Le détail Company est la source du formulaire ; les sous-ressources conservent leurs propres états de chargement.
   load(statusMessage = ''): void {
     this.loading.set(true);
     this.loadError.set('');

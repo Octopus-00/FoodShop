@@ -43,6 +43,7 @@ function movement(value: unknown): PackagingMovement {
   };
 }
 
+/** Vérifie les projections imbriquées de solde et d'historique avant leur affichage dans le détail Company. */
 export function mapPackagingBalance(value: unknown): readonly PackagingBalanceItem[] {
   const response = record(value, ['items']);
   if (!Array.isArray(response['items'])) throw new Error('Invalid packaging balance');

@@ -6,6 +6,7 @@ import { AdminCompaniesApiService } from '../../data-access/admin-companies-api.
 import { AdminCreateCompanyRequest } from '../../data-access/admin-companies-api.models';
 
 @Component({ selector: 'app-admin-company-create', imports: [ReactiveFormsModule, MatButtonModule, RouterLink], templateUrl: './admin-company-create.html', styleUrl: './admin-company-create.scss' })
+/** Transforme les données Company et celles de son compte principal en une demande de création unique. */
 export class AdminCompanyCreatePage {
   private readonly api = inject(AdminCompaniesApiService);
   private readonly router = inject(Router);
@@ -27,6 +28,7 @@ export class AdminCompanyCreatePage {
     country: new FormControl('', { nonNullable: true, validators: requiredTrimmedText(100) }),
   });
 
+  // Le compte principal représente l'accès propriétaire de la Company ; il ne s'agit pas d'une association Employee.
   submit(): void {
     if (this.saving()) return;
     this.error.set('');

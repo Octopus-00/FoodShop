@@ -5,6 +5,7 @@ import { mapCreatedPackagingMovement, mapPackagingBalance, mapPackagingMovements
 import { CreatePackagingMovementRequest, CreatedPackagingMovement, PackagingBalanceItem, PackagingMovement } from './admin-company-packaging-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Isole les endpoints d'emballages d'une Company du service qui gère son identité administrative. */
 export class AdminCompanyPackagingApiService {
   private readonly http = inject(HttpClient);
 

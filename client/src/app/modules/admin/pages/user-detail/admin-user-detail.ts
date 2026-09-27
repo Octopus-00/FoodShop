@@ -13,6 +13,7 @@ import { AdminUpdateUserRequest, AdminUserDetail } from '../../data-access/admin
   templateUrl: './admin-user-detail.html',
   styleUrl: './admin-user-detail.scss',
 })
+/** Charge le compte désigné par la route puis orchestre édition, statut et lien de mot de passe. */
 export class AdminUserDetailPage implements OnInit {
   private readonly api = inject(AdminUsersApiService);
   private readonly route = inject(ActivatedRoute);
@@ -54,6 +55,7 @@ export class AdminUserDetailPage implements OnInit {
     return user?.role === 'USER' && user.customerType === 'INDIVIDUAL';
   }
 
+  // Un rechargement repart du modèle serveur afin que le formulaire reflète la dernière version persistée.
   load(statusMessage = ''): void {
     this.loading.set(true);
     this.loadError.set('');
@@ -71,6 +73,7 @@ export class AdminUserDetailPage implements OnInit {
     });
   }
 
+  // L'horodatage attendu accompagne l'édition pour détecter une mise à jour concurrente côté backend.
   submit(): void {
     const user = this.user();
     if (!user || this.saving()) return;

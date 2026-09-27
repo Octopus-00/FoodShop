@@ -1,3 +1,4 @@
+// Le solde courant et les mouvements constituent deux vues du même suivi d'emballages Company.
 export type PackagingMovementType = 'DELIVERY' | 'RETURN' | 'ADJUSTMENT' | 'OPENING_BALANCE';
 
 export interface PackagingBalanceItem {

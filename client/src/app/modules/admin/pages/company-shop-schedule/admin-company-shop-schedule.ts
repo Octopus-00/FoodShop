@@ -14,6 +14,7 @@ type Bound = 'start' | 'end';
   templateUrl: './admin-company-shop-schedule.html',
   styleUrl: './admin-company-shop-schedule.scss',
 })
+/** Édite le planning récurrent d'accès au Shop pour les Company, séparé des exceptions datées. */
 export class AdminCompanyShopSchedulePage implements OnInit {
   private readonly api = inject(AdminCompanyShopScheduleApiService);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
@@ -62,6 +63,7 @@ export class AdminCompanyShopSchedulePage implements OnInit {
 
   retry(): void { this.load(this.reloadNeeded() || this.dirty()); }
 
+  // Chaque plage HH:MM appartient à un jour ; la validation croisée empêche chevauchements et ordre invalide.
   addRange(dayIndex: number): void {
     this.change((days) => days[dayIndex].ranges.push({ start: '08:00', end: '12:00' }));
   }
@@ -83,6 +85,7 @@ export class AdminCompanyShopSchedulePage implements OnInit {
   }
   dayError(dayIndex: number): string { return this.dayErrors()[dayIndex] ?? ''; }
 
+  // Le backend reste l'autorité de persistance et de concurrence pour la configuration complète.
   submit(event?: Event): void {
     if (this.saving() || this.loading() || this.reloadNeeded() || !this.schedule()) return;
     this.updateValidation(this.days());

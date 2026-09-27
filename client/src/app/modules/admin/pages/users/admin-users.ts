@@ -16,6 +16,7 @@ import { AdminCustomerType, AdminUser, AdminUserRole } from '../../data-access/a
   templateUrl: './admin-users.html',
   styleUrl: './admin-users.scss',
 })
+/** Liste les comptes administrables ; ils sont distincts de l'Identity de l'Admin actuellement connecté. */
 export class AdminUsersPage implements OnInit {
   private readonly api = inject(AdminUsersApiService);
   private readonly route = inject(ActivatedRoute);
@@ -46,6 +47,7 @@ export class AdminUsersPage implements OnInit {
     this.load();
   }
 
+  // La page, la recherche et les filtres deviennent des paramètres API afin que pagination et total restent autoritaires.
   load(): void {
     this.loading.set(true);
     this.error.set(false);

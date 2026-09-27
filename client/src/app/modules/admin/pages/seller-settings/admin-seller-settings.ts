@@ -13,6 +13,7 @@ const maxImageBytes = 5 * 1024 * 1024;
   templateUrl: './admin-seller-settings.html',
   styleUrl: './admin-seller-settings.scss',
 })
+/** Édite l'identité globale du vendeur et son logo, indépendamment des réglages propres à une Company. */
 export class AdminSellerSettingsPage implements OnInit {
   private readonly api = inject(AdminSellerSettingsApiService);
   @ViewChildren('field') private fields!: { toArray(): ElementRef<HTMLElement>[] };
@@ -44,6 +45,7 @@ export class AdminSellerSettingsPage implements OnInit {
 
   ngOnInit(): void { this.load(); }
 
+  // Après un conflit, preserveDraft conserve la saisie pendant que la version serveur est rechargée.
   load(preserveDraft = false): void {
     const generation = ++this.loadGeneration;
     const before = this.form.getRawValue();
@@ -65,6 +67,7 @@ export class AdminSellerSettingsPage implements OnInit {
     });
   }
 
+  // expectedUpdatedAt protège la sauvegarde contre l'écrasement silencieux d'une édition concurrente.
   submit(): void {
     const current = this.settings();
     if (!current || this.saving() || this.logoBusy() || this.loading() || this.reloadNeeded()) return;

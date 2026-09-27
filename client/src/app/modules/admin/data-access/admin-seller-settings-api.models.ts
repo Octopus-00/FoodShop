@@ -1,3 +1,4 @@
+// Paramètres globaux du vendeur : ils ne décrivent ni une Company cliente ni son planning Shop.
 export interface SellerSettingsDto {
   legal_name: string;
   address: string;

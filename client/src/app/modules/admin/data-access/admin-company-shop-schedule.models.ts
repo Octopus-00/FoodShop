@@ -1,3 +1,4 @@
+// Les plages HH:MM sont groupées par jour ISO ; la timezone est fournie par la configuration serveur.
 export type ShopDayNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface ShopTimeRange { start: string; end: string }
@@ -10,6 +11,7 @@ export interface UpdateCompanyShopScheduleRequest {
 
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** Valide la réponse puis produit une copie éditable des jours et plages. */
 export function mapCompanyShopSchedule(value: unknown): CompanyShopSchedule {
   const root = exactObject(value, ['timezone', 'version', 'days']);
   if (typeof root['timezone'] !== 'string' || root['timezone'].length === 0 || typeof root['version'] !== 'string' || root['version'].length === 0 || !Array.isArray(root['days']) || root['days'].length !== 7) throw new Error('Invalid schedule');

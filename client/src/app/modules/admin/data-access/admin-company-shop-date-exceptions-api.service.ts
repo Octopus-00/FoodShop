@@ -4,6 +4,7 @@ import { map, Observable } from 'rxjs';
 import { CompanyShopDateException, CompanyShopDateExceptionList, CreateCompanyShopDateExceptionRequest, mapCompanyShopDateException, mapCompanyShopDateExceptionList, UpdateCompanyShopDateExceptionRequest } from './admin-company-shop-date-exceptions.models';
 
 @Injectable({ providedIn: 'root' })
+/** Expose les exceptions datées qui prennent le relais du planning Shop récurrent. */
 export class AdminCompanyShopDateExceptionsApiService {
   private readonly http = inject(HttpClient);
   listCompanyShopDateExceptions(): Observable<CompanyShopDateExceptionList> { return this.http.get<unknown>('/admin/settings/company-shop-date-exceptions').pipe(map(mapCompanyShopDateExceptionList)); }

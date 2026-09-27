@@ -1,3 +1,4 @@
+// Le DTO reflète la projection agrégée fournie par le backend ; le modèle rend ses valeurs utilisables par la page.
 export const ADMIN_ORDER_STATUSES = [
   'PENDING', 'VALIDATED', 'PREPARATION', 'DELIVERY', 'DELIVERED', 'CANCELLED',
 ] as const;

@@ -1,3 +1,4 @@
+// Une date civile porte zéro ou plusieurs plages HH:MM qui remplacent le planning de ce jour précis.
 export interface CompanyShopExceptionRange { start: string; end: string; }
 export interface CompanyShopDateException {
   id: string;
@@ -22,6 +23,7 @@ export function mapCompanyShopDateExceptionList(value: unknown): CompanyShopDate
   return { items };
 }
 
+/** Vérifie dates, valeurs nullables et collection de plages à la frontière de l'API. */
 export function mapCompanyShopDateException(value: unknown): CompanyShopDateException {
   const root = exactObject(value, ['id', 'exception_date', 'reason', 'ranges', 'created_at', 'updated_at']);
   if (!isCanonicalID(root['id']) || !isCivilDate(root['exception_date']) || (root['reason'] !== null && (typeof root['reason'] !== 'string' || root['reason'].trim() !== root['reason'] || [...root['reason']].length > 500)) || !Array.isArray(root['ranges']) || typeof root['created_at'] !== 'string' || !isRFC3339(root['created_at']) || typeof root['updated_at'] !== 'string' || !isRFC3339(root['updated_at'])) throw new Error('Invalid company shop exception');

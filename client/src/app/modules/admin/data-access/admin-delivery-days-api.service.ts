@@ -9,6 +9,7 @@ import {
 } from './admin-delivery-days.models';
 
 @Injectable({ providedIn: 'root' })
+/** Frontière HTTP de la configuration hebdomadaire générale des livraisons. */
 export class AdminDeliveryDaysApiService {
   private readonly http = inject(HttpClient);
 

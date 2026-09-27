@@ -4,6 +4,7 @@ import { map, Observable } from 'rxjs';
 import { CreateDeliveryExceptionRequest, DeliveryException, DeliveryExceptionList, mapDeliveryException, mapDeliveryExceptionList, UpdateDeliveryExceptionRequest } from './admin-delivery-exceptions.models';
 
 @Injectable({providedIn:'root'})
+/** Expose le CRUD des dérogations datées à la configuration de livraison régulière. */
 export class AdminDeliveryExceptionsApiService {
   private readonly http=inject(HttpClient);
   listDeliveryExceptions():Observable<DeliveryExceptionList>{return this.http.get<unknown>('/admin/settings/delivery-exceptions').pipe(map(mapDeliveryExceptionList));}

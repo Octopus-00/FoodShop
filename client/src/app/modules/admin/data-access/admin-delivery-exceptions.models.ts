@@ -1,3 +1,4 @@
+// exceptionDate est une date civile ; updatedAt est un timestamp utilisé pour la concurrence optimiste.
 export interface DeliveryException {
   id: string;
   exceptionDate: string;
@@ -26,6 +27,7 @@ export function mapDeliveryExceptionList(value: unknown): DeliveryExceptionList 
   return { items };
 }
 
+/** Refuse une réponse partielle ou mal typée avant qu'elle n'atteigne le dialogue d'édition. */
 export function mapDeliveryException(value: unknown): DeliveryException {
   const root = exactObject(value, ['id','exception_date','available','reason','created_at','updated_at']);
   if (!isCanonicalID(root['id']) || !isCivilDate(root['exception_date']) || typeof root['available'] !== 'boolean' ||

@@ -8,6 +8,7 @@ import {
   AdminUserPageDto,
 } from './admin-users-api.models';
 
+/** Valide et normalise les unions de rôle et de type client reçues à la frontière HTTP. */
 export function mapAdminUser(value: AdminUserDto): AdminUser {
   return {
     id: value.id,
@@ -27,6 +28,7 @@ export function mapAdminUserPage(value: AdminUserPageDto): AdminUserPage {
   return { items: value.items.map(mapAdminUser), page: value.page, limit: value.limit, total: BigInt(value.total) };
 }
 
+// L'enveloppe de création contient aussi l'état d'envoi de l'invitation, jamais son secret.
 export function mapAdminCreatedUserEnvelope(value: unknown): AdminCreatedUser {
   const envelope = record(value);
   exactKeys(envelope, ['user']);

@@ -3,6 +3,8 @@ import { EmployeeCompany } from './employee-companies-api.models';
 const CANONICAL_ID = /^[1-9][0-9]*$/;
 
 export function employeeCompaniesFromDto(value: unknown): readonly EmployeeCompany[] {
+  // Cette frontière conserve les BIGINT sous forme de chaînes et refuse les doublons avant que
+  // la liste autorisée ne pilote une sélection de contexte.
   if (!isRecord(value) || !Array.isArray(value['items'])) {
     throw new TypeError('employee companies response is invalid');
   }

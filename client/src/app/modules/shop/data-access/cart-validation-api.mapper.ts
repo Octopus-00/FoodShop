@@ -23,6 +23,8 @@ export function cartValidationRequestFromLines(
 }
 
 export function cartValidationResultFromDto(value: unknown): CartValidationResult {
+  // La réponse HTTP reste inconnue jusqu'à cette validation runtime : une forme partielle,
+  // ambiguë ou dupliquée ne doit jamais rafraîchir silencieusement le panier.
   if (
     !isRecord(value) ||
     !hasOnlyFields(value, ['items', 'unavailable_product_ids']) ||

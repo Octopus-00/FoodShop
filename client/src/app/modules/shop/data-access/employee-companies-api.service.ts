@@ -6,6 +6,7 @@ import { employeeCompaniesFromDto } from './employee-companies-api.mapper';
 import { EmployeeCompany } from './employee-companies-api.models';
 
 @Injectable({ providedIn: 'root' })
+/** Charge les Companies que le backend autorise pour l'Employee authentifié. */
 export class EmployeeCompaniesApiService {
   private readonly http = inject(HttpClient);
 

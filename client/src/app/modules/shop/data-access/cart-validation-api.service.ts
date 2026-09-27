@@ -10,6 +10,7 @@ import {
 } from './cart-validation-api.mapper';
 
 @Injectable({ providedIn: 'root' })
+/** Revalide un panier et son contexte Company sans créer de commande. */
 export class CartValidationApiService {
   private readonly http = inject(HttpClient);
 

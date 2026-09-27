@@ -11,6 +11,7 @@ export const CHECKOUT_IDEMPOTENCY_KEY_FACTORY = new InjectionToken<() => string>
 );
 
 @Injectable({ providedIn: 'root' })
+/** Crée la commande avec la clé qui identifie une tentative logique de Checkout. */
 export class CheckoutApiService {
   private readonly http = inject(HttpClient);
   private readonly createKey = inject(CHECKOUT_IDEMPOTENCY_KEY_FACTORY);

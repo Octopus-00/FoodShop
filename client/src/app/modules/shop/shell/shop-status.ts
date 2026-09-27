@@ -7,6 +7,7 @@ import { ShopContextService } from './shop-context';
 export type ShopStatusState = 'idle' | 'loading' | 'open' | 'closed' | 'error' | 'context-required';
 
 @Injectable({ providedIn: 'root' })
+/** Expose l'état d'accès au Shop correspondant à la session et au contexte courants. */
 export class ShopStatusService {
   private readonly api = inject(ShopStatusApiService);
   private readonly session = inject(SessionState);
@@ -55,6 +56,8 @@ export class ShopStatusService {
   }
 
   markClosed(): void {
+    // Une réponse métier company_shop_closed plus récente invalide l'état d'ouverture
+    // précédemment chargé ; seul le profil Company principal utilise cette horloge serveur.
     const identity = this.session.identity();
     if (
       identity?.role === 'USER' && identity.customerType === 'COMPANY'
@@ -65,6 +68,7 @@ export class ShopStatusService {
   }
 
   private load(companyId: string | undefined): void {
+    // La génération empêche un refresh ou un changement de session d'accepter une réponse tardive.
     const generation = ++this.generation;
     this.stateValue.set('loading');
     this.timezoneValue.set(null);

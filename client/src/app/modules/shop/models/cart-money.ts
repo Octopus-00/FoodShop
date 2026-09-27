@@ -5,6 +5,8 @@ import { packageWeightMilliKg } from './package-v2';
 const MILLI_CENTS_PER_CENT = 1000n;
 const MILLI_CENTS_PER_FIVE_CENTS = 5000n;
 
+// Les milli-centimes et bigint préservent les produits quantité × poids × prix avant arrondi,
+// sans introduire les approximations binaires d'un calcul monétaire en nombres flottants.
 export function lineNetExactMilliCents(line: CartLine): bigint {
   const quantity = parseCartQuantity(line.quantity, line.unit);
   if (quantity === null || quantity.milliUnits === 0n) {
@@ -35,5 +37,6 @@ export function cartNetExactMilliCents(lines: readonly CartLine[]): bigint {
 }
 
 export function cartNetCents(lines: readonly CartLine[]): bigint {
+  // Ce total sert à l'UX du panier ; Checkout recalcule et renvoie les montants définitifs.
   return roundExactToFiveCents(cartNetExactMilliCents(lines));
 }

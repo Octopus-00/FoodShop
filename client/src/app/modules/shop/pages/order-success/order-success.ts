@@ -17,6 +17,8 @@ export class OrderSuccessPage {
   private readonly document = inject(DOCUMENT);
   readonly orderNumber = this.route.snapshot.paramMap.get('orderNumber') ?? '';
   private readonly navigationState = this.document.defaultView?.history.state;
+  // Le paramètre rend la référence durable après refresh, tandis que history.state distingue
+  // une navigation issue du Checkout d'une URL de succès saisie directement.
   readonly confirmed = confirmedOrderFromHistory(this.navigationState) === this.orderNumber;
   readonly orderId = this.confirmed ? confirmedOrderIDFromHistory(this.navigationState) : null;
   readonly definitiveTotal = this.confirmed

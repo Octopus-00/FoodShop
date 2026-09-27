@@ -18,6 +18,7 @@ export class EmployeeCompanyContext implements OnInit {
   }
 
   select(event: Event): void {
+    // La sélection indique pour quelle Company l'Employee agit ; elle n'accorde aucun droit.
     this.context.selectCompany((event.target as HTMLSelectElement).value);
   }
 

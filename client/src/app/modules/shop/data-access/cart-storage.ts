@@ -20,6 +20,7 @@ export const CART_LOCAL_STORAGE = new InjectionToken<Storage | null>('CART_LOCAL
 });
 
 @Injectable({ providedIn: 'root' })
+/** Persiste les paniers par binding utilisateur/Company, indépendamment de la session Auth. */
 export class CartStorage {
   private readonly storage = inject(CART_LOCAL_STORAGE);
 
@@ -35,6 +36,8 @@ export class CartStorage {
         return Object.freeze([]);
       }
 
+      // localStorage est modifiable hors de l'application : sa forme complète est revalidée
+      // avant de devenir l'état du panier.
       const lines = parseStoredCart(JSON.parse(serialized));
       if (lines === null) {
         this.removeSafely(key);
@@ -77,6 +80,8 @@ function storageKey(userId: string, companyId: string | null): string | null {
   if (!isValidCartUserId(userId) || (companyId !== null && !isValidCartUserId(companyId))) {
     return null;
   }
+  // La Company fait partie de la propriété du panier Employee, pas de son autorisation :
+  // l'appartenance reste vérifiée par l'API.
   return companyId === null
     ? `${CART_KEY_PREFIX}${userId}`
     : `${CART_KEY_PREFIX}${userId}:company:${companyId}`;

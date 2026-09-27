@@ -8,6 +8,10 @@ import { isValidCartUserId } from '../data-access/cart-storage';
 export type ShopContextStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 @Injectable({ providedIn: 'root' })
+/**
+ * Maintient le contexte Company actif d'un Employee, distinct de son identité de session.
+ * La liste vient du backend ; la sélection locale ne constitue donc jamais une permission.
+ */
 export class ShopContextService {
   private readonly api = inject(EmployeeCompaniesApiService);
   private readonly session = inject(SessionState);
@@ -88,6 +92,7 @@ export class ShopContextService {
       this.selectedCompanyIdState.set(null);
       this.companiesState.set([]);
     }
+    // La génération invalide toute réponse partie sous une session ou un refresh antérieur.
     const generation = ++this.generation;
     this.employeeUserId = userId;
     this.statusState.set('loading');
@@ -102,6 +107,7 @@ export class ShopContextService {
         if (selected !== null && companies.some((company) => company.companyId === selected)) {
           return;
         }
+        // Une Company unique est non ambiguë ; plusieurs exigent un choix explicite.
         const next = companies.length === 1 ? companies[0].companyId : null;
         this.selectedCompanyIdState.set(next);
       },

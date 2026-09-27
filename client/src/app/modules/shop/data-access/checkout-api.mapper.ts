@@ -8,6 +8,7 @@ export function checkoutRequestFromCart(
   lines: readonly CartLine[],
   companyId: string | null = null,
 ): CheckoutRequestDto {
+  // Aucun prix calculé par le navigateur ne traverse cette frontière : le serveur les revalide.
   return {
     company_id: companyId,
     items: lines.map((line) => ({
@@ -18,6 +19,7 @@ export function checkoutRequestFromCart(
 }
 
 export function checkoutResultFromDto(value: unknown): CheckoutResult {
+  // Le résultat réduit ne conserve que les données nécessaires à la confirmation immédiate.
   const response = record(value, 'checkout response');
   const order = record(response['order'], 'checkout order');
   const totals = record(order['totals'], 'checkout totals');

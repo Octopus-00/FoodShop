@@ -1,3 +1,5 @@
+// La requête exprime l'intention minimale du panier ; la réponse porte la commande et les
+// montants que le backend a effectivement validés et persistés.
 export interface CheckoutRequestDto {
   readonly company_id: string | null;
   readonly items: readonly CheckoutItemRequestDto[];

@@ -8,6 +8,11 @@ import { CatalogProduct } from '../models/catalog.models';
 import { isOrderablePackage } from '../models/package-v2';
 
 @Injectable({ providedIn: 'root' })
+/**
+ * Détient le panier lié au contexte d'achat courant et persiste chaque mutation valide.
+ * Les signaux publics restent en lecture seule afin que toutes les écritures passent par les
+ * invariants de quantité, de disponibilité et de conditionnement de ce service.
+ */
 export class CartState {
   private readonly storage = inject(CartStorage);
   private readonly linesState = signal<readonly CartLine[]>([]);
@@ -21,6 +26,8 @@ export class CartState {
   readonly totalNetCents = computed(() => cartNetCents(this.linesState()));
   readonly lineNetCents = lineNetCents;
 
+  // Changer d'utilisateur ou de Company remplace le panier en mémoire par celui de ce binding ;
+  // les paniers des autres contextes restent isolés dans leurs propres clés de stockage.
   attachUser(userId: string, companyId: string | null = null): void {
     if (!isValidCartUserId(userId) || (companyId !== null && !isValidCartUserId(companyId))) {
       this.detachUser();
@@ -43,6 +50,7 @@ export class CartState {
       return { ok: false, reason: 'invalid_quantity' };
     }
     if (parsedQuantity.milliUnits === 0n) {
+      // Zéro exprime un retrait : aucune ligne de quantité nulle n'est conservée ni persistée.
       this.remove(product.id);
       return { ok: true };
     }
@@ -125,6 +133,7 @@ export class CartState {
   }
 
   validationFingerprint(): string {
+    // L'empreinte lie une réponse de validation au contenu et à la Company qui l'ont déclenchée.
     return JSON.stringify({
       companyId: this.activeCompanyIdState(),
       lines: this.linesState().map((line) => [line.productId, line.quantity]),
@@ -162,6 +171,8 @@ export class CartState {
 }
 
 function snapshotLine(product: CatalogProduct, quantity: string): CartLine {
+  // Ce snapshot rend le panier affichable hors Catalogue. Il ne remplace pas le snapshot
+  // historique OrderItem, que le backend construit avec les données autoritaires au Checkout.
   return Object.freeze({
     productId: product.id,
     reference: product.reference,

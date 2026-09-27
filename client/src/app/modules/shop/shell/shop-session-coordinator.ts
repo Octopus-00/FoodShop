@@ -13,9 +13,12 @@ type CartBinding =
     }
   | null;
 
+// Le binding définit le propriétaire effectif du panier local : identité authentifiée et,
+// pour un Employee, Company au nom de laquelle il agit.
 const UNINITIALIZED_CART_BINDING = Symbol('uninitialized-cart-binding');
 
 @Injectable({ providedIn: 'root' })
+/** Centralise la traduction Session + contexte Company vers le panier à attacher. */
 export class ShopSessionCoordinator {
   private readonly auth = inject(AuthSessionCoordinator);
   private readonly session = inject(SessionState);
@@ -28,11 +31,15 @@ export class ShopSessionCoordinator {
   constructor() {
     effect(() => {
       const binding = this.currentCartBinding();
+      // applyCartBinding lit CartState de façon impérative. untracked empêche ces lectures
+      // internes de devenir des dépendances accidentelles de l'effet Session/Company.
       untracked(() => this.applyCartBinding(binding));
     }, { injector: this.environmentInjector });
   }
 
   synchronizeCart(): void {
+    // L'effet couvre les changements réactifs ; cet appel explicite garantit l'attachement initial
+    // au moment exact où CartPage doit restaurer ses lignes avant leur revalidation.
     this.applyCartBinding(this.currentCartBinding());
   }
 
@@ -61,6 +68,8 @@ export class ShopSessionCoordinator {
   }
 
   private applyCartBinding(binding: CartBinding): void {
+    // Ne pas rattacher un binding identique évite une relecture du storage et la perte d'un état
+    // mémoire plus récent pour le même utilisateur et la même Company.
     if (sameCartBinding(this.appliedCartBinding, binding)) {
       return;
     }

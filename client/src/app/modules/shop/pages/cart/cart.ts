@@ -69,6 +69,8 @@ export class CartPage implements OnInit {
   );
 
   ngOnInit(): void {
+    // L'ordre est intentionnel : restaurer le panier du bon binding avant d'envoyer ses lignes
+    // à la validation serveur.
     this.shopSession.synchronizeCart();
     this.revalidateCart();
   }
@@ -83,6 +85,8 @@ export class CartPage implements OnInit {
     }
     const lines = this.cart.lines();
     const companyId = this.cart.activeCompanyId();
+    // Un panier local cohérent peut être devenu obsolète : prix, promotion, poids, visibilité
+    // ou stock sont donc relus sans encore créer de commande.
     const fingerprint = this.cart.validationFingerprint();
     this.validationStatus.set('loading');
     this.cartValidationApi
@@ -90,6 +94,8 @@ export class CartPage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => {
+          // Génération et empreinte empêchent une ancienne réponse d'écraser un panier modifié
+          // ou rattaché entre-temps à une autre Company.
           if (
             generation !== this.validationGeneration ||
             this.cart.validationFingerprint() !== fingerprint
@@ -154,6 +160,8 @@ export class CartPage implements OnInit {
 
     const request = checkoutRequestFromCart(this.cart.lines(), this.cart.activeCompanyId());
     const fingerprint = JSON.stringify(request);
+    // Une nouvelle intention logique reçoit une nouvelle clé. Un retry strictement identique
+    // conserve la précédente afin que le backend puisse dédupliquer une réponse réseau ambiguë.
     if (this.retryAttempt?.fingerprint !== fingerprint) {
       this.retryAttempt = {
         fingerprint,
@@ -162,6 +170,8 @@ export class CartPage implements OnInit {
     }
 
     const attempt = this.retryAttempt;
+    // L'état pending bloque les doubles clics pour l'UX ; Idempotency-Key protège en plus la
+    // répétition protocolaire d'une même création de commande.
     this.checkoutPending.set(true);
     this.checkoutError.set(null);
     this.checkoutApi
@@ -169,6 +179,7 @@ export class CartPage implements OnInit {
       .pipe(finalize(() => this.checkoutPending.set(false)))
       .subscribe({
         next: (result) => {
+          // Le panier et la tentative ne sont effacés qu'après le succès autoritaire du serveur.
           this.retryAttempt = null;
           this.cart.clear();
           void this.router.navigate(['/shop/order-success', result.orderNumber], {

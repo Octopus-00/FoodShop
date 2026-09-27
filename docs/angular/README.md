@@ -30,8 +30,9 @@ Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.m
 [DOC-D — Authentification, session, CSRF et guards](DOC-D-auth-session-csrf-guards.md), puis
 [DOC-E — Signals, RxJS et gestion d'état](DOC-E-signals-rxjs-gestion-etat.md), puis
 [DOC-F — Catalogue et composants Shop](DOC-F-catalogue-et-composants-shop.md), puis
-[DOC-G — Panier, contexte Company et Checkout](DOC-G-panier-contexte-company-checkout.md). Lorsque
-les documents suivants seront disponibles, poursuivez avec DOC-H, puis les autres chapitres du parcours.
+[DOC-G — Panier, contexte Company et Checkout](DOC-G-panier-contexte-company-checkout.md), puis
+[DOC-H — Commandes et factures client](DOC-H-commandes-factures-client.md). Lorsque les documents
+suivants seront disponibles, poursuivez avec DOC-I, puis les autres chapitres du parcours.
 
 Pendant la lecture :
 
@@ -53,7 +54,7 @@ Pendant la lecture :
 | DOC-E | [Signals, RxJS et gestion de l'état](DOC-E-signals-rxjs-gestion-etat.md) — terminé |
 | DOC-F | [Catalogue et composants Shop](DOC-F-catalogue-et-composants-shop.md) — terminé |
 | DOC-G | [Panier, contexte Company et checkout](DOC-G-panier-contexte-company-checkout.md) — terminé |
-| DOC-H | Commandes et factures client |
+| DOC-H | [Commandes et factures client](DOC-H-commandes-factures-client.md) — terminé |
 | DOC-I | Architecture Admin et couche data-access |
 | DOC-J | Orders et Claims Admin |
 | DOC-K | Products, Taxonomy, Stock et Promotions |

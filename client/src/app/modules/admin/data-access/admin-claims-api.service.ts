@@ -15,7 +15,7 @@ export class AdminClaimsApiService {
   list(query: AdminClaimsQuery): Observable<AdminClaimsPage> {
     let params = new HttpParams().set('page', query.page).set('limit', query.limit);
     if (query.status !== null) params = params.set('status', query.status);
-    if (query.orderId !== null) params = params.set('order_id', query.orderId);
+    if (query.orderNumber !== null) params = params.set('order_number', query.orderNumber);
     return this.http.get<AdminClaimsPageDto>('/admin/claims', { params }).pipe(map(mapAdminClaimsPage));
   }
   getClaim(id: string): Observable<AdminClaimDetail> {

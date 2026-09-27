@@ -247,6 +247,16 @@ func TestClaimsRepositoryAllowsDifferentItemsAndListsStableProjectionsPostgreSQL
 	if err != nil || len(secondPage.Items) != 1 || secondPage.Items[0].Claim.ID >= page.Items[0].Claim.ID {
 		t.Fatalf("stable pages=%+v/%+v error=%v", page, secondPage, err)
 	}
+	orderNumber := page.Items[0].OrderNumber
+	byNumber, err := fixture.service.ListClaims(context.Background(), ClaimFilter{Page: 1, Limit: 10, Status: &status, OrderNumber: &orderNumber})
+	if err != nil || byNumber.Total != 2 || len(byNumber.Items) != 2 {
+		t.Fatalf("order number page/error=%+v/%v", byNumber, err)
+	}
+	missingOrderNumber := "FS-20991231-NONE00"
+	missing, err := fixture.service.ListClaims(context.Background(), ClaimFilter{Page: 1, Limit: 10, OrderNumber: &missingOrderNumber})
+	if err != nil || missing.Total != 0 || len(missing.Items) != 0 {
+		t.Fatalf("missing order number page/error=%+v/%v", missing, err)
+	}
 	detail, err := fixture.service.GetClaim(context.Background(), page.Items[0].Claim.ID)
 	if err != nil || detail.Summary.CompanyID == nil || *detail.Summary.CompanyID != companyID || detail.Summary.CreatedByUserID != fixture.employeeID {
 		t.Fatalf("Company detail/error=%+v/%v", detail, err)

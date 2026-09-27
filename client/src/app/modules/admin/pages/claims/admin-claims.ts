@@ -7,8 +7,9 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AdminClaimsApiService } from '../../data-access/admin-claims-api.service';
 import { AdminClaimStatus, AdminClaimSummary } from '../../data-access/admin-claims-api.models';
 import { adminClaimReasonLabel, adminClaimStatusLabel } from '../../shared/admin-formatters';
+import { formatProductQuantity } from '../../shared/product-quantity-display';
 
-const ID = /^[1-9][0-9]*$/;
+const ORDER_NUMBER = /^FS-[0-9]{8}-[A-Z0-9]{6}$/;
 
 @Component({
   selector: 'app-admin-claims',
@@ -29,47 +30,48 @@ export class AdminClaimsPage implements OnInit {
   readonly page = signal(1);
   readonly total = signal('0');
   readonly status = signal<AdminClaimStatus | null>(null);
-  readonly orderId = new FormControl('', { nonNullable: true });
+  readonly orderNumber = new FormControl('', { nonNullable: true });
   readonly orderFilterInvalid = signal(false);
   readonly reasonLabel = adminClaimReasonLabel;
   readonly statusLabel = adminClaimStatusLabel;
+  readonly formatQuantity = formatProductQuantity;
 
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const page = Number(params.get('page') ?? '1');
       const status = params.get('status');
-      const orderId = params.get('order_id') ?? '';
+      const orderNumber = params.get('order_number') ?? '';
       this.page.set(Number.isSafeInteger(page) && page > 0 ? page : 1);
       this.status.set(isStatus(status) ? status : null);
-      this.orderId.setValue(ID.test(orderId) ? orderId : '', { emitEvent: false });
-      this.orderFilterInvalid.set(orderId !== '' && !ID.test(orderId));
+      this.orderNumber.setValue(ORDER_NUMBER.test(orderNumber) ? orderNumber : '', { emitEvent: false });
+      this.orderFilterInvalid.set(orderNumber !== '' && !ORDER_NUMBER.test(orderNumber));
       this.load();
     });
   }
   selectStatus(status: AdminClaimStatus | null): void {
-    if (status !== this.status()) this.navigate(1, status, this.orderId.value);
+    if (status !== this.status()) this.navigate(1, status, this.orderNumber.value);
   }
   applyOrderFilter(): void {
-    const value = this.orderId.value.trim();
-    this.orderFilterInvalid.set(value !== '' && !ID.test(value));
+    const value = this.orderNumber.value.trim();
+    this.orderFilterInvalid.set(value !== '' && !ORDER_NUMBER.test(value));
     if (!this.orderFilterInvalid()) this.navigate(1, this.status(), value);
   }
-  previous(): void { if (!this.loading() && this.page() > 1) this.navigate(this.page() - 1, this.status(), this.orderId.value); }
-  next(): void { if (!this.loading() && this.hasNext()) this.navigate(this.page() + 1, this.status(), this.orderId.value); }
+  previous(): void { if (!this.loading() && this.page() > 1) this.navigate(this.page() - 1, this.status(), this.orderNumber.value); }
+  next(): void { if (!this.loading() && this.hasNext()) this.navigate(this.page() + 1, this.status(), this.orderNumber.value); }
   hasNext(): boolean { return BigInt(this.page()) * 40n < BigInt(this.total()); }
   retry(): void { if (!this.loading()) this.load(); }
   customer(item: AdminClaimSummary): string {
     return item.order.customerName ?? item.order.customerNumber ?? item.order.customerEmail ?? `Client ${item.order.customerUserId}`;
   }
-  private navigate(page: number, status: AdminClaimStatus | null, orderId: string): void {
+  private navigate(page: number, status: AdminClaimStatus | null, orderNumber: string): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: {
-      page: page === 1 ? null : page, status, order_id: orderId === '' ? null : orderId,
+      page: page === 1 ? null : page, status, order_number: orderNumber === '' ? null : orderNumber,
     } });
   }
   private load(): void {
     const generation = ++this.loadGeneration;
     this.loading.set(true); this.error.set(false);
-    this.api.list({ page: this.page(), limit: 40, status: this.status(), orderId: this.orderId.value || null }).subscribe({
+    this.api.list({ page: this.page(), limit: 40, status: this.status(), orderNumber: this.orderNumber.value || null }).subscribe({
       next: (result) => { if (generation !== this.loadGeneration) return; this.items.set(result.items); this.total.set(result.total); this.loading.set(false); },
       error: () => { if (generation !== this.loadGeneration) return; this.items.set([]); this.total.set('0'); this.loading.set(false); this.error.set(true); },
     });

@@ -512,9 +512,11 @@ func (store *postgresTransactionStore) LoadClaimDetail(ctx context.Context, clai
 }
 
 const countClaimsSQL = `SELECT COUNT(*)
-FROM claims
-WHERE ($1::claim_status IS NULL OR status=$1)
-  AND ($2::bigint IS NULL OR order_id=$2);`
+FROM claims c
+JOIN orders o ON o.id=c.order_id
+WHERE ($1::claim_status IS NULL OR c.status=$1)
+  AND ($2::bigint IS NULL OR c.order_id=$2)
+  AND ($3::text IS NULL OR o.order_number=$3);`
 
 const listClaimsSQL = `SELECT
     c.id,c.order_id,c.order_item_id,c.reason::text,c.description,c.status::text,
@@ -528,8 +530,9 @@ JOIN orders o ON o.id=c.order_id
 JOIN order_items oi ON oi.order_id=c.order_id AND oi.id=c.order_item_id
 WHERE ($1::claim_status IS NULL OR c.status=$1)
   AND ($2::bigint IS NULL OR c.order_id=$2)
+  AND ($3::text IS NULL OR o.order_number=$3)
 ORDER BY c.created_at DESC,c.id DESC
-OFFSET $3 LIMIT $4;`
+OFFSET $4 LIMIT $5;`
 
 func (repository *PostgreSQLRepository) ListClaims(ctx context.Context, filter ClaimFilter) (ClaimPage, error) {
 	offset, err := claimOffset(filter)
@@ -544,11 +547,15 @@ func (repository *PostgreSQLRepository) ListClaims(ctx context.Context, filter C
 	if filter.OrderID != nil {
 		orderID = *filter.OrderID
 	}
+	var orderNumber any
+	if filter.OrderNumber != nil {
+		orderNumber = *filter.OrderNumber
+	}
 	var total int64
-	if err := repository.db.QueryRow(ctx, countClaimsSQL, status, orderID).Scan(&total); err != nil {
+	if err := repository.db.QueryRow(ctx, countClaimsSQL, status, orderID, orderNumber).Scan(&total); err != nil {
 		return ClaimPage{}, newRepositoryFailure("count Claims", err)
 	}
-	rows, err := repository.db.Query(ctx, listClaimsSQL, status, orderID, offset, filter.Limit)
+	rows, err := repository.db.Query(ctx, listClaimsSQL, status, orderID, orderNumber, offset, filter.Limit)
 	if err != nil {
 		return ClaimPage{}, newRepositoryFailure("list Claims", err)
 	}

@@ -142,7 +142,7 @@ func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 		t.Fatalf("created=%+v", created)
 	}
 
-	list := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims?status=OPEN&order_id="+strconv.FormatInt(orderID, 10), "", false)
+	list := adminClaimsIntegrationRequest(t, router, http.MethodGet, "/admin/claims?status=OPEN&order_number=FS-20260915-000001", "", false)
 	if list.Code != http.StatusOK {
 		t.Fatalf("GET list status/body=%d %s", list.Code, list.Body.String())
 	}

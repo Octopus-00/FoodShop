@@ -15,9 +15,9 @@
       }
     </div>
     <form class="order-filter" (submit)="$event.preventDefault(); applyOrderFilter()" novalidate>
-      <label for="claim-order-id">ID interne de commande</label>
-      <div class="order-filter-row"><input id="claim-order-id" inputmode="numeric" [formControl]="orderId" [attr.aria-invalid]="orderFilterInvalid()" aria-describedby="claim-order-error"><button mat-stroked-button type="submit">Filtrer</button></div>
-      @if (orderFilterInvalid()) { <small id="claim-order-error" role="alert">Saisissez un identifiant de commande valide.</small> }
+      <label for="claim-order-number">Numéro de commande</label>
+      <div class="order-filter-row"><input id="claim-order-number" [formControl]="orderNumber" [attr.aria-invalid]="orderFilterInvalid()" aria-describedby="claim-order-error"><button mat-stroked-button type="submit">Filtrer</button></div>
+      @if (orderFilterInvalid()) { <small id="claim-order-error" role="alert">Saisissez un numéro de commande valide.</small> }
     </form>
   </div>
 
@@ -35,7 +35,7 @@
               <td class="order-cell" data-label="Commande"><a [routerLink]="['/admin/orders', entry.claim.order_id]">{{ entry.order.number }}</a></td>
               <td class="customer-cell" data-label="Client / Société"><span>{{ customer(entry) }} @if (entry.order.companyId) { <small>Société {{ entry.order.companyId }}</small> }</span></td>
               <td class="product-cell" data-label="Produit"><span><strong>{{ entry.item.productName }}</strong><small>{{ entry.item.productReference }}</small></span></td>
-              <td class="quantity-cell" data-label="Quantité">{{ entry.claim.claimed_quantity }} {{ entry.item.productUnit }}</td>
+              <td class="quantity-cell" data-label="Quantité">{{ formatQuantity(entry.claim.claimed_quantity, entry.item.productUnit) }}</td>
               <td class="reason-cell" data-label="Motif">{{ reasonLabel(entry.claim.reason) }}</td>
               <td class="status-cell" data-label="Statut"><span class="status" [class.status-open]="entry.claim.status === 'OPEN'" [class.status-accepted]="entry.claim.status === 'ACCEPTED'" [class.status-refused]="entry.claim.status === 'REFUSED'">{{ statusLabel(entry.claim.status) }}</span></td>
               <td class="date-cell" data-label="Créée le">{{ entry.claim.createdAt | date:'dd.MM.yyyy HH:mm' }}</td>

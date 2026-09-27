@@ -241,10 +241,10 @@ func TestAdminClaimListParsesFiltersAndPreservesProjectionOrder(t *testing.T) {
 	companyID, employeeID := int64(91), int64(92)
 	first.CompanyID, first.CreatedByUserID = &companyID, employeeID
 	stub := &adminClaimServiceStub{listResult: ClaimPage{Items: []ClaimSummary{first, second}, Page: 2, Limit: 3, Total: 9223372036854775807}}
-	request := httptest.NewRequest(http.MethodGet, "/admin/claims?page=2&limit=3&status=OPEN&order_id=9223372036854775807", nil)
+	request := httptest.NewRequest(http.MethodGet, "/admin/claims?page=2&limit=3&status=OPEN&order_number=FS-20260911-ZSEIGQ", nil)
 	response := httptest.NewRecorder()
 	NewHandler(stub).List(response, request)
-	if response.Code != 200 || stub.listCalls != 1 || stub.listFilter.Page != 2 || stub.listFilter.Limit != 3 || stub.listFilter.Status == nil || *stub.listFilter.Status != ClaimStatusOpen || stub.listFilter.OrderID == nil || *stub.listFilter.OrderID != 9223372036854775807 {
+	if response.Code != 200 || stub.listCalls != 1 || stub.listFilter.Page != 2 || stub.listFilter.Limit != 3 || stub.listFilter.Status == nil || *stub.listFilter.Status != ClaimStatusOpen || stub.listFilter.OrderNumber == nil || *stub.listFilter.OrderNumber != "FS-20260911-ZSEIGQ" {
 		t.Fatalf("status/filter=%d %+v body=%s", response.Code, stub.listFilter, response.Body.String())
 	}
 	var body struct {
@@ -268,7 +268,7 @@ func TestAdminClaimListParsesFiltersAndPreservesProjectionOrder(t *testing.T) {
 }
 
 func TestAdminClaimListRejectsInvalidQueryAndMapsErrors(t *testing.T) {
-	for _, query := range []string{"unknown=1", "page=1&page=2", "page=", "page=01", "page=0", "page=-1", "page=1%20OR%201%3D1", "page=9223372036854775808", "limit=101", "limit=1%3BSELECT", "status=open", "status=PENDING", "status=UNION%20SELECT", "order_id=01", "order_id=1%20OR%201%3D1", "order_id=1%3BSELECT", "order_id=9223372036854775808"} {
+	for _, query := range []string{"unknown=1", "page=1&page=2", "page=", "page=01", "page=0", "page=-1", "page=1%20OR%201%3D1", "page=9223372036854775808", "limit=101", "limit=1%3BSELECT", "status=open", "status=PENDING", "status=UNION%20SELECT", "order_id=01", "order_id=1%20OR%201%3D1", "order_id=1%3BSELECT", "order_id=9223372036854775808", "order_number=", "order_number=FS-20260911-short", "order_number=FS-20260911-ZSEIGQ&order_number=FS-20260912-ABC123", "order_id=1&order_number=FS-20260911-ZSEIGQ"} {
 		stub := &adminClaimServiceStub{}
 		response := httptest.NewRecorder()
 		NewHandler(stub).List(response, httptest.NewRequest(http.MethodGet, "/admin/claims?"+query, nil))

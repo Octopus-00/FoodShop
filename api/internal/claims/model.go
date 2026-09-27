@@ -240,10 +240,11 @@ type RefuseClaimCommand struct {
 }
 
 type ClaimFilter struct {
-	Page    int
-	Limit   int
-	Status  *ClaimStatus
-	OrderID *int64
+	Page        int
+	Limit       int
+	Status      *ClaimStatus
+	OrderID     *int64
+	OrderNumber *string
 }
 
 type ClaimPage struct {

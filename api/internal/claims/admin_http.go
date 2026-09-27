@@ -389,7 +389,7 @@ func parseAdminClaimFilter(rawQuery string) (ClaimFilter, bool) {
 	if err != nil {
 		return ClaimFilter{}, false
 	}
-	allowed := map[string]bool{"page": true, "limit": true, "status": true, "order_id": true}
+	allowed := map[string]bool{"page": true, "limit": true, "status": true, "order_id": true, "order_number": true}
 	for key, values := range query {
 		if !allowed[key] || len(values) != 1 || values[0] == "" {
 			return ClaimFilter{}, false
@@ -423,6 +423,13 @@ func parseAdminClaimFilter(rawQuery string) (ClaimFilter, bool) {
 			return ClaimFilter{}, false
 		}
 		filter.OrderID = &value
+	}
+	if values, found := query["order_number"]; found {
+		if !validClaimOrderNumber(values[0]) || filter.OrderID != nil {
+			return ClaimFilter{}, false
+		}
+		value := values[0]
+		filter.OrderNumber = &value
 	}
 	return filter, true
 }

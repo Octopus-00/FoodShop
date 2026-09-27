@@ -278,5 +278,5 @@ export interface AdminClaimsQuery {
   readonly page: number;
   readonly limit: number;
   readonly status: AdminClaimStatus | null;
-  readonly orderId: string | null;
+  readonly orderNumber: string | null;
 }

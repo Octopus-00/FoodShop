@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -830,7 +831,9 @@ func validateCreateClaimCommand(command CreateClaimCommand) (orders.Quantity, er
 func claimOffset(filter ClaimFilter) (int64, error) {
 	if filter.Page < 1 || filter.Limit < 1 || filter.Limit > 100 ||
 		(filter.Status != nil && !filter.Status.Valid()) ||
-		(filter.OrderID != nil && *filter.OrderID <= 0) {
+		(filter.OrderID != nil && *filter.OrderID <= 0) ||
+		(filter.OrderNumber != nil && !validClaimOrderNumber(*filter.OrderNumber)) ||
+		(filter.OrderID != nil && filter.OrderNumber != nil) {
 		return 0, ErrInvalidClaimFilter
 	}
 	page, limit := int64(filter.Page-1), int64(filter.Limit)
@@ -839,3 +842,7 @@ func claimOffset(filter ClaimFilter) (int64, error) {
 	}
 	return page * limit, nil
 }
+
+var claimOrderNumberPattern = regexp.MustCompile(`^FS-[0-9]{8}-[A-Z0-9]{6}$`)
+
+func validClaimOrderNumber(value string) bool { return claimOrderNumberPattern.MatchString(value) }

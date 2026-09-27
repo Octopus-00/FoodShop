@@ -155,10 +155,15 @@ func TestCreateClaimRollsBackWhenCreatedEventFails(t *testing.T) {
 func TestListClaimsValidatesFiltersAndDelegates(t *testing.T) {
 	validStatus, invalidStatus := ClaimStatusOpen, ClaimStatus("BAD")
 	zeroOrder := int64(0)
+	validOrderID := int64(1)
+	emptyOrderNumber, invalidOrderNumber, validOrderNumber := "", "FS-20260911-short", "FS-20260911-ZSEIGQ"
 	invalid := []ClaimFilter{
 		{Page: 0, Limit: 10}, {Page: 1, Limit: 0}, {Page: 1, Limit: 101},
 		{Page: math.MaxInt, Limit: 100}, {Page: 1, Limit: 10, Status: &invalidStatus},
 		{Page: 1, Limit: 10, OrderID: &zeroOrder},
+		{Page: 1, Limit: 10, OrderNumber: &emptyOrderNumber},
+		{Page: 1, Limit: 10, OrderNumber: &invalidOrderNumber},
+		{Page: 1, Limit: 10, OrderID: &validOrderID, OrderNumber: &validOrderNumber},
 	}
 	reader := &readerDouble{}
 	service := NewService(&transactionDouble{}, reader)
@@ -169,7 +174,7 @@ func TestListClaimsValidatesFiltersAndDelegates(t *testing.T) {
 	}
 	want := ClaimPage{Page: 2, Limit: 20, Total: 42}
 	reader.page = want
-	got, err := service.ListClaims(context.Background(), ClaimFilter{Page: 2, Limit: 20, Status: &validStatus})
+	got, err := service.ListClaims(context.Background(), ClaimFilter{Page: 2, Limit: 20, Status: &validStatus, OrderNumber: &validOrderNumber})
 	if err != nil || got.Total != want.Total || reader.listCalls != 1 {
 		t.Fatalf("page/error/calls=%+v/%v/%d", got, err, reader.listCalls)
 	}

@@ -17,18 +17,18 @@ describe('AdminClaimsApiService', () => {
   afterEach(() => http.verify());
 
   it('gets the list with exact optional filters and maps it', () => {
-    service.list({ page: 2, limit: 40, status: 'OPEN', orderId: '9007199254740993' })
+    service.list({ page: 2, limit: 40, status: 'OPEN', orderNumber: 'FS-20260911-ZSEIGQ' })
       .subscribe((value) => expect(value.items[0].claim.id).toBe(claim().id));
-    const request = http.expectOne('/admin/claims?page=2&limit=40&status=OPEN&order_id=9007199254740993');
+    const request = http.expectOne('/admin/claims?page=2&limit=40&status=OPEN&order_number=FS-20260911-ZSEIGQ');
     expect(request.request.method).toBe('GET');
     request.flush(page());
   });
 
   it('omits null filters', () => {
-    service.list({ page: 1, limit: 40, status: null, orderId: null }).subscribe();
+    service.list({ page: 1, limit: 40, status: null, orderNumber: null }).subscribe();
     const request = http.expectOne('/admin/claims?page=1&limit=40');
     expect(request.request.params.has('status')).toBeFalse();
-    expect(request.request.params.has('order_id')).toBeFalse();
+    expect(request.request.params.has('order_number')).toBeFalse();
     request.flush({ ...page(), items: [] });
   });
 

@@ -25,9 +25,10 @@ Ce parcours s'adresse notamment :
 Les documents sont conçus pour être lus dans l'ordre. Chaque phase s'appuie sur les notions
 présentées dans les phases précédentes.
 
-Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.md). Lorsque
-les documents suivants seront disponibles, poursuivez avec DOC-C, DOC-D, puis les autres
-chapitres du parcours.
+Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.md), puis lisez
+[DOC-C — Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md). Lorsque les
+documents suivants seront disponibles, poursuivez avec DOC-D, puis les autres chapitres du
+parcours.
 
 Pendant la lecture :
 
@@ -43,8 +44,8 @@ Pendant la lecture :
 | Phase | Sujet |
 |---|---|
 | DOC-A | Audit global du frontend, utilisé comme référence de départ |
-| DOC-B | Démarrage Angular et structure globale |
-| DOC-C | Routing, lazy loading et layouts |
+| DOC-B | [Démarrage Angular et structure globale](DOC-B-demarrage-et-structure.md) — terminé |
+| DOC-C | [Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md) — terminé |
 | DOC-D | Authentification, session, CSRF et guards |
 | DOC-E | Signals, RxJS et gestion de l'état |
 | DOC-F | Catalogue |

@@ -27,9 +27,9 @@ présentées dans les phases précédentes.
 
 Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.md), puis lisez
 [DOC-C — Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md), puis
-[DOC-D — Authentification, session, CSRF et guards](DOC-D-auth-session-csrf-guards.md). Lorsque
-les documents suivants seront disponibles, poursuivez avec DOC-E, puis les autres chapitres du
-parcours.
+[DOC-D — Authentification, session, CSRF et guards](DOC-D-auth-session-csrf-guards.md), puis
+[DOC-E — Signals, RxJS et gestion d'état](DOC-E-signals-rxjs-gestion-etat.md). Lorsque les
+documents suivants seront disponibles, poursuivez avec DOC-F, puis les autres chapitres du parcours.
 
 Pendant la lecture :
 
@@ -48,7 +48,7 @@ Pendant la lecture :
 | DOC-B | [Démarrage Angular et structure globale](DOC-B-demarrage-et-structure.md) — terminé |
 | DOC-C | [Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md) — terminé |
 | DOC-D | [Authentification, session, CSRF et guards](DOC-D-auth-session-csrf-guards.md) — terminé |
-| DOC-E | Signals, RxJS et gestion de l'état |
+| DOC-E | [Signals, RxJS et gestion de l'état](DOC-E-signals-rxjs-gestion-etat.md) — terminé |
 | DOC-F | Catalogue |
 | DOC-G | Panier, contexte Company et checkout |
 | DOC-H | Commandes et factures client |

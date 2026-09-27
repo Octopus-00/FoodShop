@@ -16,6 +16,7 @@ type ShopDestination = 'catalog' | 'orders' | 'cart' | 'account' | null;
   templateUrl: './shop-primary-navigation.html',
   styleUrl: './shop-primary-navigation.scss',
 })
+/** Adapte les destinations communes du Shop à la route, à l'identité et au contexte courant. */
 export class ShopPrimaryNavigation {
   private readonly session = inject(SessionState);
   private readonly context = inject(ShopContextService);
@@ -33,6 +34,8 @@ export class ShopPrimaryNavigation {
 
   readonly activeDestination = computed(() => destinationForUrl(this.currentUrl()));
   readonly cartAvailable = computed(() => {
+    // Un Employee authentifié doit encore choisir sa Company : l'identité seule ne suffit pas
+    // à déterminer le panier auquel la navigation doit mener.
     const identity = this.session.identity();
     return !(
       identity?.role === 'EMPLOYEE' &&
@@ -41,6 +44,7 @@ export class ShopPrimaryNavigation {
     );
   });
   readonly cartAccessibleName = computed(() => {
+    // lineCount compte les références du panier et alimente ensemble badge et nom accessible.
     const count = this.cart.lineCount();
     if (count === 0) {
       return 'Ouvrir le panier, aucune référence';
@@ -50,6 +54,7 @@ export class ShopPrimaryNavigation {
 }
 
 function destinationForUrl(url: string): ShopDestination {
+  // Une famille de routes Orders, facture et confirmation partage la même destination active.
   const path = url.split(/[?#]/, 1)[0].replace(/\/$/, '') || '/';
   if (path === '/shop') {
     return 'catalog';

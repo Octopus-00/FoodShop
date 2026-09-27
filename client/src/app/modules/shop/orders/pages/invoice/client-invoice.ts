@@ -15,6 +15,7 @@ import { ClientInvoice } from '../../models/client-invoices.models';
   templateUrl: './client-invoice.html',
   styleUrl: './client-invoice.scss',
 })
+/** Affiche le document financier historique associé à l'Order de la route. */
 export class ClientInvoicePage {
   private readonly api = inject(ClientInvoicesApiService);
   readonly orderId = inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
@@ -41,14 +42,18 @@ export class ClientInvoicePage {
   }
 
   logoUrl(): string {
+    // Le navigateur charge le logo depuis son endpoint seulement si le snapshot annonce sa présence.
     return this.api.invoiceLogoUrl(this.orderId);
   }
 
   pdfUrl(): string {
+    // Le lien laisse le backend servir le PDF persistant ; Angular ne régénère pas la facture.
     return this.api.invoicePdfUrl(this.orderId);
   }
 
   private load(): void {
+    // Un 404 couvre de façon neutre une facture absente ou inaccessible ; les autres erreurs
+    // restent réessayables sans fabriquer de document depuis l'Order.
     this.loading.set(true);
     this.notFound.set(false);
     this.error.set(false);

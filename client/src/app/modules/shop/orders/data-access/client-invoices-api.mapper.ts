@@ -22,6 +22,8 @@ const CASH_ROUNDING = /^-?[0-2]$/;
 const TTC_POLICIES = ['CENT', 'CASH_0_05'] as const;
 
 export function mapClientInvoice(value: unknown): ClientInvoice {
+  // Cette frontière valide l'intégralité du document avant affichage et conserve les montants
+  // NUMERIC sous forme de chaînes exactes.
   const dto = record(value, 'invoice');
   const seller = record(dto['seller'], 'seller');
   const customer = record(dto['customer'], 'customer');
@@ -36,6 +38,7 @@ export function mapClientInvoice(value: unknown): ClientInvoice {
   const creditAppliedCents = decimal(totals['credit_applied_cents'], CENTS, 'totals.credit_applied_cents');
   const amountDueCents = decimal(totals['amount_due_cents'], CENTS, 'totals.amount_due_cents');
   if (ttcPolicy === 'CENT' && cashRounding !== '0') throw new TypeError('invoice cash rounding is invalid');
+  // Un avoir est un règlement appliqué : il réduit le solde sans réécrire le TTC historique.
   if (BigInt(creditAppliedCents) + BigInt(amountDueCents) !== BigInt(totalTtcCents)) {
     throw new TypeError('invoice settlement totals are invalid');
   }
@@ -123,6 +126,8 @@ function validateLinePricing(
   quantity: string,
   packageWeightKg: string | null,
 ): void {
+  // La facture peut contenir des lignes LEGACY et PACKAGE_V2 : leur cohérence est contrôlée
+  // selon le contrat qui existait lors de l'émission.
   if (pricingModel === 'LEGACY') {
     if (packageWeightKg !== null) throw new TypeError('legacy package weight is invalid');
     return;
@@ -189,6 +194,7 @@ function timestamp(value: unknown, name: string): Date {
 }
 
 function dateOnly(value: unknown, name: string): string {
+  // invoice_date est une date civile ; la validation partagée empêche une normalisation UTC.
   const text = nonEmptyString(value, name);
   if (!DATE_ONLY.test(text)) throw new TypeError(`${name} is invalid`);
   try {

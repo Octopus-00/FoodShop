@@ -18,6 +18,8 @@ export type PublicOrderEventType =
   | 'DELIVERED'
   | 'CANCELLED';
 
+// id est l'identifiant technique utilisé par les routes/API ; orderNumber est la référence
+// métier lisible présentée au client.
 export interface ClientOrderSummary {
   readonly id: string;
   readonly orderNumber: string;
@@ -35,6 +37,8 @@ export interface ClientOrderPage {
   readonly total: string;
 }
 
+// Une ligne est le snapshot conservé lors de la commande. Elle reste lisible si le Product
+// courant est ensuite renommé, désactivé, modifié ou supprimé.
 export interface ClientOrderItem {
   readonly productReference: string;
   readonly productName: string;
@@ -50,6 +54,7 @@ export interface ClientOrderItem {
   readonly packageWeightKg: string | null;
 }
 
+// Le statut résume l'état courant ; les événements racontent la chronologie qui y a conduit.
 export interface PublicOrderEvent {
   readonly eventType: PublicOrderEventType;
   readonly createdAt: Date;

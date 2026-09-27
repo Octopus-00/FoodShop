@@ -26,6 +26,8 @@ const CASH_ROUNDING = /^-?[0-2]$/;
 const TTC_POLICIES = ['CENT', 'CASH_0_05'] as const;
 
 export function mapClientOrderPage(value: unknown): ClientOrderPage {
+  // La réponse HTTP reste inconnue jusqu'à cette validation runtime : identifiants BIGINT,
+  // total et montants restent des chaînes exactes pour éviter toute perte de précision.
   const dto = record(value, 'orders page');
   if (!Array.isArray(dto['items'])) throw new TypeError('orders page items are invalid');
   return {
@@ -37,6 +39,8 @@ export function mapClientOrderPage(value: unknown): ClientOrderPage {
 }
 
 export function mapClientOrderDetail(value: unknown): ClientOrderDetail {
+  // Le détail est transformé comme un historique autonome : lignes, totaux et timeline viennent
+  // de l'Order persistée, sans reconstruction depuis le Product ou le prix courants.
   const dto = record(value, 'order detail');
   const customer = record(dto['customer'], 'customer');
   const address = record(dto['delivery_address'], 'delivery address');
@@ -126,6 +130,8 @@ function validateLinePricing(
   quantity: string,
   packageWeightKg: string | null,
 ): void {
+  // LEGACY préserve les anciennes quantités/unités ; PACKAGE_V2 impose les invariants de
+  // conditionnement introduits plus tard, sans réinterpréter l'historique.
   if (pricingModel === 'LEGACY') {
     if (packageWeightKg !== null) throw new TypeError('legacy package weight is invalid');
     return;
@@ -140,6 +146,8 @@ function validateLinePricing(
 }
 
 function mapPublicOrderEvent(value: unknown): PublicOrderEvent {
+  // Seuls les événements publics forment la timeline client ; les événements internes restent
+  // hors de ce modèle.
   const dto = record(value, 'timeline event');
   return {
     eventType: enumValue(dto['event_type'], EVENT_TYPES, 'event_type'),

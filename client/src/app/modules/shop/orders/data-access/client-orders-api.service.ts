@@ -6,6 +6,7 @@ import { ClientOrderDetail, ClientOrderPage } from '../models/client-orders.mode
 import { mapClientOrderDetail, mapClientOrderPage } from './client-orders-api.mapper';
 
 @Injectable({ providedIn: 'root' })
+/** Transporte la liste et le détail des Orders historiques visibles par la session courante. */
 export class ClientOrdersApiService {
   private readonly http = inject(HttpClient);
 

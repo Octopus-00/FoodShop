@@ -12,6 +12,7 @@ import { clientCashRounding, clientLinePrice, clientLineQuantity, clientMoney, c
 import { ClientOrderDetail } from '../../models/client-orders.models';
 
 @Component({selector:'app-client-order-detail',imports:[DatePipe,MatButtonModule,MatProgressSpinnerModule,RouterLink,ShopHeader],templateUrl:'./client-order-detail.html',styleUrl:'./client-order-detail.scss'})
+/** Présente l'Order historique identifiée par l'ID technique de la route. */
 export class ClientOrderDetailPage {
   private readonly api=inject(ClientOrdersApiService);
   private readonly session=inject(SessionState);
@@ -33,6 +34,7 @@ export class ClientOrderDetailPage {
   readonly eventLabel=publicOrderEventLabel;
   readonly title=computed(()=>this.order()?.orderNumber ?? 'Commande');
   readonly canViewInvoice=computed(()=>{
+    // Le lien adapte la navigation au profil ; le guard et surtout l'API restent autoritaires.
     const identity=this.session.identity();
     return identity?.role==='USER'&&(identity.customerType==='INDIVIDUAL'||identity.customerType==='COMPANY');
   });
@@ -40,6 +42,8 @@ export class ClientOrderDetailPage {
   constructor(){this.load();}
   refresh():void{if(!this.loading())this.load();}
   private load():void{
+    // Version et userId empêchent une réponse tardive d'une ancienne session d'alimenter le
+    // détail visible après un changement d'utilisateur.
     const requestVersion=++this.requestVersion;
     const userId=this.session.identity()?.userId ?? null;
     this.order.set(null);this.loading.set(true);this.notFound.set(false);this.error.set(false);

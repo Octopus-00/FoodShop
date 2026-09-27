@@ -1,3 +1,5 @@
+// Le profil contient les données métier affichables de l'Individual ; l'Identity de session sert
+// séparément à authentifier et orienter la navigation.
 export interface IndividualProfile {
   readonly customerNumber: string | null;
   readonly firstName: string;

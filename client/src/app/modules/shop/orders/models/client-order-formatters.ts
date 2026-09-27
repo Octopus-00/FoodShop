@@ -33,6 +33,7 @@ export function publicOrderEventLabel(event: PublicOrderEventType): string {
 export function clientMoney(cents: string): string { return formatBigIntCHF(BigInt(cents)); }
 
 export function clientCivilDate(value: string): string {
+  // Une date civile est affichée sans conversion de fuseau, contrairement à un timestamp.
   return formatCivilDate(value);
 }
 
@@ -60,6 +61,7 @@ export interface ClientLineSnapshot {
 }
 
 export function clientLineQuantity(item: ClientLineSnapshot): string {
+  // Le formatage distingue les deux contrats historiques sans modifier la valeur persistée.
   const quantity = clientQuantity(item.quantity);
   return item.pricingModel === 'PACKAGE_V2' ? quantity : `${quantity} ${clientProductUnit(item.productUnit)}`;
 }
@@ -76,6 +78,7 @@ export function clientPackageWeight(item: ClientLineSnapshot): string | null {
 
 export function clientTotalWeight(item: ClientLineSnapshot): string | null {
   if (!isPackageV2KG(item)) return null;
+  // L'arithmétique entière en milli-unités conserve exactement quantité et poids du snapshot.
   const quantity = decimalMilliUnits(item.quantity);
   const weight = decimalMilliUnits(item.packageWeightKg);
   return `${formatMilliUnits(quantity * weight / 1000n)} kg`;

@@ -1,3 +1,5 @@
+// Ces DTO décrivent le transport JSON historique. Le mapper les valide avant que les pages
+// manipulent des dates, statuts et montants typés.
 export interface ClientOrderSummaryDto {
   readonly id: string;
   readonly order_number: string;

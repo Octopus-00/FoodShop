@@ -12,6 +12,7 @@ import { IndividualProfile } from '../models/profile.models';
   templateUrl: './profile.html',
   styleUrl: './profile.scss',
 })
+/** Orchestre la lecture seule du profil Individual et ses états de chargement. */
 export class ProfilePage implements OnInit {
   private readonly api = inject(ProfileApiService);
 
@@ -28,6 +29,7 @@ export class ProfilePage implements OnInit {
   }
 
   display(value: string | null): string {
+    // Le libellé signale une donnée manquante sans altérer le modèle reçu de l'API.
     return value === null || value.trim() === '' ? 'Non renseigné' : value;
   }
 

@@ -1,3 +1,5 @@
+// Une Invoice possède son propre contrat financier ; elle n'est pas une projection recalculée
+// du panier ni une simple vue de l'Order.
 export interface ClientInvoiceWireDTO {
   readonly id: string;
   readonly invoice_number: string;

@@ -6,6 +6,7 @@ import { IndividualProfile } from '../models/profile.models';
 import { mapProfile } from './profile-api.mapper';
 
 @Injectable({ providedIn: 'root' })
+/** Charge le profil métier courant, distinct du résumé d'identité de la session. */
 export class ProfileApiService {
   private readonly http = inject(HttpClient);
 

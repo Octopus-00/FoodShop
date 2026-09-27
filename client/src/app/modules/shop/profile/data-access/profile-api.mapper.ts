@@ -13,6 +13,8 @@ const PROFILE_KEYS = [
 ] as const;
 
 export function mapProfile(value: unknown): IndividualProfile {
+  // La forme exacte et les bornes sont validées à la frontière HTTP avant d'exposer le profil.
+  // Les champs nullables restent absents plutôt que d'inventer des données de remplacement.
   const dto = profileRecord(value);
   return {
     customerNumber: nullableText(dto['customer_number'], 50, 'customer_number'),

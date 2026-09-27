@@ -20,6 +20,7 @@ import { ShopSessionCoordinator } from '../shop-session-coordinator';
   templateUrl: './shop-user-menu.html',
   styleUrl: './shop-user-menu.scss',
 })
+/** Présente les actions permises par l'identité et coordonne le logout du shell Shop. */
 export class ShopUserMenu {
   private readonly session = inject(SessionState);
   private readonly context = inject(ShopContextService);
@@ -38,6 +39,7 @@ export class ShopUserMenu {
       this.identity()?.role === 'USER' && this.identity()?.customerType === 'INDIVIDUAL',
   );
   readonly canViewOrders = computed(() => {
+    // La visibilité guide l'UX ; guards et API appliquent encore les autorisations effectives.
     const identity = this.identity();
     return (
       identity?.role === 'EMPLOYEE' ||
@@ -89,6 +91,8 @@ export class ShopUserMenu {
     }
     this.logoutPending.set(true);
     this.logoutError.set(null);
+    // Le coordinateur nettoie aussi le contexte Company et détache le panier en mémoire ; le
+    // menu ne doit donc pas appeler directement l'API Auth.
     this.shopSession.logout().subscribe({
       next: () => {
         void this.router.navigateByUrl('/login').then((navigated) => {

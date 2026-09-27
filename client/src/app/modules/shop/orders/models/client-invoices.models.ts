@@ -2,6 +2,8 @@ import { ClientLinePricingModel, ClientPaymentMode, ClientPaymentStatus, Histori
 
 export type ClientInvoiceProductUnit = HistoricalProductUnit;
 
+// Seller, customer, adresse, lignes et totaux appartiennent au document émis : le frontend ne
+// les reconstruit ni depuis le profil actuel ni depuis le catalogue courant.
 export interface ClientInvoice {
   readonly id: string;
   readonly invoiceNumber: string;
@@ -66,6 +68,7 @@ export interface ClientInvoiceItem {
 }
 
 export interface ClientInvoiceVATSummary {
+  // Chaque groupe conserve taux, base imposable et montant de TVA tels qu'émis.
   readonly vatRate: string;
   readonly taxableBaseExactCents: string;
   readonly taxableBaseCents: string;

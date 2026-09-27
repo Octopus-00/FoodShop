@@ -26,6 +26,7 @@ import { ClientOrderPage } from '../../models/client-orders.models';
   templateUrl: './client-order-list.html',
   styleUrl: './client-order-list.scss',
 })
+/** Orchestre les états de liste et garde la pagination partageable dans l'URL. */
 export class ClientOrderListPage implements OnDestroy {
   private readonly api = inject(ClientOrdersApiService);
   private readonly route = inject(ActivatedRoute);
@@ -41,6 +42,8 @@ export class ClientOrderListPage implements OnDestroy {
   readonly isEmployee = computed(() => this.session.identity()?.role === 'EMPLOYEE');
   readonly hasNext = computed(() => {
     const result = this.result();
+    // total reste une chaîne exacte ; BigInt évite de borner artificiellement la pagination aux
+    // entiers sûrs de JavaScript.
     return result !== null && BigInt(result.page) * BigInt(result.limit) < BigInt(result.total);
   });
   readonly statusLabel = clientOrderStatusLabel;
@@ -48,6 +51,8 @@ export class ClientOrderListPage implements OnDestroy {
   readonly paymentLabel = clientPaymentLabel;
 
   constructor() {
+    // La query string est la source de la page courante, ce qui conserve navigation navigateur
+    // et liens partageables sans état de pagination parallèle.
     this.subscription.add(this.route.queryParamMap.subscribe((params) => {
       this.page.set(parsePage(params.get('page')));
       this.load();

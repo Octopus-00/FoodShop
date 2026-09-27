@@ -6,6 +6,7 @@ import { ClientInvoice } from '../models/client-invoices.models';
 import { mapClientInvoice } from './client-invoices-api.mapper';
 
 @Injectable({ providedIn: 'root' })
+/** Charge l'Invoice persistée et construit les routes binaires associées à cette Order. */
 export class ClientInvoicesApiService {
   private readonly http = inject(HttpClient);
 
@@ -14,6 +15,8 @@ export class ClientInvoicesApiService {
   }
 
   invoiceLogoUrl(orderId: string): string {
+    // Logo et PDF restent des ressources HTTP séparées du JSON pour conserver leur transport
+    // et leur cache de fichiers binaires.
     return `/orders/${encodeURIComponent(orderId)}/invoice/logo`;
   }
 

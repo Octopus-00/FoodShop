@@ -8,6 +8,7 @@ import { AdminStockApiService } from '../../data-access/admin-stock-api.service'
 import { AdminStockPage } from '../../data-access/admin-stock-api.models';
 import { AdminStockPageComponent } from './admin-stock';
 
+// The route stream and delayed API responses distinguish debounce behavior, stale refreshes and expected-quantity conflicts.
 describe('AdminStockPageComponent', () => {
   let api: jasmine.SpyObj<AdminStockApiService>;
   let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;

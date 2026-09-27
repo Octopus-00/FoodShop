@@ -20,6 +20,7 @@ import { ProfileApiService } from '../data-access/profile-api.service';
 import { IndividualProfile } from '../models/profile.models';
 import { ProfilePage } from './profile';
 
+// Session and Company-context effects establish the authorization projection before profile reads and mutations are asserted.
 describe('ProfilePage', () => {
   let api: jasmine.SpyObj<ProfileApiService>;
   let authApi: jasmine.SpyObj<AuthApiService>;

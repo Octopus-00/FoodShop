@@ -5,6 +5,7 @@ import { roundExactToFiveCents } from '../models/cart-money';
 import { CART_LOCAL_STORAGE } from '../data-access/cart-storage';
 import { CartState } from './cart-state';
 
+// MemoryStorage isolates every example, while binding keys prove that persisted carts never leak between users, catalogues or Companies.
 describe('CartState', () => {
   let cart: CartState;
   let browserStorage: MemoryStorage;

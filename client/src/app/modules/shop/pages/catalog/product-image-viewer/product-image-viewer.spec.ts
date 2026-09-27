@@ -7,6 +7,7 @@ import {
   ProductImageViewerData,
 } from './product-image-viewer';
 
+// The overlay fixture models focus trapping, keyboard closure, scroll locking and restoration around a real rendered dialog.
 describe('ProductImageViewer', () => {
   const imageDataUrl =
     'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';

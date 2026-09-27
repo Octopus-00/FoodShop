@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { CartLine } from '../models/cart.models';
 import { CART_LOCAL_STORAGE, CartStorage } from './cart-storage';
 
+// A fresh in-memory Storage instance prevents persisted cart keys and malformed payload cleanup from leaking between examples.
 describe('CartStorage', () => {
   let browserStorage: MemoryStorage;
   let storage: CartStorage;

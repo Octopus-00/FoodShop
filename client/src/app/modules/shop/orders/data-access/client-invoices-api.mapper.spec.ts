@@ -1,5 +1,6 @@
 import { mapClientInvoice } from './client-invoices-api.mapper';
 
+// Historical invoice fixtures keep exact string amounts and line snapshots so mapping cannot silently recompute current catalogue values.
 describe('client invoice mapper', () => {
   it('preserves BIGINT, money, quantity and VAT decimals as exact strings', () => {
     const invoice = mapClientInvoice(fixture());

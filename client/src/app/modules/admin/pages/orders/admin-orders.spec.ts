@@ -13,6 +13,7 @@ import { AdminOrdersPage } from './admin-orders';
 @Component({ template: '' })
 class DetailStub {}
 
+// RouterTestingHarness exercises URL-driven filters and cursors through the real route configuration rather than calling page methods directly.
 describe('AdminOrdersPage cursor listing', () => {
   let api: jasmine.SpyObj<AdminOrdersApiService>;
   let harness: RouterTestingHarness;

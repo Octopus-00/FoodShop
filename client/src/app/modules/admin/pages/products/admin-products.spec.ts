@@ -6,6 +6,7 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductsPage, productExportFilename, productsImportResultMessage } from './admin-products';
 
+// Simulated route parameters, delayed responses and browser Blob APIs cover audience switching, stale data and the complete export interaction.
 describe('AdminProductsPage', () => {
   let api: jasmine.SpyObj<AdminProductsApiService>;
   let queryParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;

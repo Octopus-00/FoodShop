@@ -6,6 +6,7 @@ import { AdminClaimsApiService } from '../../data-access/admin-claims-api.servic
 import { AdminClaimDetail, AdminClaimOutcomeType } from '../../data-access/admin-claims-api.models';
 import { AdminClaimDetailPage } from './admin-claim-detail';
 
+// The fixture combines historical OrderItem snapshots, outcomes and replacement actions so terminal Claim workflows are verified from the persisted record.
 describe('AdminClaimDetailPage', () => {
   let api: jasmine.SpyObj<AdminClaimsApiService>;
 

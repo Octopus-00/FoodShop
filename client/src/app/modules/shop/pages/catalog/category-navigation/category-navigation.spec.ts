@@ -6,6 +6,7 @@ import {
   CatalogSubcategorySelection,
 } from './category-navigation';
 
+// Rendered inputs and outputs verify hierarchical selection together with its keyboard and ARIA contract.
 describe('CatalogCategoryNavigation', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({

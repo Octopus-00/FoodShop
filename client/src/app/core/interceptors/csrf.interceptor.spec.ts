@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { csrfInterceptor } from './csrf.interceptor';
 
+// A real HttpClient interceptor chain distinguishes safe, exempt, same-origin and cross-origin requests before the test backend captures them.
 describe('csrfInterceptor', () => {
   let client: HttpClient;
   let http: HttpTestingController;

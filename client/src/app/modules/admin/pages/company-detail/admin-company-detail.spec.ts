@@ -7,6 +7,7 @@ import { AdminCompanyPackagingApiService } from '../../data-access/admin-company
 import { AdminUsersApiService } from '../../data-access/admin-users-api.service';
 import { AdminCompanyDetailPage } from './admin-company-detail';
 
+// Three collaborating service doubles isolate the Company, employee and packaging projections while preserving their optimistic-concurrency boundaries.
 describe('AdminCompanyDetailPage', () => {
   let api: jasmine.SpyObj<AdminCompaniesApiService>;
   let usersApi: jasmine.SpyObj<AdminUsersApiService>;

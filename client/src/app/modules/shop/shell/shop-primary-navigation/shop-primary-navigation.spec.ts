@@ -13,6 +13,7 @@ import { ShopContextService, ShopContextStatus } from '../shop-context';
 import { ShopSessionCoordinator } from '../shop-session-coordinator';
 import { ShopPrimaryNavigation } from './shop-primary-navigation';
 
+// Material harnesses and the overlay container verify keyboard, focus and menu behavior in the same rendered layer users interact with.
 describe('ShopPrimaryNavigation', () => {
   let fixture: ComponentFixture<ShopPrimaryNavigation>;
   let router: Router;

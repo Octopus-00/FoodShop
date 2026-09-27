@@ -10,6 +10,7 @@ import {
 } from '../../data-access/admin-taxonomy-api.models';
 import { AdminTaxonomyPage } from './admin-taxonomy';
 
+// Route streams and controlled API Subjects make audience changes, reordered responses and optimistic conflicts observable in a deterministic order.
 describe('AdminTaxonomyPage', () => {
   let api: jasmine.SpyObj<AdminTaxonomyApiService>;
   let queryParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;

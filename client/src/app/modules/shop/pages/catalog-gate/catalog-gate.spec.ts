@@ -29,6 +29,7 @@ class CatalogStub {}
 @Component({ selector: 'app-employee-company-context', template: '<p>Company selector</p>' })
 class EmployeeCompanyContextStub {}
 
+// Session and Company-context doubles prove that the gate waits, redirects or loads the correct catalogue audience before rendering.
 describe('CatalogGatePage', () => {
   const status = signal<ShopStatusState>('closed');
   const selectedCompanyId = signal<string | null>(null);

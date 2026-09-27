@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { CheckoutApiService, CHECKOUT_IDEMPOTENCY_KEY_FACTORY } from './checkout-api.service';
 
+// HttpTestingController fixes the exact checkout payload and idempotency header, then simulates the backend response without network access.
 describe('CheckoutApiService', () => {
   let service: CheckoutApiService;
   let http: HttpTestingController;

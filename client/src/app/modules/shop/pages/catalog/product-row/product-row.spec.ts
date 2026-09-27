@@ -8,6 +8,7 @@ import { CatalogProduct } from '../../../models/catalog.models';
 import { CatalogProductRow } from './product-row';
 import { ProductImageViewer } from '../product-image-viewer/product-image-viewer';
 
+// The dialog double and controlled close result verify overlay lifecycle and duplicate-open protection through the rendered row.
 describe('CatalogProductRow', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [CatalogProductRow] }).compileComponents();

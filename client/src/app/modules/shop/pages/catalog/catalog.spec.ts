@@ -17,6 +17,7 @@ import { CatalogCategoryNavigation } from './category-navigation/category-naviga
 import { CatalogPage } from './catalog';
 import { CatalogProductRow } from './product-row/product-row';
 
+// IntersectionObserver, state and overlay doubles reproduce infinite loading, responsive drawers and focus behavior without relying on a real viewport.
 describe('CatalogPage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;

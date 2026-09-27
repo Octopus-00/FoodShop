@@ -7,6 +7,7 @@ import { AdminProductsApiService } from '../../data-access/admin-products-api.se
 import { AdminPromotion } from '../../data-access/admin-promotions-api.models';
 import { AdminProductDetail } from '../../data-access/admin-products-api.models';
 import { AdminPromotionsPage } from './admin-promotions';
+// Product search and promotion API doubles exercise debounced lookup, form transformations and mutation lifecycle as one workflow.
 describe('AdminPromotionsPage', () => {
   it('renders list, states and actions', async () => {
     const api = jasmine.createSpyObj<AdminPromotionsApiService>('AdminPromotionsApiService', [

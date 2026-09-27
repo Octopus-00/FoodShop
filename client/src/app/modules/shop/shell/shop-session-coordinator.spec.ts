@@ -11,6 +11,7 @@ import { CartState } from '../state/cart-state';
 import { ShopContextService } from './shop-context';
 import { ShopSessionCoordinator } from './shop-session-coordinator';
 
+// Effects are flushed explicitly after session and Company transitions so assertions observe the resulting CartBinding side effect.
 describe('ShopSessionCoordinator', () => {
   let api: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let auth: jasmine.SpyObj<AuthSessionCoordinator>;

@@ -5,6 +5,7 @@ import { AuthIdentity } from '../auth/auth.models';
 import { SessionState } from '../session/session-state';
 import { authGuard } from './auth.guard';
 
+// Each guard runs inside Angular injection context; returned UrlTrees are inspected to prove declarative redirection without triggering navigation side effects.
 describe('authGuard', () => {
   let session: SessionState;
   let router: Router;

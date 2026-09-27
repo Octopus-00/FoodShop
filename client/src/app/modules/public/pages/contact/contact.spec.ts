@@ -6,6 +6,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { ContactApiService } from '../../data-access/contact-api.service';
 import { ContactPage } from './contact';
 
+// Virtual time advances scheduled focus and submission states immediately, avoiding waits on real browser tasks.
 describe('ContactPage', () => {
   let api: jasmine.SpyObj<ContactApiService>;
 

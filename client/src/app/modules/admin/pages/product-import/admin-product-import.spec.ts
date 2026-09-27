@@ -13,6 +13,7 @@ import {
 import { AdminProductsApiService } from '../../data-access/admin-products-api.service';
 import { AdminProductImportPage, productImportIdempotencyKey } from './admin-product-import';
 
+// The file text remains opaque to Angular: controlled reads drive dry-run validation, preview invalidation and the V2 idempotency workflow without frontend JSON parsing.
 describe('AdminProductImportPage', () => {
   let api: jasmine.SpyObj<AdminProductsApiService>;
 
@@ -109,6 +110,7 @@ describe('AdminProductImportPage', () => {
     expect(a).toMatch(/^product-import-v2-[0-9a-f]{64}$/);
   });
 
+  // Retrying the unchanged import is the same logical operation: both its exact text and derived idempotency key remain stable.
   it('sends exact V2 content and stable key, including a manual network retry', async () => {
     api.validateProductsImport.and.returnValue(of(v2()));
     api.importProducts.and.returnValues(

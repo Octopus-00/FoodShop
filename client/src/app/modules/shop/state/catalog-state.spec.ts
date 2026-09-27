@@ -28,6 +28,7 @@ class CatalogApiDouble {
   }
 }
 
+// Controllable Subjects deliberately complete requests out of order to prove that an obsolete catalogue response cannot replace the current query.
 describe('CatalogState', () => {
   let api: CatalogApiDouble;
   let state: CatalogState;

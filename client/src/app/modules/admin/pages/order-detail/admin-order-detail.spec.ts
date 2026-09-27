@@ -14,6 +14,7 @@ import {
   formatOrderEventQuantity,
 } from './admin-order-detail';
 
+// The Product service double carries stock projections so this suite can verify option filtering, mutations and authoritative reloads without bypassing the backend contract.
 describe('AdminOrderDetailPage', () => {
   let api: jasmine.SpyObj<AdminOrdersApiService>;
   let productsApi: jasmine.SpyObj<AdminProductsApiService>;

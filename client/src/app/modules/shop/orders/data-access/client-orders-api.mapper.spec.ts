@@ -1,5 +1,6 @@
 import { mapClientOrderDetail, mapClientOrderPage } from './client-orders-api.mapper';
 
+// Fixtures intentionally mix LEGACY and PACKAGE_V2 snapshots so runtime mapping preserves the pricing semantics stored with each historical order.
 describe('client orders mapper', () => {
   for (const total of ['0', '357', '9007199254740993', '9223372036854775807']) {
     it(`preserves total ${total} as an exact string`, () => {

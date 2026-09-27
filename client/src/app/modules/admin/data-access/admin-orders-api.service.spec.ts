@@ -3,6 +3,7 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { AdminOrdersApiService } from './admin-orders-api.service';
 
+// HttpTestingController captures cursor, filter and mutation requests, then flushes DTOs locally; these tests never contact a backend.
 describe('AdminOrdersApiService', () => {
   let service: AdminOrdersApiService;
   let http: HttpTestingController;

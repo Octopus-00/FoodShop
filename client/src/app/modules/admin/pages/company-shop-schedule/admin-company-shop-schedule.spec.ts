@@ -4,6 +4,7 @@ import { AdminCompanyShopScheduleApiService } from '../../data-access/admin-comp
 import { CompanyShopSchedule } from '../../data-access/admin-company-shop-schedule.models';
 import { AdminCompanyShopSchedulePage } from './admin-company-shop-schedule';
 
+// Cross-field schedule validation and pending mutation Subjects exercise the form and optimistic update as one transaction-like workflow.
 describe('AdminCompanyShopSchedulePage', () => {
   let fixture: ComponentFixture<AdminCompanyShopSchedulePage>;
   let api: jasmine.SpyObj<AdminCompanyShopScheduleApiService>;

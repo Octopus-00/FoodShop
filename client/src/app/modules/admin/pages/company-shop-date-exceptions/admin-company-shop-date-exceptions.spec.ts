@@ -4,6 +4,7 @@ import { AdminCompanyShopDateExceptionsApiService } from '../../data-access/admi
 import { CompanyShopDateException } from '../../data-access/admin-company-shop-date-exceptions.models';
 import { AdminCompanyShopDateExceptionsPage } from './admin-company-shop-date-exceptions';
 
+// Controlled CRUD Subjects keep dialogs pending and expose optimistic-version handling without real timing or network traffic.
 describe('AdminCompanyShopDateExceptionsPage', () => {
   let fixture: ComponentFixture<AdminCompanyShopDateExceptionsPage>;
   let api: jasmine.SpyObj<AdminCompanyShopDateExceptionsApiService>;

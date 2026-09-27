@@ -27,6 +27,7 @@ import { ClientOrderListPage } from './client-order-list';
 @Component({ template: '' })
 class RouteStub {}
 
+// Session and Company-context effects are settled before loading so each request is proven to use the correct historical owner projection.
 describe('ClientOrderListPage', () => {
   let api: jasmine.SpyObj<ClientOrdersApiService>;
   let authApi: jasmine.SpyObj<AuthApiService>;

@@ -4,6 +4,7 @@ import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models'
 import { CartState } from '../../state/cart-state';
 import { QuantityInput } from './quantity-input';
 
+// A real CartState lets DOM input events prove that validation and clamping mutate the same shared quantity state used by the Shop.
 describe('QuantityInput', () => {
   let cart: CartState;
 

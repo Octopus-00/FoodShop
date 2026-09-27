@@ -5,6 +5,7 @@ import { AdminUsersApiService } from '../../data-access/admin-users-api.service'
 import { AdminUserDetail } from '../../data-access/admin-users-api.models';
 import { AdminUserDetailPage } from './admin-user-detail';
 
+// Pending mutation Subjects keep the form in flight long enough to verify duplicate-submit protection, focus and optimistic-concurrency recovery.
 describe('AdminUserDetailPage', () => {
   let api: jasmine.SpyObj<AdminUsersApiService>;
 

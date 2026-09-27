@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { AdminClaimDetailDto, AdminClaimDto, AdminClaimsPageDto } from './admin-claims-api.models';
 import { AdminClaimsApiService } from './admin-claims-api.service';
 
+// Captured HTTP requests protect the distinction between business order_number filters and internal identifiers, then flush mapped Claim DTOs locally.
 describe('AdminClaimsApiService', () => {
   let service: AdminClaimsApiService;
   let http: HttpTestingController;

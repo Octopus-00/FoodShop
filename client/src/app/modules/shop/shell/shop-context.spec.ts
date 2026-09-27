@@ -7,6 +7,7 @@ import { EmployeeCompaniesApiService } from '../data-access/employee-companies-a
 import { EmployeeCompany } from '../data-access/employee-companies-api.models';
 import { ShopContextService } from './shop-context';
 
+// Effects and isolated storage model Company selection across session changes without retaining another employee's context.
 describe('ShopContextService', () => {
   let api: jasmine.SpyObj<EmployeeCompaniesApiService>;
   let session: SessionState;

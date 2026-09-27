@@ -4,6 +4,7 @@ import { AdminDeliveryExceptionsApiService } from '../../data-access/admin-deliv
 import { DeliveryException } from '../../data-access/admin-delivery-exceptions.models';
 import { AdminDeliveryExceptionsPage } from './admin-delivery-exceptions';
 
+// Controlled mutation Subjects expose pending guards, focus restoration and expected-timestamp conflicts deterministically.
 describe('AdminDeliveryExceptionsPage', () => {
   let api: jasmine.SpyObj<AdminDeliveryExceptionsApiService>;
 

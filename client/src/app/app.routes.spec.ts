@@ -16,6 +16,7 @@ import { ShopUserMenu } from './modules/shop/shell/shop-user-menu/shop-user-menu
 import { ADMIN_ROUTES } from './modules/admin/admin.routes';
 import { SHOP_ROUTES } from './modules/shop/shop.routes';
 
+// Navigation runs through the real route tree so lazy layouts, guards, redirects and route-scoped providers are verified together.
 describe('application routes', () => {
   it('should keep home public for an unknown session', async () => {
     const { fixture, router } = await navigate('/');

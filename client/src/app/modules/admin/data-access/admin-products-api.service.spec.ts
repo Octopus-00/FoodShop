@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { AdminProductsApiService } from './admin-products-api.service';
 
+// Captured HTTP requests cover projections, images and import/export while preserving exact raw bodies, identifiers and idempotency headers.
 describe('AdminProductsApiService', () => {
   let api: AdminProductsApiService;
   let http: HttpTestingController;

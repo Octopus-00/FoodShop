@@ -8,6 +8,7 @@ import { ShopStatusApiService } from '../data-access/shop-status-api.service';
 import { ShopContextService } from './shop-context';
 import { ShopStatusService } from './shop-status';
 
+// Explicit effect flushing makes the asynchronous Shop availability side effects observable before each assertion.
 describe('ShopStatusService', () => {
   const selectedCompanyId = signal<string | null>(null);
   let api: jasmine.SpyObj<ShopStatusApiService>;

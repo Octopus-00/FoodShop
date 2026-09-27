@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { FoodShopMascotComponent } from './foodshop-mascot';
 
+// The animation fixture separates normal motion from reduced-motion behavior while keeping timer-driven transitions deterministic.
 describe('FoodShopMascotComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [FoodShopMascotComponent] }).compileComponents();

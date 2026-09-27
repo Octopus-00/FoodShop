@@ -23,6 +23,7 @@ const IDENTITY: AuthIdentity = {
   customerType: 'INDIVIDUAL',
 };
 
+// The interceptor is exercised through HttpClient and direct handler errors to prove eligible 401 handling, exclusions and propagation of the original error.
 describe('sessionExpirationInterceptor', () => {
   let client: HttpClient;
   let http: HttpTestingController;

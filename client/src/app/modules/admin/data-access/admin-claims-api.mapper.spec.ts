@@ -6,6 +6,7 @@ import {
   AdminClaimsPageDto,
 } from './admin-claims-api.models';
 
+// Nested Claim fixtures exercise nullable outcomes, historical OrderItem snapshots and replacement projections as one runtime contract.
 describe('admin claims mapper', () => {
   it('maps a Claim while preserving large IDs, exact quantity, dates and nullables', () => {
     const mapped = mapAdminClaim(claim());

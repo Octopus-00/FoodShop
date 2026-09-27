@@ -16,6 +16,7 @@ import { ShopUserMenu } from './shop-user-menu';
 @Component({ template: '' })
 class DestinationStub {}
 
+// Material harnesses and the shared OverlayContainer verify the rendered menu, keyboard focus and cleanup instead of inspecting private component state.
 describe('ShopUserMenu', () => {
   let fixture: ComponentFixture<ShopUserMenu>;
   let session: SessionState;

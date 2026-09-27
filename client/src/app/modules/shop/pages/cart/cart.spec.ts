@@ -23,6 +23,7 @@ import { CartState } from '../../state/cart-state';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartPage } from './cart';
 
+// Storage, session, Company context and API doubles recreate the complete checkout orchestration, including pending-state locks and idempotency boundaries.
 describe('CartPage', () => {
   let authApi: jasmine.SpyObj<AuthApiService>;
   let employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
@@ -817,6 +818,7 @@ describe('CartPage', () => {
     });
   }
 
+  // A retry represents the same logical checkout, so it must reuse the original key instead of creating a second order attempt.
   it('reuses the same key for a retry of an unchanged request', () => {
     cart.setQuantity(product('1'), '2');
     checkoutApi.checkout.and.returnValues(

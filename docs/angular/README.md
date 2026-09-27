@@ -36,8 +36,9 @@ Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.m
 [DOC-J — Orders et Claims Admin](DOC-J-orders-claims-admin.md), puis
 [DOC-K — Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md), puis
 [DOC-L — Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md), puis
-[DOC-M — Comprendre et tester une application Angular](DOC-M-tests-angular.md).
-Lorsque les documents suivants seront disponibles, poursuivez avec DOC-N, puis les autres chapitres du parcours.
+[DOC-M — Comprendre et tester une application Angular](DOC-M-tests-angular.md), puis
+[DOC-N — Styles, responsive et Angular Material](DOC-N-styles-responsive-angular-material.md).
+Lorsque les documents suivants seront disponibles, poursuivez avec DOC-O.
 
 Pendant la lecture :
 
@@ -65,7 +66,7 @@ Pendant la lecture :
 | DOC-K | [Products, Taxonomy, Stock et Promotions Admin](DOC-K-products-taxonomy-stock-promotions.md) — terminé |
 | DOC-L | [Import / Export JSON Product V2](DOC-L-import-export-json-product-v2.md) — terminé |
 | DOC-M | [Comprendre et tester une application Angular](DOC-M-tests-angular.md) — terminé |
-| DOC-N | Styles, responsive et Angular Material |
+| DOC-N | [Styles, responsive et Angular Material](DOC-N-styles-responsive-angular-material.md) — terminé |
 | DOC-O | Exercices et parcours pratiques |
 
 DOC-A est un audit de référence. Il n'est pas nécessairement matérialisé par un document

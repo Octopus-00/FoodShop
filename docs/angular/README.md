@@ -26,8 +26,9 @@ Les documents sont conçus pour être lus dans l'ordre. Chaque phase s'appuie su
 présentées dans les phases précédentes.
 
 Commencez par [DOC-B — Démarrage et structure](DOC-B-demarrage-et-structure.md), puis lisez
-[DOC-C — Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md). Lorsque les
-documents suivants seront disponibles, poursuivez avec DOC-D, puis les autres chapitres du
+[DOC-C — Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md), puis
+[DOC-D — Authentification, session, CSRF et guards](DOC-D-auth-session-csrf-guards.md). Lorsque
+les documents suivants seront disponibles, poursuivez avec DOC-E, puis les autres chapitres du
 parcours.
 
 Pendant la lecture :
@@ -46,7 +47,7 @@ Pendant la lecture :
 | DOC-A | Audit global du frontend, utilisé comme référence de départ |
 | DOC-B | [Démarrage Angular et structure globale](DOC-B-demarrage-et-structure.md) — terminé |
 | DOC-C | [Routing, lazy loading et layouts](DOC-C-routing-lazy-loading-layouts.md) — terminé |
-| DOC-D | Authentification, session, CSRF et guards |
+| DOC-D | [Authentification, session, CSRF et guards](DOC-D-auth-session-csrf-guards.md) — terminé |
 | DOC-E | Signals, RxJS et gestion de l'état |
 | DOC-F | Catalogue |
 | DOC-G | Panier, contexte Company et checkout |

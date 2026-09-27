@@ -25,6 +25,10 @@ const categoryIcons: ReadonlyMap<string, string> = new Map([
 
 const iconBasePath = '/icons/categories/';
 
+/**
+ * Composant de navigation présentationnel : le parent fournit sélection et états,
+ * puis reçoit les intentions utilisateur par outputs. Il ne possède ni state ni API.
+ */
 @Component({
   selector: 'app-catalog-category-navigation',
   imports: [MatButtonModule, MatProgressSpinnerModule],
@@ -46,6 +50,7 @@ export class CatalogCategoryNavigation {
   readonly subcategorySelected = output<CatalogSubcategorySelection>();
 
   categoryIcon(category: CatalogCategory): string {
+    // Le fallback garde toute nouvelle catégorie affichable sans modifier son nom ni son ordre.
     return iconBasePath + (categoryIcons.get(category.name) ?? 'generic-category.svg');
   }
 }

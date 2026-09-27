@@ -9,6 +9,11 @@ export interface ExactCartQuantity {
   readonly milliUnits: bigint;
 }
 
+/**
+ * Valide une quantité comme nombre entier de conditionnements Package V2 et
+ * renvoie sa forme canonique. `milliUnits` fournit une représentation exacte aux
+ * calculs du panier sans autoriser les anciennes quantités fractionnaires.
+ */
 export function parseCartQuantity(
   value: string,
   unit: CatalogProductUnit,

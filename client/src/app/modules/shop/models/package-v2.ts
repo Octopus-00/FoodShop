@@ -8,11 +8,14 @@ const PACKAGE_V2_UNITS: ReadonlySet<CatalogProductUnit> = new Set([
 ]);
 const POSITIVE_DECIMAL = /^(0|[1-9][0-9]*)(?:\.([0-9]{1,3}))?$/;
 
+// Package V2 limite les nouvelles quantités à quatre unités de vente, tout en
+// laissant le modèle Catalogue représenter les unités historiques G/L/ML.
 export function isPackageV2Unit(unit: CatalogProductUnit): boolean {
   return PACKAGE_V2_UNITS.has(unit);
 }
 
 export function packageWeightMilliKg(weightKg: string | null): bigint | null {
+  // Le milli-kg conserve exactement trois décimales sans passer par un float.
   if (weightKg === null) return null;
   const match = POSITIVE_DECIMAL.exec(weightKg);
   if (match === null) return null;
@@ -23,6 +26,7 @@ export function packageWeightMilliKg(weightKg: string | null): bigint | null {
 }
 
 export function isOrderablePackage(unit: CatalogProductUnit, weightKg: string | null): boolean {
+  // Pour KG, la quantité compte des conditionnements : leur poids doit donc être connu.
   return isPackageV2Unit(unit) && (unit !== 'KG' || packageWeightMilliKg(weightKg) !== null);
 }
 
@@ -33,6 +37,7 @@ export function formatMilliValue(value: bigint): string {
 }
 
 export function priceUnitLabel(unit: CatalogProductUnit): string {
+  // Le prix KG reste exprimé par kilogramme, même si la quantité saisie compte des colisages.
   switch (unit) {
     case 'KG':
       return 'kg';

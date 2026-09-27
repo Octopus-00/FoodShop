@@ -20,12 +20,19 @@ interface SearchChange {
   readonly contextGeneration: number;
 }
 
+/**
+ * Feature state de la branche Catalogue : il centralise taxonomie, filtres,
+ * résultats, pagination et concurrence HTTP. Son instance suit la route Shop et
+ * ne constitue donc pas un store global pour toute l'application.
+ */
 @Injectable()
 export class CatalogState {
   private readonly api = inject(CatalogApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly shopStatus = inject(ShopStatusService);
 
+  // Les signaux privés sont les sources modifiables ; les vues publiques plus bas
+  // empêchent les composants de contourner les transitions du feature state.
   private readonly categoriesValue = signal<readonly CatalogCategory[]>([]);
   private readonly categoriesLoadingValue = signal(false);
   private readonly categoriesLoadedValue = signal(false);
@@ -41,6 +48,8 @@ export class CatalogState {
   private readonly productsErrorValue = signal<unknown | null>(null);
   private readonly searchChanges = new Subject<SearchChange>();
 
+  // Chaque famille de requêtes possède une génération. Une réponse ne peut
+  // modifier l'état que si elle appartient encore au contexte qui l'a lancée.
   private productGeneration = 0;
   private categoryGeneration = 0;
   private contextGeneration = 0;
@@ -61,11 +70,15 @@ export class CatalogState {
   readonly nextPageLoading = this.nextPageLoadingValue.asReadonly();
   readonly productsError = this.productsErrorValue.asReadonly();
   readonly hasMore = computed(() => {
+    // Le total reste une chaîne exacte : BigInt évite de perdre un grand entier API.
     const total = canonicalTotal(this.totalValue());
     return total !== null && BigInt(this.productsValue().length) < total;
   });
 
   constructor() {
+    // Le champ reste réactif immédiatement dans la page, tandis que les lectures
+    // HTTP attendent 250 ms et ignorent les valeurs identiques. La génération de
+    // contexte empêche une recherche encore en attente de survivre à un logout.
     this.searchChanges
       .pipe(debounceTime(SEARCH_DEBOUNCE_MS), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
       .subscribe(({ query, contextGeneration }) => {
@@ -81,6 +94,7 @@ export class CatalogState {
   }
 
   initialize(): void {
+    // Taxonomie et première page sont indépendantes et peuvent démarrer ensemble.
     this.reloadCategories();
     this.reloadProducts();
   }
@@ -91,6 +105,8 @@ export class CatalogState {
     if (this.sessionContextKey === nextContextKey) {
       return;
     }
+    // Changer d'identité ou de Company change l'audience du catalogue : les filtres,
+    // résultats et requêtes de l'ancien contexte sont tous invalidés.
     this.sessionContextKey = nextContextKey;
     this.companyId = nextCompanyId;
     this.contextGeneration++;
@@ -115,6 +131,8 @@ export class CatalogState {
     if (this.categoriesLoadingValue() || this.categoriesLoadedValue()) {
       return;
     }
+    // Une ancienne réponse, succès comme erreur, ne doit pas remplacer la
+    // taxonomie du contexte courant.
     const generation = ++this.categoryGeneration;
     this.categoriesLoadingValue.set(true);
     this.categoriesErrorValue.set(null);
@@ -149,6 +167,8 @@ export class CatalogState {
   }
 
   loadNextPage(): void {
+    // La première page remplace la liste ; une page suivante conserve les produits
+    // visibles et une seule requête d'append peut être active à la fois.
     if (
       this.initialLoadingValue() ||
       this.nextPageLoadingValue() ||
@@ -166,6 +186,7 @@ export class CatalogState {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          // Si un filtre a relancé la page 1 entre-temps, cette page est obsolète.
           if (generation !== this.productGeneration) {
             return;
           }
@@ -196,6 +217,8 @@ export class CatalogState {
       }
       return;
     }
+    // Une sous-catégorie appartient à la catégorie précédente : elle est donc
+    // remise à zéro avant de reconstruire la première page.
     this.selectedCategoryIdValue.set(id);
     this.selectedSubcategoryIdValue.set(null);
     this.reloadProducts();
@@ -228,6 +251,8 @@ export class CatalogState {
   }
 
   private reloadProducts(): void {
+    // Incrémenter avant l'appel rend aussitôt obsolètes les succès et erreurs des
+    // requêtes précédentes. Un rechargement repart toujours d'une liste vide/page 1.
     const generation = ++this.productGeneration;
     this.productsValue.set([]);
     this.currentPageValue.set(0);
@@ -273,6 +298,7 @@ export class CatalogState {
   }
 
   private productQuery(page: number): CatalogProductQuery {
+    // Les champs absents restent `undefined` afin que le service omette leurs query params.
     return {
       ...(this.companyId === undefined ? {} : { companyId: this.companyId }),
       categoryId: this.selectedCategoryIdValue() ?? undefined,
@@ -284,6 +310,7 @@ export class CatalogState {
   }
 
   private acceptTotal(response: CatalogProductPage): boolean {
+    // Un total non canonique rendrait `hasMore` et l'infinite loading non fiables.
     if (canonicalTotal(response.total) !== null) {
       return true;
     }
@@ -292,6 +319,8 @@ export class CatalogState {
   }
 
   private handleShopClosed(error: unknown): void {
+    // CatalogState ne gère pas tout le statut Shop : il transmet seulement le code
+    // autoritaire qui doit refermer la gate Company.
     if (
       typeof error === 'object' &&
       error !== null &&
@@ -326,6 +355,8 @@ function appendUniqueProducts(
   current: readonly CatalogProduct[],
   incoming: readonly CatalogProduct[],
 ): readonly CatalogProduct[] {
+  // L'API fixe l'ordre ; la déduplication conserve donc la première occurrence
+  // plutôt que de trier ou remplacer silencieusement un produit déjà affiché.
   const ids = new Set(current.map((product) => product.id));
   const result = [...current];
   for (const product of incoming) {

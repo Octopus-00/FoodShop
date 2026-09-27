@@ -5,6 +5,11 @@ import {
 } from './catalog-api.models';
 import { CatalogCategory, CatalogProduct, CatalogProductPage } from '../models/catalog.models';
 
+/**
+ * Frontière DTO → modèle du Catalogue. Le type générique de HttpClient n'effectue
+ * aucune validation runtime : ce mapper valide les invariants ciblés puis centralise
+ * le passage du snake_case au camelCase.
+ */
 export function catalogCategoriesFromDto(
   response: CatalogCategoriesResponseDto,
 ): readonly CatalogCategory[] {
@@ -19,6 +24,8 @@ export function catalogCategoriesFromDto(
 }
 
 export function catalogProductFromDto(product: CatalogProductDto): CatalogProduct {
+  // `has_image` pilote une interaction ; une valeur non booléenne ne doit pas être
+  // interprétée silencieusement comme vraie ou fausse par l'interface.
   if (typeof product.has_image !== 'boolean') {
     throw new TypeError('Invalid catalog product image availability');
   }
@@ -31,6 +38,8 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
     categoryId: product.category_id,
     subcategoryId: product.subcategory_id,
     price: {
+      // Les montants et le taux sont transportés tels quels : le Catalogue affiche
+      // les prix fournis et ne recalcule ni TVA ni promotion.
       normalNetCents: product.price.normal_net_cents,
       effectiveNetCents: product.price.effective_net_cents,
       normalGrossCents: product.price.normal_gross_cents,
@@ -40,6 +49,8 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
     },
 		promotionOffer,
     unit: product.unit,
+    // Package V2 distingue l'unité vendue des métadonnées de contenu et, pour KG,
+    // du poids d'un conditionnement. Le mapper préserve ces notions séparément.
     unitQuantity: product.unit_quantity,
     unitContentValue: product.unit_content_value,
     unitContentUnit: product.unit_content_unit,
@@ -54,6 +65,8 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
 function mapPromotionOffer(product: CatalogProductDto): CatalogProduct['promotionOffer'] {
 	const offer = product.promotion_offer;
 	if (offer === null) return null;
+	// Une offre « dès quantité » reste distincte du prix effectif courant. Ses
+	// invariants minimaux sont vérifiés avant de l'exposer aux composants.
 	if (
 		!Number.isInteger(offer.minimum_quantity) ||
 		offer.minimum_quantity < 1 ||

@@ -11,6 +11,10 @@ import { ShopContextService } from '../../shell/shop-context';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { ShopStatusService } from '../../shell/shop-status';
 
+/**
+ * Porte d'entrée du Catalogue : elle attend le contexte Employee ou l'ouverture
+ * Company avant que la page et ses lectures soient rendues dans le template.
+ */
 @Component({
   selector: 'app-catalog-gate',
   imports: [
@@ -43,6 +47,8 @@ export class CatalogGatePage {
 
   constructor() {
     effect(() => {
+      // L'identité et la Company sélectionnée définissent l'audience des lectures.
+      // CatalogState invalide lui-même les réponses appartenant à l'ancien contexte.
       const identity = this.session.identity();
       const sessionKey = identity === null
         ? null

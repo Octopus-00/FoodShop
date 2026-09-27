@@ -19,6 +19,11 @@ import { CatalogState } from '../../state/catalog-state';
 import { CatalogCategoryNavigation } from './category-navigation/category-navigation';
 import { CatalogProductRow } from './product-row/product-row';
 
+/**
+ * Container du Catalogue : il relie CatalogState aux composants de présentation,
+ * orchestre le chargement infini et transmet les intentions de quantité à CartState.
+ * Les composants enfants restent ainsi indépendants du store du panier.
+ */
 @Component({
   selector: 'app-catalog',
   imports: [
@@ -60,6 +65,8 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
     if (!this.loadMoreSentinel || typeof IntersectionObserver === 'undefined') {
       return;
     }
+    // La marge anticipe l'arrivée en bas de page ; CatalogState garde la dernière
+    // décision sur la fin des résultats et les chargements déjà actifs.
     this.observer = new IntersectionObserver(
       ([entry]) => {
         if (
@@ -90,6 +97,8 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
     if (opened) {
       this.documentScroll.enable();
     } else {
+      // Restaurer le focus sans déplacer la page rend la fermeture du drawer
+      // prévisible au clavier comme après une sélection tactile.
       this.documentScroll.disable();
       this.mobileCategoriesTrigger?.nativeElement.focus({ preventScroll: true });
     }
@@ -98,6 +107,7 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   updateSearch(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.searchInput.set(value);
+    // La page maintient le texte affiché ; le debounce et la requête appartiennent au state.
     this.state.setSearchQuery(value);
   }
 
@@ -131,6 +141,8 @@ export class CatalogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   retryProducts(): void {
+    // Une erreur initiale remplace la page 1 ; une erreur tardive conserve les
+    // produits présents et reprend seulement la pagination.
     if (this.state.products().length === 0) {
       this.state.loadInitialProducts();
     } else {

@@ -3,6 +3,10 @@ import { Component, computed, effect, input, output, signal } from '@angular/cor
 import { QuantityTarget } from '../../models/cart.models';
 import { parseCartQuantity } from '../../models/cart-quantity';
 
+/**
+ * Contrôle de saisie partagé qui conserve un brouillon local, mais laisse la
+ * quantité engagée au parent. Seule une valeur canonique valide est émise.
+ */
 @Component({
   selector: 'app-quantity-input',
   templateUrl: './quantity-input.html',
@@ -23,6 +27,8 @@ export class QuantityInput {
 
   constructor() {
     effect(() => {
+      // Une mise à jour externe est adoptée hors édition sans écraser les
+      // caractères que l'utilisateur est encore en train de saisir.
       if (!this.editing()) {
         this.draftValue.set(this.quantity());
         this.errorMessage.set(null);
@@ -44,6 +50,8 @@ export class QuantityInput {
     }
     const parsed = parseCartQuantity(value, this.target().unit);
     if (parsed !== null && (this.allowZero() || parsed.milliUnits > 0n)) {
+      // L'output exprime une intention ; CatalogProductRow puis le parent décident
+      // comment elle affecte CartState. Zéro peut ainsi signifier supprimer la ligne.
       this.quantityChange.emit(parsed.canonical);
       this.errorMessage.set(null);
       return;
@@ -58,6 +66,7 @@ export class QuantityInput {
   }
 
   handleBlur(): void {
+    // Au blur, la valeur confirmée par le parent redevient l'autorité d'affichage.
     this.editing.set(false);
     this.draftValue.set(this.quantity());
     this.errorMessage.set(null);

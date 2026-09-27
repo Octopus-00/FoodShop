@@ -23,6 +23,10 @@ interface CatalogPromotionOfferView {
   readonly accessibleLabel: string;
 }
 
+/**
+ * Ligne de présentation enrichie d'un produit : elle dérive libellés, prix,
+ * commandabilité et image, puis réémet la quantité sans devenir propriétaire du panier.
+ */
 @Component({
   selector: 'article[appCatalogProductRow]',
   imports: [QuantityInput],
@@ -47,6 +51,8 @@ export class CatalogProductRow {
   } | null>(null);
 
   readonly imageStatus = computed<'loading' | 'loaded' | 'error'>(() => {
+    // Associer l'état à l'ID et à l'URL empêche une erreur d'une ancienne input
+    // de contaminer le produit suivant lorsque Angular réutilise le composant.
     const product = this.product();
     const state = this.thumbnailState();
     return state?.productId === product.id && state.imageUrl === product.imageUrl
@@ -58,6 +64,7 @@ export class CatalogProductRow {
   readonly effectiveNet = computed(() => formatCHF(this.product().price.effectiveNetCents));
   readonly unit = computed(() => unitLabel(this.product().unit));
   readonly orderable = computed(
+    // La visibilité ne suffit pas : Package V2 et le poids KG conditionnent la saisie locale.
     () =>
       this.product().available &&
       isOrderablePackage(this.product().unit, this.product().weightKg),
@@ -66,6 +73,7 @@ export class CatalogProductRow {
   readonly packageWeight = computed(() => catalogPackageWeight(this.product()));
   readonly promotionOffer = computed(() => promotionOfferView(this.product()));
   readonly quantityTarget = computed<QuantityTarget>(() => ({
+    // QuantityInput ne reçoit que le contrat minimal nécessaire à sa validation.
     id: this.product().id,
     name: this.product().name,
     unit: this.product().unit,
@@ -85,6 +93,8 @@ export class CatalogProductRow {
     if (!product.hasImage || this.imageStatus() !== 'loaded' || this.viewerRef !== null) {
       return;
     }
+    // Une seule dialog est ouverte par ligne ; CDK prend en charge backdrop, focus,
+    // Escape et restauration du focus à partir de cette configuration.
     const ref = this.dialog.open<void, ProductImageViewerData, ProductImageViewer>(
       ProductImageViewer,
       {
@@ -122,6 +132,8 @@ function catalogPackageWeight(product: CatalogProduct): string | null {
 }
 
 function promotionOfferView(product: CatalogProduct): CatalogPromotionOfferView | null {
+  // L'offre à seuil décrit un prix futur selon la quantité ; elle ne remplace pas
+  // silencieusement le prix effectif reçu pour la quantité courante.
   const offer = product.promotionOffer;
   if (!offer || !['KG', 'PIECE', 'COLIS', 'BOUTEILLE'].includes(product.unit)) return null;
   const minimumLabel = thresholdQuantityLabel(product.unit, offer.minimumQuantity);

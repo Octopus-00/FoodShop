@@ -10,6 +10,7 @@ import {
   CatalogProductQuery,
 } from '../models/catalog.models';
 
+/** Transport HTTP du Catalogue ; l'état, les filtres et la concurrence restent dans CatalogState. */
 @Injectable({ providedIn: 'root' })
 export class CatalogApiService {
   private readonly http = inject(HttpClient);
@@ -32,6 +33,8 @@ export class CatalogApiService {
 }
 
 function catalogHttpParams(query: CatalogProductQuery): HttpParams {
+  // Seuls les critères réellement présents sont envoyés : absence de filtre et
+  // filtre vide conservent ainsi le contrat HTTP du catalogue complet.
   let params = new HttpParams();
   if (query.companyId !== undefined) {
     params = params.set('company_id', query.companyId);
@@ -55,6 +58,7 @@ function catalogHttpParams(query: CatalogProductQuery): HttpParams {
 }
 
 function finiteInteger(value: number, name: string): string {
+  // Rejeter localement une pagination impossible évite d'émettre une requête ambiguë.
   if (!Number.isFinite(value) || !Number.isInteger(value)) {
     throw new TypeError(`${name} must be a finite integer`);
   }

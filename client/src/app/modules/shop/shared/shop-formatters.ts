@@ -7,6 +7,8 @@ const currencyFormatter = new Intl.NumberFormat('fr-CH', {
   maximumFractionDigits: 2,
 });
 
+// Ces formatters centralisent une présentation cohérente du Shop. Ils ne modifient
+// ni les montants ni les unités métier reçus du Catalogue.
 export function formatCHF(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }

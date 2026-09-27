@@ -1,5 +1,7 @@
 import { CatalogProductUnit } from '../models/catalog.models';
 
+// Les DTO reproduisent la forme JSON et son snake_case. Le mapper les traduit en
+// modèles camelCase adaptés aux composants sans modifier les valeurs exactes reçues.
 export interface CatalogSubcategoryDto {
   readonly id: string;
   readonly name: string;

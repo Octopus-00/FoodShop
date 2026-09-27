@@ -6,6 +6,7 @@ export interface ProductImageViewerData {
   readonly productName: string;
 }
 
+/** Dialog de présentation alimentée par DIALOG_DATA ; CDK gère le cycle overlay et le focus. */
 @Component({
   selector: 'app-product-image-viewer',
   standalone: true,
@@ -18,6 +19,7 @@ export class ProductImageViewer {
   private readonly dialogRef = inject<DialogRef<void, ProductImageViewer>>(DialogRef);
 
   close(): void {
+    // Le composant demande sa fermeture au DialogRef sans connaître son parent.
     this.dialogRef.close();
   }
 }

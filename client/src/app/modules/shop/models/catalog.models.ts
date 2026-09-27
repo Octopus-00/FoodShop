@@ -7,6 +7,8 @@ export type CatalogProductUnit =
   | 'BOUTEILLE'
   | 'COLIS';
 
+// Les modèles ci-dessous sont la forme stable consommée par l'UI ; les noms et
+// structures du transport HTTP restent confinés aux DTO et au mapper.
 export interface CatalogSubcategory {
   readonly id: string;
   readonly name: string;
@@ -19,6 +21,8 @@ export interface CatalogCategory {
 }
 
 export interface CatalogPrice {
+  // L'API fournit prix normal/effectif en centimes. L'affichage ne reconstitue pas
+  // la règle commerciale et Checkout demeure l'autorité lors de la commande.
   readonly normalNetCents: number;
   readonly effectiveNetCents: number;
   readonly normalGrossCents: number;
@@ -42,6 +46,8 @@ export interface CatalogProduct {
   readonly subcategoryId: string;
   readonly price: CatalogPrice;
   readonly promotionOffer?: CatalogPromotionOffer | null;
+  // `unit` est l'unité de vente ; contenu et poids décrivent le conditionnement.
+  // Les anciennes unités restent représentables, sans être forcément commandables.
   readonly unit: CatalogProductUnit;
   readonly unitQuantity: string | null;
   readonly unitContentValue: string | null;

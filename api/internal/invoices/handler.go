@@ -95,6 +95,8 @@ func (handler *Handler) DownloadPDF(w http.ResponseWriter, r *http.Request) {
 
 func serveInvoicePDF(w http.ResponseWriter, r *http.Request, invoice Invoice, opened storage.OpenedDocument) {
 	defer opened.Content.Close()
+	// Le hash persistant de l'artefact officiel devient l'ETag ; ce handler ne
+	// régénère ni ne revalorise la facture pendant son téléchargement.
 	etag := fmt.Sprintf("\"%x\"", invoice.PDF.SHA256[:])
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
@@ -176,6 +178,9 @@ func serveInvoiceLogo(w http.ResponseWriter, r *http.Request, invoice Invoice, l
 		return
 	}
 	defer opened.Content.Close()
+	// Le logo est relu depuis Storage puis vérifié contre le hash du Seller
+	// Snapshot de l'Invoice. Le logo vendeur courant ne peut donc pas altérer
+	// rétroactivement une facture déjà émise.
 	header := make([]byte, 512)
 	n, readErr := opened.Content.Read(header)
 	if readErr != nil && !errors.Is(readErr, io.EOF) {

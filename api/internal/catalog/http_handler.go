@@ -143,6 +143,9 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 		writeCatalogInvalidRequest(w)
 		return
 	}
+	// L'audience autoritative vient du contexte authentifié. Le company_id de
+	// la query sert au routage client et aux URL retournées, jamais à choisir
+	// les prix ou les produits visibles.
 	audience, ok := catalogaudience.FromContext(r.Context())
 	if !ok {
 		writeCatalogInternalError(w)
@@ -182,6 +185,8 @@ func (h *Handler) GetProductImage(w http.ResponseWriter, r *http.Request) {
 		writeCatalogInternalError(w)
 		return
 	}
+	// GetImage réapplique la visibilité Catalogue avant d'ouvrir le fichier :
+	// connaître un ID ou une ancienne URL ne contourne pas l'audience courante.
 	image, err := h.images.GetImage(r.Context(), audience, id)
 	if errors.Is(err, ErrVisibleProductNotFound) {
 		writeCatalogError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")

@@ -22,6 +22,9 @@ func (store *TransactionStore) FindAuthoritativeInvoiceID(ctx context.Context, o
 }
 
 func (store *TransactionStore) LockActivePackagingTypes(ctx context.Context) ([]packaging.Type, error) {
+	// La livraison fige les types actifs sous verrous partagés avant d'écrire les
+	// snapshots Invoice et les mouvements ; leur définition ne peut pas changer
+	// au milieu de cette même transaction.
 	rows, err := store.db.Query(ctx, `SELECT id,name,unit_value_cents,active,sort_order
 FROM packaging_types WHERE active=TRUE ORDER BY sort_order,id FOR SHARE`)
 	if err != nil {

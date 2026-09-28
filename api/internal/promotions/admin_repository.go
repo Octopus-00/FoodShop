@@ -106,6 +106,8 @@ func (r *Repository) CreateAdmin(ctx context.Context, input AdminCreateInput) (P
 		return Promotion{}, repositoryError("create admin begin", err)
 	}
 	defer tx.Rollback(ctx)
+	// Toutes les écritures Promotion prennent d'abord le verrou du Product :
+	// les API legacy et Admin partagent ainsi le même ordre de sérialisation.
 	if err = lockProduct(ctx, tx, input.ProductID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Promotion{}, ErrProductNotFound

@@ -41,6 +41,9 @@ func (r *Repository) SetAdminActive(ctx context.Context, id int64, active bool, 
 		return AdminActiveResult{}, repositoryError("admin active begin", err)
 	}
 	defer tx.Rollback(ctx)
+	// Le verrou et la comparaison de version rendent atomiques le contrôle
+	// expected_updated_at, le refus d'un état déjà atteint et la publication du
+	// nouvel état actif.
 	var current bool
 	var currentUpdatedAt time.Time
 	if err = tx.QueryRow(ctx, `SELECT active,updated_at FROM products WHERE id=$1 FOR UPDATE`, id).Scan(&current, &currentUpdatedAt); errors.Is(err, pgx.ErrNoRows) {

@@ -9,6 +9,9 @@ import (
 )
 
 func (store *TransactionStore) LockCreditSettlementOwner(ctx context.Context, owner CreditSettlementOwner) error {
+	// Le verrou du propriétaire économique établit un ordre unique avant les
+	// verrous sur ses Credit Notes : deux règlements concurrents du même compte
+	// ne peuvent pas consommer le même solde disponible.
 	query := `SELECT id FROM users WHERE id=$1 FOR UPDATE`
 	identifier := owner.UserID
 	if owner.CompanyID != nil {

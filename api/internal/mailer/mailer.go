@@ -32,12 +32,18 @@ type ContactMailer interface {
 	SendContactMessage(context.Context, ContactMail) error
 }
 
+// SMTPMailer is the transport boundary shared by the FoodShop workflows that
+// send email. Callers decide who may receive which message and what a delivery
+// failure means; this adapter only builds the corresponding MIME message and
+// submits it to SMTP.
 type SMTPMailer struct {
 	client                                       *mail.Client
 	fromAddress, fromName, contactRecipientEmail string
 }
 
 func NewSMTP(cfg config.MailerConfig) (*SMTPMailer, error) {
+	// The client-level timeout bounds the complete SMTP exchange independently
+	// of the request context supplied by each workflow.
 	opts := []mail.Option{mail.WithPort(cfg.Port), mail.WithTimeout(10 * time.Second)}
 	if cfg.StartTLS {
 		opts = append(opts, mail.WithTLSPolicy(mail.TLSMandatory))
@@ -89,6 +95,8 @@ func (s *SMTPMailer) buildContactMessage(contact ContactMail) (*mail.Msg, error)
 	if err := m.ReplyTo(contact.Email); err != nil {
 		return nil, errors.New("mailer: reply-to invalide")
 	}
+	// The configured FoodShop address remains the envelope author while Reply-To
+	// sends an operator's answer to the already validated visitor address.
 	m.Subject(ContactSubject)
 	m.SetBodyString(mail.TypeTextPlain, body.String())
 	return m, nil
@@ -101,6 +109,8 @@ func BuildPasswordLink(publicURL, path, rawToken string) (string, error) {
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + path
 	u.RawQuery = ""
+	// A URL fragment is handled by the Angular client and is not sent to the HTTP
+	// server in the initial request, unlike a query parameter.
 	u.Fragment = "token=" + url.QueryEscape(rawToken)
 	return u.String(), nil
 }
@@ -131,9 +141,13 @@ func (s *SMTPMailer) send(ctx context.Context, p PasswordLinkMail, subject strin
 		return errors.New("mailer: destinataire invalide")
 	}
 	m.Subject(subject)
+	// Password messages provide a plain-text body and an escaped HTML alternative;
+	// go-mail selects the multipart representation and performs the SMTP exchange.
 	m.SetBodyString(mail.TypeTextPlain, plain)
 	m.AddAlternativeString(mail.TypeTextHTML, htmlBody)
 	if err := s.client.DialAndSendWithContext(ctx, m); err != nil {
+		// Transport details stay inside this boundary. The calling workflow receives
+		// a stable error and decides whether to revoke, compensate, or report failure.
 		return errors.New("mailer: livraison échouée")
 	}
 	return nil

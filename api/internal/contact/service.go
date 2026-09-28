@@ -17,6 +17,9 @@ type Service struct{ mailer Mailer }
 
 func NewService(sender Mailer) *Service { return &Service{mailer: sender} }
 
+// SendContactMessage adapts the validated Contact model to the transport model.
+// It owns no SMTP policy and intentionally hides the underlying transport cause
+// behind the stable domain error consumed by the HTTP handler.
 func (s *Service) SendContactMessage(ctx context.Context, message Message) error {
 	if s == nil || s.mailer == nil {
 		return ErrDelivery

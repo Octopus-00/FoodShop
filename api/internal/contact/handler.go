@@ -35,9 +35,14 @@ func NewHandler(sender Sender, resolvers ...clientip.Resolver) *Handler {
 	return &Handler{sender: sender, limiter: ratelimit.NewMemory(3, 15*time.Minute), clientIP: resolver}
 }
 
+// Send applies the public Contact pipeline in a fixed order: consume the IP
+// quota, decode a bounded strict JSON object, validate it, then attempt SMTP
+// delivery. A rejected request therefore never reaches the Mailer.
 func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	// The resolver turns the trusted network boundary into a stable client key;
+	// the Contact policy allows three attempts in each fifteen-minute window.
 	if h.limiter != nil && !h.limiter.Allow(h.clientIP.Key(r)) {
 		writeError(w, http.StatusTooManyRequests, "rate_limit_exceeded", "Trop de demandes. Réessayez plus tard.")
 		return
@@ -52,6 +57,8 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.sender == nil || h.sender.SendContactMessage(r.Context(), message) != nil {
+		// SMTP and recipient details are deliberately collapsed into one neutral
+		// public failure; the transport cause never enters the HTTP response.
 		writeError(w, http.StatusServiceUnavailable, "mail_delivery_failed", "Le message n'a pas pu être envoyé. Réessayez plus tard.")
 		return
 	}
@@ -70,6 +77,8 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, destination any) bool 
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis.")
 		return false
 	}
+	// Reading one byte beyond the limit distinguishes an exactly full valid body
+	// from an oversized one without buffering an unbounded public request.
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
 	trimmed := bytes.TrimSpace(body)
 	if len(body) > maxBodyBytes {

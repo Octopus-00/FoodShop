@@ -74,6 +74,8 @@ func Validate(input Input) (Message, error) {
 	if !validRunes(input.Message, MaxMessageCharacters) || strings.TrimSpace(input.Message) == "" {
 		return Message{}, ErrInvalidMessage
 	}
+	// Identity and address fields are normalized for transport, while the message
+	// keeps the visitor's intentional whitespace and line breaks.
 	return Message{Company: company, LastName: lastName, FirstName: firstName, Address: address, PostalLocality: postalLocality, Phone: phone, Email: email, Message: input.Message}, nil
 }
 
@@ -88,5 +90,7 @@ func optional(value string, limit int) (string, bool) {
 }
 
 func validRunes(value string, limit int) bool {
+	// User-facing limits count Unicode code points rather than UTF-8 bytes, so an
+	// accented or non-Latin character consumes one character of the field quota.
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= limit
 }

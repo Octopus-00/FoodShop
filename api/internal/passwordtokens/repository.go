@@ -32,6 +32,8 @@ func (s *PostgreSQLStore) Issue(ctx context.Context, params IssueParams) (token 
 		}
 	}()
 
+	// Le verrou du User stabilise son état pendant la révocation des anciens
+	// tokens, la création du nouveau token et l'audit de sécurité.
 	var email, role, firstName, lastName string
 	var passwordHash *string
 	var active bool
@@ -139,6 +141,9 @@ func (s *PostgreSQLStore) Consume(ctx context.Context, params ConsumeParams) (re
 		}
 	}()
 
+	// FOR UPDATE verrouille ensemble le token et son User. Deux consommations
+	// concurrentes du même secret ne peuvent donc pas toutes deux observer un
+	// token disponible puis valider leur transaction.
 	var tokenID, userID int64
 	var purpose Purpose
 	var emailAtIssue, currentEmail string
@@ -169,6 +174,9 @@ FOR UPDATE OF t,u;`, params.TokenHash).Scan(&tokenID, &userID, &purpose, &emailA
 		(purpose == PurposeReset && passwordHash == nil) {
 		return ErrInvalidToken
 	}
+	// La modification du mot de passe, la consommation, la révocation des autres
+	// tokens et de toutes les sessions, puis l'événement de sécurité forment une
+	// seule transaction : aucun effet partiel ne survit à un échec.
 	if _, err = tx.Exec(ctx, `UPDATE users SET password_hash=$2,password_set_at=$3,
 updated_at=GREATEST($3,updated_at+INTERVAL '1 microsecond') WHERE id=$1;`, userID, params.PasswordHash, now); err != nil {
 		return repositoryError("set password", err)

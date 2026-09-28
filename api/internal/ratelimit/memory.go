@@ -11,6 +11,9 @@ type Limiter interface {
 	Allow(string) bool
 }
 
+// Memory est un limiteur local à une instance du serveur. Son mutex rend la
+// décision et l'enregistrement d'un hit atomiques dans ce processus ; plusieurs
+// instances n'additionnent pas leurs compteurs sans infrastructure partagée.
 type Memory struct {
 	mu        sync.Mutex
 	limit     int
@@ -32,6 +35,8 @@ func NewMemoryWithClock(limit int, window time.Duration, now func() time.Time) *
 }
 
 func (l *Memory) Allow(key string) bool {
+	// Le map n'expose pas la clé applicative brute. Lowercase regroupe les clés
+	// insensibles à la casse que les appelants lui confient déjà canoniques.
 	sum := sha256.Sum256([]byte(strings.ToLower(key)))
 	now := l.now()
 	l.mu.Lock()
@@ -43,6 +48,9 @@ func (l *Memory) Allow(key string) bool {
 		l.sweep(now)
 		l.lastSweep = now
 	}
+	// activeHits retire les timestamps hors de la fenêtre glissante. Le mutex
+	// couvre nettoyage, contrôle du quota et append : deux appels concurrents ne
+	// peuvent pas consommer la même dernière place.
 	values := activeHits(l.hits[sum], now, l.window)
 	if len(values) >= l.limit {
 		l.hits[sum] = values

@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// Resolver détermine l'adresse cliente à partir du pair TCP. X-Real-IP n'est
-// accepté que lorsque ce pair appartient explicitement à un préfixe fiable.
+// Resolver détermine l'adresse cliente à partir du pair TCP. RemoteAddr reste
+// l'autorité hors proxy fiable : un client direct ne peut pas choisir sa clé de
+// rate limit en forgeant X-Real-IP. X-Forwarded-For n'est jamais interprété ici.
 type Resolver struct {
 	trustedProxies []netip.Prefix
 }
@@ -24,6 +25,8 @@ func (r Resolver) ClientIP(request *http.Request) netip.Addr {
 		return peer
 	}
 	values := request.Header.Values("X-Real-IP")
+	// Le proxy de confiance doit fournir une valeur unique. Les doublons et listes
+	// ambiguës retombent sur le pair TCP au lieu de choisir une adresse attaquant.
 	if len(values) != 1 || strings.Contains(values[0], ",") {
 		return peer
 	}

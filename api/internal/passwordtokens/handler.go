@@ -41,6 +41,8 @@ const (
 )
 
 func NewHandler(tokens *Service, delivery Delivery, identity IdentityReader, resolvers ...clientip.Resolver) *Handler {
+	// Les limiteurs vivent dans ce processus. Ils réduisent les abus sur une
+	// instance, mais ne constituent pas un quota distribué entre plusieurs serveurs.
 	resolver := clientip.NewResolver(nil)
 	if len(resolvers) > 0 {
 		resolver = resolvers[0]
@@ -70,6 +72,9 @@ func (h *Handler) Forgot(w http.ResponseWriter, r *http.Request) {
 	}
 	canonical, err := users.CanonicalizeEmail(in.Email)
 	if err == nil {
+		// Les quotas IP et adresse canonique sont consommés avant toute recherche
+		// d'utilisateur. Un refus, une adresse inconnue et un envoi accepté gardent
+		// néanmoins la même réponse publique pour ne pas révéler l'existence du compte.
 		ipAllowed := h.ipLimiter == nil || h.ipLimiter.Allow(h.clientIP.Key(r))
 		emailAllowed := ipAllowed && (h.emailLimiter == nil || h.emailLimiter.Allow(canonical))
 		if emailAllowed && h.delivery != nil {
@@ -89,6 +94,9 @@ func (h *Handler) consume(w http.ResponseWriter, r *http.Request, invitation boo
 		return
 	}
 	var err error
+	// Les deux routes partagent le même contrat public ; le service impose le
+	// purpose attendu afin qu'un token RESET ne puisse pas servir d'invitation,
+	// ni l'inverse.
 	if invitation {
 		err = h.tokens.SetInvitedPassword(r.Context(), in.Token, in.Password)
 	} else {

@@ -69,6 +69,8 @@ func (s *Service) issue(ctx context.Context, params IssueParams) (IssuedToken, e
 		return IssuedToken{}, errors.New("passwordtokens: generate secret failed")
 	}
 	params.TokenHash = hash
+	// Le secret brut ne franchit jamais l'interface Store. Il n'est réuni avec
+	// les métadonnées persistées qu'après le succès transactionnel de Issue.
 	token, err := s.store.Issue(ctx, params)
 	if err != nil {
 		if isPublicDomainError(err) {
@@ -108,7 +110,8 @@ func (s *Service) consume(ctx context.Context, purpose Purpose, event EventType,
 	if err != nil {
 		return ErrInvalidToken
 	}
-	// Argon2id est volontairement calculé avant l'ouverture de la transaction.
+	// Argon2id est volontairement calculé avant l'ouverture de la transaction :
+	// son coût ne prolonge pas le verrou qui garantit la consommation unique.
 	passwordHash, err := s.hashPassword(password)
 	if err != nil {
 		return errors.New("passwordtokens: hash password failed")

@@ -25,6 +25,9 @@ func NewDeliveryService(tokens *Service, finder UserFinder, sender mailer.Passwo
 }
 
 func (s *DeliveryService) Forgot(ctx context.Context, email string) {
+	// Cette méthode ne retourne volontairement aucun état au Handler : compte
+	// absent, inactif, sans mot de passe ou panne d'envoi restent indiscernables
+	// pour l'appelant public de Forgot.
 	canonical, err := users.CanonicalizeEmail(email)
 	if err != nil {
 		return
@@ -38,6 +41,8 @@ func (s *DeliveryService) Forgot(ctx context.Context, email string) {
 		return
 	}
 	link, err := mailer.BuildPasswordLink(s.publicURL, "/reset-password", issued.RawToken)
+	// Si le secret brut n'a pas pu être livré, révoquer son digest persistant
+	// empêche qu'un lien dont l'envoi est incertain demeure utilisable.
 	if err != nil || s.mailer.SendPasswordReset(ctx, mailer.PasswordLinkMail{RecipientEmail: issued.Token.EmailAtIssue, RecipientName: issued.Token.RecipientName, Link: link, ExpiresAt: issued.Token.ExpiresAt}) != nil {
 		_ = s.tokens.RevokeIssued(context.Background(), issued.Token.ID)
 	}
@@ -49,6 +54,8 @@ func (s *DeliveryService) AdminReset(ctx context.Context, actor Actor, target in
 	return s.admin(ctx, actor, target, false)
 }
 func (s *DeliveryService) admin(ctx context.Context, actor Actor, target int64, invitation bool) error {
+	// Invitation et reset divergent par leur purpose, leur durée et le prérequis
+	// de mot de passe ; Service et Store restent les autorités de ces règles.
 	var issued IssuedToken
 	var err error
 	if invitation {

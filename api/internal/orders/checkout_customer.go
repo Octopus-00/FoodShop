@@ -17,7 +17,9 @@ type checkoutCustomerResolver interface {
 var errInconsistentCheckoutCustomer = errors.New("inconsistent checkout customer")
 
 // resolveCheckoutCustomer utilise Identity pour choisir une première route,
-// puis décide exclusivement à partir des faits persistants rechargés.
+// puis décide exclusivement à partir des faits persistants rechargés. Identity
+// prouve qui est connecté ; elle n'autorise pas un Employee à agir pour une
+// Company arbitraire, car cette association peut changer après le login.
 func resolveCheckoutCustomer(
 	ctx context.Context,
 	resolver checkoutCustomerResolver,
@@ -114,6 +116,9 @@ func resolveEmployeeCustomer(
 	actorID int64,
 	companyID int64,
 ) (ResolvedCustomer, error) {
+	// La résolution transactionnelle relit et verrouille Employee, Company,
+	// permission et compte principal. Ces faits PostgreSQL, et non le contexte de
+	// session, sont l'autorité au moment sensible de créer la commande.
 	resolution, err := resolver.ResolveEmployeeCompany(ctx, actorID, companyID)
 	if err != nil {
 		return ResolvedCustomer{}, err

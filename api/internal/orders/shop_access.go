@@ -108,6 +108,9 @@ func (service *CompanyShopAccessService) AuthorizeCatalog(ctx context.Context, i
 }
 
 func (service *CompanyShopAccessService) authorize(ctx context.Context, identity sessions.Identity, companyID *int64) error {
+	// Identity sélectionne le cas, puis PostgreSQL revalide le compte principal ou
+	// l'association Employee/Company complète. Une session encore valide ne fige
+	// ni l'activation de la Company, ni celle du User, ni la permission Employee.
 	var row pgx.Row
 	switch {
 	case identity.Role == "USER" && identity.CustomerType == "COMPANY":

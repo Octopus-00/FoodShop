@@ -39,6 +39,9 @@ SELECT $1, 'SALE', $2::numeric, quantity_before, quantity_after,
        'Validation commande', $3, $4, $5, $6
 FROM changed;`
 
+// ConsumeStockForOrderItem lie le débit conditionnel et son mouvement SALE dans
+// une seule instruction. Une quantité devenue insuffisante n'écrit donc ni
+// nouveau solde ni historique partiel.
 func (store *TransactionStore) ConsumeStockForOrderItem(ctx context.Context, item OrderItem, actorID int64) error {
 	if item.ProductID == nil {
 		return ErrMalformedOrder

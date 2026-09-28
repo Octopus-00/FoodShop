@@ -104,7 +104,10 @@ func NewAdminOrderRepository(db adminOrderDB) *AdminOrderRepository {
 }
 
 // FindAdminOrderDetail réutilise les trois lectures déterministes du domaine :
-// Order, tous ses Items, puis ses Events. Aucune requête n'est faite par ligne.
+// Order et OrderItems portent les snapshots historiques, tandis que les Events
+// racontent les actions successives autour de l'état courant. Les Product,
+// Profile et Company actuels ne reconstruisent jamais une ancienne commande.
+// Aucune requête n'est faite par ligne.
 func (repository *AdminOrderRepository) FindAdminOrderDetail(ctx context.Context, orderID int64) (OrderDetail, error) {
 	if orderID <= 0 {
 		return OrderDetail{}, ErrOrderNotFound
@@ -229,6 +232,9 @@ func (repository *AdminOrderRepository) ListAdminOrders(ctx context.Context, fil
 	return AdminOrderPage{Items: items, Page: filter.Page, Limit: filter.Limit, Total: total}, nil
 }
 
+// ListAdminOrdersCursor conserve l'ordre métier created_at DESC, id DESC ; l'ID
+// départage deux commandes créées au même instant. L'ancre est indissociable
+// des filtres validés par le fingerprint du curseur.
 func (repository *AdminOrderRepository) ListAdminOrdersCursor(ctx context.Context, filter AdminOrderCursorFilter) (AdminOrderCursorPage, error) {
 	if filter.Limit < 1 || filter.Limit > 100 || !validAdminOrderStatus(filter.Status) || !validAdminOrderQuery(filter.Query) ||
 		(filter.Direction != AdminOrderCursorNext && filter.Direction != AdminOrderCursorPrevious) ||

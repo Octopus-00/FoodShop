@@ -34,8 +34,9 @@ func NewAdminOrderDeliveredService(transactions Transactor) *AdminOrderDelivered
 }
 
 // MarkOrderDelivered effectue l'unique transition DELIVERY vers DELIVERED.
-// Le verrou Order sérialise les mutations concurrentes et la transaction garantit
-// que le changement de statut et son événement sont validés ensemble.
+// Pour une Company, les snapshots de consignes de l'Invoice et les mouvements
+// Packaging DELIVERY/RETURN appartiennent à la même transaction que le statut
+// et l'événement. Une Order Individual refuse ce bilan de consignes.
 func (service *AdminOrderDeliveredService) MarkOrderDelivered(ctx context.Context, actorID, orderID int64, request AdminOrderDeliveredRequest) error {
 	if actorID <= 0 || orderID <= 0 || request.ExpectedUpdatedAt.IsZero() || invalidDeliveredPackagingShape(request.Packaging) {
 		return ErrMalformedOrder

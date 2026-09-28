@@ -36,8 +36,11 @@ func NewAdminOrderValidationService(transactions Transactor, invoiceIssuer Invoi
 	return &AdminOrderValidationService{transactions: transactions, invoices: invoiceIssuer, now: time.Now}
 }
 
-// ValidateOrder sérialise la décision sur l'Order puis les Stocks. Toutes les
-// écritures restent dans la transaction et sont annulées au premier échec.
+// ValidateOrder est la frontière qui engage opérationnellement une Order
+// PENDING. Le verrou Order précède la relecture des lignes, le repricing strict
+// et les verrous Product/Stock ; une seconde validation rencontre donc l'état
+// déjà modifié au lieu de rejouer les effets. Aucun expected_updated_at n'est
+// utilisé sur cette action.
 func (service *AdminOrderValidationService) ValidateOrder(ctx context.Context, adminUserID, orderID int64) error {
 	if adminUserID <= 0 || orderID <= 0 {
 		return ErrMalformedOrder
@@ -58,10 +61,15 @@ func (service *AdminOrderValidationService) ValidateOrder(ctx context.Context, a
 		if len(items) == 0 {
 			return ErrMalformedOrder
 		}
+		// La lecture historique utilise les snapshots, mais la validation d'une
+		// Order encore PENDING revalorise strictement depuis Product, TVA,
+		// promotions et Stock courants avant de remplacer ces snapshots.
 		repriced, totals, err := repricePendingOrder(ctx, store, catalogaudience.ForOrder(order.CompanyID), items, logicalNow, true)
 		if err != nil {
 			return err
 		}
+		// Le minimum commercial s'applique uniquement aux Orders Individual ;
+		// une Company n'a pas de minimum à cette frontière.
 		if order.CompanyID == nil && !totals.TotalHTCents.AtLeastInt64(individualMinimumHTCents) {
 			return ErrMinimumOrderAmount
 		}
@@ -80,6 +88,8 @@ func (service *AdminOrderValidationService) ValidateOrder(ctx context.Context, a
 		if err := store.UpdatePendingOrderTotals(ctx, orderID, totals, logicalNow); err != nil {
 			return err
 		}
+		// Checkout et les éditions n'ont fait que vérifier la disponibilité. La
+		// consommation réelle et chaque mouvement SALE commencent ici.
 		for _, item := range items {
 			if err := store.ConsumeStockForOrderItem(ctx, item, adminUserID); err != nil {
 				return err
@@ -88,6 +98,8 @@ func (service *AdminOrderValidationService) ValidateOrder(ctx context.Context, a
 		if service.invoices == nil {
 			return errors.New("invoice issuer missing")
 		}
+		// Stock, mouvements, Invoice, règlement par avoirs, événements et statut
+		// partagent la transaction : tout échec restaure l'Order PENDING intacte.
 		invoice, err := service.invoices.Issue(ctx, store.db, invoiceSource(order, items, totals), logicalNow)
 		if err != nil {
 			return err
@@ -114,6 +126,9 @@ func settleAndValidateOrder(
 	orderID, adminUserID int64,
 	logicalNow time.Time,
 ) error {
+	// L'Order devient VALIDATED avec son événement. Si les Credit Notes couvrent
+	// entièrement la facture, la même transaction la marque aussi PAID et ajoute
+	// l'événement de règlement ; sinon son paiement reste PENDING.
 	settlement, err := store.SettleInvoiceCredits(ctx, invoice, owner)
 	if err != nil {
 		return err

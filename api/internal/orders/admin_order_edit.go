@@ -23,6 +23,9 @@ func NewAdminOrderEditService(transactions Transactor) *AdminOrderEditService {
 	return &AdminOrderEditService{transactions: transactions, now: time.Now}
 }
 
+// AddOrderItem ne fait pas confiance à une projection de recherche Admin : la
+// transaction recharge Product, audience, promotion et Stock, puis recalcule
+// aussi les snapshots et totaux des lignes actives déjà présentes.
 func (service *AdminOrderEditService) AddOrderItem(ctx context.Context, actorID, orderID, productID int64, quantityText string, expected time.Time) (OrderDetail, error) {
 	quantity, err := ParseQuantity(quantityText)
 	if err != nil || actorID <= 0 || orderID <= 0 || productID <= 0 || expected.IsZero() {
@@ -163,6 +166,10 @@ func (service *AdminOrderEditService) RemoveOrderItem(ctx context.Context, actor
 	})
 }
 
+// edit est la frontière commune des mutations de lignes. Le verrou Order fige
+// le statut PENDING et la version réellement observée par l'Admin avant de
+// relire les lignes. Ces éditions vérifient le Stock courant sans le consommer ;
+// le minimum et la consommation définitive restent à la validation.
 func (service *AdminOrderEditService) edit(ctx context.Context, actorID, orderID int64, expected time.Time, mutation func(*TransactionStore, catalogaudience.Audience, []OrderItem, time.Time) error) (OrderDetail, error) {
 	logicalNow := service.now().UTC()
 	var detail OrderDetail

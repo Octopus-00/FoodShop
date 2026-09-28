@@ -24,9 +24,10 @@ puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-v
 [SERVER-G — Catalogue, Taxonomy et Products](SERVER-G-catalogue-taxonomy-products.md),
 [SERVER-H — Promotions, Stock, Packaging, Storage et File Deletion](SERVER-H-promotions-stock-packaging-storage.md),
 [SERVER-I — Money, Quantity, Pricing, TVA et arrondis](SERVER-I-money-quantity-pricing-tva-arrondis.md),
-[SERVER-J — Checkout, idempotence et création de commande](SERVER-J-checkout-idempotence-creation-commande.md)
-[SERVER-K — Lifecycle Admin Orders, validation et transitions](SERVER-K-admin-orders-lifecycle-validation.md)
-et [SERVER-L — Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md).
+[SERVER-J — Checkout, idempotence et création de commande](SERVER-J-checkout-idempotence-creation-commande.md),
+[SERVER-K — Lifecycle Admin Orders, validation et transitions](SERVER-K-admin-orders-lifecycle-validation.md),
+[SERVER-L — Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md)
+et [SERVER-M — Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md).
 Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
 chapitres suivants.
 
@@ -46,6 +47,8 @@ chapitres suivants.
 | SERVER-J | [Checkout, idempotence et création de commande](SERVER-J-checkout-idempotence-creation-commande.md) |
 | SERVER-K | [Lifecycle Admin Orders, édition, validation, stock et transitions](SERVER-K-admin-orders-lifecycle-validation.md) |
 | SERVER-L | [Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md) |
+| SERVER-M | [Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md) |
+| SERVER-N | Prochain domaine métier du parcours backend |
 | SERVER-O | Observabilité et exploitation |
 | SERVER-P | Stratégie de tests du backend |
 

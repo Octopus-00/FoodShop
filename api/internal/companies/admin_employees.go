@@ -32,6 +32,9 @@ type EmployeeAssociation struct {
 	CreatedAt, UpdatedAt time.Time
 }
 
+// L'association relie un User EMPLOYEE existant à une Company. Elle possède son
+// propre état actif : un Employee actif peut avoir une permission inactive ici,
+// et le même Employee peut disposer d'associations distinctes avec plusieurs Companies.
 type EmployeeAssociationRepository interface {
 	ListCompanyEmployees(context.Context, int64) ([]EmployeeAssociation, error)
 	CreateCompanyEmployee(context.Context, int64, int64) (EmployeeAssociation, error)
@@ -91,6 +94,8 @@ func (s *EmployeeAssociationService) Associate(ctx context.Context, actor AdminA
 	if companyID <= 0 || employeeID <= 0 {
 		return EmployeeAssociation{}, ErrEmployeeAssociationInvalid
 	}
+	// L'ID désigne un User existant ; associer ne crée ni ne duplique son identité.
+	// Le repository vérifie qu'il possède bien le rôle EMPLOYEE attendu.
 	association, err := s.repository.CreateCompanyEmployee(ctx, companyID, employeeID)
 	if err != nil {
 		if errors.Is(err, ErrCompanyNotFound) || errors.Is(err, ErrEmployeeNotFound) ||

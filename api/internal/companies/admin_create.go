@@ -141,6 +141,9 @@ func (s *CreateService) Create(ctx context.Context, actor AdminActor, input Crea
 	if s.repository == nil {
 		return CreatedCompany{}, errors.New("companies: create dependencies unavailable")
 	}
+	// La Company est l'entité commerciale ; son Main Account est le User qui se
+	// connecte. Le workflow crée toujours les deux ensemble avec la relation
+	// Company -> Main Account, plutôt que de rendre la Company authentifiable.
 	raw := ""
 	if s.generateSecret != nil {
 		raw, params.InvitationTokenHash, err = s.generateSecret()
@@ -167,6 +170,9 @@ func (s *CreateService) Create(ctx context.Context, actor AdminActor, input Crea
 		}
 		return CreatedCompany{}, fmt.Errorf("companies: create failed: %w", err)
 	}
+	// L'envoi intervient après le commit de Company, Main Account et invitation.
+	// En cas d'échec, le token est révoqué en compensation ; l'entité commerciale
+	// et son compte restent créés et le statut signale l'échec de livraison.
 	if raw != "" {
 		created.PasswordSetupStatus = "INVITATION_SENT"
 		link, linkErr := mailer.BuildPasswordLink(s.publicURL, "/set-password", raw)

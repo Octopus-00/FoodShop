@@ -18,6 +18,9 @@ const (
 	CustomerCompany    = "COMPANY"
 )
 
+// Role décrit la capacité applicative du compte, tandis que CustomerType décrit
+// le segment client. Ce sont deux axes distincts : les services de création
+// valident leurs combinaisons autorisées au lieu de les déduire l'un de l'autre.
 type AdminCompany struct {
 	ID   int64
 	Name string

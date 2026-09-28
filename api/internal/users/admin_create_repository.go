@@ -57,6 +57,9 @@ func (r *Repository) createAdminUserWithInvitation(ctx context.Context, params A
 		return result, fmt.Errorf("users: begin create")
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Un compte invité n'a pas encore de password_hash. User, invitation et
+	// événements de sécurité sont atomiques afin qu'aucun de ces états ne puisse
+	// exister durablement sans les deux autres.
 	err = tx.QueryRow(ctx, createAdminUserSQL, params.CustomerNumber, params.Email, nil, params.FirstName, params.LastName, params.Phone, params.CustomerType, params.Role, params.Address, params.PostalCode, params.Locality, params.Country).Scan(&result.ID, &result.CustomerNumber, &result.Email, &result.FirstName, &result.LastName, &result.Phone, &result.CustomerType, &result.Role, &result.Address, &result.PostalCode, &result.Locality, &result.Country, &result.Active, &result.CreatedAt, &result.UpdatedAt)
 	if err != nil {
 		return result, mapAdminCreateConstraint(err)

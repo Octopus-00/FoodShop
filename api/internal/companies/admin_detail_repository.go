@@ -28,6 +28,9 @@ func (r *Repository) GetCompanyByID(ctx context.Context, id int64) (CreatedCompa
 }
 
 func (r *Repository) UpdateCompany(ctx context.Context, id int64, params UpdateParams) (CreatedCompany, error) {
+	// Cette mise à jour porte sur l'entité commerciale uniquement. La projection
+	// rejoint ensuite le Main Account actuel pour reconstruire le détail imbriqué,
+	// sans modifier son identité ni son état actif.
 	company, err := scanCompanyDetail(r.db.QueryRow(ctx, updateCompanySQL,
 		id, params.Name, params.Email, params.Phone, params.Address, params.PostalCode,
 		params.Locality, params.Country, params.ExpectedUpdatedAt,

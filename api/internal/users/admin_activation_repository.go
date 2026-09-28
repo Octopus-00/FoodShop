@@ -58,6 +58,9 @@ func (r *PostgreSQLAdminActivationRepository) SetAdminUserActive(ctx context.Con
 		return ErrAdminUserAlreadyInactive
 	}
 	if !active && role == RoleAdmin {
+		// Désactiver un Admin est interdit si aucun autre Admin actif ne subsiste.
+		// Le verrou advisory pris plus haut rend cette règle globale atomique entre
+		// plusieurs transitions concurrentes.
 		var anotherActiveAdmin bool
 		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE role='ADMIN' AND active=TRUE AND id<>$1);`, targetID).Scan(&anotherActiveAdmin); err != nil {
 			return fmt.Errorf("users: check last active admin: %w", technicalError{cause: err})
@@ -76,6 +79,8 @@ WHERE id=$1 AND updated_at=$3 AND active<>$2 RETURNING updated_at;`, targetID, a
 		return fmt.Errorf("users: update active state: %w", technicalError{cause: err})
 	}
 	if !active {
+		// La désactivation et la révocation des sessions existantes partagent la
+		// transaction : aucun compte inactif ne conserve une session non révoquée.
 		if _, err = tx.Exec(ctx, `UPDATE sessions SET revoked_at=$2 WHERE user_id=$1 AND revoked_at IS NULL;`, targetID, changedAt); err != nil {
 			return fmt.Errorf("users: revoke sessions: %w", technicalError{cause: err})
 		}

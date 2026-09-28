@@ -24,6 +24,9 @@ func (r *Repository) SetCompanyActive(ctx context.Context, id int64, expected ti
 		}
 	}()
 
+	// active appartient à la Company seule. Cette transition ne modifie ni le
+	// Main Account, ni les Employees, ni leurs permissions : ces états restent
+	// indépendants et sont tous revalidés par les opérations qui les exigent.
 	var currentActive bool
 	var currentUpdatedAt time.Time
 	err = tx.QueryRow(ctx, `SELECT active,updated_at FROM companies WHERE id=$1 FOR UPDATE;`, id).

@@ -3,7 +3,9 @@
 // nécessaires à l'authentification et à l'autorisation.
 package profile
 
-// Profile contient uniquement les données personnelles autorisées par GET /profile.
+// Profile contient uniquement les données personnelles actuelles autorisées par
+// GET /profile. Il est distinct d'Identity, limitée à la sécurité de la requête,
+// et des snapshots déjà enregistrés dans l'historique des commandes.
 // Les pointeurs reproduisent les colonnes nullable du schéma PostgreSQL.
 type Profile struct {
 	CustomerNumber *string

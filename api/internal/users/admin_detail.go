@@ -60,6 +60,8 @@ func (s *AdminDetailService) Update(ctx context.Context, actor AdminCreateActor,
 	if err != nil {
 		return AdminCreatedUser{}, mapAdminDetailError("update get", err)
 	}
+	// Le rôle et le type ne sont pas modifiables ici. Leur combinaison persistée
+	// décide si une adresse complète reste obligatoire pour l'état courant.
 	params, err := validateAdminUpdate(input, current.Role == RoleUser && current.CustomerType == CustomerIndividual)
 	if err != nil {
 		return AdminCreatedUser{}, err

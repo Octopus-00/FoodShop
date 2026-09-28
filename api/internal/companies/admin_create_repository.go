@@ -40,6 +40,9 @@ func (r *Repository) CreateCompanyWithMainAccount(ctx context.Context, params At
 		}
 	}()
 
+	// Le Main Account USER+COMPANY, la Company qui le référence et, le cas
+	// échéant, son invitation forment un seul invariant relationnel. La transaction
+	// empêche de conserver une Company orpheline ou un compte principal sans Company.
 	account := params.MainAccount
 	var passwordHash any = account.PasswordHash
 	if len(params.InvitationTokenHash) == 32 {

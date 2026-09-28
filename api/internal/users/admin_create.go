@@ -87,6 +87,8 @@ func (s *AdminCreateService) Create(ctx context.Context, actor AdminCreateActor,
 	if s.repository == nil {
 		return AdminCreatedUser{}, fmt.Errorf("users: create dependencies unavailable")
 	}
+	// Cette surface crée des comptes autonomes Individual : USER, EMPLOYEE ou
+	// ADMIN. Une Company et son Main Account COMPANY suivent le workflow Companies.
 	raw := ""
 	if s.generateSecret != nil {
 		raw, params.InvitationTokenHash, err = s.generateSecret()
@@ -113,6 +115,9 @@ func (s *AdminCreateService) Create(ctx context.Context, actor AdminCreateActor,
 		}
 		return AdminCreatedUser{}, fmt.Errorf("users: create failed: %w", err)
 	}
+	// User, token d'invitation et événements sont déjà commités ici. L'email est
+	// envoyé ensuite, hors transaction ; un échec révoque le token et est reflété
+	// dans le statut de réponse sans supprimer le User créé.
 	if raw != "" {
 		created.PasswordSetupStatus = "INVITATION_SENT"
 		link, linkErr := mailer.BuildPasswordLink(s.publicURL, "/set-password", raw)
@@ -127,6 +132,8 @@ func (s *AdminCreateService) Create(ctx context.Context, actor AdminCreateActor,
 }
 
 func validateAdminCreate(input AdminCreateInput) (AdminCreateParams, string, error) {
+	// CustomerType reste INDIVIDUAL pour les trois rôles créés par cette API.
+	// Role contrôle les capacités ; il ne transforme pas le compte en Company.
 	if input.CustomerType != CustomerIndividual ||
 		(input.Role != RoleUser && input.Role != RoleEmployee && input.Role != RoleAdmin) {
 		return AdminCreateParams{}, "", ErrInvalidAdminUser

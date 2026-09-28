@@ -34,6 +34,8 @@ func NewEmployeeCompaniesService(repository EmployeeCompanyReader) *EmployeeComp
 
 // List refuse toute identité autre qu'EMPLOYEE + INDIVIDUAL. Une liste vide
 // reste un résultat valide : aucune Company n'est sélectionnée implicitement.
+// La sélection frontend n'accorde aucun droit durable ; chaque opération métier
+// revalide ensuite Company, Employee et permission dans PostgreSQL.
 func (service *EmployeeCompaniesService) List(
 	ctx context.Context,
 	identity EmployeeShopIdentity,

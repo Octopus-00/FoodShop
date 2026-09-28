@@ -366,7 +366,7 @@ passage `PENDING → VALIDATED`. Voici l'ordre réel :
 
 La validation utilise donc les prix, Promotions, TVA, activité et stock courants, pas simplement
 les prix du Checkout. Elle remplace les snapshots `PENDING` par les valeurs autoritaires au
-moment de la décision Admin. Le minimum de CHF 50.00 HT est revérifié pour Individual ; Company
+moment de la décision Admin. Le minimum de CHF 40.00 HT est revérifié pour Individual ; Company
 n'a pas ce minimum.
 
 Le stock a seulement été contrôlé au Checkout et lors des éditions. Il n'a été ni réservé ni

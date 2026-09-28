@@ -30,7 +30,8 @@ type cartValidationRepository interface {
 // que ListProducts. Les IDs absents de la publication visible sont rendus comme
 // indisponibles sans révéler s'ils existent dans une autre audience.
 // Cette revalidation décrit l'état courant du panier : elle ne crée aucune Order
-// et ne réserve ni ne décrémente le stock, responsabilités du workflow Checkout.
+// et ne réserve ni ne décrémente le stock. Le Checkout contrôle lui aussi la
+// disponibilité sans la consommer ; seule la validation Admin la décrémente.
 func (s *Service) ValidateCart(
 	ctx context.Context,
 	audience catalogaudience.Audience,

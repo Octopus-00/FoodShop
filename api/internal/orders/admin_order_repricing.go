@@ -85,6 +85,9 @@ func repricePendingOrder(ctx context.Context, store CheckoutPricingStore, audien
 			return nil, Totals{}, ErrInsufficientStock
 		}
 	}
+	// Les lignes actives sont recalculées depuis le Product courant ; celles
+	// conservées en mode non strict gardent leur montant exact snapshoté. Les
+	// deux rejoignent le même agrégateur sans somme de montants de ligne arrondis.
 	totals, err := CalculateExactTotals(lines)
 	return result, totals, err
 }

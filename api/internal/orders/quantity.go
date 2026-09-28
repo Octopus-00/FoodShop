@@ -88,9 +88,10 @@ func ParseQuantity(value string) (Quantity, error) {
 	return Quantity{milliUnits: milliUnits}, nil
 }
 
-// ValidateQuantityForUnit applique la granularité de vente FoodShop. Les unités
-// de masse et de volume acceptent les millièmes ; les unités dénombrables
-// exigent un multiple exact de 1000 milli-unités.
+// ValidateQuantityForUnit préserve la granularité LEGACY : les anciennes unités
+// de masse et de volume acceptent les millièmes, tandis que les unités
+// dénombrables exigent un multiple exact de 1000 milli-unités. PACKAGE_V2 passe
+// par ValidatePackageV2Quantity et impose des conditionnements entiers, même KG.
 func ValidateQuantityForUnit(quantity Quantity, unit string) error {
 	if quantity.milliUnits <= 0 {
 		return ErrNonPositiveQuantity

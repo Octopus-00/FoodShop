@@ -94,6 +94,8 @@ func PriceCheckout(
 	if err != nil {
 		return PricedCheckout{}, err
 	}
+	// Le minimum Individual est comparé au HT global déjà arrondi à 0,05 CHF.
+	// Une commande Company n'a pas de minimum à cette frontière.
 	if customer.CompanyID == nil && !totals.TotalHTCents.AtLeastInt64(individualMinimumHTCents) {
 		return PricedCheckout{}, ErrMinimumOrderAmount
 	}
@@ -122,6 +124,9 @@ func priceLockedProductForModel(product LockedProduct, quantity Quantity, pricin
 		return PricedCheckoutItem{}, err
 	}
 	var effective promotions.EffectivePriceResult
+	// La promotion fournit uniquement le prix unitaire effectif. Le modèle de
+	// ligne décide ensuite si ce prix valorise une quantité LEGACY ou des
+	// conditionnements PACKAGE_V2, avec seuil quantitatif dans ce seul modèle.
 	if pricingModel == LinePricingModelPackageV2 {
 		effective = promotions.EffectivePriceForQuantity(int32(product.NormalPrice), product.Active, product.Promotion, quantity, logicalNow)
 	} else {

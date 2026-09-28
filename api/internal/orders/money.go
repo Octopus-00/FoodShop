@@ -30,6 +30,8 @@ const (
 )
 
 var (
+	// Les capacités reproduisent les NUMERIC persistés. Les calculs restent en
+	// big.Int jusqu'à leur conversion contrôlée vers ces domaines bornés.
 	maxLineMilliCents      = decimalMaximum(22)
 	maxTotalMilliCents     = decimalMaximum(24)
 	maxCents               = decimalMaximum(21)
@@ -40,7 +42,8 @@ var (
 	vatHalfDenominator     = big.NewInt(5_000_000)
 )
 
-// UnitPriceCents distingue le prix unitaire HT des montants calculés.
+// UnitPriceCents distingue le prix unitaire HT, exprimé en centimes et borné
+// par int32, des montants calculés qui peuvent dépasser cette capacité.
 type UnitPriceCents int32
 
 // ExactAmount conserve des millièmes de centime. big.Int reste privé et toutes
@@ -178,8 +181,10 @@ func ExactLineAmount(quantity Quantity, price UnitPriceCents) (ExactAmount, erro
 	return newExactAmount(result, maxLineMilliCents)
 }
 
-// ExactPackageV2LineAmount calcule une ligne avec les seules données
-// autoritaires du Product. Le poids reste une chaîne décimale exacte.
+// ExactPackageV2LineAmount valorise un nombre entier de conditionnements. Pour
+// KG, le poids d'un conditionnement multiplie le prix au kilo ; il provient du
+// Product courant lors du repricing ou du snapshot pour une lecture historique.
+// Le poids reste une chaîne décimale exacte jusqu'à son parsing en milli-unités.
 func ExactPackageV2LineAmount(quantity Quantity, unit string, packageWeightKG *string, price UnitPriceCents) (ExactAmount, error) {
 	if err := ValidatePackageV2Product(quantity, unit, packageWeightKG); err != nil {
 		return ExactAmount{}, err
@@ -413,8 +418,9 @@ func CalculateTotals(lines []PricedLine) (Totals, error) {
 	return CalculateExactTotals(exactLines)
 }
 
-// CalculateExactTotals agrège les bases exactes déjà valorisées et conserve le
-// groupement TVA historique, avec un seul arrondi par taux.
+// CalculateExactTotals agrège les bases exactes déjà valorisées, sans sommer
+// les line_total_cents arrondis. Le HT global est arrondi à 0,05 CHF ; chaque
+// taux TVA conserve sa propre base exacte et produit un seul arrondi au centime.
 func CalculateExactTotals(lines []ExactPricedLine) (Totals, error) {
 	if len(lines) == 0 {
 		return Totals{}, ErrEmptyPricedLines
@@ -478,6 +484,9 @@ func CalculateExactTotals(lines []ExactPricedLine) (Totals, error) {
 }
 
 func calculateVAT(base ExactAmount, rate VATRate) (Cents, error) {
+	// base est en millièmes de centime et rate en centièmes de pourcentage.
+	// Le dénominateur 10^7 ramène leur produit en centimes ; sa moitié impose
+	// l'arrondi supérieur lorsque le résultat positif tombe exactement à mi-pas.
 	numerator := new(big.Int).Mul(&base.milliCents, big.NewInt(int64(rate.hundredthsOfPercent)))
 	numerator.Add(numerator, vatHalfDenominator)
 	numerator.Quo(numerator, vatDenominator)

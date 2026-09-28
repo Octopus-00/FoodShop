@@ -507,6 +507,9 @@ func (service *Service) resolveClaim(
 			if err != nil {
 				return err
 			}
+			// Un avoir partiel est la différence entre les TTC arrondis des
+			// quantités cumulées après et avant cette Claim. Cette marge préserve
+			// le total de la ligne malgré les centimes indivisibles entre Claims.
 			after, err := orders.LineTTCCentsForPricingModel(quantities.After, item.ProductUnit,
 				item.PricingModel, item.PackageWeightKG, item.UnitPrice, item.VATRate)
 			if err != nil {

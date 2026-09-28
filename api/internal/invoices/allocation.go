@@ -16,6 +16,9 @@ type remainder struct {
 	id    int64
 }
 
+// allocate ventile sur les lignes les totaux déjà arrêtés par Orders. Elle ne
+// reprice aucun Product : elle répartit les écarts d'arrondi HT et TVA de façon
+// déterministe afin que la somme des lignes retrouve exactement chaque cible.
 func allocate(source Source) ([]allocatedLine, error) {
 	if len(source.Items) == 0 {
 		return nil, ErrInvalidSource

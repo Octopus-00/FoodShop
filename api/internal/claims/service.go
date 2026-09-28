@@ -485,6 +485,10 @@ func (service *Service) resolveClaim(
 		var creditNoteRecord *CreateCreditNoteRecord
 		var replacementRecord *CreateReplacementRecord
 		if status == ClaimStatusAccepted && outcomeType == ClaimOutcomeCreditNote {
+			// La Claim reste le dossier métier ; son outcome accepté matérialise un
+			// Credit Note financier séparé, rattaché à l'Invoice source. L'avoir
+			// conserve le montant marginal calculé depuis le snapshot OrderItem sans
+			// modifier les totaux historiques de cette Invoice.
 			order, err := store.LockOrder(ctx, claim.OrderID)
 			if err != nil {
 				return err

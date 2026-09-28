@@ -60,6 +60,11 @@ type PDFArtifact struct {
 	TemplateVersion string
 }
 
+// Invoice est la matérialisation financière persistée d'une Order, distincte
+// de son workflow opérationnel et des octets PDF qui pourront la représenter.
+// Ses snapshots restent historiques ; PaymentStatus et OrderStatus sont des
+// projections de l'Order liée, tandis que règlement et consignes complètent
+// ensuite l'agrégat sans recalculer ses totaux d'origine.
 type Invoice struct {
 	ID, OrderID, InvoiceNumber, OrderNumber string
 	InvoiceDate, CreatedAt                  time.Time

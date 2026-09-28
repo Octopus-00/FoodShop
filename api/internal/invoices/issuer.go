@@ -37,6 +37,10 @@ func NewIssuer(numbers *NumberGenerator, logos LogoStore) *Issuer {
 	return &Issuer{numbers: numbers, logos: logos}
 }
 
+// Issue matérialise dans la transaction reçue les données que la validation
+// Admin vient de figer : client, adresse, lignes, TVA et totaux. Il ne recharge
+// ni Product ni Promotion et ne commence ni ne termine lui-même la transaction ;
+// toute erreur laisse donc la validation de l'Order décider du rollback global.
 func (issuer *Issuer) Issue(ctx context.Context, db Executor, source Source, issuedAt time.Time) (Invoice, error) {
 	if err := validateSource(source); err != nil {
 		return Invoice{}, err
@@ -63,6 +67,9 @@ func (issuer *Issuer) Issue(ctx context.Context, db Executor, source Source, iss
 	}
 	var invoiceID int64
 	var number string
+	// La date civile utilise le fuseau configuré et le suffixe provient de
+	// crypto/rand. Une collision d'invoice_number réessaie jusqu'à huit suffixes ;
+	// l'unicité order_id refuse séparément une seconde Invoice pour la même Order.
 	for range maximumNumberAttempts {
 		suffix, suffixErr := issuer.numbers.Suffix()
 		if suffixErr != nil {

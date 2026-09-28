@@ -52,8 +52,10 @@ type creditSettlementStore interface {
 	UpdateInvoiceCreditApplied(context.Context, int64, Cents) (Cents, Cents, error)
 }
 
-// SettleInvoiceCredits applies available Credit Notes inside this existing
-// transaction. It never begins, commits or rolls back a transaction.
+// SettleInvoiceCredits applique les Credit Notes disponibles dans la transaction
+// existante. Les totaux originaux de l'Invoice restent intacts : usages,
+// remaining_amount, credit_applied et amount_due matérialisent séparément le
+// règlement. La fonction ne commence, ne commit ni ne rollback la transaction.
 func (store *TransactionStore) SettleInvoiceCredits(
 	ctx context.Context,
 	invoice CreditSettlementInvoice,
@@ -72,6 +74,8 @@ func settleInvoiceCredits(
 	if store == nil || invoice.ID <= 0 || !validCreditSettlementOwner(owner) {
 		return CreditSettlement{}, ErrInvalidCreditSettlement
 	}
+	// Le verrou sur le propriétaire économique sérialise création d'avoirs et
+	// règlements concurrents pour ce client, sans bloquer les autres clients.
 	if err := store.LockCreditSettlementOwner(ctx, owner); err != nil {
 		return CreditSettlement{}, err
 	}

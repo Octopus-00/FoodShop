@@ -46,6 +46,9 @@ func NewPDFService(reader InvoicePDFReader, repository InvoicePDFRepository, ren
 	return &PDFService{reader: reader, repository: repository, renderer: renderer, documents: documents}
 }
 
+// Generate réutilise toujours l'artefact officiel déjà attaché ; il ne régénère
+// ni ne remplace un PDF historique. Sinon il rend les snapshots Invoice, écrit
+// un candidat dans le Storage, puis laisse le verrou DB choisir l'unique gagnant.
 func (service *PDFService) Generate(ctx context.Context, orderID int64) (PDFGeneration, error) {
 	invoice, err := service.reader.GetByOrderID(ctx, orderID)
 	if err != nil {
@@ -67,6 +70,9 @@ func (service *PDFService) Generate(ctx context.Context, orderID int64) (PDFGene
 		return PDFGeneration{}, fmt.Errorf("store invoice PDF: %w", err)
 	}
 	candidate := PDFArtifact{Path: key, SHA256: sha256.Sum256(data), TemplateVersion: templateVersion}
+	// Le fichier ne peut pas partager la transaction PostgreSQL. Une erreur
+	// d'attachement ou une course perdue supprime donc immédiatement le candidat ;
+	// seul le chemin, le hash et la version du gagnant deviennent autoritaires.
 	official, created, err := service.repository.AttachIfAbsent(ctx, orderID, candidate)
 	if err != nil {
 		_ = service.documents.Delete(context.WithoutCancel(ctx), key)

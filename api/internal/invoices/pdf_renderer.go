@@ -39,6 +39,10 @@ type PDFRenderer struct{ logos LogoStore }
 
 func NewPDFRenderer(logos LogoStore) *PDFRenderer { return &PDFRenderer{logos: logos} }
 
+// Render transforme uniquement l'agrégat Invoice déjà persisté en document :
+// snapshots vendeur/client, lignes, TVA, règlements et consignes. Il ne relit
+// aucune donnée métier courante ; gopdf reçoit les fontes embarquées et, si le
+// snapshot en prévoit un, le logo vérifié par sa clé et son SHA-256 historiques.
 func (renderer *PDFRenderer) Render(ctx context.Context, invoice Invoice) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

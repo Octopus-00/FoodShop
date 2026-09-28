@@ -21,8 +21,9 @@ puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-v
 [SERVER-D — Authentification, sessions, CSRF et permissions](SERVER-D-auth-sessions-csrf-permissions.md),
 [SERVER-E — PostgreSQL, repositories, transactions, verrous et migrations](SERVER-E-postgresql-repositories-transactions-migrations.md),
 [SERVER-F — Users, Companies, Employees et Profile](SERVER-F-users-companies-employees-profile.md),
-[SERVER-G — Catalogue, Taxonomy et Products](SERVER-G-catalogue-taxonomy-products.md)
-et [SERVER-H — Promotions, Stock, Packaging, Storage et File Deletion](SERVER-H-promotions-stock-packaging-storage.md).
+[SERVER-G — Catalogue, Taxonomy et Products](SERVER-G-catalogue-taxonomy-products.md),
+[SERVER-H — Promotions, Stock, Packaging, Storage et File Deletion](SERVER-H-promotions-stock-packaging-storage.md)
+et [SERVER-I — Money, Quantity, Pricing, TVA et arrondis](SERVER-I-money-quantity-pricing-tva-arrondis.md).
 Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
 chapitres suivants.
 
@@ -38,6 +39,7 @@ chapitres suivants.
 | SERVER-F | [Users, Companies, Employees et Profile](SERVER-F-users-companies-employees-profile.md) |
 | SERVER-G | [Catalogue, Taxonomy et Products](SERVER-G-catalogue-taxonomy-products.md) |
 | SERVER-H | [Promotions, Stock, Packaging, Storage et File Deletion](SERVER-H-promotions-stock-packaging-storage.md) |
+| SERVER-I | [Money, Quantity, Pricing, TVA et arrondis](SERVER-I-money-quantity-pricing-tva-arrondis.md) |
 | SERVER-O | Observabilité et exploitation |
 | SERVER-P | Stratégie de tests du backend |
 

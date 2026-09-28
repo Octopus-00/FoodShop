@@ -17,10 +17,11 @@ Les documents sont conçus pour être lus dans l'ordre. Gardez le dépôt ouvert
 suivez les liens vers le code et reformulez chaque schéma avec vos propres mots.
 
 Commencez par [SERVER-B — Démarrage, composition et architecture](SERVER-B-demarrage-et-architecture.md),
-puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-validation-erreurs.md)
-et [SERVER-D — Authentification, sessions, CSRF et permissions](SERVER-D-auth-sessions-csrf-permissions.md).
-Ces premiers chapitres donnent la carte nécessaire pour aborder PostgreSQL et les domaines métier
-dans les chapitres suivants.
+puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-validation-erreurs.md),
+[SERVER-D — Authentification, sessions, CSRF et permissions](SERVER-D-auth-sessions-csrf-permissions.md)
+et [SERVER-E — PostgreSQL, repositories, transactions, verrous et migrations](SERVER-E-postgresql-repositories-transactions-migrations.md).
+Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
+chapitres suivants.
 
 ## Parcours prévu
 
@@ -30,7 +31,7 @@ dans les chapitres suivants.
 | SERVER-B | [Démarrage, composition et architecture du serveur](SERVER-B-demarrage-et-architecture.md) |
 | SERVER-C | [HTTP, routeur, handlers, validation JSON et erreurs](SERVER-C-http-routeur-validation-erreurs.md) |
 | SERVER-D | [Authentification, sessions, CSRF, mots de passe et permissions](SERVER-D-auth-sessions-csrf-permissions.md) |
-| SERVER-E | PostgreSQL, repositories, transactions et concurrence |
+| SERVER-E | [PostgreSQL, repositories, transactions, verrous et migrations](SERVER-E-postgresql-repositories-transactions-migrations.md) |
 | SERVER-O | Observabilité et exploitation |
 | SERVER-P | Stratégie de tests du backend |
 

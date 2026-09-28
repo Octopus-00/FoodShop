@@ -44,6 +44,10 @@ type MailerConfig struct {
 	StartTLS, Auth                                                                                 bool
 }
 
+// LoadMailer valide d'un bloc la frontière SMTP et l'URL publique avant que le
+// serveur ouvre PostgreSQL ou son listener. Les exigences supplémentaires de
+// production empêchent un démarrage avec transport non chiffré, authentification
+// absente, hôte local ou URL publique non HTTPS.
 func LoadMailer() (MailerConfig, error) {
 	c := MailerConfig{Environment: os.Getenv("FOODSHOP_ENV"), Host: os.Getenv("SMTP_HOST"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), FromAddress: os.Getenv("SMTP_FROM_ADDRESS"), FromName: os.Getenv("SMTP_FROM_NAME"), PublicURL: os.Getenv("APP_PUBLIC_URL"), ContactRecipientEmail: os.Getenv("CONTACT_RECIPIENT_EMAIL")}
 	var err error
@@ -148,6 +152,9 @@ func LoadCookieSecure() (bool, error) {
 	return secure, nil
 }
 
+// LoadTrustedProxyCIDRs rend explicite la liste des seuls pairs autorisés à
+// fournir l'adresse cliente relayée. Une liste absente laisse RemoteAddr faire
+// autorité ; chaque réseau configuré est parsé puis normalisé au démarrage.
 func LoadTrustedProxyCIDRs() ([]netip.Prefix, error) {
 	value := os.Getenv("TRUSTED_PROXY_CIDRS")
 	if value == "" {
@@ -168,6 +175,9 @@ func LoadTrustedProxyCIDRs() ([]netip.Prefix, error) {
 	return prefixes, nil
 }
 
+// LoadHTTPAddress conserve l'écoute pratique sur toutes les interfaces en
+// développement. En production, l'adresse par défaut et toute surcharge admise
+// restent loopback : le reverse proxy demeure la frontière réseau publique.
 func LoadHTTPAddress() (string, error) {
 	environment := os.Getenv("FOODSHOP_ENV")
 	address := os.Getenv("HTTP_ADDR")

@@ -65,6 +65,9 @@ const (
 )
 
 func newHTTPServer(address string, handler http.Handler) *http.Server {
+	// Ces limites appartiennent à l'enveloppe réseau du processus. Elles bornent
+	// en un seul endroit les en-têtes, la lecture complète, l'écriture et le
+	// maintien des connexions, indépendamment des handlers métier.
 	return &http.Server{
 		Addr:              address,
 		Handler:           handler,
@@ -77,6 +80,9 @@ func newHTTPServer(address string, handler http.Handler) *http.Server {
 }
 
 func run() error {
+	// En développement comme en production, le processus commence par charger
+	// son environnement puis valide ses paramètres initiaux avant d'ouvrir une
+	// connexion ou un port. Load n'invente aucune valeur sensible manquante.
 	if err := godotenv.Load(); err != nil {
 		return fmt.Errorf("chargement .env : %w", err)
 	}
@@ -104,9 +110,13 @@ func run() error {
 	}
 	contactService := contact.NewService(passwordMailer)
 	contactHandler := contact.NewHandler(contactService, clientIPResolver)
-	// NotifyContext permet de quitter proprement sur Ctrl-C ou SIGTERM.
+	// Ce contexte devient la racine du cycle de vie : Ctrl-C et SIGTERM
+	// déclenchent le même chemin d'arrêt pour le serveur et le worker.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Les migrations utilisent une connexion séquentielle dédiée. Le schéma est
+	// mis à niveau avant la création du pool et avant toute acceptation HTTP : une
+	// version incompatible empêche donc le serveur de devenir disponible.
 	conn, err := database.Connect(cfg)
 	if err != nil {
 		return errors.New("connexion PostgreSQL migrations impossible")
@@ -129,6 +139,9 @@ func run() error {
 	}
 	defer pool.Close()
 	log.Println("Pool PostgreSQL HTTP : OK")
+	// À partir d'ici, run joue le rôle de composition root. Il construit les
+	// adaptateurs concrets puis injecte explicitement repositories, services et
+	// handlers ; les packages métier ne recherchent pas eux-mêmes leurs dépendances.
 	httpMetrics := observability.NewHTTPMetrics()
 	observabilityHandler := observability.NewHandler(pool, httpMetrics)
 	userRepository := users.NewRepository(pool)
@@ -194,6 +207,8 @@ func run() error {
 	// et Subcategory : aucun accès PostgreSQL supplémentaire n'est ouvert.
 	productRepository := products.NewRepository(pool)
 	// STORAGE_ROOT est obligatoire dès que les mutations image sont exposées.
+	// PostgreSQL conserve des clés portables ; ce store traduit ces clés en
+	// fichiers sous la racine runtime, qui demeure extérieure à la base.
 	// Le constructeur refuse une racine absente ou invalide, sans fallback local.
 	imageStore, err := storage.NewLocalImageStore(cfg.StorageRoot)
 	if err != nil {
@@ -243,6 +258,8 @@ func run() error {
 	adminOrderRepository := orders.NewAdminOrderRepository(pool)
 	invoiceIssuer := invoices.NewIssuer(invoices.NewNumberGenerator(), imageStore)
 	invoiceReader := invoices.NewReader(pool)
+	// Les PDF utilisent la même racine runtime mais un store spécialisé. Comme
+	// pour les images, la base conserve la clé du document et non ses octets.
 	documentStore, err := storage.NewLocalDocumentStore(cfg.StorageRoot)
 	if err != nil {
 		return fmt.Errorf("initialisation stockage documents : %w", err)
@@ -286,18 +303,25 @@ func run() error {
 	// la même configuration : le cookie émis est celui recherché par le middleware.
 	requireAuthentication := auth.RequireAuthentication(sessionService, cookieConfig)
 	requireMutationAuthentication := auth.RequireMutationAuthentication(sessionService, cookieConfig)
+	// Le routeur est la dernière frontière de composition : il associe les
+	// handlers déjà construits aux routes et middlewares, sans recréer leurs
+	// dépendances ni exécuter de logique métier au démarrage.
 	router := apihttp.NewRouter(authHandler, catalogHandler, categoryHandler, subcategoryHandler, productHandler, promotionHandler, orderHandler, requireAuthentication, requireMutationAuthentication, apihttp.ApplicationHandlers{Contact: contactHandler, Dashboard: dashboardHandler, Stock: stockHandler, Users: adminUsersHandler, Companies: companyHandler, EmployeeCompanies: employeeCompaniesHandler, Settings: sellerHandler, Schedule: scheduleHandler, DeliveryDays: deliveryDaysHandler, DeliveryExceptions: deliveryExceptionHandler, ShopExceptions: shopExceptionHandler, Invoices: invoiceHandler, ClientInvoices: clientInvoiceHandler, Profile: profileHandler, Shop: shopStatusHandler, Packaging: packagingHandler, Passwords: passwordHandler, Claims: claimHandler, Infrastructure: observabilityHandler})
 	if secure {
 		log.Println("Cookie : __Host-foodshop_session, Secure=true")
 	} else {
 		log.Println("Cookie local explicite : foodshop_session, Secure=false")
 	}
+	// Le middleware métrique enveloppe le routeur complet : il observe aussi les
+	// refus produits par les middlewares d'authentification et de validation.
 	server := newHTTPServer(httpAddress, httpMetrics.Middleware(router))
 	// Listen précède le message : le port est réellement réservé à cet instant.
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return fmt.Errorf("écoute HTTP : %w", err)
 	}
+	// Le worker partage le contexte de signaux, mais reçoit une annulation dédiée
+	// afin que le defer puisse garantir sa fin avant la fermeture du pool partagé.
 	workerCtx, cancelWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
@@ -308,6 +332,9 @@ func run() error {
 		cancelWorker()
 		<-workerDone
 	}()
+	// Serve doit tourner en parallèle du select : le processus réagit soit à une
+	// erreur réseau, soit à un signal. Le canal bufferisé laisse la goroutine
+	// publier son résultat même pendant la séquence d'arrêt.
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	log.Printf("FoodShop API : serveur HTTP démarré sur %s", server.Addr)
@@ -318,7 +345,10 @@ func run() error {
 		}
 		return err
 	case <-ctx.Done():
-		// Shutdown attend les requêtes en cours avant de rendre les connexions au pool.
+		// Shutdown cesse d'accepter de nouvelles connexions et accorde dix secondes
+		// aux requêtes actives. Close force la fermeture si cette borne est dépassée.
+		// Au retour de run, les defer annulent puis attendent le worker, ferment le
+		// pool HTTP, puis la connexion de migrations, dans cet ordre.
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {

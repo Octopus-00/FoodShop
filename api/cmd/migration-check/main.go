@@ -20,6 +20,9 @@ import (
 // main est appelée par le runtime Go, sans paramètre ni valeur de retour.
 // L’ordre est essentiel : environnement, configuration, connexion, puis migrations.
 func main() {
+	// Cette commande autonome reprend volontairement la même séquence de
+	// configuration et le même Runner que le serveur, sans construire le pool,
+	// le routeur ni aucun handler HTTP.
 	// Load sans argument charge .env depuis le dossier de travail.
 	// := déclare err et lui affecte l’erreur retournée ; nil signale l’absence d’erreur.
 	// = seul réaffecterait une variable déjà déclarée.

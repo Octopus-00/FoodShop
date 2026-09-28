@@ -68,6 +68,8 @@ func (outcomeType ClaimOutcomeType) Valid() bool {
 	}
 }
 
+// Claim est le dossier métier ouvert sur une quantité d'un OrderItem historique.
+// Elle commence en OPEN et ne constitue encore ni un Credit Note ni un Replacement.
 type Claim struct {
 	ID                    int64
 	OrderID               int64
@@ -92,6 +94,8 @@ type ClaimEvent struct {
 	CreatedAt            time.Time
 }
 
+// La décision clôt la Claim en ACCEPTED ou REFUSED ; un ClaimOutcome décrit
+// seulement la matérialisation choisie pour une acceptation.
 type ClaimOutcome struct {
 	ID                   int64
 	ClaimID              int64
@@ -145,6 +149,9 @@ type ReplacementEvent struct {
 	CreatedAt     time.Time
 }
 
+// Replacement est l'outcome logistique autonome d'une Claim acceptée. Il
+// conserve l'identité issue de l'OrderItem et suit PENDING -> PREPARED ->
+// DELIVERED sans modifier le statut terminal ACCEPTED de la Claim.
 type Replacement struct {
 	ID                     int64
 	ClaimOutcomeID         int64

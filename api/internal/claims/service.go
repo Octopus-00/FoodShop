@@ -210,6 +210,9 @@ func (service *Service) CreateClaim(ctx context.Context, command CreateClaimComm
 
 	var created Claim
 	err = service.transactions.WithinTransaction(ctx, func(store TransactionStore) error {
+		// La création est une opération Admin : elle part d'une Order DELIVERED et
+		// de son OrderItem snapshoté. Le verrou de cette ligne sérialise ensuite le
+		// calcul de capacité afin que deux Claims concurrentes ne sur-réclament pas.
 		if err := store.LockAdmin(ctx, command.AdminUserID); err != nil {
 			return err
 		}
@@ -295,6 +298,9 @@ func (service *Service) PrepareReplacement(
 		if replacement.ProductID == nil {
 			return errors.New("claims service: active Replacement has no Product")
 		}
+		// La préparation est le seul moment où le Replacement consomme le Stock.
+		// Débit, mouvement REPLACEMENT, passage à PREPARED et événement partagent
+		// cette transaction : aucun de ces effets ne peut survivre isolément.
 		logicalNow, err := store.CurrentTime(ctx)
 		if err != nil {
 			return err
@@ -401,6 +407,8 @@ func (service *Service) DeliverReplacement(
 		if replacement.Status != ReplacementStatusPrepared {
 			return ErrInvalidReplacementTransition
 		}
+		// La livraison termine seulement le lifecycle logistique. Le Stock a déjà
+		// été consommé à la préparation et la Claim reste ACCEPTED.
 		if replacement.ProductID == nil || replacement.PlannedDeliveryDate == nil ||
 			replacement.PreparedByAdminUserID == nil || replacement.PreparedAt == nil ||
 			replacement.DeliveredByAdminUserID != nil || replacement.DeliveredAt != nil {
@@ -482,6 +490,9 @@ func (service *Service) resolveClaim(
 		if claim.Status != ClaimStatusOpen {
 			return ErrClaimAlreadyResolved
 		}
+		// Le verrou rend la décision terminale : un seul Admin peut faire sortir la
+		// Claim de OPEN. Une acceptation crée exactement un outcome spécialisé ; un
+		// refus clôt le dossier sans outcome.
 		var creditNoteRecord *CreateCreditNoteRecord
 		var replacementRecord *CreateReplacementRecord
 		if status == ClaimStatusAccepted && outcomeType == ClaimOutcomeCreditNote {
@@ -540,6 +551,9 @@ func (service *Service) resolveClaim(
 				CreatedByAdminUserID: adminUserID,
 			}
 		} else if status == ClaimStatusAccepted && outcomeType == ClaimOutcomeReplacement {
+			// L'affichage du Replacement reste fondé sur les snapshots OrderItem. Le
+			// Product courant n'intervient ici que comme ressource logistique encore
+			// référencée ; son verrou empêche sa suppression pendant la matérialisation.
 			order, err := store.LockOrder(ctx, claim.OrderID)
 			if err != nil {
 				return err
@@ -712,6 +726,9 @@ func validateDecisionComment(comment *string) error {
 
 func validateClaimDetail(detail ClaimDetail) error {
 	claim := detail.Summary.Claim
+	// Cette validation maintient les deux machines d'état séparées : seul
+	// ACCEPTED possède un outcome, tandis que le statut du Replacement évolue
+	// indépendamment dans la matérialisation logistique.
 	switch claim.Status {
 	case ClaimStatusOpen, ClaimStatusRefused:
 		if detail.Outcome != nil || detail.CreditNote != nil || detail.Replacement != nil {

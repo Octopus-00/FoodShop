@@ -161,6 +161,8 @@ func (store *postgresTransactionStore) ConsumeReplacementStock(
 	ctx context.Context,
 	record ConsumeReplacementStockRecord,
 ) error {
+	// Le CTE n'insère le mouvement que si le débit conditionnel a réellement
+	// trouvé assez de Stock ; l'absence de ligne devient une erreur métier.
 	tag, err := store.db.Exec(ctx, consumeReplacementStockSQL,
 		record.ReplacementID, record.ProductID, record.Quantity.PostgreSQLString(),
 		record.ProductReference, record.ProductName, record.AdminUserID, record.CreatedAt)
@@ -320,6 +322,9 @@ func (store *postgresTransactionStore) CheckClaimCapacity(
 	orderItemID int64,
 	requested, ordered orders.Quantity,
 ) (bool, error) {
+	// CreateClaim a déjà verrouillé l'OrderItem FOR UPDATE. Toutes les créations
+	// visant cette même ligne recalculent donc successivement OPEN + ACCEPTED ;
+	// les Claims REFUSED libèrent à nouveau leur quantité.
 	var available bool
 	if err := store.db.QueryRow(ctx, checkClaimCapacitySQL, orderItemID,
 		requested.PostgreSQLString(), ordered.PostgreSQLString()).Scan(&available); err != nil {
@@ -776,6 +781,8 @@ func getClaimOutcome(ctx context.Context, db claimDB, claimID int64) (*ClaimOutc
 }
 
 func loadClaimDetail(ctx context.Context, db claimDB, claimID int64) (ClaimDetail, error) {
+	// Le détail assemble le dossier, son snapshot OrderItem et son historique,
+	// puis charge exclusivement la matérialisation annoncée par l'outcome.
 	detail, err := getClaim(ctx, db, claimID)
 	if err != nil {
 		return ClaimDetail{}, err

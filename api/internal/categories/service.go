@@ -27,6 +27,8 @@ type CategoryRepository interface {
 }
 
 func (s *Service) Reorder(ctx context.Context, audience catalogaudience.Audience, ids []int64) ([]Category, error) {
+	// La liste représente l'ordre complet persistant de cette audience, pas un tri
+	// local du client. Doublons et omissions seront refusés avant le remplacement.
 	if len(ids) == 0 {
 		return nil, ErrInvalidCategoryOrder
 	}

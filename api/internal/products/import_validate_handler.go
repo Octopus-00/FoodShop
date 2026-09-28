@@ -109,6 +109,9 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 	h.handleProductImport(w, r, true)
 }
 
+// Le serveur lit et parse lui-même le document JSON avant de choisir le moteur
+// de schéma. Validate construit seulement un plan ; Import confie ce même plan
+// à une frontière transactionnelle qui applique les mutations autorisées.
 func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, apply bool) {
 	setProductJSONHeaders(w)
 	payload, failure := decodeProductImportRequest(r)
@@ -170,6 +173,8 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 }
 
 func (h *Handler) importProductsV2(r *http.Request, payload []byte, document ProductImportDocument) (ProductImportPlan, error) {
+	// L'identité logique d'une exécution V2 combine l'Admin, sa clé et l'empreinte
+	// exacte du body reçu. La même clé rejoue ce body mais refuse un body différent.
 	values := r.Header.Values("Idempotency-Key")
 	if len(values) == 0 || values[0] == "" {
 		return ProductImportPlan{}, productImportHTTPError{status: http.StatusBadRequest, code: "missing_idempotency_key", message: "Header Idempotency-Key requis."}

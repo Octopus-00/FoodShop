@@ -90,6 +90,8 @@ type ListResult struct {
 }
 
 // TaxCategory expose au Service les faits nécessaires à sa décision métier.
+// Elle appartient au Product commun : ses publications INDIVIDUAL et COMPANY
+// partagent donc la catégorie fiscale dont le taux servira aux calculs ultérieurs.
 type TaxCategory struct {
 	ID     int64
 	Name   string

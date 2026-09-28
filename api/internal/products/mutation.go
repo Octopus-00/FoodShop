@@ -33,6 +33,9 @@ type publicationMutationInput struct {
 	Active        bool
 }
 
+// Un Product porte l'identité et les caractéristiques communes de l'article ;
+// sa Publication porte la taxonomie, le prix et la visibilité propres à une
+// audience. Cette commande les réunit seulement pour valider une mutation Admin.
 type productMutationInput struct {
 	Core        productCoreMutationInput
 	Publication publicationMutationInput

@@ -395,7 +395,9 @@ func (r *Repository) RemoveImage(ctx context.Context, id int64) error {
 }
 
 // Delete verrouille le produit, capture sa clé d'image et enregistre l'événement
-// Outbox dans la même transaction. Aucun accès au filesystem n'a lieu ici.
+// Outbox dans la même transaction. La FK des Orders PENDING peut encore refuser
+// la suppression ; les Orders historiques rendues indépendantes par snapshots
+// ne sont pas relues depuis ce Product. Aucun accès au filesystem n'a lieu ici.
 func (r *Repository) Delete(ctx context.Context, id int64) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
@@ -479,7 +481,8 @@ func scanAdminProduct(row scanner) (AdminProduct, error) {
 func mapWriteError(operation string, cause error) error {
 	// PostgreSQL reste l'autorité des invariants concurrents. Le couple SQLSTATE
 	// et nom de contrainte classe précisément la violation en erreur métier ; le
-	// texte libre du pilote n'entre jamais dans le contrat public.
+	// texte libre du pilote n'entre jamais dans le contrat public. L'index de
+	// référence impose notamment l'unicité sans distinction de casse.
 	for _, mapping := range []struct {
 		code, constraint string
 		kind             error

@@ -26,6 +26,8 @@ type SubcategoryRepository interface {
 }
 
 func (s *Service) Reorder(ctx context.Context, audience catalogaudience.Audience, categoryID int64, ids []int64) ([]Subcategory, error) {
+	// La liste remplace l'ordre persistant complet des enfants de ce parent dans
+	// cette audience ; elle ne réordonne jamais les sous-catégories d'un autre parent.
 	if categoryID <= 0 || len(ids) == 0 {
 		return nil, ErrInvalidSubcategoryOrder
 	}

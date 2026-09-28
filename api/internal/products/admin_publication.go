@@ -236,6 +236,9 @@ func (r *Repository) CreateAdminForAudience(ctx context.Context, audience catalo
 // fournie. Le wrapper public conserve seul la responsabilité du cycle de vie de
 // la transaction.
 func createAdminForAudience(ctx context.Context, db productDBTX, audience catalogaudience.Audience, params CreateParams) (AdminProduct, error) {
+	// La ligne Product conserve encore les colonnes de taxonomie INDIVIDUAL de
+	// compatibilité. Une création COMPANY utilise donc une paire passerelle pour
+	// créer l'identité physique, puis ne conserve que la Publication demandée.
 	legacy := params
 	if audience == catalogaudience.Company {
 		if err := db.QueryRow(ctx, `SELECT subcategory.category_id,subcategory.id FROM subcategories subcategory
@@ -330,6 +333,8 @@ updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond') WHERE id=$1 RETUR
 }
 
 func (r *Repository) SetAdminActiveForAudience(ctx context.Context, audience catalogaudience.Audience, id int64, active bool, expected time.Time) (AdminActiveResult, error) {
+	// L'état modifié appartient à la Publication ciblée. Le Product commun et
+	// toute Publication de l'autre audience conservent leur propre visibilité.
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return AdminActiveResult{}, repositoryError("active audience begin", err)
@@ -390,6 +395,8 @@ ORDER BY LOWER(p.name),p.id LIMIT 20`, audience, escapeLikePattern(search))
 }
 
 func (r *Repository) PublishExisting(ctx context.Context, audience catalogaudience.Audience, productID int64, input PublishExistingInput) (AdminProduct, error) {
+	// Publier un Product existant ajoute uniquement sa vue commerciale pour cette
+	// audience : identité, image et stock communs ne sont ni copiés ni recréés.
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return AdminProduct{}, repositoryError("publish begin", err)

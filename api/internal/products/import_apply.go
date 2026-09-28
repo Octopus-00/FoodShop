@@ -38,6 +38,8 @@ func (s *Service) ImportProducts(ctx context.Context, document ProductImportDocu
 }
 
 func (s *Service) ImportProductsV2(ctx context.Context, command ProductImportV2Command) (ProductImportPlan, error) {
+	// Le repository revalide le plan sous transaction. L'idempotence appartient à
+	// l'espace (Admin, clé) et l'empreinte distingue replay exact et conflit.
 	if command.Document.SchemaVersion != 2 || validateProductImportExecutionIdentity(command.AdminUserID, command.IdempotencyKey) != nil {
 		return ProductImportPlan{}, errInvalidProductImportExecution
 	}

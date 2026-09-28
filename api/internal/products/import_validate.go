@@ -169,6 +169,8 @@ type productImportRepository interface {
 	LoadProductImportSnapshot(context.Context, []int64) (productImportSnapshot, error)
 }
 
+// ValidateProductImport est un dry-run : il charge un snapshot, normalise le
+// document et produit erreurs/opérations sans ouvrir de frontière de mutation.
 func (s *Service) ValidateProductImport(ctx context.Context, document ProductImportDocument) (ProductImportPlan, error) {
 	repository, ok := s.repository.(productImportRepository)
 	if !ok {

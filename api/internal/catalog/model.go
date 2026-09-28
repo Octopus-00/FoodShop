@@ -19,9 +19,9 @@ type Subcategory struct {
 	Name string
 }
 
-// Product contient les faits persistants nécessaires au futur Service Catalogue.
-// Les NUMERIC restent des chaînes exactes et le Repository ne décide ni de la
-// promotion effective, ni des prix TTC.
+// Product est la projection vendable d'une Publication visible pour une audience,
+// pas le modèle de configuration Admin complet. Les NUMERIC restent des chaînes
+// exactes et le Repository ne décide ni de la promotion effective, ni des prix TTC.
 type Product struct {
 	ID               int64
 	Reference        string

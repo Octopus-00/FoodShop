@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// La version décrit le contrat documentaire exporté, indépendamment des
+// migrations SQL. Elle permet à l'import de choisir explicitement ses règles.
 const productExportSchemaVersion = 1
 
 type productExportService interface {

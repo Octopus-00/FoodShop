@@ -46,6 +46,8 @@ func NewLocalDocumentStore(storageRoot string) (*LocalDocumentStore, error) {
 }
 
 func (store *LocalDocumentStore) Save(ctx context.Context, source io.Reader) (string, error) {
+	// La valeur retournée est une clé portable à persister, jamais le PDF ni son
+	// chemin absolu. Le temporaire et Rename évitent de publier un fichier partiel.
 	if source == nil {
 		return "", errors.New("document source is required")
 	}
@@ -114,6 +116,8 @@ func (store *LocalDocumentStore) Open(ctx context.Context, key string) (OpenedDo
 }
 
 func (store *LocalDocumentStore) Delete(ctx context.Context, key string) error {
+	// Delete sert à compenser immédiatement un document qui n'a pas été retenu.
+	// Les images déjà référencées utilisent, elles, l'Outbox durable dédiée.
 	if err := ctx.Err(); err != nil {
 		return err
 	}

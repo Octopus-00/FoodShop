@@ -104,6 +104,9 @@ const readAdjustedStockSQL = `SELECT p.id,p.reference,p.name,p.unit::text,s.quan
 FROM products p JOIN stocks s ON s.product_id=p.id WHERE p.id=$1;`
 
 func (repository *Repository) Adjust(ctx context.Context, command AdjustmentCommand) (Item, error) {
+	// Stock courant et mouvement forment un seul changement métier : la valeur
+	// attendue protège l'écran Admin contre une écriture concurrente, puis la
+	// nouvelle valeur et son journal sont commités ensemble.
 	tx, err := repository.db.Begin(ctx)
 	if err != nil {
 		return Item{}, failure("adjust begin", err)

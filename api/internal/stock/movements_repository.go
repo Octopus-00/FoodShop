@@ -20,6 +20,9 @@ LEFT JOIN orders o ON o.id=oi.order_id
 WHERE ` + movementWhereSQL + `
 ORDER BY sm.created_at DESC,sm.id DESC OFFSET $4 LIMIT $5;`
 
+// La référence et le nom viennent du snapshot du mouvement, pas du Product
+// courant. Les jointures servent uniquement à enrichir l'acteur et l'Order
+// encore accessibles sans réécrire l'historique si ces relations évoluent.
 func (repository *Repository) ListMovements(ctx context.Context, query MovementQuery) (MovementPage, error) {
 	offset, err := offset(query.Page, query.Limit)
 	if err != nil || !validMovementType(query.Type) || len([]rune(query.Search)) > 100 {

@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Le statut Admin est une projection de la configuration et de l'instant fourni ;
+// EFFECTIVE, SCHEDULED ou EXPIRED ne sont jamais persistés dans la Promotion.
 const audiencePromotionStatus = `CASE WHEN promotion.id IS NULL THEN 'NONE'
  WHEN NOT promotion.active THEN 'INACTIVE'
  WHEN promotion.ends_at IS NOT NULL AND $3 >= promotion.ends_at THEN 'EXPIRED'
@@ -65,6 +67,9 @@ ORDER BY COALESCE(promotion.updated_at,publication.updated_at) DESC,publication.
 }
 
 func (r *Repository) CreateAdminForAudience(ctx context.Context, input AdminCreateInput) (AdminPromotion, error) {
+	// La Promotion appartient à la Publication de l'audience demandée. Verrouiller
+	// cette Publication fournit son prix normal et empêche une création rattachée
+	// au bon Product mais au mauvais catalogue.
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return AdminPromotion{}, repositoryError("audience create begin", err)

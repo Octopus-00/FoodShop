@@ -184,6 +184,8 @@ func mapAdminError(err error) error {
 	return serviceError("admin", err)
 }
 func projectAdminPromotion(p Promotion, ref, name string, normal int32, now time.Time) AdminPromotion {
+	// active décrit la configuration persistée ; Status décrit son effet temporel
+	// à now. Cette projection ne modifie donc jamais la Promotion en l'expirant.
 	status := PromotionStatusEffective
 	if !p.Active {
 		status = PromotionStatusInactive

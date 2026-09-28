@@ -17,6 +17,9 @@ type Service struct{ repository AdjustmentRepository }
 func NewService(repository AdjustmentRepository) *Service { return &Service{repository: repository} }
 
 func (service *Service) AdjustStock(ctx context.Context, adminUserID, productID int64, quantityText string, expectedText *string, movementType string) (Item, error) {
+	// L'API reçoit le nouveau stock courant, pas un delta. Le type choisi impose
+	// ensuite le sens du changement ; SALE et REPLACEMENT restent réservés aux
+	// workflows Orders/Claims qui portent leurs propres sources historiques.
 	if !validManualMovementType(movementType) {
 		return Item{}, ErrInvalidMovementType
 	}

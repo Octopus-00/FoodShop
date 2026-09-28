@@ -19,6 +19,9 @@ type MovementOrder struct {
 	OrderNumber string
 }
 
+// Movement est le journal historique d'une variation, distinct du Stock courant.
+// SALE et REPLACEMENT sont créés par leurs workflows métier ; les autres types
+// peuvent provenir d'un ajustement Admin selon les règles du Service Stock.
 type Movement struct {
 	ID                                      int64
 	ProductID, CreatedBy, OrderItemID       *int64

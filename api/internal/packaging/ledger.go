@@ -46,6 +46,9 @@ func (service *Service) History(ctx context.Context, companyID int64) ([]Movemen
 }
 
 func (service *Service) Create(ctx context.Context, actorID, companyID int64, input CreateMovementInput) (CreateMovementResult, error) {
+	// Ce ledger suit les emballages dus par une Company ; il est indépendant du
+	// conditionnement Product PACKAGE_V2. RETURN reçoit une quantité positive à
+	// la frontière puis le Repository l'enregistre comme un delta négatif.
 	if actorID <= 0 || companyID <= 0 || input.PackagingTypeID <= 0 || input.OccurredAt.IsZero() {
 		return CreateMovementResult{}, ErrInvalidMovement
 	}

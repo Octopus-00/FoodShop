@@ -12,6 +12,8 @@ type Type struct {
 	SortOrder      int32
 }
 
+// BalanceItem n'est pas un solde persisté : le Repository le recalcule comme
+// somme du ledger pour une Company et un type d'emballage.
 type BalanceItem struct {
 	PackagingTypeID int64
 	Name            string

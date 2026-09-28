@@ -55,8 +55,8 @@ type checkoutOrderNumberGenerator interface {
 	Generate(time.Time) (string, error)
 }
 
-// checkoutAttemptFunc représente provisoirement le futur pricing, la livraison
-// et la persistance. 47E-6B orchestre ses erreurs sans implémenter ces étapes.
+// checkoutAttemptFunc isole la création complète (accès Shop, pricing,
+// livraison et persistance) de l'orchestration des retries.
 type checkoutAttemptFunc func(
 	context.Context,
 	checkoutCreationStore,
@@ -73,7 +73,9 @@ type checkoutAttemptCoordinator struct {
 }
 
 // coordinate capture un instant logique unique puis ouvre une nouvelle
-// transaction complète pour chaque collision de numéro de commande.
+// transaction complète pour chaque collision de numéro de commande. Une
+// transaction rend une tentative atomique ; l'idempotence reconnaît une même
+// opération à travers plusieurs requêtes et plusieurs transactions.
 func (coordinator *checkoutAttemptCoordinator) coordinate(
 	ctx context.Context,
 	identity CheckoutIdentity,
@@ -117,8 +119,12 @@ func (coordinator *checkoutAttemptCoordinator) attempt(
 	}
 	switch result := result.(type) {
 	case IdempotencyMatch:
+		// Un replay restitue l'Order déjà créée avant de revalider les états
+		// métier actuels : il ne tente pas une nouvelle opération commerciale.
 		return store.GetOrderDetail(ctx, result.Order.ID)
 	case IdempotencyMismatch:
+		// Une clé déjà liée à un autre hash ne peut pas être recyclée pour une
+		// demande différente dans le même espace propriétaire.
 		return OrderDetail{}, ErrIdempotencyConflict
 	case IdempotencyAbsent:
 		customer, err := resolveCheckoutCustomer(ctx, store, identity, request)
@@ -137,8 +143,11 @@ func (coordinator *checkoutAttemptCoordinator) attempt(
 	}
 }
 
-// reconcile s'exécute uniquement après la fin de la transaction ayant perdu
-// l'unicité Idempotency-Key. Elle ne réautorise jamais une nouvelle création.
+// reconcile s'exécute uniquement après le rollback de la transaction ayant
+// perdu la course sur l'unicité Idempotency-Key. PostgreSQL ayant rejeté une
+// écriture, la gagnante doit être relue dans une nouvelle transaction. Cette
+// relecture retourne son résultat si le hash correspond, sinon un conflit ;
+// elle ne réautorise jamais une nouvelle création.
 func (coordinator *checkoutAttemptCoordinator) reconcile(
 	ctx context.Context,
 	identity CheckoutIdentity,

@@ -83,6 +83,9 @@ func createCheckoutOrder(
 	logicalNow time.Time,
 	generateOrderNumber func() (string, error),
 ) (OrderDetail, error) {
+	// Pour une nouvelle opération seulement, le serveur recharge les faits qu'il
+	// maîtrise : accès, prix, TVA, promotions, stock, mode de paiement, livraison
+	// et identité commerciale. Le client ne fournit que le contexte et les Items.
 	if err := ensureCompanyShopOpen(ctx, store, identity, customer, logicalNow); err != nil {
 		return OrderDetail{}, err
 	}
@@ -90,6 +93,8 @@ func createCheckoutOrder(
 	if err != nil {
 		return OrderDetail{}, err
 	}
+	// Le stock est ici verrouillé et vérifié, mais ni réservé ni décrémenté. Une
+	// validation Admin ultérieure le reverrouille et le revalide avant débit.
 
 	plannedDeliveryDate, err := checkoutDeliveryDate(ctx, store, customer, logicalNow)
 	if err != nil {
@@ -99,6 +104,9 @@ func createCheckoutOrder(
 	if err != nil {
 		return OrderDetail{}, err
 	}
+	// Customer, Company, adresse, produits, quantités, prix et TVA sont copiés
+	// dans l'Order et ses Items : les changements futurs des données courantes ne
+	// doivent pas reconstruire l'historique de cette commande.
 	record := CreateOrderRecord{
 		OrderNumber: orderNumber, Customer: customer,
 		Status: OrderStatusPending, PaymentStatus: PaymentStatusPending,
@@ -115,6 +123,8 @@ func createCheckoutOrder(
 	if _, err := store.InsertOrderItems(ctx, order.ID, checkoutItemRecords(priced.Items)); err != nil {
 		return OrderDetail{}, err
 	}
+	// L'événement CREATED appartient à la même transaction que l'Order et ses
+	// Items ; le détail relu ensuite décrit exactement l'état destiné au commit.
 	if _, err := store.InsertCreatedEvent(ctx, order.ID, customer.CreatedByUserID); err != nil {
 		return OrderDetail{}, err
 	}

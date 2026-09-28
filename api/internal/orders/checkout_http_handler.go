@@ -86,6 +86,8 @@ func (handler *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// La clé permet au client de répéter la même opération logique lorsqu'une
+	// réponse se perd après le commit, sans créer volontairement une seconde Order.
 	idempotencyKey, err := readCheckoutIdempotencyKey(r)
 	if err != nil {
 		writeInvalidCheckoutRequest(w)

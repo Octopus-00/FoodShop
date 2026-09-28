@@ -28,8 +28,9 @@ type CheckoutItemRequest struct {
 }
 
 // ParsedCheckoutRequest est une copie canonique prête pour les prochaines
-// étapes transactionnelles. Ses Items sont triés par ProductID et leurs
-// quantités ne devront plus être reparsées.
+// étapes transactionnelles. Ses Items sont triés par ProductID : l'ordre du
+// tableau client ne change ainsi ni l'identité logique de la demande ni l'ordre
+// de verrouillage. Leurs quantités exactes ne devront plus être reparsées.
 type ParsedCheckoutRequest struct {
 	IdempotencyKey string
 	CompanyID      *int64

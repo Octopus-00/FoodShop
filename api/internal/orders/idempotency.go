@@ -26,6 +26,8 @@ type CheckoutItemIdentity struct {
 // puis pour chaque Item trié : Product ID, longueur et quantité canonique UTF-8.
 // Les entiers sont encodés en big-endian, ce qui supprime toute ambiguïté de
 // concaténation et rend le format indépendant de l'architecture de la machine.
+// La version sépare ce format de ses évolutions futures. Le hash compare des
+// demandes logiques ; il ne remplace ni l'authentification ni l'autorisation.
 func CanonicalCheckoutHash(companyID *int64, items []CheckoutItemIdentity) ([32]byte, error) {
 	ordered := append([]CheckoutItemIdentity(nil), items...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ProductID < ordered[j].ProductID })

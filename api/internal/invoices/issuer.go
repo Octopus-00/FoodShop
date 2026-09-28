@@ -140,6 +140,8 @@ func lockSeller(ctx context.Context, db Executor) (SellerSnapshot, string, error
 	var current settings.SellerSettings
 	var hash []byte
 	var timezone string
+	// FOR SHARE garde Seller Settings et Store Settings stables pendant la
+	// construction du snapshot Invoice, sans réclamer un verrou d'écriture.
 	err := db.QueryRow(ctx, `SELECT s.legal_name,s.address,s.postal_code,s.locality,s.country,s.uid,s.vat_number,
 s.email,s.phone,s.logo_path,s.logo_sha256,st.timezone
 FROM seller_settings s CROSS JOIN store_settings st WHERE s.id=1 FOR SHARE OF s,st`).Scan(&current.LegalName,

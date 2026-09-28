@@ -151,6 +151,9 @@ func (store *TransactionStore) ResolveEmployeeCompany(
 		return EmployeeCompanyResolution{}, newCustomerRepositoryFailure("resolve employee company", err)
 	}
 
+	// Tous les workflows concurrents prennent les verrous User par ID croissant.
+	// Cet ordre déterministe évite que deux transactions verrouillent les mêmes
+	// lignes dans un ordre opposé, ce qui réduit le risque de deadlock.
 	users := make(map[int64]CustomerUserFacts, 2)
 	firstID, secondID := actorID, company.MainAccountUserID
 	if secondID < firstID {

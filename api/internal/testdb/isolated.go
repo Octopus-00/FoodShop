@@ -23,7 +23,9 @@ import (
 var temporaryName = regexp.MustCompile(`^foodshop_test_[a-z][a-z0-9]{0,15}_[0-9a-f]{16}$`)
 
 // CheckTarget rejects the live database and names not owned by this fixture.
-// It must be called before any mutable SQL is sent to a target connection.
+// Le nom généré doit respecter le format privé ET correspondre exactement au
+// nom mémorisé : ressembler à une base temporaire ne suffit pas à autoriser son
+// nettoyage. It must be called before any mutable SQL is sent to a target connection.
 func CheckTarget(target, created string) error {
 	if target == "foodshop" {
 		return errors.New("mutable test target foodshop is forbidden")
@@ -86,6 +88,8 @@ func Create(t testing.TB, purpose, migrationDirectory string) *Database {
 	if err != nil {
 		t.Fatal("connect PostgreSQL maintenance database")
 	}
+	// Le nom de base est un identifiant SQL structurel, pas une valeur acceptée par
+	// un paramètre $n. Il est généré localement, validé, puis échappé par pgx.
 	identifier := pgx.Identifier{name}.Sanitize()
 	var exists bool
 	if err := admin.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=$1)`, name).Scan(&exists); err != nil {
@@ -96,6 +100,8 @@ func Create(t testing.TB, purpose, migrationDirectory string) *Database {
 		_ = admin.Close(context.Background())
 		t.Fatal("PostgreSQL test database name collision")
 	}
+	// template0 fournit une base vierge sans objets ajoutés au template habituel ;
+	// les migrations FoodShop construisent ensuite seules le schéma du test.
 	if _, err := admin.Exec(context.Background(), "CREATE DATABASE "+identifier+" TEMPLATE template0 ENCODING 'UTF8'"); err != nil {
 		_ = admin.Close(context.Background())
 		t.Fatal("create isolated PostgreSQL test database")
@@ -108,6 +114,8 @@ func Create(t testing.TB, purpose, migrationDirectory string) *Database {
 		if err := CheckTarget(name, result.Name); err != nil {
 			t.Errorf("unsafe PostgreSQL test database cleanup: %v", err)
 		} else {
+			// Le DROP réutilise exactement l'identifiant validé lors de CREATE : aucun
+			// wildcard, découverte par préfixe ou nom fourni après coup n'intervient.
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			if _, err := admin.Exec(ctx, "DROP DATABASE "+identifier); err != nil {
@@ -155,7 +163,8 @@ func Create(t testing.TB, purpose, migrationDirectory string) *Database {
 	return result
 }
 
-// RejectUnowned makes legacy mutable fixtures fail closed until migrated.
+// RejectUnowned makes legacy mutable fixtures fail closed until migrated. Avec
+// aucun nom créé par ce helper, CheckTarget ne peut jamais autoriser la cible.
 func RejectUnowned(t testing.TB, target string) {
 	t.Helper()
 	if err := CheckTarget(target, ""); err != nil {

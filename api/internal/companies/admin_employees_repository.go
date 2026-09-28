@@ -76,6 +76,8 @@ func (r *Repository) CreateCompanyEmployee(ctx context.Context, companyID, emplo
 		}
 	}()
 
+	// KEY SHARE garde la Company référencable sans bloquer ses mises à jour
+	// ordinaires ; UPDATE stabilise les propriétés de l'Employee validées ensuite.
 	var lockedCompanyID int64
 	if err = tx.QueryRow(ctx, lockAssociationCompanySQL, companyID).Scan(&lockedCompanyID); errors.Is(err, pgx.ErrNoRows) {
 		return EmployeeAssociation{}, ErrCompanyNotFound
@@ -99,6 +101,9 @@ func (r *Repository) CreateCompanyEmployee(ctx context.Context, companyID, emplo
 
 	err = tx.QueryRow(ctx, insertEmployeeAssociationSQL, companyID, employeeID).Scan(&result.Active, &result.CreatedAt, &result.UpdatedAt)
 	if err != nil {
+		// Un pré-check ne garantirait rien face à deux créations concurrentes. La
+		// contrainte UNIQUE PostgreSQL tranche la course ; SQLSTATE et nom de
+		// contrainte sont traduits sans exposer le texte du pilote.
 		var postgres *pgconn.PgError
 		if errors.As(err, &postgres) && postgres.Code == "23505" && postgres.ConstraintName == "uq_company_employee" {
 			return EmployeeAssociation{}, ErrAssociationAlreadyExists
@@ -150,6 +155,8 @@ FOR UPDATE;`, companyID, employeeID).Scan(&currentActive, &currentUpdatedAt)
 		return ErrEmployeePermissionInactive
 	}
 
+	// updated_at forme la version optimiste. Zéro ligne signifie qu'un autre
+	// acteur a modifié l'association après la version présentée par le client.
 	command, err := tx.Exec(ctx, `UPDATE company_employee_permissions
 SET active=$3,updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond')
 WHERE company_id=$1 AND employee_user_id=$2 AND updated_at=$4 AND active<>$3;`, companyID, employeeID, active, expected)

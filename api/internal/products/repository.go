@@ -477,6 +477,9 @@ func scanAdminProduct(row scanner) (AdminProduct, error) {
 }
 
 func mapWriteError(operation string, cause error) error {
+	// PostgreSQL reste l'autorité des invariants concurrents. Le couple SQLSTATE
+	// et nom de contrainte classe précisément la violation en erreur métier ; le
+	// texte libre du pilote n'entre jamais dans le contrat public.
 	for _, mapping := range []struct {
 		code, constraint string
 		kind             error

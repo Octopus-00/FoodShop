@@ -55,6 +55,9 @@ func (r *Repository) FindCartProducts(
 		values[index] = fmt.Sprintf("($%d::bigint,$%d::numeric,%d)", productArgument, quantityArgument, index)
 		arguments = append(arguments, item.ProductID, item.Quantity.PostgreSQLString())
 	}
+	// Seule la forme de la liste VALUES est assemblée par le code à partir
+	// d'indices numériques. Les IDs et quantités restent dans arguments et sont
+	// transmis via des placeholders $n, sans concaténation de valeurs utilisateur.
 	query := "WITH requested(product_id,quantity,ordinal) AS (VALUES " + strings.Join(values, ",") + ") " + cartProductsSelectSQL
 	rows, err := r.db.Query(ctx, query, arguments...)
 	if err != nil {

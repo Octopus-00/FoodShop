@@ -11,6 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// claimDB est la frontière SQL commune au pool et à une transaction pgx. Les
+// helpers de lecture peuvent ainsi être réutilisés sans ouvrir ni valider eux-mêmes
+// une transaction ; WithinTransaction reste seul propriétaire du cycle de vie.
 type claimDB interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -49,6 +52,8 @@ func (repository *PostgreSQLRepository) WithinTransaction(ctx context.Context, f
 	if err != nil {
 		return newRepositoryFailure("begin transaction", err)
 	}
+	// Le rollback différé couvre chaque retour anticipé du callback. Après un
+	// Commit réussi, pgx renvoie TxClosed et l'appel n'a plus d'effet utile.
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	store := &postgresTransactionStore{db: tx}
@@ -68,6 +73,8 @@ FROM users
 WHERE id=$1 AND active=TRUE AND role='ADMIN'
 FOR SHARE;`
 
+// FOR SHARE stabilise l'existence et l'état autorisé de l'Admin pendant toute
+// la mutation Claims, sans prendre le verrou exclusif réservé aux lignes modifiées.
 func (store *postgresTransactionStore) LockAdmin(ctx context.Context, adminUserID int64) error {
 	var id int64
 	if err := store.db.QueryRow(ctx, lockAdminSQL, adminUserID).Scan(&id); err != nil {
@@ -91,6 +98,8 @@ JOIN orders ON orders.id=claim.order_id
 WHERE replacement.id=$1
 FOR UPDATE OF replacement;`
 
+// Seule la ligne Replacement est verrouillée : son statut doit rester stable
+// entre la décision métier et l'écriture, contrairement aux lignes jointes lues.
 func (store *postgresTransactionStore) LockReplacement(
 	ctx context.Context,
 	replacementID int64,
@@ -287,6 +296,8 @@ func (store *postgresTransactionStore) LockOrderItem(ctx context.Context, orderI
 
 const lockReplacementProductSQL = `SELECT id FROM products WHERE id=$1 FOR KEY SHARE;`
 
+// FOR KEY SHARE empêche la disparition ou le changement de clé du Product
+// référencé, tout en laissant possibles ses mises à jour non liées à cette clé.
 func (store *postgresTransactionStore) LockReplacementProduct(ctx context.Context, productID int64) error {
 	var id int64
 	if err := store.db.QueryRow(ctx, lockReplacementProductSQL, productID).Scan(&id); err != nil {

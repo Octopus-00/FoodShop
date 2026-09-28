@@ -44,6 +44,9 @@ type adminOrderListRequest struct {
 	Cursor     string
 }
 
+// Le même endpoint propose deux contrats exclusifs : page/limit pour la
+// navigation numérotée, ou un curseur opaque pour avancer de façon stable dans
+// un ensemble qui peut recevoir de nouvelles commandes entre deux requêtes.
 func (handler *Handler) ListAdminOrders(w http.ResponseWriter, r *http.Request) {
 	request, err := parseAdminOrderQuery(r.URL.RawQuery)
 	if errors.Is(err, ErrInvalidAdminOrderFilter) || handler.adminOrders == nil {
@@ -137,6 +140,9 @@ func adminOrderDTOs(summaries []AdminOrderSummary) []adminOrderDTO {
 	return items
 }
 
+// La query est fermée et chaque clé doit apparaître exactement une fois. Le
+// mode cursor interdit page ; les filtres restants sont validés avant d'être
+// liés au curseur, afin qu'un curseur ne puisse pas être rejoué sur une autre vue.
 func parseAdminOrderQuery(raw string) (adminOrderListRequest, error) {
 	query, err := url.ParseQuery(raw)
 	if err != nil {
@@ -219,6 +225,8 @@ func parseAdminOrderQuery(raw string) (adminOrderListRequest, error) {
 	return request, nil
 }
 
+// Le parseur accepte uniquement des chiffres ASCII sans zéro initial et borne
+// la valeur selon son usage (page, limit ou capacité de int sur la plateforme).
 func parseAdminPositiveInt(value string, maximum int64) (int64, bool) {
 	if value == "" || value == "0" || (len(value) > 1 && value[0] == '0') {
 		return 0, false
@@ -232,6 +240,8 @@ func parseAdminPositiveInt(value string, maximum int64) (int64, bool) {
 	return number, err == nil && number > 0 && number <= maximum
 }
 
+// Les détails techniques ne sont jamais sérialisés : code reste la valeur
+// machine stable et message la seule description destinée à l'interface.
 func writeAdminOrdersError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

@@ -143,6 +143,9 @@ func (h *Handler) handleProductImport(w http.ResponseWriter, r *http.Request, ap
 		plan, err = service.ValidateProductImport(r.Context(), document)
 	}
 	var requestError productImportHTTPError
+	// errors.As récupère les données structurées d'une erreur HTTP même si une
+	// couche l'a enveloppée. Les autres erreurs ne quittent pas le serveur : seule
+	// l'enveloppe internal_error neutre est exposée au client.
 	if errors.As(err, &requestError) {
 		writeProductError(w, requestError.status, requestError.code, requestError.message)
 		return

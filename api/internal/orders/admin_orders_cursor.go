@@ -39,6 +39,9 @@ func encodeAdminOrderCursor(position AdminOrderCursorPosition, direction AdminOr
 	return base64.RawURLEncoding.EncodeToString(data), nil
 }
 
+// Le décodage exige une base64, un JSON, un timestamp et un ID canoniques. Le
+// fingerprint rattache aussi l'ancre aux filtres courants : le curseur demeure
+// opaque pour le client et ne constitue jamais une autorisation.
 func decodeAdminOrderCursor(value string, filter AdminOrderCursorFilter) (AdminOrderCursorPosition, AdminOrderCursorDirection, error) {
 	if value == "" || len(value) > adminOrderCursorMaxLength {
 		return AdminOrderCursorPosition{}, "", ErrInvalidAdminOrderFilter

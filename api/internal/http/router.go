@@ -87,6 +87,10 @@ func NewRouter(
 	// := crée mux et lui affecte le routeur vide retourné par NewServeMux.
 	// Le point sélectionne une fonction du package, puis une méthode sur mux ci-dessous.
 	mux := http.NewServeMux()
+	// Dans le ServeMux moderne, méthode, chemin et jokers {id} appartiennent au
+	// pattern. Le motif le plus spécifique gagne : une route statique comme
+	// /admin/products/export reste distincte de /admin/products/{id}. Après le
+	// match, le handler récupère la valeur du joker avec Request.PathValue.
 	// La santé du serveur et la connexion restent accessibles sans session.
 
 	// HandleFunc associe une méthode et un chemin à une fonction ; aucun handler n’est exécuté ici.

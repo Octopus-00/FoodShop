@@ -241,7 +241,9 @@ func categoryAudience(rawQuery string) (catalogaudience.Audience, bool) {
 }
 
 // decodeCategoryJSON applique une frontière stricte : media type unique, 16 KiB,
-// UTF-8, objet unique, clés non dupliquées et champs connus seulement.
+// UTF-8, objet racine, clés non dupliquées, champs connus et document unique.
+// Lire limite+1 permet de détecter un dépassement même sans Content-Length ; le
+// second Decode exige EOF et refuse donc un second document ou un suffixe.
 func decodeCategoryJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
 	if len(r.Header.Values("Content-Type")) != 1 {
 		writeCategoryError(w, 415, "unsupported_media_type", "Content-Type application/json requis.")
@@ -329,6 +331,8 @@ func duplicateCategoryJSONKey(payload []byte) bool {
 	return value()
 }
 func parsePositiveID(value string) (int64, bool) {
+	// La conversion aller-retour impose la représentation décimale canonique :
+	// "01", "+1" et les valeurs hors plage ne désignent jamais une ressource.
 	id, err := strconv.ParseInt(value, 10, 64)
 	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == value
 }
@@ -347,6 +351,9 @@ func writeInvalidCategoryRequest(w http.ResponseWriter) {
 	writeCategoryError(w, 400, "invalid_request", "Requête invalide.")
 }
 func writeCategoryServiceError(w http.ResponseWriter, err error) {
+	// errors.Is reconnaît les sentinels même enveloppées par les couches métier.
+	// Entrée invalide, absence et conflit deviennent 400, 404 et 409 ; toute
+	// autre cause reste privée derrière une erreur interne neutre.
 	switch {
 	case errors.Is(err, ErrInvalidCategoryName), errors.Is(err, ErrInvalidCategoryVersion):
 		writeInvalidCategoryRequest(w)
@@ -371,6 +378,8 @@ func writeCategoryError(w http.ResponseWriter, status int, code, message string)
 	writeCategoryJSON(w, status, categoryErrorResponse{categoryErrorDTO{code, message}})
 }
 func writeCategoryJSON(w http.ResponseWriter, status int, value any) {
+	// Le statut doit précéder Encode : les headers partent dès la première
+	// écriture et ne peuvent ensuite être remplacés par une autre réponse.
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }

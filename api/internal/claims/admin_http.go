@@ -384,6 +384,9 @@ func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	writeAdminClaimJSON(w, http.StatusOK, toAdminClaimDetailDTO(detail))
 }
 
+// Le parseur traite la query comme un contrat fermé : tout nom inconnu, valeur
+// vide ou paramètre répété est refusé. page/limit restent une pagination
+// classique et order_id/order_number sont deux filtres mutuellement exclusifs.
 func parseAdminClaimFilter(rawQuery string) (ClaimFilter, bool) {
 	query, err := url.ParseQuery(rawQuery)
 	if err != nil {
@@ -434,6 +437,8 @@ func parseAdminClaimFilter(rawQuery string) (ClaimFilter, bool) {
 	return filter, true
 }
 
+// Cette forme canonique évite que plusieurs textes (par exemple 01 et 1)
+// identifient la même ressource dans un chemin, une query ou un DTO JSON.
 func parseCanonicalPositiveInt64(value string) (int64, bool) {
 	if value == "" || value == "0" || (len(value) > 1 && value[0] == '0') {
 		return 0, false
@@ -447,6 +452,9 @@ func parseCanonicalPositiveInt64(value string) (int64, bool) {
 	return number, err == nil && number > 0
 }
 
+// La taille est bornée pendant la lecture. La validation sépare ensuite les
+// garanties lexicales (UTF-8, objet racine, doublons) du décodage typé, qui
+// refuse les champs inconnus, puis exige EOF après l'unique document JSON.
 func decodeAdminClaimJSON(w http.ResponseWriter, r *http.Request, destination any, allowed map[string]bool) bool {
 	contentTypes := r.Header.Values("Content-Type")
 	if len(contentTypes) != 1 || !isAdminClaimJSONContentType(contentTypes[0]) {
@@ -481,6 +489,9 @@ func decodeAdminClaimJSON(w http.ResponseWriter, r *http.Request, destination an
 	return true
 }
 
+// Ce parcours par tokens détecte les clés dupliquées à tous les niveaux. Sans
+// lui, encoding/json accepterait {"quantity":1,"quantity":5} en conservant
+// silencieusement une valeur, ce qui rendrait la requête ambiguë.
 func validateAdminClaimJSON(decoder *json.Decoder, allowed map[string]bool, root bool) error {
 	token, err := decoder.Token()
 	if err != nil {
@@ -659,6 +670,9 @@ func formatAdminClaimTime(value *time.Time) *string {
 	return &formatted
 }
 
+// Les sentinels peuvent être enveloppées par le Service ou le Repository :
+// errors.Is conserve leur classification HTTP sans dépendre de leur texte.
+// Le défaut neutralise toute cause technique en une réponse publique générique.
 func writeAdminClaimServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidClaimFilter):
@@ -707,6 +721,8 @@ func writeAdminClaimJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
+// Toutes les erreurs Claims gardent la même enveloppe. code est destiné aux
+// décisions du client ; message ne contient qu'une explication publiable.
 func writeAdminClaimError(w http.ResponseWriter, status int, code, message string) {
 	writeAdminClaimJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }

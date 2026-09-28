@@ -63,6 +63,9 @@ func (service *Service) Delete(ctx context.Context, input DeleteInput) error {
 }
 
 func validate(rawDate string, rawReason *string, input []Range) (time.Time, *string, []Range, error) {
+	// La date est civile et sera interprétée dans le fuseau global du Shop. La
+	// présence de l'exception remplace toute la journée récurrente ; zéro plage
+	// signifie donc fermé, tandis que les plages fournies décrivent l'ouverture.
 	date, err := time.Parse("2006-01-02", rawDate)
 	if err != nil || date.Year() < 1 || date.Format("2006-01-02") != rawDate || len(input) > MaxRanges {
 		return time.Time{}, nil, nil, ErrInvalidInput

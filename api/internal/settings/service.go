@@ -43,6 +43,8 @@ func (service *Service) Get(ctx context.Context) (SellerSettings, error) {
 }
 
 func (service *Service) Update(ctx context.Context, input UpdateSellerSettingsInput) (SellerSettings, error) {
+	// Seller Settings décrit l'identité globale du vendeur FoodShop, jamais une
+	// Company cliente. ExpectedUpdatedAt porte la version réellement observée.
 	normalizeInput(&input)
 	if err := validateInput(input); err != nil {
 		return SellerSettings{}, err
@@ -99,6 +101,9 @@ func (service *Service) ReplaceLogo(ctx context.Context, source io.Reader) (Sell
 	if source == nil || service.images == nil {
 		return SellerSettings{}, ErrInvalidSellerSettings
 	}
+	// Le candidat est validé et écrit avant la mutation DB. Le repository publie
+	// ensuite sa clé et coordonne l'ancienne ; si la DB refuse, la suppression du
+	// candidat compense le fichier qui n'est jamais devenu officiel.
 	data, err := io.ReadAll(io.LimitReader(source, storage.MaxImageBytes+1))
 	if err != nil {
 		return SellerSettings{}, fmt.Errorf("read seller logo: %w", err)

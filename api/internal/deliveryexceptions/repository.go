@@ -50,6 +50,8 @@ VALUES($1,$2,$3) RETURNING id,exception_date,available,reason,created_at,updated
 }
 
 func (repository *Repository) Update(ctx context.Context, id int64, date time.Time, available bool, reason *string, expected time.Time) (Exception, error) {
+	// updated_at représente la version observée par l'Admin : zéro ligne modifiée
+	// distingue ensuite une écriture périmée d'une exception supprimée.
 	row := repository.pool.QueryRow(ctx, `UPDATE delivery_date_exceptions
 SET exception_date=$2,available=$3,reason=$4,
     updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond')

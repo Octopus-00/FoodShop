@@ -37,6 +37,9 @@ func (repository *Repository) Replace(ctx context.Context, expected time.Time, d
 	}
 	defer tx.Rollback(ctx)
 
+	// store_settings porte la version partagée de cette configuration globale.
+	// Son verrou sérialise les remplacements concurrents ; cette mutation avance
+	// la version sans modifier le fuseau ni le cutoff persistés sur la même ligne.
 	var id int64
 	var version time.Time
 	if err = tx.QueryRow(ctx, `SELECT id,updated_at FROM store_settings FOR UPDATE`).Scan(&id, &version); errors.Is(err, pgx.ErrNoRows) {

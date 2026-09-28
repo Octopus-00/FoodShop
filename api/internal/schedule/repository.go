@@ -38,6 +38,9 @@ func (repository *Repository) Replace(ctx context.Context, expected time.Time, d
 	}
 	defer tx.Rollback(ctx)
 
+	// Le verrou du singleton store_settings sérialise les remplacements du
+	// planning. Seules les plages store_hours changent : le fuseau et le cutoff
+	// restent la configuration métier persistée déjà en place.
 	var id int64
 	var timezone string
 	var version time.Time

@@ -61,6 +61,8 @@ func (repository *Repository) Update(ctx context.Context, id int64, date time.Ti
 		return Exception{}, fmt.Errorf("company shop exception begin update: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	// Le verrou garde le parent et ses plages dans une même version atomique.
+	// ExpectedUpdatedAt empêche d'écraser une exception modifiée depuis sa lecture.
 	var current time.Time
 	if err = tx.QueryRow(ctx, `SELECT updated_at FROM company_shop_date_exceptions WHERE id=$1 FOR UPDATE`, id).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
 		return Exception{}, ErrNotFound

@@ -57,6 +57,9 @@ func (service *Service) Delete(ctx context.Context, input DeleteInput) error {
 }
 
 func validate(rawDate string, rawReason *string) (time.Time, *string, error) {
+	// Une exception vise une date civile du calendrier de livraison, sans heure
+	// ni instant UTC. Le calcul Orders l'interprétera dans le fuseau persistant et
+	// lui donnera priorité sur le weekday régulier de cette date.
 	date, err := time.Parse("2006-01-02", rawDate)
 	if err != nil || date.Year() < 1 || date.Format("2006-01-02") != rawDate {
 		return time.Time{}, nil, ErrInvalidInput

@@ -26,6 +26,9 @@ func (service *Service) Get(ctx context.Context) (Configuration, error) {
 }
 
 func (service *Service) Update(ctx context.Context, input UpdateInput) (Configuration, error) {
+	// Delivery Days répond à « quel jour livrer ? », indépendamment du Shop
+	// Schedule qui décide si une commande peut être passée maintenant. La version
+	// garantit que l'Admin remplace bien la semaine qu'il a observée.
 	if input.ExpectedVersion.IsZero() {
 		return Configuration{}, ErrInvalidDeliveryDays
 	}

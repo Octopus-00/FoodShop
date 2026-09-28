@@ -25,6 +25,8 @@ func (repository *Repository) GetSellerSettings(ctx context.Context) (SellerSett
 }
 
 func (repository *Repository) UpdateSellerSettings(ctx context.Context, input UpdateSellerSettingsInput) (SellerSettings, error) {
+	// Le singleton id=1 est mis à jour seulement si sa version correspond à celle
+	// vue par l'Admin. Les Invoices déjà émises gardent leur Seller Snapshot.
 	row := repository.pool.QueryRow(ctx, `UPDATE seller_settings SET
 legal_name=$1,address=$2,postal_code=$3,locality=$4,country=$5,uid=$6,vat_number=$7,email=$8,phone=$9,
 updated_at=GREATEST(NOW(),updated_at+INTERVAL '1 microsecond')
@@ -55,6 +57,9 @@ func (repository *Repository) changeLogo(ctx context.Context, key *string, hash 
 		return SellerSettings{}, repositoryError("logo begin", err)
 	}
 	defer tx.Rollback(ctx)
+	// Le verrou sérialise remplacement et suppression du logo. La nouvelle
+	// référence et l'éventuelle entrée d'outbox pour l'ancienne clé sont validées
+	// ensemble ; une clé encore snapshotée par une Invoice reste conservée.
 	var oldKey *string
 	if err = tx.QueryRow(ctx, `SELECT logo_path FROM seller_settings WHERE id=1 FOR UPDATE`).Scan(&oldKey); errors.Is(err, pgx.ErrNoRows) {
 		return SellerSettings{}, ErrSellerSettingsNotFound

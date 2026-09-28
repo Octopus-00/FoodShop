@@ -30,6 +30,8 @@ func (service *Service) Get(ctx context.Context) (Schedule, error) {
 }
 
 func (service *Service) Update(ctx context.Context, input UpdateInput) (Schedule, error) {
+	// Le Shop Schedule est une semaine globale, pas une propriété de Company.
+	// ExpectedVersion protège le remplacement intégral contre une autre édition.
 	if input.ExpectedVersion.IsZero() {
 		return Schedule{}, ErrInvalidSchedule
 	}
@@ -41,6 +43,9 @@ func (service *Service) Update(ctx context.Context, input UpdateInput) (Schedule
 }
 
 func validateAndSort(input []Day) ([]Day, error) {
+	// Une journée sans plage est fermée. Plusieurs plages sont admises, mais
+	// triées puis refusées si elles se chevauchent ou se touchent ; 24:00 n'est
+	// accepté que comme borne de fin.
 	if len(input) != 7 {
 		return nil, ErrInvalidSchedule
 	}

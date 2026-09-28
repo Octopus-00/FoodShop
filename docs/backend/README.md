@@ -29,7 +29,8 @@ puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-v
 [SERVER-L — Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md)
 et [SERVER-M — Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md),
 [SERVER-N — Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md),
-puis [SERVER-O — Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md).
+puis [SERVER-O — Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md)
+et [SERVER-P — Tests Go, HTTP et PostgreSQL](SERVER-P-tests-go-http-postgresql.md).
 Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
 chapitres suivants.
 
@@ -52,7 +53,7 @@ chapitres suivants.
 | SERVER-M | [Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md) |
 | SERVER-N | [Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md) |
 | SERVER-O | [Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md) |
-| SERVER-P | Stratégie de tests du backend |
+| SERVER-P | [Tests Go, HTTP et PostgreSQL](SERVER-P-tests-go-http-postgresql.md) |
 
 SERVER-A est un audit de référence et n'est pas matérialisé par un cours dans ce dossier.
 SERVER-B constitue le premier cours pédagogique complet.

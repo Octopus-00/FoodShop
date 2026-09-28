@@ -30,6 +30,8 @@ func (store *checkoutPricingStoreDouble) LockStocks(_ context.Context, ids []int
 	return store.stocks, store.stocksErr
 }
 
+// Les valeurs choisies couvrent les frontières d'arrondi et PACKAGE_V2. La propriété testée est le
+// calcul exact depuis les snapshots et la vérification Stock sans réservation ni décrément.
 func TestPriceCheckoutBuildsCanonicalSnapshotsAndTotals(t *testing.T) {
 	now := time.Date(2026, 9, 7, 10, 0, 0, 0, time.UTC)
 	detail, origin := "Détail", "CH"

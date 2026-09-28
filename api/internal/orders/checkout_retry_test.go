@@ -92,6 +92,8 @@ func (generator *retryNumberGeneratorDouble) Generate(instant time.Time) (string
 	return generator.numbers[generator.calls-1], nil
 }
 
+// Les doubles de transaction distinguent replay, collision de numéro et course d'idempotence. Une
+// transaction perdante doit rollback avant toute récupération dans une nouvelle transaction.
 func TestResolveIdempotencyOwnerIgnoresActivityButPreservesStructure(t *testing.T) {
 	companyID := int64(21)
 	tests := []struct {

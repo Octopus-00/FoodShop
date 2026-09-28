@@ -54,6 +54,8 @@ func (s *removerDouble) Remove(_ context.Context, key string) error {
 	return s.err
 }
 
+// Les fakes modélisent tâche absente, fichier déjà supprimé, échec Storage et erreur Outbox ; le
+// worker doit planifier le retry et s'arrêter sur annulation sans perdre le lease.
 func TestRetryDelay(t *testing.T) {
 	tests := []struct {
 		failure int

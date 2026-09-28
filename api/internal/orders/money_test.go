@@ -8,6 +8,9 @@ import (
 	"testing"
 )
 
+// Les vecteurs financiers ciblent les propriétés d'exactitude : aucune opération ne passe par
+// float, l'ordre des lignes ne change pas les totaux et les opérandes big.Int ne sont jamais
+// aliasés.
 func TestNewUnitPriceCents(t *testing.T) {
 	for _, value := range []int32{1, 199, math.MaxInt32} {
 		if got, err := NewUnitPriceCents(value); err != nil || got != UnitPriceCents(value) {

@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Les transactions concurrentes prouvent que le verrou du propriétaire empêche une double
+// consommation tout en laissant deux propriétaires différents progresser indépendamment.
 func TestCreditSettlementPostgreSQL(t *testing.T) {
 	fixture := newCreditSettlementIntegrationFixture(t)
 

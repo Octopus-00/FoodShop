@@ -110,6 +110,8 @@ func lockRow() pgx.Row {
 func errorRow(err error) pgx.Row   { return rowDouble(func(...any) error { return err }) }
 func normalized(sql string) string { return strings.Join(strings.Fields(sql), " ") }
 
+// Les doubles SQL vérifient l'ordre volontaire verrou Product puis UPSERT/DELETE et le mapping des
+// contraintes ; le pré-check seul ne doit jamais devenir l'autorité de concurrence.
 func TestGetByProductID(t *testing.T) {
 	start := time.Date(2026, 9, 10, 6, 0, 0, 0, time.UTC)
 	want := promotions.Promotion{ID: 9, ProductID: 42, PromotionalPriceCents: 800,

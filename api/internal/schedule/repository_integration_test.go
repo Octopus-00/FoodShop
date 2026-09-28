@@ -17,6 +17,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Le test concurrent vérifie la version optimiste du planning singleton et l'atomicité du
+// remplacement de toutes les plages, sans planning partiellement visible.
 func TestRepositoryPostgreSQLAtomicSchedule(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1")

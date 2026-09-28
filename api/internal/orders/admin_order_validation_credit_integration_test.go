@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// Ces scénarios sérialisent validation et règlement par propriétaire économique ; toute erreur
+// après consommation d'un avoir doit restaurer Order, Invoice, Credit Note et Stock ensemble.
 func TestAdminOrderValidationCreditSettlementPostgreSQL(t *testing.T) {
 	fixture := newValidationCreditIntegrationFixture(t)
 

@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Les transactions concurrentes sont ordonnées par barrières pour prouver que le réordonnancement
+// reste une permutation complète, sans rang dupliqué ni état intermédiaire visible.
 func TestTaxonomyReorderRepositoriesPostgreSQL(t *testing.T) {
 	conn, _ := claimsMigrationDatabase(t)
 	runCreditMigrationsThrough(t, conn, 70)

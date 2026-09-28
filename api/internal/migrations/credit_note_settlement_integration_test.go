@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Le preflight utilise des historiques volontairement incohérents pour vérifier que la migration du
+// settlement échoue avant toute modification durable.
 func TestCreditNoteSettlementMigrationPostgreSQL(t *testing.T) {
 	conn, schema := claimsMigrationDatabase(t)
 	runCreditMigrationsThrough(t, conn, 67)

@@ -28,6 +28,8 @@ type rendererReadSeekCloser struct{ *bytes.Reader }
 
 func (*rendererReadSeekCloser) Close() error { return nil }
 
+// Ces tests comparent un rendu déterministe tout en variant pagination, Unicode et snapshots
+// financiers. Les totaux autoritaires doivent être affichés sans recalcul par le renderer.
 func TestPDFRendererSimpleUnicodeDeterministicInvoice(t *testing.T) {
 	invoice := rendererInvoice(1)
 	invoice.Seller.Address = "Place de l’ancien-port 4"

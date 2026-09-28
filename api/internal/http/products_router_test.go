@@ -53,6 +53,8 @@ func (s *productServiceDouble) ImportProductsV2(_ context.Context, command produ
 	return products.ProductImportPlan{Valid: true, Summary: products.ProductImportSummary{Total: len(command.Document.Products)}, Operations: []products.ProductImportOperation{}, Errors: []products.ProductImportError{}}, s.importErr
 }
 
+// La suite teste volontairement les priorités de middleware et la conservation exacte du
+// body/import key : une erreur d'authentification doit précéder toute interprétation métier.
 func TestRouterProductsImportV2PassesExactBodyIdentityAndKey(t *testing.T) {
 	const body = `{"schema_version":2,"product_count":0,"products":[]}`
 	service := &productServiceDouble{}

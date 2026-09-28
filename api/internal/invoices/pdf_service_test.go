@@ -95,6 +95,8 @@ func (stub *pdfDocumentStoreStub) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+// Les fakes de stockage et de repository simulent la course entre plusieurs PDF candidats : un seul
+// artefact devient officiel et tout candidat perdant ou non attaché est supprimé.
 func TestPDFServiceGeneratesPersistsAndReturnsExistingArtifact(t *testing.T) {
 	data := []byte("%PDF official")
 	renderer := &pdfRendererStub{data: data}

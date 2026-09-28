@@ -25,6 +25,8 @@ func mustZurichLocation() *time.Location {
 	return location
 }
 
+// Cette suite opt-in prouve sur PostgreSQL l'atomicité de création, le replay concurrent d'une même
+// clé et le rollback complet après insertion partielle des lignes.
 func TestCheckoutServicePostgreSQL(t *testing.T) {
 	customers := newCustomerIntegrationFixture(t)
 	catalog := newCatalogIntegrationFixture(t)

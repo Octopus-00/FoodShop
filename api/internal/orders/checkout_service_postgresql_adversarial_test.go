@@ -87,6 +87,9 @@ func (fixture checkoutPostgreSQLFixture) orderCount(t *testing.T, ownerID int64,
 	return count
 }
 
+// Les failpoints et connexions concurrentes maintiennent chaque verrou métier jusqu'au commit. Ils
+// rendent observables les rollbacks et les courses impossibles à reproduire avec un repository
+// fake.
 func TestCheckoutServicePostgreSQLMinimumAndIndividualCalendar(t *testing.T) {
 	fixture := newCheckoutPostgreSQLFixture(t)
 	ctx := context.Background()

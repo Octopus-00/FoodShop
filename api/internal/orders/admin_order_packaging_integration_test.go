@@ -13,6 +13,8 @@ import (
 	"foodshop/api/internal/storage"
 )
 
+// La suite force succès, concurrence et échecs intermédiaires afin de prouver l'atomicité entre
+// snapshots Invoice, mouvements Packaging, ledger et transition DELIVERED.
 func TestAdminOrderDeliveredCompanyPackagingPostgreSQL(t *testing.T) {
 	fixture := newOrderIntegrationFixture(t)
 	ctx := context.Background()

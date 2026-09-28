@@ -12,6 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Les barrières de ces tests imposent les deux ordres de course possibles. Elles prouvent que le
+// verrou du propriétaire sérialise création et consommation d'avoirs sans bloquer un autre
+// propriétaire.
 func TestCreditNoteCreationWinsOwnerLockBeforeSettlementPostgreSQL(t *testing.T) {
 	for _, companyOwner := range []bool{false, true} {
 		name := "User"

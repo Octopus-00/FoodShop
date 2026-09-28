@@ -20,6 +20,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Cette suite opt-in utilise une base PostgreSQL isolée et migrée pour vérifier les vrais verrous
+// Claim/OrderItem/Stock, les rollbacks et l'absence d'état partiel sous concurrence.
 func TestClaimsRepositoryCreateAndReadPostgreSQL(t *testing.T) {
 	fixture := newClaimsPostgreSQLFixture(t)
 	orderID, itemID := fixture.createOrder(t, "individual", fixture.userID, nil, fixture.userID, "DELIVERED", "KG", "10.000")

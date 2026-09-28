@@ -13,6 +13,8 @@ import (
 	"foodshop/api/internal/storage"
 )
 
+// Le scénario PostgreSQL vérifie la transition terminale complète : événement, état de paiement et
+// effets Packaging doivent partager la même transaction sans nouveau débit Stock.
 func TestAdminOrderDeliveredPostgreSQL(t *testing.T) {
 	fixture := newOrderIntegrationFixture(t)
 	ctx := context.Background()

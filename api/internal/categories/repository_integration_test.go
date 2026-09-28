@@ -18,6 +18,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Ces scénarios PostgreSQL exercent les contraintes et l'ordre persistant réels ; ils complètent
+// les tests unitaires sans remplacer l'isolation opt-in de la base de test.
 func TestCategoryRepositoryPostgreSQL(t *testing.T) {
 	pool, marker := categoryPool(t)
 	ctx := context.Background()

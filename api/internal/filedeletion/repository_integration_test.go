@@ -26,6 +26,9 @@ const temporaryOutboxSQL = `CREATE TEMP TABLE file_deletion_outbox (
     last_error TEXT
 );`
 
+// La base PostgreSQL réelle est nécessaire pour prouver les leases et SKIP LOCKED : deux workers
+// concurrents doivent réserver des tâches distinctes et rendre les tâches expirées de nouveau
+// disponibles.
 func TestRepositoryIntegration(t *testing.T) {
 	pool := outboxPool(t)
 	ctx := context.Background()

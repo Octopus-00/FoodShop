@@ -125,6 +125,8 @@ func (generator *checkoutServiceNumberDouble) Generate(instant time.Time) (strin
 	return generator.numbers[generator.calls-1], nil
 }
 
+// Les doubles enregistrent l'ordre du pipeline : validation, résolution, planning et transaction
+// doivent s'arrêter exactement à la première frontière en erreur.
 func TestCheckoutServiceValidatesBeforeClockAndTransaction(t *testing.T) {
 	for _, test := range []struct {
 		name     string

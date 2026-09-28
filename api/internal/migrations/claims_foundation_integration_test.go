@@ -18,6 +18,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// La migration est exécutée sur PostgreSQL réel pour vérifier à la fois le schéma frais et le refus
+// atomique des anciens Claims/Refunds incompatibles.
 func TestClaimsFoundationMigrationPostgreSQL(t *testing.T) {
 	conn, schema := claimsMigrationDatabase(t)
 	ctx := context.Background()

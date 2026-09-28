@@ -41,6 +41,8 @@ func (r *serviceRepositoryDouble) FindVisibleProductImagePath(ctx context.Contex
 	return r.imagePath, r.imageErr
 }
 
+// Cette suite fige la projection Catalogue autour d'un instant logique unique ; le test concurrent
+// vérifie que cet instant injecté reste isolé entre requêtes.
 func TestServiceListCategoriesDelegatesContextAndErrors(t *testing.T) {
 	ctx := context.WithValue(context.Background(), struct{}{}, "value")
 	want := []Category{{ID: 1, Name: "A", Subcategories: []Subcategory{}}}

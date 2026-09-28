@@ -21,6 +21,8 @@ import (
 
 const fixturePrefix = "E2E45I"
 
+// Ce scénario PostgreSQL couvre les contraintes Product/Publication/Image et l'Outbox. Les échecs
+// injectés doivent préserver simultanément métadonnées DB et ownership des fichiers.
 func TestRepositoryIntegration(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")

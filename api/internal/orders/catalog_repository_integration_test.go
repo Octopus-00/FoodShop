@@ -32,6 +32,8 @@ type catalogIntegrationFixture struct {
 	missingStockProduct  int64
 }
 
+// La base réelle permet de vérifier l'ordre des verrous Product/Tax/Promotion/Stock et que les
+// snapshots lus pour le pricing restent cohérents jusqu'au commit.
 func TestCatalogRepositoryPostgreSQL(t *testing.T) {
 	fixture := newCatalogIntegrationFixture(t)
 	ctx := context.Background()

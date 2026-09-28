@@ -25,6 +25,8 @@ type orderIntegrationFixture struct {
 	stamp                int64
 }
 
+// La suite provoque erreurs d'insertion et course sur la clé d'idempotence afin de prouver
+// qu'Order, lignes, détail et événement sont publiés atomiquement.
 func TestOrderRepositoryAtomicPersistencePostgreSQL(t *testing.T) {
 	fixture := newOrderIntegrationFixture(t)
 	ctx := context.Background()

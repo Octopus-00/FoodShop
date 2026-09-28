@@ -15,6 +15,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Les ajustements concurrents partagent la même expected_quantity ; un seul écrit le Stock et son
+// mouvement, et tout failpoint doit annuler les deux effets.
 func TestAdjustmentPostgreSQLAtomicityAndConcurrency(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("PostgreSQL disabled")

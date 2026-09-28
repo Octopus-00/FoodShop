@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// Les requêtes concurrentes validation/annulation sont terminées dans les deux ordres possibles
+// afin de prouver qu'une seule transition terminale et un seul événement gagnent.
 func TestAdminOrderCancellationHTTPPostgreSQLEndToEnd(t *testing.T) {
 	fixture := newCheckoutE2EFixture(t)
 	created := fixture.post(t, fixture.individual, fixture.key("admin-cancel-smoke"), fixture.body(nil, fixture.product, "2"))

@@ -21,6 +21,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// La base isolée vérifie consommation unique, expiration et contraintes réelles des tokens. Le
+// dernier scénario garantit aussi qu'une cible DB externe ne peut pas être utilisée par la fixture.
 func TestPasswordTokenLifecyclePostgreSQL(t *testing.T) {
 	ctx := context.Background()
 	pool := passwordTokenTestDatabase(t)

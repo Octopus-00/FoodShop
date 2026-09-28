@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Le test s'appuie sur l'unicité PostgreSQL plutôt que sur un pré-check : une course de même clé
+// doit se résoudre en replay ou conflit selon le hash persistant.
 func TestProductImportIdempotencyRepositoryPostgreSQL(t *testing.T) {
 	database := testdb.Create(t, "prodimportidem", "../../migrations")
 	pool := database.Pool

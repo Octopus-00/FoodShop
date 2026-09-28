@@ -103,6 +103,8 @@ func (validator adminClaimsIntegrationValidator) ValidateWithCSRF(_ context.Cont
 	return sessions.Identity{UserID: validator.adminID, Role: "ADMIN", CustomerType: "INDIVIDUAL"}, nil
 }
 
+// Ce scénario bout en bout traverse session, CSRF, routeur et PostgreSQL afin de vérifier que le
+// contrat HTTP produit exactement le lifecycle Claim persistant attendu.
 func TestAdminClaimsHTTPPostgreSQLEndToEnd(t *testing.T) {
 	conn := isolatedAdminClaimsHTTPDatabase(t)
 	stamp := time.Now().UnixNano()

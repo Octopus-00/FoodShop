@@ -18,6 +18,8 @@ import (
 	"foodshop/api/internal/sessions"
 )
 
+// La suite distingue les deux budgets indépendants IP et identifiant canonique. Les horloges et
+// proxys injectés vérifient la propriété de sécurité sans dépendre du temps réel.
 func TestLoginRateLimitPolicy(t *testing.T) {
 	if loginIPLimit != 30 || loginIdentifierLimit != 10 || loginLimitWindow != 15*time.Minute {
 		t.Fatal("login rate-limit policy changed")

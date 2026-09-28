@@ -19,6 +19,8 @@ import (
 	"foodshop/api/internal/sessions"
 )
 
+// La suite adversariale vérifie les bornes de transport et l'isolation entre requêtes concurrentes
+// ; aucune donnée sensible ou état d'une requête ne doit contaminer une autre réponse.
 func TestCheckoutHTTPAdversarialContentTypes(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -64,6 +64,8 @@ func (s *adminPromotionServiceDouble) Update(_ context.Context, _ int64, input A
 
 func (*adminPromotionServiceDouble) Disable(context.Context, int64) error { return nil }
 
+// Les tables de transport couvrent les deux contrats Admin et legacy, notamment JSON strict et
+// seuil optionnel, sans confondre absence de Promotion et Promotion inactive.
 func TestAdminPromotionListIncludesPublicationWithoutPromotion(t *testing.T) {
 	service := &adminPromotionServiceDouble{listResult: AdminListResult{Items: []AdminPromotionListItem{{
 		ProductID: 9007199254740993, ProductReference: "REF", ProductName: "Produit",

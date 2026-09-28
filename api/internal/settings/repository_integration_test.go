@@ -19,6 +19,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Deux mises à jour concurrentes partent de la même version observée : une seule doit gagner, ce
+// qui prouve l'autorité de ExpectedUpdatedAt dans PostgreSQL.
 func TestRepositoryPostgreSQL(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1")

@@ -42,6 +42,8 @@ func (reader readerStub) GetByOrderID(context.Context, int64) (Invoice, error) {
 	return reader.invoice, reader.err
 }
 
+// Ces tests vérifient la frontière de confidentialité des artefacts : chemins et hashes privés
+// restent internes tandis que ETag, statut PDF et snapshots autorisés sont exposés.
 func TestHandlerReturnsStructuredInvoiceWithoutStoragePaths(t *testing.T) {
 	logo := "seller/opaque.png"
 	name := "Client"

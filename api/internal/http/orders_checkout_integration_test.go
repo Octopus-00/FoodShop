@@ -74,6 +74,8 @@ type checkoutE2EResponse struct {
 	} `json:"events"`
 }
 
+// Ces parcours bout en bout relient cookies, CSRF, ownership, idempotence et snapshots PostgreSQL ;
+// ils vérifient le contrat public sans court-circuiter les middlewares.
 func TestCheckoutHTTPPostgreSQLEndToEnd(t *testing.T) {
 	fixture := newCheckoutE2EFixture(t)
 

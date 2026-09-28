@@ -20,6 +20,8 @@ import (
 	"foodshop/api/internal/storage"
 )
 
+// La validation réelle fige Order et Invoice dans une transaction unique ; les assertions
+// garantissent que snapshots et arrondis finaux viennent des totaux autoritaires validés.
 func TestValidationIssuesAuthoritativeInvoicePostgreSQL(t *testing.T) {
 	fixture := newOrderIntegrationFixture(t)
 	ctx := context.Background()

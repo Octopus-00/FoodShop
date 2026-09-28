@@ -50,6 +50,8 @@ type productImportV2HTTPResult struct {
 	} `json:"operations"`
 }
 
+// Les exécutions concurrentes couvrent même clé/même hash, même clé/hash différent et rollback
+// injecté. Une seule application peut publier ses créations et mises à jour.
 func TestProductImportV2ApplyCreatesReplaysConflictsAndSerializes(t *testing.T) {
 	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
 		t.Skip("set FOODSHOP_RUN_DB_TESTS=1 to run PostgreSQL integration tests")

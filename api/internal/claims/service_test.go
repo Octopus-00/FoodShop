@@ -13,6 +13,9 @@ import (
 	"foodshop/api/internal/orders"
 )
 
+// Les doubles transactionnels injectent un échec à chaque étape du workflow. La suite vérifie ainsi
+// l'ordre des invariants et que toute erreur empêche les écritures suivantes ou déclenche le
+// rollback attendu.
 func TestCreateClaimRejectsInvalidCommandsBeforeTransaction(t *testing.T) {
 	valid := validCreateClaimCommand()
 	tooLong := strings.Repeat("é", 1001)

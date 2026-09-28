@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Les fixtures historiques volontairement incohérentes exercent le preflight de migration. Chaque
+// échec doit annuler toute matérialisation plutôt que laisser un historique partiellement converti.
 func TestClaimReplacementsMaterializationMigrationPostgreSQL(t *testing.T) {
 	conn, schema := claimsMigrationDatabase(t)
 	runCreditMigrationsThrough(t, conn, 68)

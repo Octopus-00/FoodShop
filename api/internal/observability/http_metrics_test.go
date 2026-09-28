@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+// Les handlers concurrents et les ResponseController vérifient que l'instrumentation capture le
+// premier statut tout en gardant des labels bornés aux motifs ServeMux.
 func TestMetricsResponseWriter(t *testing.T) {
 	tests := []struct {
 		name       string

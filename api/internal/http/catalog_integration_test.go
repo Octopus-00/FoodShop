@@ -78,6 +78,8 @@ type catalogE2EProducts struct {
 	Total string `json:"total"`
 }
 
+// Le scénario traverse le routeur authentifié et la base réelle pour prouver l'isolation des
+// audiences Catalogue, y compris la visibilité des images et promotions.
 func TestCatalogHTTPE2E(t *testing.T) {
 	f := newCatalogE2EFixture(t)
 	t.Run("categories profiles and visibility", func(t *testing.T) {

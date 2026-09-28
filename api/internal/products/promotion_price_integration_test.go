@@ -17,6 +17,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Les deux ordres de concurrence Product/Promotion vérifient que leur verrou Product commun empêche
+// de publier un prix normal incompatible avec la promotion configurée.
 func TestRepositoryUpdateProtectsConfiguredPromotion(t *testing.T) {
 	pool, ctx := productPromotionPool(t)
 	cleanupFixtures(t, ctx, pool)

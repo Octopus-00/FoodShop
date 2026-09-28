@@ -119,6 +119,8 @@ func (r *productRepoDouble) ListAdminTaxonomy(context.Context) (products.AdminTa
 	return r.adminTaxonomyOut, r.adminTaxonomyErr
 }
 
+// La suite vérifie la composition des invariants Product sans persistance réelle : normalisation,
+// taxonomie, audience et relations legacy doivent être validées avant l'appel repository.
 func TestUpdateAdminPreservesStateAndLegacyRelations(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	repo := &productRepoDouble{getOut: products.AdminProduct{Product: products.Product{ID: 7, Active: false, CategoryID: 1, SubcategoryID: 2, TaxCategoryID: 3, UpdatedAt: now}}, updateOut: products.AdminProduct{Product: products.Product{ID: 7}}}

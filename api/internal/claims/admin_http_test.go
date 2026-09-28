@@ -92,6 +92,8 @@ func (validator adminClaimIdentityValidator) Validate(context.Context, string) (
 	return validator.identity, nil
 }
 
+// La suite vérifie la frontière HTTP complète des Claims : transport strict, identité Admin,
+// snapshots historiques et distinction entre décision et outcome.
 func TestAdminClaimCreateStrictTransportAndCommand(t *testing.T) {
 	description := "Produit abîmé"
 	now := time.Date(2026, 9, 15, 14, 5, 6, 123, time.FixedZone("CEST", 2*60*60))

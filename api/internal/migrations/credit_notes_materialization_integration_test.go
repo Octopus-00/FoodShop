@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// La suite reconstruit des outcomes historiques puis injecte chaque incohérence de preflight ;
+// PostgreSQL doit conserver l'état initial si une seule relation n'est pas matérialisable.
 func TestCreditNotesMaterializationMigrationPostgreSQL(t *testing.T) {
 	conn, schema := claimsMigrationDatabase(t)
 	runCreditMigrationsThrough(t, conn, 66)

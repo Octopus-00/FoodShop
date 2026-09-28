@@ -28,7 +28,8 @@ puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-v
 [SERVER-K — Lifecycle Admin Orders, validation et transitions](SERVER-K-admin-orders-lifecycle-validation.md),
 [SERVER-L — Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md)
 et [SERVER-M — Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md),
-puis [SERVER-N — Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md).
+[SERVER-N — Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md),
+puis [SERVER-O — Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md).
 Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
 chapitres suivants.
 
@@ -50,7 +51,7 @@ chapitres suivants.
 | SERVER-L | [Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md) |
 | SERVER-M | [Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md) |
 | SERVER-N | [Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md) |
-| SERVER-O | Communication, observabilité et exploitation |
+| SERVER-O | [Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md) |
 | SERVER-P | Stratégie de tests du backend |
 
 SERVER-A est un audit de référence et n'est pas matérialisé par un cours dans ce dossier.

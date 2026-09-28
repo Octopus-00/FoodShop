@@ -18,8 +18,9 @@ suivez les liens vers le code et reformulez chaque schéma avec vos propres mots
 
 Commencez par [SERVER-B — Démarrage, composition et architecture](SERVER-B-demarrage-et-architecture.md),
 puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-validation-erreurs.md),
-[SERVER-D — Authentification, sessions, CSRF et permissions](SERVER-D-auth-sessions-csrf-permissions.md)
-et [SERVER-E — PostgreSQL, repositories, transactions, verrous et migrations](SERVER-E-postgresql-repositories-transactions-migrations.md).
+[SERVER-D — Authentification, sessions, CSRF et permissions](SERVER-D-auth-sessions-csrf-permissions.md),
+[SERVER-E — PostgreSQL, repositories, transactions, verrous et migrations](SERVER-E-postgresql-repositories-transactions-migrations.md)
+et [SERVER-F — Users, Companies, Employees et Profile](SERVER-F-users-companies-employees-profile.md).
 Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
 chapitres suivants.
 
@@ -32,6 +33,7 @@ chapitres suivants.
 | SERVER-C | [HTTP, routeur, handlers, validation JSON et erreurs](SERVER-C-http-routeur-validation-erreurs.md) |
 | SERVER-D | [Authentification, sessions, CSRF, mots de passe et permissions](SERVER-D-auth-sessions-csrf-permissions.md) |
 | SERVER-E | [PostgreSQL, repositories, transactions, verrous et migrations](SERVER-E-postgresql-repositories-transactions-migrations.md) |
+| SERVER-F | [Users, Companies, Employees et Profile](SERVER-F-users-companies-employees-profile.md) |
 | SERVER-O | Observabilité et exploitation |
 | SERVER-P | Stratégie de tests du backend |
 

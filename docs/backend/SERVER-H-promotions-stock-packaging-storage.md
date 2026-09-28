@@ -2,9 +2,8 @@
 
 ## Objectif
 
-Ce chapitre décrit cinq sous-systèmes du serveur FoodShop au commit
-`19e3c8abdf85dfdfd39bad0c1a7131527210b37c`. Ils se croisent dans le catalogue,
-les commandes et les fichiers, mais chacun possède sa propre autorité :
+Ce chapitre décrit cinq sous-systèmes du serveur FoodShop. Ils se croisent dans le catalogue, les
+commandes et les fichiers, mais chacun possède sa propre autorité :
 
 ```text
 Publication ── Promotion ── prix effectif

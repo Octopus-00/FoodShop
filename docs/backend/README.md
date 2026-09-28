@@ -29,8 +29,9 @@ puis [SERVER-C — HTTP, routeur, validation et erreurs](SERVER-C-http-routeur-v
 [SERVER-L — Invoices, TVA, PDF et Credit Notes](SERVER-L-invoices-tva-pdf-credit-notes.md)
 et [SERVER-M — Claims, décisions, outcomes et replacements](SERVER-M-claims-decisions-outcomes-replacements.md),
 [SERVER-N — Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md),
-puis [SERVER-O — Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md)
-et [SERVER-P — Tests Go, HTTP et PostgreSQL](SERVER-P-tests-go-http-postgresql.md).
+puis [SERVER-O — Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md),
+[SERVER-P — Tests Go, HTTP et PostgreSQL](SERVER-P-tests-go-http-postgresql.md) et enfin
+[SERVER-Q — Audit final d'exhaustivité](SERVER-Q-audit-exhaustivite.md).
 Ces premiers chapitres donnent la carte nécessaire pour aborder les domaines métier dans les
 chapitres suivants.
 
@@ -54,6 +55,7 @@ chapitres suivants.
 | SERVER-N | [Delivery, calendriers, horaires Company et Seller Settings](SERVER-N-delivery-calendriers-settings.md) |
 | SERVER-O | [Communication, observabilité et exploitation](SERVER-O-communication-observabilite-exploitation.md) |
 | SERVER-P | [Tests Go, HTTP et PostgreSQL](SERVER-P-tests-go-http-postgresql.md) |
+| SERVER-Q | [Audit final d'exhaustivité](SERVER-Q-audit-exhaustivite.md) et [matrice des fichiers](SERVER-Q-matrice-fichiers.md) |
 
 SERVER-A est un audit de référence et n'est pas matérialisé par un cours dans ce dossier.
 SERVER-B constitue le premier cours pédagogique complet.
@@ -80,13 +82,40 @@ concept
 - Les diagrammes montrent les relations principales ; le code reste l'autorité.
 - Aucune valeur de secret ou de credential n'est reproduite dans cette documentation.
 
-## Baseline
+## Index par sujet
 
-SERVER-B a été rédigé à partir du commit :
+| Besoin | Chapitre |
+|---|---|
+| Comprendre le démarrage et la configuration | SERVER-B |
+| Suivre une requête et son contrat HTTP | SERVER-C |
+| Étudier l'authentification et les permissions | SERVER-D |
+| Comprendre PostgreSQL et les transactions | SERVER-E |
+| Étudier Users et Companies | SERVER-F |
+| Étudier Products et le Catalogue | SERVER-G |
+| Étudier Promotions, Stock, Packaging et Storage | SERVER-H |
+| Vérifier les calculs financiers | SERVER-I |
+| Suivre Checkout et l'idempotence | SERVER-J |
+| Suivre le lifecycle Admin d'une Order | SERVER-K |
+| Comprendre Invoice, PDF et Credit Notes | SERVER-L |
+| Comprendre Claims et Replacements | SERVER-M |
+| Comprendre calendriers et Settings | SERVER-N |
+| Exploiter et observer le serveur | SERVER-O |
+| Lire et écrire les tests | SERVER-P |
+| Vérifier la couverture fichier par fichier | SERVER-Q |
+
+## Audit final et maintenance
+
+SERVER-Q a audité la documentation au commit :
 
 ```text
-a9c4cccf39cb20e3f463773ccef545e9a96a9ac2
-docs(angular): complete source comment coverage
+90d0a4683abdd82aed46484aa770bbcbfd551f63
+docs(backend): explain go http and postgresql testing
 ```
 
-Si le serveur évolue, les extraits, les nombres et les liens devront être revérifiés.
+Le périmètre final compte 681 fichiers backend pertinents : 326 `COMPLETE`, 355 `SUFFICIENT`,
+0 `PARTIAL` et 0 `MISSING`. Cette couverture mesure la capacité à comprendre les responsabilités
+et workflows, pas une paraphrase de chaque ligne.
+
+Après une évolution, mettez à jour le chapitre métier, puis les chapitres transversaux concernés
+(HTTP, PostgreSQL, exploitation ou tests). Recomptez fichiers, packages, routes, repositories et
+migrations, puis réauditez la matrice SERVER-Q et tous les liens locaux.

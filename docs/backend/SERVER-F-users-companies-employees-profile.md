@@ -2,8 +2,7 @@
 
 ## Objectif
 
-Ce chapitre explique le modèle d'identité métier de FoodShop au commit
-`620c7aafa9bcfe5fe3326c503c2e62f5e75c3258`. Il relie les comptes qui peuvent
+Ce chapitre explique le modèle d'identité métier de FoodShop. Il relie les comptes qui peuvent
 s'authentifier, les entreprises clientes, leurs employés et le profil individuel.
 
 La distinction centrale est la suivante :

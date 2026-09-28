@@ -3,7 +3,7 @@
 ## Objectif
 
 Ce chapitre explique les primitives numériques et le calcul financier réellement exécuté par
-FoodShop au commit `d34aafd7f24034ca0514182a436daed197d452f3`. Le fil conducteur est le suivant :
+FoodShop. Le fil conducteur est le suivant :
 
 ```text
 Quantity × prix unitaire HT

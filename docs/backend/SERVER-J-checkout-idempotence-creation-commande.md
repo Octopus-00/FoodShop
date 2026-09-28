@@ -2,9 +2,8 @@
 
 ## Objectif
 
-Ce chapitre suit le Checkout client de FoodShop au commit
-`e6feeceeb7f8c82cc3048b422cca0f3490dbdc35`. Il explique le chemin complet et,
-surtout, l'ordre de ses garanties :
+Ce chapitre suit le Checkout client de FoodShop. Il explique le chemin complet et, surtout,
+l'ordre de ses garanties :
 
 ```text
 POST /orders/checkout

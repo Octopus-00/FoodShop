@@ -8,8 +8,7 @@ créent une vraie base PostgreSQL pour éprouver le SQL, les transactions et les
 chapitre apprend à reconnaître ces niveaux, à comprendre ce qu'ils prouvent et à choisir le
 bon niveau pour une nouvelle règle.
 
-Les nombres et exemples ci-dessous ont été relevés au commit
-`b30235d65e62354e8e0e170c4b73c6cfdd3ddeb1`.
+Les nombres et exemples ci-dessous sont vérifiés par l'audit SERVER-Q.
 
 ## Inventaire du HEAD
 

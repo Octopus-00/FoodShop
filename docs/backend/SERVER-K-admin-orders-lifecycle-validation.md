@@ -2,9 +2,8 @@
 
 ## Objectif
 
-Ce chapitre suit une commande après le Checkout, au commit
-`6c71bf709d86e2734930daa7d74ee4f8ee8e8ac9`. Il relie les endpoints Admin, les
-snapshots historiques, la concurrence, le stock, la facture et l'historique d'événements.
+Ce chapitre suit une commande après le Checkout. Il relie les endpoints Admin, les snapshots
+historiques, la concurrence, le stock, la facture et l'historique d'événements.
 
 [SERVER-J](SERVER-J-checkout-idempotence-creation-commande.md) s'arrête après la création
 atomique d'une Order `PENDING`. SERVER-K commence avec cette Order persistée : Checkout est

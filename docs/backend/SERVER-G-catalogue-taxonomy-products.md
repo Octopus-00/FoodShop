@@ -2,9 +2,8 @@
 
 ## Objectif
 
-Ce chapitre explique le catalogue FoodShop au commit
-`32fb76ef09bc14e5505e8cdd913e7f40cbb3d4d1`. Il relie l'identité physique d'un
-produit, ses publications pour les deux audiences, la taxonomie, le catalogue Shop, les images,
+Ce chapitre explique le catalogue FoodShop. Il relie l'identité physique d'un produit, ses
+publications pour les deux audiences, la taxonomie, le catalogue Shop, les images,
 la validation du panier et l'import/export JSON.
 
 La distinction à retenir est :

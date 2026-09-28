@@ -3,7 +3,7 @@
 ## Objectif
 
 Ce chapitre explique comment FoodShop conserve ses données métier et protège leur cohérence. Il
-part du code Go réellement présent au commit `33a845bc821da41fdac774da97b1072aede9125e`.
+part du code Go réellement présent dans le dépôt.
 Les détails propres au checkout, aux réclamations ou aux factures resteront dans leurs chapitres
 métier ; ici, nous étudions les mécanismes communs.
 

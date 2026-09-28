@@ -2,10 +2,9 @@
 
 ## Objectif
 
-Ce chapitre suit les données financières après la validation d'une commande, au commit
-`b9d4a42161610666290e9e84073752c79f1f6b7f`. Il explique comment FoodShop matérialise une
-Invoice, conserve ses snapshots, produit un PDF officiel et crée puis consomme les Credit
-Notes issues des Claims.
+Ce chapitre suit les données financières après la validation d'une commande. Il explique comment
+FoodShop matérialise une Invoice, conserve ses snapshots, produit un PDF officiel et crée puis
+consomme les Credit Notes issues des Claims.
 
 [SERVER-I](SERVER-I-money-quantity-pricing-tva-arrondis.md) détaille les primitives de calcul.
 [SERVER-K](SERVER-K-admin-orders-lifecycle-validation.md) couvre le lifecycle Admin de

@@ -119,9 +119,57 @@ WHERE user_id=$1 AND purpose='RESET' AND consumed_at IS NULL AND revoked_at IS N
 		t.Fatal("issue terminal reset")
 	}
 
+	var invitedAdminID int64
+	if err = pool.QueryRow(ctx, `INSERT INTO users
+    (email,password_hash,first_name,last_name,customer_type,role,active)
+VALUES ($1,NULL,'Invited','Admin','INDIVIDUAL','ADMIN',TRUE) RETURNING id;`, marker+"-admin-invite@example.invalid").Scan(&invitedAdminID); err != nil {
+		t.Fatal("create invited admin")
+	}
+	firstAdminInvitation, err := service.IssueInvitation(ctx, passwordtokens.Actor{UserID: adminID, Role: "ADMIN"}, invitedAdminID)
+	if err != nil {
+		t.Fatal("issue first admin invitation")
+	}
+	secondAdminInvitation, err := service.IssueInvitation(ctx, passwordtokens.Actor{UserID: adminID, Role: "ADMIN"}, invitedAdminID)
+	if err != nil || secondAdminInvitation.Token.Purpose != passwordtokens.PurposeInvitation ||
+		secondAdminInvitation.Token.ExpiresAt.Sub(secondAdminInvitation.Token.CreatedAt) != 48*time.Hour {
+		t.Fatal("resend admin invitation")
+	}
+	var firstAdminInvitationRevokedAt *time.Time
+	var activeAdminInvitations int
+	if err = pool.QueryRow(ctx, `SELECT revoked_at FROM user_password_tokens WHERE id=$1;`, firstAdminInvitation.Token.ID).Scan(&firstAdminInvitationRevokedAt); err != nil || firstAdminInvitationRevokedAt == nil {
+		t.Fatal("previous admin invitation was not revoked")
+	}
+	if err = pool.QueryRow(ctx, `SELECT COUNT(*) FROM user_password_tokens
+WHERE user_id=$1 AND purpose='INVITATION' AND consumed_at IS NULL AND revoked_at IS NULL;`, invitedAdminID).Scan(&activeAdminInvitations); err != nil || activeAdminInvitations != 1 {
+		t.Fatal("admin invitation resend did not leave exactly one active token")
+	}
+
+	var inactiveAdminID int64
+	if err = pool.QueryRow(ctx, `INSERT INTO users
+    (email,password_hash,first_name,last_name,customer_type,role,active)
+VALUES ($1,NULL,'Inactive','Admin','INDIVIDUAL','ADMIN',FALSE) RETURNING id;`, marker+"-inactive-admin@example.invalid").Scan(&inactiveAdminID); err != nil {
+		t.Fatal("create inactive admin")
+	}
+	if _, err = service.IssueInvitation(ctx, passwordtokens.Actor{UserID: adminID, Role: "ADMIN"}, inactiveAdminID); !errors.Is(err, passwordtokens.ErrTargetInactive) {
+		t.Fatal("inactive admin invitation accepted")
+	}
+
+	var employeeID int64
+	if err = pool.QueryRow(ctx, `INSERT INTO users
+    (email,password_hash,first_name,last_name,customer_type,role,active)
+VALUES ($1,NULL,'Invitation','Employee','INDIVIDUAL','EMPLOYEE',TRUE) RETURNING id;`, marker+"-employee-invite@example.invalid").Scan(&employeeID); err != nil {
+		t.Fatal("create invited employee")
+	}
+	if _, err = service.IssueInvitation(ctx, passwordtokens.Actor{UserID: adminID, Role: "ADMIN"}, employeeID); err != nil {
+		t.Fatal("employee invitation regressed")
+	}
+
 	var adminResetID int64
 	if err = pool.QueryRow(ctx, `SELECT id FROM users WHERE role='ADMIN' ORDER BY id LIMIT 1;`).Scan(&adminResetID); err != nil {
 		t.Fatal("read admin target")
+	}
+	if _, err = service.IssueInvitation(ctx, passwordtokens.Actor{UserID: adminID, Role: "ADMIN"}, adminResetID); !errors.Is(err, passwordtokens.ErrPasswordAlreadySet) {
+		t.Fatal("invitation accepted for password-set admin")
 	}
 	if _, err = service.IssueReset(ctx, &passwordtokens.Actor{UserID: adminID, Role: "ADMIN"}, adminResetID); !errors.Is(err, passwordtokens.ErrTargetForbidden) {
 		t.Fatal("admin-assisted admin reset accepted")

@@ -375,6 +375,9 @@ d'email et de numéro client.
 Le détail ajoute aux coordonnées l'état du mot de passe et celui de l'invitation (`PENDING`,
 `EXPIRED` ou `NONE`). Il est donc plus riche que l'Identity de session.
 
+Un compte actif sans mot de passe, y compris avec le rôle `ADMIN`, peut recevoir une nouvelle
+invitation. Le reset assisté d'un `ADMIN` dont le mot de passe est déjà défini reste interdit.
+
 `PUT` ne change ni rôle, ni customer type, ni état actif, ni mot de passe. Il modifie les
 coordonnées si `updated_at` correspond à `expected_updated_at`. Une absence de ligne après l'update
 est distinguée par une lecture d'existence : absent donne 404, présent donne le conflit 409

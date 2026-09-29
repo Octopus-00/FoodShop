@@ -751,7 +751,8 @@ Admin authentifié + CSRF
   → POST /admin/users/{id}/password-invitation
   → vérifier acteur ADMIN et cible
   → verrouiller le User cible
-  → exiger cible active, non-Admin, sans password
+  → exiger cible active et sans password
+  → autoriser aussi une cible ADMIN pour ce purpose INVITATION uniquement
   → révoquer l'ancienne invitation active
   → créer token INVITATION + security event
   → construire lien /set-password
@@ -763,6 +764,9 @@ Si la livraison échoue, le token nouvellement émis est révoqué et la route r
 
 `POST /auth/set-password` valide ensuite le token `INVITATION`, applique la politique, calcule Argon2id
 avant la transaction puis consomme le token atomiquement avec l'écriture du password.
+
+Cette permission ne s'étend pas au reset : un Admin dont le password est déjà défini ne peut recevoir
+ni reset assisté par un autre Admin, ni reset terminal.
 
 ## 31. Forgot et Reset Password
 

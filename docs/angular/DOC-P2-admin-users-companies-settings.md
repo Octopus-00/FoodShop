@@ -46,6 +46,9 @@ d'invitation et de réinitialisation appellent leurs endpoints dédiés et poss�
 pending/erreur. Le mapper Users est significatif : IDs strings, total bigint, dates, enveloppes de
 création/détail et nullabilité sont validés avant exposition.
 
+User Detail propose aussi le renvoi d'invitation pour un `ADMIN` actif dont le mot de passe n'est pas
+encore défini. Il continue de masquer le reset assisté dès que le mot de passe de cet `ADMIN` existe.
+
 ## 4. Companies
 
 ### Liste et création

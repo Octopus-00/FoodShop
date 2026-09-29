@@ -149,7 +149,7 @@ export class AdminUserDetailPage implements OnInit {
 
   sendPasswordLink(): void {
     const user = this.user();
-    if (!user || !user.active || user.role === 'ADMIN' || this.sendingPasswordLink()) return;
+    if (!user || !user.active || (user.role === 'ADMIN' && user.passwordSet) || this.sendingPasswordLink()) return;
     this.error.set('');
     this.message.set('');
     this.sendingPasswordLink.set(true);

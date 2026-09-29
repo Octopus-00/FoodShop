@@ -48,7 +48,10 @@ func (s *PostgreSQLStore) Issue(ctx context.Context, params IssueParams) (token 
 	if !active {
 		return PasswordToken{}, ErrTargetInactive
 	}
-	if (params.InitiatedByUserID != nil || params.EventType == EventTerminalReset) && role == "ADMIN" {
+	// Un Admin sans mot de passe peut recevoir une nouvelle invitation initiale.
+	// Les resets assistés et terminaux d'un Admin restent interdits.
+	if params.Purpose == PurposeReset &&
+		(params.InitiatedByUserID != nil || params.EventType == EventTerminalReset) && role == "ADMIN" {
 		return PasswordToken{}, ErrTargetForbidden
 	}
 	if params.Purpose == PurposeInvitation && passwordHash != nil {

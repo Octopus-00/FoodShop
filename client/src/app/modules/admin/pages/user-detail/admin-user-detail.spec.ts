@@ -212,7 +212,46 @@ describe('AdminUserDetailPage', () => {
     expect(fixture.componentInstance.message()).toBe('Invitation envoyée.');
   });
 
-  it('sends reset for a password-set user and hides assisted actions for Admin or inactive targets', () => {
+  it('resends an expired invitation once for an active Admin and reloads its status', () => {
+    const admin = { ...user(), role: 'ADMIN' as const, invitationStatus: 'EXPIRED' as const };
+    api.getUser.and.returnValues(of(admin), of({ ...admin, invitationStatus: 'PENDING' }));
+    const pending = new Subject<void>();
+    api.resendPasswordInvitation.and.returnValue(pending);
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Expirée');
+    expect(fixture.nativeElement.textContent).toContain("Renvoyer l'invitation");
+    fixture.componentInstance.sendPasswordLink();
+    fixture.componentInstance.sendPasswordLink();
+    expect(api.resendPasswordInvitation).toHaveBeenCalledOnceWith('9007199254740993');
+    pending.next(); pending.complete(); fixture.detectChanges();
+    expect(fixture.componentInstance.message()).toBe('Invitation envoyée.');
+    expect(fixture.componentInstance.user()?.invitationStatus).toBe('PENDING');
+  });
+
+  it('offers invitation but not assisted reset according to an Admin credential state', () => {
+    api.getUser.and.returnValue(of({ ...user(), role: 'ADMIN', invitationStatus: 'PENDING' }));
+    const invitationFixture = TestBed.createComponent(AdminUserDetailPage); invitationFixture.detectChanges();
+    expect(invitationFixture.nativeElement.textContent).toContain("Renvoyer l'invitation");
+    expect(invitationFixture.nativeElement.textContent).not.toContain('Envoyer une réinitialisation');
+
+    api.getUser.and.returnValue(of({ ...user(), role: 'ADMIN', passwordSet: true, invitationStatus: 'NONE' }));
+    const resetFixture = TestBed.createComponent(AdminUserDetailPage); resetFixture.detectChanges();
+    expect(resetFixture.nativeElement.textContent).not.toContain("Renvoyer l'invitation");
+    expect(resetFixture.nativeElement.textContent).not.toContain('Envoyer une réinitialisation');
+    resetFixture.componentInstance.sendPasswordLink();
+    expect(api.sendPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('requires reactivation before resending an Admin invitation', () => {
+    api.getUser.and.returnValue(of({ ...user(), role: 'ADMIN', active: false, invitationStatus: 'EXPIRED' }));
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Réactivez d'abord ce compte");
+    expect(fixture.nativeElement.textContent).not.toContain("Renvoyer l'invitation");
+    fixture.componentInstance.sendPasswordLink();
+    expect(api.resendPasswordInvitation).not.toHaveBeenCalled();
+  });
+
+  it('sends reset for a password-set non-Admin user and hides assisted actions for inactive targets', () => {
     api.getUser.and.returnValue(of({ ...user(), passwordSet: true, invitationStatus: 'NONE' }));
     api.sendPasswordReset.and.returnValue(of(undefined));
     const fixture = TestBed.createComponent(AdminUserDetailPage);
@@ -222,22 +261,27 @@ describe('AdminUserDetailPage', () => {
     expect(api.sendPasswordReset).toHaveBeenCalledOnceWith('9007199254740993');
     expect(fixture.componentInstance.message()).toBe('Lien de réinitialisation envoyé.');
 
-    for (const restricted of [{ ...user(), role: 'ADMIN' as const }, { ...user(), active: false }]) {
-      api.getUser.and.returnValue(of(restricted));
-      const restrictedFixture = TestBed.createComponent(AdminUserDetailPage);
-      restrictedFixture.detectChanges();
-      expect(restrictedFixture.nativeElement.textContent).not.toContain("Renvoyer l'invitation");
-      expect(restrictedFixture.nativeElement.textContent).not.toContain('Envoyer une réinitialisation');
-    }
+    api.getUser.and.returnValue(of({ ...user(), active: false }));
+    const restrictedFixture = TestBed.createComponent(AdminUserDetailPage);
+    restrictedFixture.detectChanges();
+    expect(restrictedFixture.nativeElement.textContent).not.toContain("Renvoyer l'invitation");
+    expect(restrictedFixture.nativeElement.textContent).not.toContain('Envoyer une réinitialisation');
   });
 
-  it('maps password mail delivery failure without exposing internals', () => {
-    api.getUser.and.returnValue(of(user()));
-    api.resendPasswordInvitation.and.returnValue(throwError(() => ({ error: { error: { code: 'mail_delivery_failed' } } })));
-    const fixture = TestBed.createComponent(AdminUserDetailPage);
-    fixture.detectChanges();
-    fixture.componentInstance.sendPasswordLink();
-    expect(fixture.componentInstance.error()).toContain("l'email n'a pas pu être envoyé");
+  it('maps password invitation failures without exposing internals', () => {
+    for (const test of [
+      { failure: { status: 503, error: { error: { code: 'mail_delivery_failed' } } }, message: "l'email n'a pas pu être envoyé" },
+      { failure: { status: 409, error: { error: { code: 'invalid_credential_state' } } }, message: "L'état du compte ne permet pas cette action" },
+      { failure: { status: 403, error: { error: { code: 'forbidden' } } }, message: "Impossible d'envoyer le lien sécurisé" },
+      { failure: { status: 500 }, message: "Impossible d'envoyer le lien sécurisé" },
+    ]) {
+      api.getUser.and.returnValue(of(user()));
+      api.resendPasswordInvitation.and.returnValue(throwError(() => test.failure));
+      const fixture = TestBed.createComponent(AdminUserDetailPage);
+      fixture.detectChanges();
+      fixture.componentInstance.sendPasswordLink();
+      expect(fixture.componentInstance.error()).toContain(test.message);
+    }
   });
 });
 

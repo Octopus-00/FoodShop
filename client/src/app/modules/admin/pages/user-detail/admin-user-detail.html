@@ -69,7 +69,7 @@
             <div><dt>Invitation</dt><dd>{{ user()!.invitationStatus === 'PENDING' ? 'En attente' : user()!.invitationStatus === 'EXPIRED' ? 'Expirée' : 'Non envoyée' }}</dd></div>
           }
         </dl>
-        @if (user()!.role !== 'ADMIN') {
+        @if (user()!.role !== 'ADMIN' || !user()!.passwordSet) {
           @if (!user()!.active) {
             <p class="section-help">Réactivez d'abord ce compte pour envoyer un lien sécurisé.</p>
           } @else {

@@ -23,8 +23,9 @@ pas exposés directement à Internet.
 ## Parcours documentaire
 
 1. [Architecture d'hébergement](PROD-01-architecture-hebergement.md)
-2. [PostgreSQL, migrations et premier Admin](PROD-03-postgresql-migrations-bootstrap.md)
-3. [Checklist de production](PROD-12-checklist-production.md)
+2. [Serveur Linux, filesystem et systemd](PROD-02-serveur-linux-systemd.md)
+3. [PostgreSQL, migrations et premier Admin](PROD-03-postgresql-migrations-bootstrap.md)
+4. [Checklist de production](PROD-12-checklist-production.md)
 
 ## État
 
@@ -32,8 +33,9 @@ pas exposés directement à Internet.
 |---|---|---|
 | Architecture logique | READY | Frontières réseau et composants identifiés |
 | Bootstrap premier Admin | READY | CLI locale, schéma read-only et récupération stricte |
-| Choix VPS, distribution et durcissement SSH | PARTIAL | Décisions d'hébergement encore ouvertes |
-| Unités systemd et politique `EnvironmentFile` | MISSING | Dette planifiée pour PROD-B2 |
+| Cible Linux et layout | READY dans le dépôt | Debian 13 amd64 recommandée, VPS non provisionné |
+| Unité systemd et politique `EnvironmentFile` | READY dans le dépôt | Validation Debian réelle encore ouverte |
+| Choix VPS et durcissement SSH | PARTIAL | Fournisseur et politique SSH encore ouverts |
 | Pare-feu et supervision VPS | PARTIAL | Principes définis, règles finales à écrire |
 | Secrets de production | BLOCKER avant déploiement | Valeurs réelles à créer hors Git |
 
@@ -65,5 +67,5 @@ le HEAD déployé et par son inventaire de migrations, jamais par ce SHA.
 - [ ] Diagnostics accessibles uniquement localement.
 - [ ] Logs et alertes vérifiés sans données sensibles.
 
-Les chapitres futurs couvriront le provisioning VPS, systemd, Caddy, déploiement atomique,
-rotation des secrets, supervision, sauvegarde distante et procédure de retour arrière.
+Les chapitres futurs couvriront le provisioning VPS réel, la rotation des secrets, le firewall,
+la supervision et la sauvegarde distante.

@@ -12,6 +12,13 @@ import (
 
 func productionEnvironment(string) string { return "production" }
 
+func TestLoadRuntimeEnvironmentAcceptsMissingDotEnv(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := loadRuntimeEnvironment(); err != nil {
+		t.Fatalf("missing .env: %v", err)
+	}
+}
+
 func TestParseCommand(t *testing.T) {
 	for _, args := range [][]string{
 		nil,

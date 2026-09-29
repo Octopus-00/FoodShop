@@ -2,8 +2,16 @@
 
 ## Avant installation
 
-- [ ] Choix final du VPS et de la distribution Linux.
-- [ ] Utilisateur Linux FoodShop et unités systemd créés et durcis.
+- [x] Cible Debian 13 stable amd64 et alternative Ubuntu documentées.
+- [x] Stratégie du compte système `foodshop` documentée.
+- [x] Layout, owners et modes Linux documentés.
+- [x] Script de provisioning Linux versionné.
+- [x] Unité systemd durcie versionnée.
+- [ ] Utilisateur Linux FoodShop réellement créé sur le VPS.
+- [ ] Owners et modes réellement vérifiés sur le VPS.
+- [ ] Unité systemd installée, vérifiée, activée et démarrée sur le VPS.
+- [ ] `systemd-analyze verify/security` exécuté sous Debian réel.
+- [ ] Hardening validé sous Debian réel.
 - [ ] VPS et OS approuvés.
 - [ ] Accès root de secours testé et accès quotidien non-root défini.
 - [ ] SSH par clé, politique de sources et pare-feu définis.
@@ -75,4 +83,6 @@
 - [ ] Monitoring externe HTTP/DB défini et testé.
 - [ ] Procédure de rollback applicatif documentée et répétée.
 - [ ] Contacts d'incident et fenêtre de maintenance connus.
-- [ ] Dettes PROD-B2 sur systemd et `EnvironmentFile` planifiées.
+- [x] Chargement `.env` optionnel et priorité de l'environnement process implémentés.
+- [x] Politique systemd et `EnvironmentFile` versionnée.
+- [ ] `systemctl enable/start` et arrêt gracieux validés sur le VPS.

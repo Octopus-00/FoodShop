@@ -51,7 +51,7 @@ http://{$FOODSHOP_DOMAIN} {
 }
 
 {$FOODSHOP_DOMAIN} {
-	root * {$FOODSHOP_ANGULAR_ROOT:/srv/foodshop/client/dist/foodshop-client/browser}
+	root * {$FOODSHOP_ANGULAR_ROOT:/srv/foodshop/client/current}
 
 	tls {
 		protocols tls1.2 tls1.3

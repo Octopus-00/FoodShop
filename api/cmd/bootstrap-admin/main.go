@@ -15,7 +15,6 @@ import (
 	"foodshop/api/internal/migrations"
 	"foodshop/api/internal/passwordtokens"
 	"foodshop/api/internal/users"
-	"github.com/joho/godotenv"
 )
 
 const (
@@ -40,8 +39,10 @@ type command struct {
 
 type commandExecutor func(context.Context, command) (users.BootstrapAdminResult, error)
 
+func loadRuntimeEnvironment() error { return config.LoadDotEnvOptional() }
+
 func main() {
-	if err := godotenv.Load(); err != nil {
+	if err := loadRuntimeEnvironment(); err != nil {
 		fmt.Fprintln(os.Stderr, "bootstrap-admin: configuration file unavailable")
 		os.Exit(exitUsage)
 	}

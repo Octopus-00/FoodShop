@@ -46,7 +46,6 @@ import (
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
 	"foodshop/api/internal/users"
-	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -55,6 +54,8 @@ func main() {
 		log.Fatal(err)
 	}
 }
+
+func loadRuntimeEnvironment() error { return config.LoadDotEnvOptional() }
 
 const (
 	httpReadHeaderTimeout = 5 * time.Second
@@ -83,7 +84,7 @@ func run() error {
 	// En développement comme en production, le processus commence par charger
 	// son environnement puis valide ses paramètres initiaux avant d'ouvrir une
 	// connexion ou un port. Load n'invente aucune valeur sensible manquante.
-	if err := godotenv.Load(); err != nil {
+	if err := loadRuntimeEnvironment(); err != nil {
 		return fmt.Errorf("chargement .env : %w", err)
 	}
 	cfg := config.Load()

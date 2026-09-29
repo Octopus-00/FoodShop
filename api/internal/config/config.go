@@ -103,9 +103,9 @@ func isLoopbackHost(host string) bool {
 	return net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback()
 }
 
-// Load est appelée depuis api/cmd/server/main.go et api/cmd/migration-check/main.go.
+// Load est appelée par les exécutables après LoadDotEnvOptional.
 // func déclare une fonction ; () signifie aucun paramètre ; Config est son retour.
-// Elle ne charge pas elle-même .env : les exécutables appellent godotenv.Load avant elle.
+// Elle ne charge pas elle-même .env : cette responsabilité reste à la frontière des commandes.
 // Aucune validation ni erreur n’est retournée ici.
 func Load() Config {
 	dbMaxConns, dbMaxConnsPresent := os.LookupEnv("DB_MAX_CONNS")

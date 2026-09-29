@@ -64,12 +64,22 @@ Composants remplaçables :
 La base et le stockage doivent être sauvegardés comme un ensemble cohérent. Un nouveau release
 ne doit jamais écrire ses assets métier dans son propre répertoire de code.
 
+## Cible Linux stabilisée
+
+La cible recommandée est Debian 13 stable `amd64`. Le processus Go utilise le compte système
+non interactif `foodshop:foodshop`, écoute sur loopback et écrit uniquement dans
+`/var/lib/foodshop/storage`. Les releases backend root-owned résident sous `/opt/foodshop`, le
+frontend lu par Caddy sous `/srv/foodshop/client`, et la configuration root-owned sous
+`/etc/foodshop`.
+
+Le layout, les permissions, l'unité systemd et la procédure de maintenance sont définis dans
+[PROD-02](PROD-02-serveur-linux-systemd.md). Ces artefacts sont versionnés mais n'ont pas encore
+été installés ni validés sur un VPS réel.
+
 ## Décisions encore ouvertes
 
-- fournisseur et taille du VPS ;
-- distribution et cadence de mises à jour ;
-- comptes Unix, sudo et propriété des fichiers ;
+- fournisseur, taille du VPS et cadence de mises à jour ;
 - politique SSH, clés et accès de secours ;
 - règles finales du pare-feu ;
-- unités systemd et chargement des variables ;
+- validation réelle du hardening systemd ;
 - supervision externe et destination des sauvegardes hors machine.

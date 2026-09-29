@@ -18,14 +18,16 @@ manquante ou une version inattendue provoque un refus.
 ## Prérequis
 
 - `FOODSHOP_ENV=production` ;
-- `.env` chargeable selon la politique actuelle ;
+- variables fournies par l'environnement du processus ou par un `.env` optionnel ;
 - PostgreSQL joignable avec un schéma exactement à jour ;
 - SMTP de production avec TLS et authentification ;
 - `APP_PUBLIC_URL` public en HTTPS ;
 - aucun Admin existant pour `create`.
 
-La dépendance obligatoire au fichier `.env`, même lorsque le processus possède déjà ses variables,
-est une dette à traiter en PROD-B2 avant la définition finale des unités systemd.
+L'absence de `.env` est acceptée. S'il existe, le fichier ne fournit que les valeurs absentes :
+les variables déjà présentes dans le processus restent prioritaires. Toute autre erreur de lecture
+ou de syntaxe arrête la commande. En production, systemd fournit les variables par
+`EnvironmentFile=/etc/foodshop/foodshop.env`.
 
 ## Création initiale
 

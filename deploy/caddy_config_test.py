@@ -32,9 +32,9 @@ def target(method: str, path: str, accept: str = "") -> str:
 
 
 class CaddyConfigTest(unittest.TestCase):
-    def test_domain_upstream_and_dist_are_explicit(self):
+    def test_domain_upstream_and_frontend_root_are_explicit(self):
         self.assertIn("{$FOODSHOP_DOMAIN}", CADDYFILE)
-        self.assertIn("{$FOODSHOP_ANGULAR_ROOT:/srv/foodshop/client/dist/foodshop-client/browser}", CADDYFILE)
+        self.assertIn("{$FOODSHOP_ANGULAR_ROOT:/srv/foodshop/client/current}", CADDYFILE)
         self.assertIn("reverse_proxy 127.0.0.1:8080", CADDYFILE)
 
     def test_every_go_route_belongs_to_declared_api_space(self):

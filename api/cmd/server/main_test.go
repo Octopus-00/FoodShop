@@ -29,3 +29,10 @@ func TestNewHTTPServerAppliesResourceLimits(t *testing.T) {
 		t.Fatalf("MaxHeaderBytes = %d", server.MaxHeaderBytes)
 	}
 }
+
+func TestLoadRuntimeEnvironmentAcceptsMissingDotEnv(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := loadRuntimeEnvironment(); err != nil {
+		t.Fatalf("missing .env: %v", err)
+	}
+}

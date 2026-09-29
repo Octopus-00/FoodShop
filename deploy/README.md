@@ -7,11 +7,12 @@ max_size` est utilisé pour refuser les corps trop volumineux avant Go.
 
 ## Préparation
 
-Construire Angular depuis `client/` avec `CI=1 npm run build`. Le répertoire
-produit et servi par défaut est :
+Construire Angular depuis `client/` avec `CI=1 npm run build`. Le build est
+produit dans `client/dist/foodshop-client/browser`, puis copié dans une release
+immuable. Le lien courant servi par défaut est :
 
 ```text
-/srv/foodshop/client/dist/foodshop-client/browser
+/srv/foodshop/client/current
 ```
 
 Il peut être remplacé avec `FOODSHOP_ANGULAR_ROOT`. `FOODSHOP_DOMAIN` est le
@@ -122,7 +123,15 @@ PostgreSQL via `pg_stat_activity`. `pg_stat_statements` reste non installé.
 Le fichier `production.env.example` inventorie la configuration. Il s'agit
 d'un modèle sans secret et il ne doit pas être chargé avant remplacement de
 tous les placeholders. Les mots de passe PostgreSQL et SMTP appartiennent au
-gestionnaire de secrets de l'hébergement.
+gestionnaire de secrets de l'hébergement. Les variables Caddy
+`FOODSHOP_DOMAIN` et `FOODSHOP_ANGULAR_ROOT` sont injectées dans le service
+Caddy séparément : l'utilisateur `caddy` ne doit pas pouvoir lire
+`/etc/foodshop/foodshop.env` ni les secrets de l'API.
+
+La création des comptes, répertoires et permissions Linux ainsi que
+l'installation future de l'unité systemd sont décrites dans
+[`PROD-02`](../docs/production/PROD-02-serveur-linux-systemd.md). Aucun Caddy
+local n'est installé par cette préparation du dépôt.
 
 `DB_MAX_CONNS` est optionnelle. Lorsqu'elle est absente, pgxpool conserve son
 dimensionnement par défaut. Lorsqu'elle est présente, elle fixe le maximum du

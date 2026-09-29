@@ -1,0 +1,12 @@
+[Unit]
+Description=Monthly FoodShop off-site restore test
+
+[Timer]
+OnCalendar=Sun *-*-01..07 04:00:00 UTC
+Persistent=true
+AccuracySec=5m
+RandomizedDelaySec=15m
+Unit=foodshop-restore-test.service
+
+[Install]
+WantedBy=timers.target

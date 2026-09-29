@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily FoodShop backup schedule
+
+[Timer]
+# Initial operational default only. Override after the business RPO and the
+# measured maintenance window are approved.
+OnCalendar=*-*-* 02:30:00 UTC
+Persistent=true
+AccuracySec=1m
+RandomizedDelaySec=5m
+Unit=foodshop-backup.service
+
+[Install]
+WantedBy=timers.target

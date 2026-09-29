@@ -25,7 +25,9 @@ pas exposés directement à Internet.
 1. [Architecture d'hébergement](PROD-01-architecture-hebergement.md)
 2. [Serveur Linux, filesystem et systemd](PROD-02-serveur-linux-systemd.md)
 3. [PostgreSQL, migrations et premier Admin](PROD-03-postgresql-migrations-bootstrap.md)
-4. [Checklist de production](PROD-12-checklist-production.md)
+4. [Backup Linux et restauration](PROD-04-backup-linux-et-restauration.md)
+5. [Disaster Recovery](PROD-05-disaster-recovery.md)
+6. [Checklist de production](PROD-12-checklist-production.md)
 
 ## État
 
@@ -35,6 +37,7 @@ pas exposés directement à Internet.
 | Bootstrap premier Admin | READY | CLI locale, schéma read-only et récupération stricte |
 | Cible Linux et layout | READY dans le dépôt | Debian 13 amd64 recommandée, VPS non provisionné |
 | Unité systemd et politique `EnvironmentFile` | READY dans le dépôt | Validation Debian réelle encore ouverte |
+| Backup Linux et restic | READY dans le dépôt | Repository et exercice VPS réels encore ouverts |
 | Choix VPS et durcissement SSH | PARTIAL | Fournisseur et politique SSH encore ouverts |
 | Pare-feu et supervision VPS | PARTIAL | Principes définis, règles finales à écrire |
 | Secrets de production | BLOCKER avant déploiement | Valeurs réelles à créer hors Git |
@@ -67,5 +70,5 @@ le HEAD déployé et par son inventaire de migrations, jamais par ce SHA.
 - [ ] Diagnostics accessibles uniquement localement.
 - [ ] Logs et alertes vérifiés sans données sensibles.
 
-Les chapitres futurs couvriront le provisioning VPS réel, la rotation des secrets, le firewall,
-la supervision et la sauvegarde distante.
+Les étapes VPS futures appliqueront le provisioning réel, la rotation des secrets, le firewall,
+la supervision externe et la configuration du repository distant décrits par ces runbooks.

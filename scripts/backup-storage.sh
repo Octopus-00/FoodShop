@@ -6,9 +6,9 @@ umask 077
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 
-BSDTAR=/usr/bin/bsdtar
+BSDTAR=${FOODSHOP_BSDTAR:-/usr/bin/bsdtar}
 PYTHON3=/usr/bin/python3
-SHASUM=/usr/bin/shasum
+SHASUM=${FOODSHOP_SHASUM:-/usr/bin/shasum}
 MKDIR=/bin/mkdir
 RM=/bin/rm
 

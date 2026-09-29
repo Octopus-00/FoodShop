@@ -145,6 +145,12 @@ La politique HSTS initiale est `max-age=86400`, sans `includeSubDomains` ni
 `preload`. Après validation durable de TLS et inventaire des sous-domaines,
 elle pourra passer à `max-age=31536000`.
 
+Le backup Linux coordonné, son timer, le provisioning du compte dédié et le
+runbook de restauration sont décrits dans
+[`PROD-04`](../docs/production/PROD-04-backup-linux-et-restauration.md) et
+[`PROD-05`](../docs/production/PROD-05-disaster-recovery.md). Aucun repository
+restic ou credential réel n'est créé par le dépôt.
+
 La CSP autorise actuellement les styles inline générés par Angular et les
 polices réellement chargées depuis `fonts.gstatic.com`. Elle n'autorise pas
 `unsafe-eval`. Le self-hosting des polices permettra de réduire cette surface

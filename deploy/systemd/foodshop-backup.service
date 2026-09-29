@@ -1,0 +1,40 @@
+[Unit]
+Description=FoodShop coherent local and off-site backup
+Wants=network-online.target
+After=network-online.target postgresql.service
+ConditionPathExists=/etc/foodshop-backup/backup.env
+
+[Service]
+Type=oneshot
+# Root is temporarily required only to coordinate foodshop.service. Capture and
+# restic are dropped to foodshop-backup by the coordinator.
+User=root
+Group=root
+WorkingDirectory=/var/lib/foodshop-backup
+EnvironmentFile=/etc/foodshop-backup/backup.env
+ExecStart=/usr/local/libexec/foodshop-backup/backup-foodshop-linux.sh
+UMask=0077
+TimeoutStartSec=4h
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadOnlyPaths=/usr/local/libexec/foodshop-backup /etc/foodshop-backup /var/lib/foodshop/storage
+ReadWritePaths=/var/backups/foodshop /var/lib/foodshop-backup /run/lock/foodshop
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=foodshop-backup

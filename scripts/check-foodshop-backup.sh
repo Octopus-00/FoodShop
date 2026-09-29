@@ -8,8 +8,8 @@ TZ=Europe/Zurich
 export PATH TZ
 
 DATE=/bin/date
-STAT=/usr/bin/stat
-SHASUM=/usr/bin/shasum
+STAT=${FOODSHOP_STAT:-/usr/bin/stat}
+SHASUM=${FOODSHOP_SHASUM:-/usr/bin/shasum}
 JQ=/usr/bin/jq
 PYTHON3=/usr/bin/python3
 PG_RESTORE=${FOODSHOP_PG_RESTORE:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_restore}
@@ -122,7 +122,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 strict_set_name() {
-  printf '%s\n' "$1" | /usr/bin/grep -Eq '^foodshop-[0-9]{8}-[0-9]{6}$'
+  printf '%s\n' "$1" | /usr/bin/grep -Eq '^foodshop-([0-9]{8}-[0-9]{6}|[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16})$'
 }
 
 required_layout_passes() {
@@ -155,12 +155,16 @@ metadata_passes() {
   set_name=${set_dir##*/}
   metadata="$set_dir/metadata.json"
   "$JQ" -e --arg set_id "$set_name" '
-    .format_version == 1 and .set_id == $set_id and .source_stable == true and
+    (.format_version == 1 or .format_version == 2) and .set_id == $set_id and .source_stable == true and
     .database.artifact == "database.dump" and .storage.artifact == "storage.tar" and
     .manifest.artifact == "storage.manifest.tsv" and
     .validation.database_sha256 == "PASS" and .validation.pg_restore_list == "PASS" and
     .validation.storage_sha256 == "PASS" and .validation.storage_archive == "PASS" and
     .validation.storage_manifest == "PASS" and .validation.metadata_json == "PASS"
+    and (if .format_version == 2 then .schema_version == 2 and
+      (.release_id | type == "string" and length >= 7) and
+      (.migration_terminal | type == "string" and length > 0)
+    else true end)
   ' "$metadata" >/dev/null 2>&1 || return 1
 
   database_size=$("$STAT" -f '%z' "$set_dir/database.dump")
@@ -254,7 +258,16 @@ fi
 
 base=${latest_valid##*/}
 stamp=${base#foodshop-}
-backup_epoch=$("$DATE" -j -f '%Y%m%d-%H%M%S' "$stamp" '+%s')
+backup_epoch=$("$PYTHON3" - "$stamp" <<'PY'
+import datetime, re, sys
+stamp = sys.argv[1]
+if re.fullmatch(r"\d{8}-\d{6}", stamp):
+    value = datetime.datetime.strptime(stamp, "%Y%m%d-%H%M%S").astimezone()
+else:
+    value = datetime.datetime.strptime(stamp[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+print(int(value.timestamp()))
+PY
+)
 now_epoch=$("$DATE" '+%s')
 age_seconds=$((now_epoch - backup_epoch))
 [ "$age_seconds" -ge 0 ] || age_seconds=0

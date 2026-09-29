@@ -11,8 +11,8 @@ DATE=/bin/date
 HOSTNAME=/bin/hostname
 MKDIR=/bin/mkdir
 RM=/bin/rm
-STAT=/usr/bin/stat
-SHASUM=/usr/bin/shasum
+STAT=${FOODSHOP_STAT:-/usr/bin/stat}
+SHASUM=${FOODSHOP_SHASUM:-/usr/bin/shasum}
 JQ=/usr/bin/jq
 PYTHON3=/usr/bin/python3
 PG_RESTORE=${FOODSHOP_PG_RESTORE:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_restore}
@@ -115,7 +115,7 @@ acquire_lock() {
 }
 
 strict_set_name() {
-  printf '%s\n' "$1" | /usr/bin/grep -Eq '^foodshop-[0-9]{8}-[0-9]{6}$'
+  printf '%s\n' "$1" | /usr/bin/grep -Eq '^foodshop-([0-9]{8}-[0-9]{6}|[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16})$'
 }
 
 required_layout_passes() {
@@ -147,7 +147,7 @@ metadata_passes() {
   set_name=${2:-${set_dir##*/}}
   metadata="$set_dir/metadata.json"
   "$JQ" -e --arg set_id "$set_name" '
-    .format_version == 1 and
+    (.format_version == 1 or .format_version == 2) and
     .set_id == $set_id and
     .source_stable == true and
     .database.artifact == "database.dump" and
@@ -158,7 +158,15 @@ metadata_passes() {
     .validation.storage_sha256 == "PASS" and
     .validation.storage_archive == "PASS" and
     .validation.storage_manifest == "PASS" and
-    .validation.metadata_json == "PASS"
+    .validation.metadata_json == "PASS" and
+    (if .format_version == 2 then
+      .schema_version == 2 and
+      (.release_id | type == "string" and length >= 7) and
+      (.migration_terminal | type == "string" and length > 0) and
+      (.pg_dump_version | type == "string" and length > 0) and
+      (.tar_version | type == "string" and length > 0) and
+      (.restic_version | type == "string" and length > 0)
+    else true end)
   ' "$metadata" >/dev/null 2>&1 || return 1
 
   mp_database_size=$("$STAT" -f '%z' "$set_dir/database.dump")
@@ -323,6 +331,14 @@ check_space() {
 }
 
 next_set_id() {
+  if [ "${FOODSHOP_BACKUP_ID_V2:-0}" = 1 ]; then
+    "$PYTHON3" - <<'PY'
+import datetime, secrets
+stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+print(f"foodshop-{stamp}-{secrets.token_hex(8)}")
+PY
+    return
+  fi
   attempts=0
   while [ "$attempts" -lt 5 ]; do
     candidate="foodshop-$("$DATE" '+%Y%m%d-%H%M%S')"
@@ -353,20 +369,28 @@ write_metadata() {
   postgres_version=$4
   "$PYTHON3" - "$set_dir/metadata.json" "$set_id" "$created_at" "$postgres_version" \
     "$database_size" "$database_sha" "$storage_size" "$storage_sha" "$manifest_sha" \
-    "$file_count" "$source_bytes" "$before_sha" "$after_sha" <<'PY'
+    "$file_count" "$source_bytes" "$before_sha" "$after_sha" \
+    "${FOODSHOP_RELEASE_ID:-unknown}" "${FOODSHOP_MIGRATION_TERMINAL:-unknown}" \
+    "${FOODSHOP_TAR_VERSION:-unknown}" "${FOODSHOP_RESTIC_VERSION:-unavailable}" <<'PY'
 import json
 import os
 import sys
 
 (path, set_id, created_at, postgres_version, database_size, database_sha,
  storage_size, storage_sha, manifest_sha, file_count, source_bytes,
- before_sha, after_sha) = sys.argv[1:]
+ before_sha, after_sha, release_id, migration_terminal, tar_version, restic_version) = sys.argv[1:]
 document = {
-    "format_version": 1,
+    "format_version": 2 if "T" in set_id else 1,
+    "schema_version": 2 if "T" in set_id else 1,
     "set_id": set_id,
     "created_at_utc": created_at,
     "timezone": "Europe/Zurich",
-    "postgres_version": postgres_version,
+    "postgres_version": os.environ.get("FOODSHOP_POSTGRES_VERSION", postgres_version),
+    "pg_dump_version": postgres_version,
+    "tar_version": tar_version,
+    "restic_version": restic_version,
+    "release_id": release_id,
+    "migration_terminal": migration_terminal,
     "database": {"artifact": "database.dump", "size_bytes": int(database_size), "sha256": database_sha},
     "storage": {"artifact": "storage.tar", "size_bytes": int(storage_size), "sha256": storage_sha},
     "manifest": {"artifact": "storage.manifest.tsv", "sha256": manifest_sha},
@@ -510,4 +534,4 @@ log SUCCESS "set=$set_id duration_seconds=$duration database_bytes=$database_siz
 printf 'SUCCESS %s database_bytes=%s storage_bytes=%s file_count=%s\n' \
   "$final_dir" "$database_size" "$storage_size" "$file_count"
 
-perform_retention 0
+[ "${FOODSHOP_SKIP_LOCAL_GFS_RETENTION:-0}" = 1 ] || perform_retention 0

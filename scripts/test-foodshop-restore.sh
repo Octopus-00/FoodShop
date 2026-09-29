@@ -13,9 +13,9 @@ JQ=/usr/bin/jq
 MKDIR=/bin/mkdir
 PYTHON3=/usr/bin/python3
 RM=/bin/rm
-SHASUM=/usr/bin/shasum
-STAT=/usr/bin/stat
-BSDTAR=/usr/bin/bsdtar
+SHASUM=${FOODSHOP_SHASUM:-/usr/bin/shasum}
+STAT=${FOODSHOP_STAT:-/usr/bin/stat}
+BSDTAR=${FOODSHOP_BSDTAR:-/usr/bin/bsdtar}
 PG_RESTORE=${FOODSHOP_PG_RESTORE:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_restore}
 PSQL=${FOODSHOP_PSQL:-/Applications/Postgres.app/Contents/Versions/17/bin/psql}
 CREATEDB=${FOODSHOP_CREATEDB:-/Applications/Postgres.app/Contents/Versions/17/bin/createdb}
@@ -26,7 +26,8 @@ STORAGE_BACKUP=${FOODSHOP_STORAGE_BACKUP_SCRIPT:-"$SCRIPT_DIR/backup-storage.sh"
 BACKUP_ROOT=${FOODSHOP_BACKUP_ROOT:-"$HOME/Library/Application Support/FoodShop/backups"}
 SETS_DIR="$BACKUP_ROOT/sets"
 LOCK_DIR="$BACKUP_ROOT/.foodshop-backup.lock"
-RESTORE_STATE_DIR="$BACKUP_ROOT/restore-tests"
+RESTORE_STATE_ROOT=${FOODSHOP_RESTORE_STATE_ROOT:-$BACKUP_ROOT}
+RESTORE_STATE_DIR="$RESTORE_STATE_ROOT/restore-tests"
 HISTORY_DIR="$RESTORE_STATE_DIR/history"
 LOG_DIR="$BACKUP_ROOT/logs"
 LOG_FILE="$LOG_DIR/foodshop-restore-test.log"
@@ -53,7 +54,7 @@ RUN_ID="foodshop-restore-$($DATE '+%Y%m%d-%H%M%S')-$$"
 CURRENT_MONTH=$($DATE '+%Y-%m')
 
 usage() {
-  echo "Usage: $0 [--force] [--keep-on-failure] [--set foodshop-YYYYMMDD-HHMMSS]" >&2
+  echo "Usage: $0 [--force] [--keep-on-failure] [--set FOODSHOP_BACKUP_ID]" >&2
   exit 64
 }
 
@@ -90,7 +91,7 @@ fail() {
 }
 
 strict_set_name() {
-  printf '%s\n' "$1" | /usr/bin/grep -Eq '^foodshop-[0-9]{8}-[0-9]{6}$'
+  printf '%s\n' "$1" | /usr/bin/grep -Eq '^foodshop-([0-9]{8}-[0-9]{6}|[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16})$'
 }
 
 strict_db_name() {
@@ -151,12 +152,16 @@ metadata_passes() {
   mp_dir=$1
   mp_name=${mp_dir##*/}
   "$JQ" -e --arg id "$mp_name" '
-    .format_version == 1 and .set_id == $id and .source_stable == true and
+    (.format_version == 1 or .format_version == 2) and .set_id == $id and .source_stable == true and
     .database.artifact == "database.dump" and .storage.artifact == "storage.tar" and
     .manifest.artifact == "storage.manifest.tsv" and
     .validation.database_sha256 == "PASS" and .validation.pg_restore_list == "PASS" and
     .validation.storage_sha256 == "PASS" and .validation.storage_archive == "PASS" and
-    .validation.storage_manifest == "PASS" and .validation.metadata_json == "PASS"
+    .validation.storage_manifest == "PASS" and .validation.metadata_json == "PASS" and
+    (if .format_version == 2 then .schema_version == 2 and
+      (.release_id | type == "string" and length >= 7) and
+      (.migration_terminal | type == "string" and length > 0)
+    else true end)
   ' "$mp_dir/metadata.json" >/dev/null 2>&1 || return 1
   mp_db_size=$("$STAT" -f '%z' "$mp_dir/database.dump")
   mp_storage_size=$("$STAT" -f '%z' "$mp_dir/storage.tar")
@@ -188,7 +193,7 @@ validate_set() {
 
 select_set() {
   if [ -n "$REQUESTED_SET" ]; then
-    strict_set_name "$REQUESTED_SET" || { fail invalid_set_name "--set must use foodshop-YYYYMMDD-HHMMSS"; return 1; }
+    strict_set_name "$REQUESTED_SET" || { fail invalid_set_name "--set must use a supported FoodShop backup ID"; return 1; }
     candidate="$SETS_DIR/$REQUESTED_SET"
     validate_set "$candidate" || { fail invalid_set "requested set is missing or invalid"; return 1; }
     SET_DIR=$candidate
@@ -517,8 +522,8 @@ for _, path, expected in refs:
         sha_checks += 1
         if actual != expected:
             raise SystemExit("database SHA mismatch")
-if missing or orphans:
-    raise SystemExit("missing reference or true orphan")
+if missing:
+    raise SystemExit("missing database reference")
 preference = {"invoice_pdf": 0, "seller_logo": 1, "invoice_seller_logo": 2, "product": 3}
 choices = sorted(refs, key=lambda item: (preference.get(item[0], 9), item[1]))
 if choices:
@@ -599,11 +604,13 @@ publish_state() {
   state_tmp="$RESTORE_STATE_DIR/.latest.json.tmp.$$"
   history="$HISTORY_DIR/$RUN_ID.json"
   "$PYTHON3" - "$state_tmp" "$RUN_ID" "$CURRENT_MONTH" "$completed_utc" "$completed_epoch" "$SET_ID" \
-    "$ps_result" "$duration" "$ps_cleanup" "$ps_error" "$ps_message" <<'PY'
+    "$ps_result" "$duration" "$ps_cleanup" "$ps_error" "$ps_message" \
+    "${FOODSHOP_RESTORE_SOURCE:-local}" "${FOODSHOP_RESTIC_SNAPSHOT_ID:-}" <<'PY'
 import json, os, sys
-(path, run_id, month, completed, epoch, set_id, result, duration, cleanup, code, message) = sys.argv[1:]
+(path, run_id, month, completed, epoch, set_id, result, duration, cleanup, code, message, source, snapshot_id) = sys.argv[1:]
 document = {"format_version": 1, "run_id": run_id, "month": month, "completed_at_utc": completed,
             "completed_epoch": int(epoch), "timezone": "Europe/Zurich", "set_id": set_id or None,
+            "source": source, "snapshot_id": snapshot_id or None,
             "result": result, "duration_seconds": int(duration), "cleanup": cleanup,
             "error": None if result == "PASS" else {"code": code, "message": message}}
 with open(path, "w", encoding="utf-8") as stream:

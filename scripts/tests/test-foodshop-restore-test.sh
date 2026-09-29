@@ -10,6 +10,7 @@ STORAGE_SCRIPT="$SCRIPTS_DIR/backup-storage.sh"
 WORK=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/foodshop-restore-synthetic.XXXXXX")
 TOOLS="$WORK/tools"
 PGDATA="$WORK/pgdata"
+SET_ID="foodshop-$(/bin/date '+%Y%m%d-%H%M%S')"
 /bin/mkdir -p "$TOOLS" "$PGDATA"
 
 cleanup() {
@@ -196,7 +197,7 @@ make_fixture() {
   root=$1
   /bin/rm -rf "$root"
   storage="$root/source-storage"
-  set_dir="$root/backups/sets/foodshop-20260918-163623"
+  set_dir="$root/backups/sets/$SET_ID"
   /bin/mkdir -p "$storage/products/répertoire espace" "$storage/invoices" "$storage/seller" "$storage/pending" "$set_dir"
   printf 'image\n' >"$storage/products/répertoire espace/été|東京.png"
   printf '%%PDF-1.7\nfixture\n%%%%EOF\n' >"$storage/invoices/facture.pdf"
@@ -213,10 +214,10 @@ make_fixture() {
   storage_size=$(/usr/bin/stat -f '%z' "$set_dir/storage.tar")
   file_count=$(/usr/bin/awk 'END {print NR+0}' "$set_dir/storage.manifest.tsv")
   source_bytes=$(/usr/bin/awk -F '\t' '{sum += $2} END {print sum+0}' "$set_dir/storage.manifest.tsv")
-  /usr/bin/python3 - "$set_dir/metadata.json" "$db_size" "$db_sha" "$storage_size" "$storage_sha" "$manifest_sha" "$file_count" "$source_bytes" <<'PY'
+  /usr/bin/python3 - "$set_dir/metadata.json" "$db_size" "$db_sha" "$storage_size" "$storage_sha" "$manifest_sha" "$file_count" "$source_bytes" "$SET_ID" <<'PY'
 import json, sys
-path, db_size, db_sha, storage_size, storage_sha, manifest_sha, count, source_bytes = sys.argv[1:]
-doc = {"format_version":1,"set_id":"foodshop-20260918-163623","source_stable":True,
+path, db_size, db_sha, storage_size, storage_sha, manifest_sha, count, source_bytes, set_id = sys.argv[1:]
+doc = {"format_version":1,"set_id":set_id,"source_stable":True,
 "database":{"artifact":"database.dump","size_bytes":int(db_size),"sha256":db_sha},
 "storage":{"artifact":"storage.tar","size_bytes":int(storage_size),"sha256":storage_sha},
 "manifest":{"artifact":"storage.manifest.tsv","sha256":manifest_sha},
@@ -259,7 +260,7 @@ run_status() {
 base="$WORK/success"
 make_fixture "$base"
 output=$(run_restore "$base" success --force)
-printf '%s\n' "$output" | /usr/bin/grep -q '^PASS set=foodshop-20260918-163623$' || fail "complete success"
+printf '%s\n' "$output" | /usr/bin/grep -q "^PASS set=$SET_ID$" || fail "complete success"
 [ -f "$base/markers/created" ] && [ -f "$base/markers/dropped" ] || fail "synthetic create/drop cycle"
 /usr/bin/grep -Eq 'foodshop_restore_test_[0-9]{8}_[0-9]{6}_[0-9]+' "$base/markers/created.args" || fail "strict generated DB name"
 [ "$(/usr/bin/jq -r '.result' "$base/backups/restore-tests/latest.json")" = PASS ] || fail "PASS state"
@@ -334,12 +335,20 @@ output=$(run_restore "$base" success)
 printf '%s\n' "$output" | /usr/bin/grep -q '^SKIP month=' || fail "monthly idempotence"
 run_restore "$base" success --force >/dev/null || fail "force bypasses monthly idempotence"
 
-for scenario in restore_fail migration_mismatch tables_mismatch count_mismatch not_valid_mismatch invalid_index sequence_inconsistent db_ref_missing db_sha_mismatch orphan create_fail null_digest malformed_row unknown_type; do
+for scenario in restore_fail migration_mismatch tables_mismatch count_mismatch not_valid_mismatch invalid_index sequence_inconsistent db_ref_missing db_sha_mismatch create_fail null_digest malformed_row unknown_type; do
   root="$WORK/$scenario"
   make_fixture "$root"
   expect_failure run_restore "$root" "$scenario" --force
   [ "$(/usr/bin/jq -r '.result' "$root/backups/restore-tests/latest.json")" = FAIL ] || fail "$scenario failure state"
 done
+
+# True storage orphans are reported but no longer make an otherwise valid
+# restore fail. Missing references and SHA mismatches above remain blocking.
+root="$WORK/orphan-warning"
+make_fixture "$root"
+run_restore "$root" orphan --force >/dev/null
+[ "$('/usr/bin/jq' -r '.result' "$root/backups/restore-tests/latest.json")" = PASS ] || fail "orphan warning result"
+/usr/bin/grep -q 'orphans=1' "$root/backups/logs/foodshop-restore-test.log" || fail "orphan warning inventory"
 
 root="$WORK/legacy-pipe-output"
 make_fixture "$root"
@@ -377,13 +386,13 @@ temp_path=$(/usr/bin/find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'foodshop-
 
 root="$WORK/bad-db-sha"
 make_fixture "$root"
-printf 'corruption\n' >>"$root/backups/sets/foodshop-20260918-163623/database.dump"
+printf 'corruption\n' >>"$root/backups/sets/$SET_ID/database.dump"
 expect_failure run_restore "$root" success --force
 [ ! -e "$root/markers/created" ] || fail "bad SHA reached createdb"
 
 root="$WORK/invalid-dump"
 make_fixture "$root"
-set_dir="$root/backups/sets/foodshop-20260918-163623"
+set_dir="$root/backups/sets/$SET_ID"
 printf 'INVALID DUMP\n' >"$set_dir/database.dump"
 invalid_sha=$(/usr/bin/shasum -a 256 "$set_dir/database.dump" | /usr/bin/awk '{print $1}')
 invalid_size=$(/usr/bin/stat -f '%z' "$set_dir/database.dump")
@@ -396,7 +405,7 @@ expect_failure run_restore "$root" success --force
 
 root="$WORK/bad-storage-sha"
 make_fixture "$root"
-printf '%064d  storage.tar\n' 0 >"$root/backups/sets/foodshop-20260918-163623/storage.tar.sha256"
+printf '%064d  storage.tar\n' 0 >"$root/backups/sets/$SET_ID/storage.tar.sha256"
 expect_failure run_restore "$root" success --force
 [ ! -e "$root/markers/created" ] || fail "bad storage SHA reached createdb"
 

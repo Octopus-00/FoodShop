@@ -1,0 +1,38 @@
+[Unit]
+Description=FoodShop isolated restore test from off-site repository
+Wants=network-online.target
+After=network-online.target postgresql.service
+ConditionPathExists=/etc/foodshop-backup/backup.env
+ConditionPathExists=/etc/foodshop-backup/restore-test.pgpass
+
+[Service]
+Type=oneshot
+User=foodshop-backup
+Group=foodshop-backup
+WorkingDirectory=/var/lib/foodshop-backup
+EnvironmentFile=/etc/foodshop-backup/backup.env
+Environment=FOODSHOP_PGPASSFILE=/etc/foodshop-backup/restore-test.pgpass
+Environment=FOODSHOP_PGUSER=foodshop_restore_test
+Environment=FOODSHOP_RESTORE_STATE_ROOT=/var/lib/foodshop-backup
+ExecStart=/usr/local/libexec/foodshop-backup/test-foodshop-restore-remote.sh latest
+UMask=0077
+TimeoutStartSec=6h
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/usr/local/libexec/foodshop-backup /etc/foodshop-backup
+ReadWritePaths=/var/lib/foodshop-backup /run/lock/foodshop
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=foodshop-restore-test

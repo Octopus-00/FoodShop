@@ -9,13 +9,13 @@ export PATH TZ
 
 PG_DUMP=${FOODSHOP_PG_DUMP:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_dump}
 PG_RESTORE=${FOODSHOP_PG_RESTORE:-/Applications/Postgres.app/Contents/Versions/17/bin/pg_restore}
-SHASUM=/usr/bin/shasum
+SHASUM=${FOODSHOP_SHASUM:-/usr/bin/shasum}
 DATE=/bin/date
 HOSTNAME=/bin/hostname
 MKDIR=/bin/mkdir
 MV=/bin/mv
 RM=/bin/rm
-STAT=/usr/bin/stat
+STAT=${FOODSHOP_STAT:-/usr/bin/stat}
 
 BACKUP_ROOT=${FOODSHOP_BACKUP_ROOT:-"$HOME/Library/Application Support/FoodShop/backups"}
 DUMP_DIR="$BACKUP_ROOT/postgresql/dumps"
@@ -27,10 +27,10 @@ PGCONNECT_TIMEOUT=10
 unset PGPASSWORD
 export PGPASSFILE PGCONNECT_TIMEOUT
 
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_NAME=foodshop
-DB_USER=foodshop_backup
+DB_HOST=${FOODSHOP_BACKUP_DB_HOST:-127.0.0.1}
+DB_PORT=${FOODSHOP_BACKUP_DB_PORT:-5432}
+DB_NAME=${FOODSHOP_BACKUP_DB_NAME:-foodshop}
+DB_USER=${FOODSHOP_BACKUP_DB_USER:-foodshop_backup}
 
 MODE=backup
 FORCE=0
@@ -297,6 +297,7 @@ fi
 log START "dump=$name"
 if ! "$PG_DUMP" \
   -Fc \
+  --compress="${FOODSHOP_PG_COMPRESSION:-gzip:3}" \
   --no-owner \
   --no-privileges \
   --no-password \

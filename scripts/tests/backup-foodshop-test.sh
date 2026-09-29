@@ -273,4 +273,23 @@ printf '%s\n' "$critical_json" | /usr/bin/jq -e '
   .status == "CRITICAL" and .exit_code == 2 and .reasons == ["backup_stale_critical"]
 ' >/dev/null || fail "JSON CRITICAL contract"
 
+# Linux capture contract publishes a v2 UTC ID and its reconstruction metadata.
+v2_root="$WORK/v2-backups"
+FOODSHOP_TESTING=1 FOODSHOP_TEST_FREE_BYTES=107374182400 FOODSHOP_TEST_TOTAL_BYTES=214748364800 \
+FOODSHOP_EXPECTED_DB_BYTES=1024 FOODSHOP_BACKUP_ROOT="$v2_root" FOODSHOP_STORAGE_ROOT="$STORAGE_ROOT" \
+FOODSHOP_POSTGRES_BACKUP_SCRIPT="$WORK/bin/fake-postgres-backup" FOODSHOP_STORAGE_BACKUP_SCRIPT="$BACKUP_STORAGE" \
+FOODSHOP_PG_RESTORE="$WORK/bin/fake-pg-tool" FOODSHOP_PG_DUMP="$WORK/bin/fake-pg-tool" \
+FOODSHOP_BACKUP_ID_V2=1 FOODSHOP_SKIP_LOCAL_GFS_RETENTION=1 FOODSHOP_RELEASE_ID=0123456789abcdef \
+FOODSHOP_MIGRATION_TERMINAL=077 FOODSHOP_TAR_VERSION=bsdtar-test FOODSHOP_RESTIC_VERSION=restic-test \
+  "$BACKUP_FOODSHOP" --force >/dev/null
+v2_set=$(/usr/bin/find "$v2_root/sets" -maxdepth 1 -type d -name 'foodshop-*' | /usr/bin/head -n 1)
+printf '%s\n' "${v2_set##*/}" | /usr/bin/grep -Eq '^foodshop-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}$' || fail "v2 backup ID"
+/usr/bin/jq -e '.format_version == 2 and .schema_version == 2 and
+  .release_id == "0123456789abcdef" and .migration_terminal == "077" and
+  .tar_version == "bsdtar-test" and .restic_version == "restic-test"' \
+  "$v2_set/metadata.json" >/dev/null || fail "v2 metadata"
+FOODSHOP_BACKUP_ROOT="$v2_root" FOODSHOP_STORAGE_BACKUP_SCRIPT="$BACKUP_STORAGE" \
+  FOODSHOP_PG_RESTORE="$WORK/bin/fake-pg-tool" FOODSHOP_LEGACY_CHECK_SCRIPT="$WORK/bin/legacy-check" \
+  "$CHECK_FOODSHOP" >/dev/null || fail "v2 health check"
+
 echo "PASS backup-foodshop-test"

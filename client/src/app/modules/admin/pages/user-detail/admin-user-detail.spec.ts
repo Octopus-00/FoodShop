@@ -90,6 +90,23 @@ describe('AdminUserDetailPage', () => {
     expect(page.form.controls.email.value).toBe('user@example.invalid');
   });
 
+  it('shows an expired invitation and keeps explicit resend available after an email change', () => {
+    api.getUser.and.returnValue(of(user()));
+    api.updateUser.and.returnValue(of({
+      ...user(),
+      email: 'new-user@example.invalid',
+      updatedAt: '2026-09-09T11:00:00Z',
+      invitationStatus: 'EXPIRED',
+    }));
+    const fixture = TestBed.createComponent(AdminUserDetailPage); fixture.detectChanges();
+    fixture.componentInstance.form.controls.email.setValue('new-user@example.invalid');
+    fixture.componentInstance.submit(); fixture.detectChanges();
+    expect(fixture.componentInstance.message()).toBe('Utilisateur mis à jour.');
+    expect(fixture.nativeElement.textContent).toContain('Expirée');
+    expect(fixture.nativeElement.textContent).toContain("Renvoyer l'invitation");
+    expect(api.resendPasswordInvitation).not.toHaveBeenCalled();
+  });
+
   it('reloads authoritative state after stale without resubmitting', () => {
     api.getUser.and.returnValues(of(user()), of({ ...user(), firstName: 'Serveur', updatedAt: '2026-09-09T11:00:00Z' }));
     api.updateUser.and.returnValue(throwError(() => ({ status: 409, error: { error: { code: 'stale_user' } } })));

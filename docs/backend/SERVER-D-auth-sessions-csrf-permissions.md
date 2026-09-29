@@ -742,6 +742,12 @@ SHA-256(token brut) → user_password_tokens.token_hash
 La table conserve aussi User, purpose, email au moment de l'émission, dates de création/expiration,
 consommation/révocation et éventuel Admin initiateur.
 
+Un changement réel de l'e-mail canonique du User révoque, dans la transaction de mise à jour, tous
+ses tokens Password encore ouverts, qu'ils soient `INVITATION` ou `RESET`, même s'ils sont déjà
+expirés. Les sessions restent actives et relisent l'identité courante depuis `users`. Aucun nouveau
+token ni email n'est produit automatiquement : l'Admin doit explicitement renvoyer l'invitation si
+le compte actif n'a pas encore de mot de passe.
+
 ## 30. Invitation Admin
 
 Le flux réel est :
@@ -813,6 +819,11 @@ Dans une seule transaction, elle :
 Le verrou et `consumed_at` empêchent deux consommations réussies du même token. Un token expiré,
 révoqué, consommé, d'un mauvais purpose ou devenu incohérent produit la même erreur publique
 `invalid_or_expired_token`.
+
+La projection User Detail applique elle aussi cette liaison : une invitation ouverte n'est
+`PENDING` que si `email_at_issue` correspond encore à l'e-mail courant. Un historique devenu
+inutilisable après changement d'adresse est donc présenté comme `EXPIRED`, jamais comme un lien en
+attente utilisable.
 
 ## 33. Événements de sécurité
 

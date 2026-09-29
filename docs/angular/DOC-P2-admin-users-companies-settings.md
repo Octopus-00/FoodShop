@@ -49,6 +49,11 @@ création/détail et nullabilité sont validés avant exposition.
 User Detail propose aussi le renvoi d'invitation pour un `ADMIN` actif dont le mot de passe n'est pas
 encore défini. Il continue de masquer le reset assisté dès que le mot de passe de cet `ADMIN` existe.
 
+Après une modification réelle de l'e-mail, la réponse autoritaire du PUT reflète immédiatement la
+révocation des anciens liens Password. Une invitation antérieure apparaît `Expirée`; Angular ne
+déclenche aucun envoi automatique et laisse l'Admin choisir explicitement « Renvoyer l'invitation »
+pour un compte actif sans mot de passe. Les sessions existantes restent rattachées au même User.
+
 ## 4. Companies
 
 ### Liste et création

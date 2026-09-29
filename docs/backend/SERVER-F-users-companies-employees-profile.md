@@ -378,10 +378,17 @@ Le détail ajoute aux coordonnées l'état du mot de passe et celui de l'invitat
 Un compte actif sans mot de passe, y compris avec le rôle `ADMIN`, peut recevoir une nouvelle
 invitation. Le reset assisté d'un `ADMIN` dont le mot de passe est déjà défini reste interdit.
 
-`PUT` ne change ni rôle, ni customer type, ni état actif, ni mot de passe. Il modifie les
-coordonnées si `updated_at` correspond à `expected_updated_at`. Une absence de ligne après l'update
-est distinguée par une lecture d'existence : absent donne 404, présent donne le conflit 409
-`stale_user`.
+`PUT` ne change ni rôle, ni customer type, ni état actif, ni mot de passe. Il verrouille d'abord le
+User : une ligne absente donne 404, tandis qu'une version différente de `expected_updated_at` donne
+le conflit 409 `stale_user`. L'update conserve aussi ce prédicat de version avant de modifier les
+coordonnées.
+
+Le changement réel de l'e-mail canonique constitue une transaction unique : le repository
+verrouille d'abord le User, vérifie la version, met à jour ses coordonnées, puis révoque tous ses
+tokens Password ouverts avant de relire le détail. Cet ordre User puis tokens est partagé avec
+l'émission des liens. Les sessions ne sont pas révoquées, aucun lien n'est envoyé automatiquement et
+le renvoi éventuel reste une action Admin explicite. Une invitation liée à l'ancienne adresse ne peut
+pas être projetée `PENDING`; son historique conduit à `EXPIRED` lorsque le mot de passe reste absent.
 
 ### Activation et advisory lock
 

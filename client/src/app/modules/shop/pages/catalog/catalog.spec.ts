@@ -143,15 +143,17 @@ describe('CatalogPage', () => {
   });
 
   it('keeps the desktop category sidebar sticky relative to the page viewport', () => {
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
-    const drawerContent = fixture.nativeElement.querySelector(
-      '.catalog-drawer-container .mat-drawer-content',
-    ) as HTMLElement;
-    const categories = fixture.nativeElement.querySelector('.desktop-categories') as HTMLElement;
+    withDesktopViewport(() => {
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
+      const drawerContent = fixture.nativeElement.querySelector(
+        '.catalog-drawer-container .mat-drawer-content',
+      ) as HTMLElement;
+      const categories = fixture.nativeElement.querySelector('.desktop-categories') as HTMLElement;
 
-    expect(getComputedStyle(drawerContent).overflowY).toBe('visible');
-    expect(getComputedStyle(categories).position).toBe('sticky');
+      expect(getComputedStyle(drawerContent).overflowY).toBe('visible');
+      expect(getComputedStyle(categories).position).toBe('sticky');
+    });
   });
 
   it('raises the Material drawer layer above the bottom navigation only while it is open', async () => {
@@ -248,6 +250,7 @@ describe('CatalogPage', () => {
     expect(close.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(document.activeElement).toBe(close);
     const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+    const scrollTop = window.scrollY;
 
     close.click();
     await fixture.whenStable();
@@ -255,7 +258,9 @@ describe('CatalogPage', () => {
 
     expect(drawer.classList).not.toContain('mat-drawer-opened');
     expect(document.documentElement.classList).not.toContain('cdk-global-scrollblock');
-    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
+    expect(focusTrigger.calls.mostRecent().args).toEqual([{ preventScroll: true }]);
+    expect(document.activeElement).toBe(trigger);
+    expect(window.scrollY).toBe(scrollTop);
   });
 
   it('closes the drawer on Escape and restores focus without resetting catalog state', async () => {
@@ -273,6 +278,7 @@ describe('CatalogPage', () => {
     fixture.detectChanges();
     const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
     const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+    const scrollTop = window.scrollY;
 
     drawer.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }),
@@ -281,7 +287,9 @@ describe('CatalogPage', () => {
     fixture.detectChanges();
 
     expect(drawer.classList).not.toContain('mat-drawer-opened');
-    expect(focusTrigger).toHaveBeenCalledOnceWith({ preventScroll: true });
+    expect(focusTrigger.calls.mostRecent().args).toEqual([{ preventScroll: true }]);
+    expect(document.activeElement).toBe(trigger);
+    expect(window.scrollY).toBe(scrollTop);
     expect(fixture.componentInstance.searchInput()).toBe('tomate');
     expect(state.selectedCategoryId()).toBe('10');
     expect(state.products().map(({ id }) => id)).toEqual(['80']);
@@ -444,21 +452,24 @@ describe('CatalogPage', () => {
   });
 
   it('shares one responsive column definition between the header and ProductRow', () => {
-    state.products.set([product({ unit: 'PIECE' })]);
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
-    const table = fixture.nativeElement.querySelector('.product-table') as HTMLElement;
-    const header = fixture.nativeElement.querySelector('.product-header') as HTMLElement;
-    const row = fixture.debugElement.query(By.directive(CatalogProductRow)).nativeElement as HTMLElement;
-    const columns = getComputedStyle(table)
-      .getPropertyValue('--catalog-product-columns')
-      .trim();
+    withDesktopViewport(() => {
+      state.products.set([product({ unit: 'PIECE' })]);
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
+      const table = fixture.nativeElement.querySelector('.product-table') as HTMLElement;
+      const header = fixture.nativeElement.querySelector('.product-header') as HTMLElement;
+      const row = fixture.debugElement.query(By.directive(CatalogProductRow))
+        .nativeElement as HTMLElement;
+      const columns = getComputedStyle(table)
+        .getPropertyValue('--catalog-product-columns')
+        .trim();
 
-    expect(row.tagName).toBe('ARTICLE');
-    expect(columns).not.toBe('');
-    expect(getComputedStyle(header).gridTemplateColumns).toBe(
-      getComputedStyle(row).gridTemplateColumns,
-    );
+      expect(row.tagName).toBe('ARTICLE');
+      expect(columns).not.toBe('');
+      expect(getComputedStyle(header).gridTemplateColumns).toBe(
+        getComputedStyle(row).gridTemplateColumns,
+      );
+    });
   });
 
   it('updates CartState and the real cart indicator without counting quantities as lines', () => {
@@ -668,28 +679,32 @@ describe('CatalogPage', () => {
   });
 
   it('keeps short and long prices on the same desktop axis away from the unit column', () => {
-    state.products.set([
-      product({ id: '1', effectiveNetCents: 355 }),
-      product({ id: '2', effectiveNetCents: 9995 }),
-      product({ id: '3', effectiveNetCents: 99995 }),
-      product({ id: '4', effectiveNetCents: 123450 }),
-    ]);
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
+    withDesktopViewport(() => {
+      state.products.set([
+        product({ id: '1', effectiveNetCents: 355 }),
+        product({ id: '2', effectiveNetCents: 9995 }),
+        product({ id: '3', effectiveNetCents: 99995 }),
+        product({ id: '4', effectiveNetCents: 123450 }),
+      ]);
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
 
-    const header = fixture.nativeElement.querySelector('.price-header') as HTMLElement;
-    const prices = [
-      ...fixture.nativeElement.querySelectorAll('.price-cell'),
-    ] as HTMLElement[];
-    const expectedPrices = ['3.55 CHF', '99.95 CHF', '999.95 CHF', '1 234.50 CHF'];
-    prices.forEach((price, index) => {
-      expect(price.querySelector('.effective-price')?.textContent).toContain(expectedPrices[index]);
+      const header = fixture.nativeElement.querySelector('.price-header') as HTMLElement;
+      const prices = [
+        ...fixture.nativeElement.querySelectorAll('.price-cell'),
+      ] as HTMLElement[];
+      const expectedPrices = ['3.55 CHF', '99.95 CHF', '999.95 CHF', '1 234.50 CHF'];
+      prices.forEach((price, index) => {
+        expect(price.querySelector('.effective-price')?.textContent).toContain(
+          expectedPrices[index],
+        );
+      });
+      expect(getComputedStyle(header).textAlign).toBe('right');
+      expect(getComputedStyle(header).paddingInlineEnd).toBe(
+        getComputedStyle(prices[0]).paddingInlineEnd,
+      );
+      expect(getComputedStyle(prices[0]).fontVariantNumeric).toContain('tabular-nums');
     });
-    expect(getComputedStyle(header).textAlign).toBe('right');
-    expect(getComputedStyle(header).paddingInlineEnd).toBe(
-      getComputedStyle(prices[0]).paddingInlineEnd,
-    );
-    expect(getComputedStyle(prices[0]).fontVariantNumeric).toContain('tabular-nums');
   });
 
   it('does not render absent optional product data', () => {
@@ -881,6 +896,34 @@ function scrollStrategy(component: CatalogPage): { enable(): void; disable(): vo
       documentScroll: { enable(): void; disable(): void };
     }
   ).documentScroll;
+}
+
+function withDesktopViewport(run: () => void): void {
+  const testFrame = window.frameElement as HTMLElement | null;
+  const browserWindow = window.top ?? window;
+  const originalOuterWidth = browserWindow.outerWidth;
+  const originalOuterHeight = browserWindow.outerHeight;
+  const originalFrameWidth = testFrame?.style.width ?? '';
+  const originalFrameHeight = testFrame?.style.height ?? '';
+  try {
+    if (testFrame) {
+      testFrame.style.width = '1200px';
+      testFrame.style.height = '900px';
+    } else {
+      browserWindow.resizeTo(1200, 900);
+    }
+    window.dispatchEvent(new Event('resize'));
+    expect(window.matchMedia('(min-width: 48rem)').matches).toBeTrue();
+    run();
+  } finally {
+    if (testFrame) {
+      testFrame.style.width = originalFrameWidth;
+      testFrame.style.height = originalFrameHeight;
+    } else {
+      browserWindow.resizeTo(originalOuterWidth, originalOuterHeight);
+    }
+    window.dispatchEvent(new Event('resize'));
+  }
 }
 
 function findButton(element: HTMLElement, text: string): HTMLButtonElement {

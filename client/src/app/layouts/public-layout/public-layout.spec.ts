@@ -59,6 +59,8 @@ describe('PublicLayout', () => {
       'Se connecter ↗',
     ]);
     expect(children[2].tagName).toBe('APP-LANGUAGE-SWITCHER');
+    expect((children[0] as HTMLAnchorElement).getAttribute('href')).toBe('/fr');
+    expect((children[1] as HTMLAnchorElement).getAttribute('href')).toBe('/fr/contact');
     expect(fixture.nativeElement.querySelector('main app-language-switcher')).toBeNull();
     expect(fixture.nativeElement.querySelectorAll('main').length).toBe(1);
     expect(fixture.nativeElement.querySelectorAll('footer').length).toBe(1);
@@ -71,7 +73,7 @@ describe('PublicLayout', () => {
     const contact = links.find((link) => link.textContent?.trim() === 'Contact');
 
     expect(contact).toBeTruthy();
-    expect(contact?.getAttribute('href')).toBe('/contact');
+    expect(contact?.getAttribute('href')).toBe('/fr/contact');
     expect(fixture.nativeElement.querySelectorAll('.footer-content > section').length).toBe(3);
   });
 });

@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatMenuHarness } from '@angular/material/menu/testing';
+import { provideRouter } from '@angular/router';
 import { provideTransloco, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
@@ -25,6 +26,7 @@ describe('LanguageSwitcher', () => {
     await TestBed.configureTestingModule({
       imports: [LanguageSwitcher],
       providers: [
+        provideRouter([]),
         provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: LocaleService, useValue: locale },
       ],
@@ -187,6 +189,7 @@ describe('LanguageSwitcher with LocaleService', () => {
     await TestBed.configureTestingModule({
       imports: [LanguageSwitcher],
       providers: [
+        provideRouter([]),
         provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: LOCALE_LOCAL_STORAGE, useValue: storage },
         { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },

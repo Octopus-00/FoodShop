@@ -4,6 +4,10 @@ import { adminGuard } from './core/guards/admin.guard';
 import { guestGuard } from './core/guards/guest.guard';
 import { shopGuard } from './core/guards/shop.guard';
 import { customerOrdersGuard } from './core/guards/customer-orders.guard';
+import {
+  localizedPublicLanguageMatcher,
+  localizedPublicLocaleGuard,
+} from './core/i18n/localized-public-routing';
 import { NotFoundPage } from './core/pages/not-found/not-found';
 
 /**
@@ -55,10 +59,15 @@ export const routes: Routes = [
       import('./modules/shop/shop.routes').then(({ SHOP_ROUTES }) => SHOP_ROUTES),
   },
   {
-    path: '',
+    matcher: localizedPublicLanguageMatcher,
+    canActivate: [localizedPublicLocaleGuard],
+    runGuardsAndResolvers: 'pathParamsChange',
     loadChildren: () =>
       import('./modules/public/public.routes').then(({ PUBLIC_ROUTES }) => PUBLIC_ROUTES),
   },
+  // Compatibilité SPA transitoire. Les redirects HTTP définitifs relèveront de SEO-01/Nginx.
+  { path: 'contact', pathMatch: 'full', redirectTo: 'fr/contact' },
+  { path: '', pathMatch: 'full', redirectTo: 'fr/' },
   // Toujours garder la wildcard en dernier : elle capture toute URL racine non reconnue.
   { path: '**', component: NotFoundPage },
 ];

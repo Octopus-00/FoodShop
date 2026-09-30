@@ -1,5 +1,8 @@
-import { Component, inject, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+
+import { LocaleService } from '../../../../core/i18n/locale.service';
+import { localizedPublicUrl } from '../../../../core/i18n/localized-public-routing';
 
 const zurichClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Zurich',
@@ -28,7 +31,11 @@ export function countdownToZurichMidnight(now: Date): string {
 })
 export class HomePage implements OnInit, OnDestroy {
   private readonly zone = inject(NgZone);
+  private readonly locale = inject(LocaleService);
   readonly countdown = signal(countdownToZurichMidnight(new Date()));
+  readonly contactLink = computed(() =>
+    localizedPublicUrl(this.locale.activeLanguage(), 'contact'),
+  );
   readonly universes = [
     { name: 'Épicerie', icon: 'grocery.svg' },
     { name: 'Fruits + légumes', icon: 'produce.svg' },

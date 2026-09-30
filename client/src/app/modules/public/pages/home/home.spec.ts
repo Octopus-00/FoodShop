@@ -1,6 +1,8 @@
+import { signal } from '@angular/core';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { LocaleService } from '../../../../core/i18n/locale.service';
 import { countdownToZurichMidnight, HomePage } from './home';
 
 describe('countdownToZurichMidnight', () => {
@@ -27,7 +29,10 @@ describe('HomePage', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HomePage],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([]),
+        { provide: LocaleService, useValue: { activeLanguage: signal('fr') } },
+      ],
     }).compileComponents();
   });
 
@@ -49,7 +54,7 @@ describe('HomePage', () => {
     expect(root.querySelector('h1')?.textContent).toContain('en ligne.');
     expect(root.querySelectorAll('.universe')).toHaveSize(6);
     expect(root.querySelector('a[href="/login"]')).not.toBeNull();
-    expect(root.querySelector('a[href="/contact"]')).not.toBeNull();
+    expect(root.querySelector('a[href="/fr/contact"]')).not.toBeNull();
     expect(root.querySelector('a[href="/shop"]')).not.toBeNull();
     fixture.destroy();
   });

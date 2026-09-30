@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -11,6 +12,12 @@ import { AuthApiService } from './core/auth/auth-api.service';
 import { AuthIdentity } from './core/auth/auth.models';
 import { foodshopTranslocoConfig } from './core/i18n/transloco.config';
 import { FoodShopTranslocoLoader } from './core/i18n/transloco-loader';
+import {
+  LOCALE_LOCAL_STORAGE,
+  LOCALE_NAVIGATOR,
+  LOCALE_STORAGE_KEY,
+  LocaleService,
+} from './core/i18n/locale.service';
 import { SessionState } from './core/session/session-state';
 import { EmployeeCompaniesApiService } from './modules/shop/data-access/employee-companies-api.service';
 import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
@@ -18,16 +25,45 @@ import { ShopContextService } from './modules/shop/shell/shop-context';
 import { ShopUserMenu } from './modules/shop/shell/shop-user-menu/shop-user-menu';
 import { ADMIN_ROUTES } from './modules/admin/admin.routes';
 import { SHOP_ROUTES } from './modules/shop/shop.routes';
+import { LanguageSwitcher } from './shared/language-switcher/language-switcher';
 
 // Navigation runs through the real route tree so lazy layouts, guards, redirects and route-scoped providers are verified together.
 describe('application routes', () => {
-  it('should keep home public for an unknown session', async () => {
+  it('redirects the legacy root to the French localized Home', async () => {
     const { fixture, router } = await navigate('/');
 
-    expect(router.url).toBe('/');
+    expect(router.url).toBe('/fr/');
     expect(fixture.nativeElement.querySelector('app-public-layout')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-home')).toBeTruthy();
   });
+
+  for (const language of ['fr', 'de', 'it', 'en'] as const) {
+    for (const page of ['', '/contact'] as const) {
+      it(`resolves /${language}${page || '/'} with the URL language as authority`, async () => {
+        const requestedUrl = page === '' ? `/${language}/` : `/${language}${page}`;
+        const expectedUrl = page === '' ? `/${language}/` : `/${language}${page}`;
+        const result = await navigate(
+          requestedUrl,
+          (session) => session.setAnonymous(),
+          { storedLanguage: 'fr', browserLanguages: ['en-US'] },
+        );
+
+        expect(result.router.url).toBe(expectedUrl);
+        expect(
+          result.fixture.nativeElement.querySelector(page === '' ? 'app-home' : 'app-contact'),
+        ).toBeTruthy();
+        if (page === '') {
+          const homeLinks = Array.from(
+            result.fixture.nativeElement.querySelectorAll('app-home a'),
+          ).map((link) => (link as HTMLAnchorElement).getAttribute('href'));
+          expect(homeLinks).toContain(`/${language}/contact`);
+        }
+        expect(result.locale.activeLanguage()).toBe(language);
+        expect(result.document.documentElement.lang).toBe(`${language}-CH`);
+        expect(result.storage.getItem(LOCALE_STORAGE_KEY)).toBe(language);
+      });
+    }
+  }
 
   it('should allow an anonymous visitor to open login', async () => {
     const { fixture, router } = await navigate('/login', (session) => session.setAnonymous());
@@ -37,15 +73,45 @@ describe('application routes', () => {
     expect(fixture.nativeElement.querySelector('app-login')).toBeTruthy();
   });
 
-  it('should expose Contact to anonymous and authenticated visitors', async () => {
+  it('redirects the legacy Contact URL for anonymous and authenticated visitors', async () => {
     let result = await navigate('/contact', (session) => session.setAnonymous());
-    expect(result.router.url).toBe('/contact');
+    expect(result.router.url).toBe('/fr/contact');
     expect(result.fixture.nativeElement.querySelector('app-public-layout app-contact')).toBeTruthy();
 
     result = await navigate('/contact', authenticated('USER', 'INDIVIDUAL'));
-    expect(result.router.url).toBe('/contact');
+    expect(result.router.url).toBe('/fr/contact');
     expect(result.fixture.nativeElement.querySelector('app-public-layout app-contact')).toBeTruthy();
   });
+
+  it('navigates the switcher to the equivalent localized public page', async () => {
+    for (const scenario of [
+      { from: '/fr/contact', language: 'de', destination: '/de/contact' },
+      { from: '/de/contact', language: 'it', destination: '/it/contact' },
+      { from: '/it/', language: 'en', destination: '/en/' },
+      { from: '/en/', language: 'fr', destination: '/fr/' },
+    ] as const) {
+      const result = await navigate(scenario.from, (session) => session.setAnonymous());
+      const switcher = result.fixture.debugElement.query(By.directive(LanguageSwitcher))
+        .componentInstance as LanguageSwitcher;
+
+      await switcher.selectLanguage(scenario.language);
+      await result.fixture.whenStable();
+      result.fixture.detectChanges();
+
+      expect(result.router.url).toBe(scenario.destination);
+      expect(result.locale.activeLanguage()).toBe(scenario.language);
+      expect(result.storage.getItem(LOCALE_STORAGE_KEY)).toBe(scenario.language);
+    }
+  });
+
+  for (const route of ['/es', '/tr/contact', '/api']) {
+    it(`does not interpret ${route} as a localized public route`, async () => {
+      const result = await navigate(route, (session) => session.setAnonymous());
+
+      expect(result.router.url).toBe(route);
+      expect(result.fixture.nativeElement.querySelector('app-not-found')).toBeTruthy();
+    });
+  }
 
   for (const route of ['/forgot-password', '/set-password', '/reset-password']) {
     it(`should expose the public auth page ${route}`, async () => {
@@ -145,7 +211,7 @@ describe('application routes', () => {
   it('should redirect an unknown session away from shop, admin, and login', async () => {
     for (const url of ['/shop', '/shop/cart', '/admin', '/login']) {
       const result = await navigate(url);
-      expect(result.router.url).toBe('/');
+      expect(result.router.url).toBe('/fr/');
       expect(result.fixture.nativeElement.querySelector('app-home')).toBeTruthy();
     }
   });
@@ -162,18 +228,21 @@ describe('application routes', () => {
     {
       name: 'anonymous',
       configure: (session: SessionState) => session.setAnonymous(),
-      destination: '/',
+      linkDestination: '/',
+      destination: '/fr/',
       page: 'app-home h1',
     },
     {
       name: 'Shop user',
       configure: authenticated('USER', 'COMPANY'),
+      linkDestination: '/shop',
       destination: '/shop',
       page: 'app-catalog',
     },
     {
       name: 'Admin',
       configure: authenticated('ADMIN', 'INDIVIDUAL'),
+      linkDestination: '/admin',
       destination: '/admin',
       page: 'app-admin-home',
     },
@@ -184,7 +253,7 @@ describe('application routes', () => {
 
       expect(router.url).toBe('/route-inconnue');
       expect(fixture.nativeElement.textContent).toContain('Page introuvable');
-      expect(link.getAttribute('href')).toBe(scenario.destination);
+      expect(link.getAttribute('href')).toBe(scenario.linkDestination);
 
       link.click();
       await fixture.whenStable();
@@ -192,7 +261,7 @@ describe('application routes', () => {
 
       expect(router.url).toBe(scenario.destination);
       expect(fixture.nativeElement.querySelector(scenario.page)).toBeTruthy();
-      if (scenario.destination === '/') {
+      if (scenario.destination === '/fr/') {
         expect(fixture.nativeElement.querySelector('app-home h1')?.textContent)
           .toContain('Votre épicerie,');
       }
@@ -277,11 +346,19 @@ async function navigate(
     context: ShopContextService,
     employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>,
   ) => void,
+  localeOptions: {
+    readonly storedLanguage?: string;
+    readonly browserLanguages?: readonly string[];
+    readonly browserLanguage?: string;
+  } = {},
 ): Promise<{
   fixture: ComponentFixture<App>;
   router: Router;
   context: ShopContextService;
   employeeCompaniesApi: jasmine.SpyObj<EmployeeCompaniesApiService>;
+  locale: LocaleService;
+  storage: MemoryStorage;
+  document: Document;
 }> {
   TestBed.resetTestingModule();
   const employeeCompaniesApi = jasmine.createSpyObj<EmployeeCompaniesApiService>(
@@ -289,12 +366,24 @@ async function navigate(
     ['listEmployeeCompanies'],
   );
   employeeCompaniesApi.listEmployeeCompanies.and.returnValue(of([]));
+  const storage = new MemoryStorage();
+  if (localeOptions.storedLanguage !== undefined) {
+    storage.setItem(LOCALE_STORAGE_KEY, localeOptions.storedLanguage);
+  }
   await TestBed.configureTestingModule({
     imports: [App],
     providers: [
       provideHttpClient(),
       provideRouter(routes),
       provideFoodShopTransloco(),
+      { provide: LOCALE_LOCAL_STORAGE, useValue: storage },
+      {
+        provide: LOCALE_NAVIGATOR,
+        useValue: {
+          languages: localeOptions.browserLanguages ?? [],
+          language: localeOptions.browserLanguage ?? '',
+        },
+      },
       { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
       { provide: ShopStatusApiService, useValue: openShopStatusApi() },
     ],
@@ -303,6 +392,9 @@ async function navigate(
   const fixture = TestBed.createComponent(App);
   const router = TestBed.inject(Router);
   const context = TestBed.inject(ShopContextService);
+  const locale = TestBed.inject(LocaleService);
+  const document = TestBed.inject(DOCUMENT);
+  await locale.initialize();
   configureSession?.(TestBed.inject(SessionState), context, employeeCompaniesApi);
 
   await router.navigateByUrl(url);
@@ -310,7 +402,7 @@ async function navigate(
   await fixture.whenStable();
   fixture.detectChanges();
 
-  return { fixture, router, context, employeeCompaniesApi };
+  return { fixture, router, context, employeeCompaniesApi, locale, storage, document };
 }
 
 function provideFoodShopTransloco() {
@@ -335,4 +427,32 @@ function authenticated(
       role,
       customerType,
     });
+}
+
+class MemoryStorage implements Storage {
+  private readonly values = new Map<string, string>();
+
+  get length(): number {
+    return this.values.size;
+  }
+
+  clear(): void {
+    this.values.clear();
+  }
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+
+  key(index: number): string | null {
+    return [...this.values.keys()][index] ?? null;
+  }
+
+  removeItem(key: string): void {
+    this.values.delete(key);
+  }
+
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
 }

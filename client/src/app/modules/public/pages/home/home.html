@@ -24,7 +24,7 @@
       <p>Parcourez le catalogue, préparez votre panier et commandez depuis votre espace FoodShop.</p>
       <div class="actions">
         <a class="button button-primary" routerLink="/login">SE CONNECTER <span aria-hidden="true">↗</span></a>
-        <a class="button button-secondary" routerLink="/contact">NOUS CONTACTER</a>
+        <a class="button button-secondary" [routerLink]="contactLink()">NOUS CONTACTER</a>
       </div>
       <p class="hero-note">Vos courses commencent ici.</p>
     </div>
@@ -77,7 +77,7 @@
   <section class="service section-space" aria-labelledby="service-title">
     <div class="content service-content">
       <div><p class="eyebrow">Un espace pour vous</p><h2 id="service-title">FoodShop pour vos achats du quotidien.</h2></div>
-      <div><p>Pour particuliers et entreprises. Parcourez le catalogue, passez commande et retrouvez votre suivi dans un même espace.</p><a class="service-link" routerLink="/contact">Une question&nbsp;? Contactez-nous <span aria-hidden="true">↗</span></a></div>
+      <div><p>Pour particuliers et entreprises. Parcourez le catalogue, passez commande et retrouvez votre suivi dans un même espace.</p><a class="service-link" [routerLink]="contactLink()">Une question&nbsp;? Contactez-nous <span aria-hidden="true">↗</span></a></div>
     </div>
   </section>
 
@@ -85,6 +85,6 @@
     <p class="eyebrow">À vous de jouer</p>
     <h2 id="final-title">Prêt à découvrir FoodShop&nbsp;?</h2>
     <p>Votre espace vous attend.</p>
-    <div class="actions"><a class="button button-primary" routerLink="/login">SE CONNECTER <span aria-hidden="true">↗</span></a><a class="button button-secondary" routerLink="/contact">NOUS CONTACTER</a></div>
+    <div class="actions"><a class="button button-primary" routerLink="/login">SE CONNECTER <span aria-hidden="true">↗</span></a><a class="button button-secondary" [routerLink]="contactLink()">NOUS CONTACTER</a></div>
   </section>
 </div>

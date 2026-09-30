@@ -1,11 +1,11 @@
 <header class="public-header">
   <div class="header-content">
-    <a class="wordmark" routerLink="/" aria-label="FoodShop, accueil">
+    <a class="wordmark" [routerLink]="homeLink()" aria-label="FoodShop, accueil">
       Food<span>Shop</span><span class="wordmark-dot" aria-hidden="true">.</span>
     </a>
     <nav class="public-nav" aria-label="Navigation principale">
-      <a routerLink="/">Accueil</a>
-      <a routerLink="/contact">Contact</a>
+      <a [routerLink]="homeLink()">Accueil</a>
+      <a [routerLink]="contactLink()">Contact</a>
       <app-language-switcher />
       <a class="header-login" routerLink="/login">
         Se connecter <span aria-hidden="true">↗</span>
@@ -30,7 +30,7 @@
       <h2 id="footer-foodshop">FoodShop</h2>
       <ul>
         <li>À propos</li>
-        <li><a routerLink="/contact">Contact</a></li>
+        <li><a [routerLink]="contactLink()">Contact</a></li>
       </ul>
     </section>
 

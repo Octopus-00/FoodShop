@@ -252,6 +252,26 @@ export const translation = {
         unknown: 'Evento non disponibile',
       },
     },
+    invoice: {
+      navigation: { ariaLabel: 'Navigazione fattura', backToOrder: "Torna all'ordine" },
+      state: { loading: 'Caricamento della fattura…', myOrders: 'I miei ordini' },
+      error: {
+        notFoundTitle: 'Fattura non trovata', unavailable: 'Questa fattura non è disponibile.',
+        loadError: 'Impossibile caricare la fattura',
+      },
+      pdf: {
+        download: 'Scarica il PDF', downloadAria: 'Scarica la fattura {{invoice}} in formato PDF',
+        unavailable: 'PDF non disponibile.',
+      },
+      seller: { ariaLabel: 'Venditore', logoAlt: 'Logo del venditore', uid: 'IDI', vatNumber: 'N. IVA' },
+      billingTitle: 'INDIRIZZO DI FATTURAZIONE', title: 'FATTURA', number: 'Numero fattura',
+      date: 'Data', orderNumber: 'Numero ordine', lineNetAmount: 'Importo IVA escl.',
+      vat: { summaryTitle: 'Riepilogo IVA', rate: 'Aliquota IVA', taxableBase: 'Base imponibile', amount: 'Importo IVA' },
+      totals: {
+        ariaLabel: 'Totali', totalVat: 'IVA totale', creditApplied: 'Nota di credito applicata',
+        amountDue: 'Netto da pagare',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contatti',

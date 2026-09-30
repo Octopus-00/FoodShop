@@ -252,6 +252,26 @@ export const translation = {
         unknown: 'Ereignis nicht verfügbar',
       },
     },
+    invoice: {
+      navigation: { ariaLabel: 'Rechnungsnavigation', backToOrder: 'Zurück zur Bestellung' },
+      state: { loading: 'Rechnung wird geladen…', myOrders: 'Meine Bestellungen' },
+      error: {
+        notFoundTitle: 'Rechnung nicht gefunden', unavailable: 'Diese Rechnung ist nicht verfügbar.',
+        loadError: 'Die Rechnung konnte nicht geladen werden',
+      },
+      pdf: {
+        download: 'PDF herunterladen', downloadAria: 'Rechnung {{invoice}} als PDF herunterladen',
+        unavailable: 'PDF nicht verfügbar.',
+      },
+      seller: { ariaLabel: 'Verkäufer', logoAlt: 'Logo des Verkäufers', uid: 'UID', vatNumber: 'MwSt.-Nr.' },
+      billingTitle: 'RECHNUNGSADRESSE', title: 'RECHNUNG', number: 'Rechnungsnummer',
+      date: 'Datum', orderNumber: 'Bestellnummer', lineNetAmount: 'Betrag exkl. MwSt.',
+      vat: { summaryTitle: 'MwSt.-Übersicht', rate: 'MwSt.-Satz', taxableBase: 'Bemessungsgrundlage', amount: 'MwSt.-Betrag' },
+      totals: {
+        ariaLabel: 'Summen', totalVat: 'MwSt. gesamt', creditApplied: 'Angerechnete Gutschrift',
+        amountDue: 'Zu zahlender Betrag',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',

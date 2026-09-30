@@ -1,79 +1,79 @@
 <main class="invoice-page" aria-labelledby="invoice-page-title">
   <app-shop-header />
   <div class="invoice-content">
-  <nav aria-label="Navigation facture">
-    <a mat-stroked-button [routerLink]="['/shop/orders', orderId]">Retour à la commande</a>
+  <nav [attr.aria-label]="'shop.invoice.navigation.ariaLabel' | transloco">
+    <a mat-stroked-button [routerLink]="['/shop/orders', orderId]">{{ 'shop.invoice.navigation.backToOrder' | transloco }}</a>
   </nav>
 
   @if (loading()) {
-    <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de la facture…</section>
+    <section class="state" role="status"><mat-spinner diameter="36" /> {{ 'shop.invoice.state.loading' | transloco }}</section>
   } @else if (notFound()) {
     <section class="state" role="alert">
-      <h1 id="invoice-page-title">Facture introuvable</h1>
-      <p>Cette facture n’est pas disponible.</p>
-      <a mat-flat-button routerLink="/shop/orders">Mes commandes</a>
+      <h1 id="invoice-page-title">{{ 'shop.invoice.error.notFoundTitle' | transloco }}</h1>
+      <p>{{ 'shop.invoice.error.unavailable' | transloco }}</p>
+      <a mat-flat-button routerLink="/shop/orders">{{ 'shop.invoice.state.myOrders' | transloco }}</a>
     </section>
   } @else if (error()) {
     <section class="state" role="alert">
-      <h1 id="invoice-page-title">Impossible de charger la facture</h1>
-      <button mat-stroked-button type="button" (click)="refresh()">Réessayer</button>
+      <h1 id="invoice-page-title">{{ 'shop.invoice.error.loadError' | transloco }}</h1>
+      <button mat-stroked-button type="button" (click)="refresh()">{{ 'shop.common.retry' | transloco }}</button>
     </section>
   } @else if (invoice(); as current) {
     <div class="pdf-actions">
       @if (current.hasPdf) {
-        <a mat-flat-button [href]="pdfUrl()" [attr.aria-label]="'Télécharger la facture ' + current.invoiceNumber + ' au format PDF'">Télécharger le PDF</a>
+        <a mat-flat-button [href]="pdfUrl()" [attr.aria-label]="'shop.invoice.pdf.downloadAria' | transloco: { invoice: current.invoiceNumber }">{{ 'shop.invoice.pdf.download' | transloco }}</a>
       } @else {
-        <p>PDF non disponible.</p>
+        <p>{{ 'shop.invoice.pdf.unavailable' | transloco }}</p>
       }
     </div>
 
     <article aria-labelledby="invoice-page-title">
       <div class="parties">
-        <section aria-label="Vendeur">
+        <section [attr.aria-label]="'shop.invoice.seller.ariaLabel' | transloco">
           @if (current.seller.hasLogo && !logoFailed()) {
-            <img [src]="logoUrl()" alt="Logo du vendeur" (error)="logoFailed.set(true)">
+            <img [src]="logoUrl()" [alt]="'shop.invoice.seller.logoAlt' | transloco" (error)="logoFailed.set(true)">
           }
           <h2>{{ current.seller.legalName }}</h2>
           <address>{{ current.seller.address }}<br>{{ current.seller.postalCode }} {{ current.seller.locality }}<br>{{ current.seller.country }}</address>
-          @if (current.seller.uid) { <p>IDE : {{ current.seller.uid }}</p> }
-          @if (current.seller.vatNumber) { <p>N° TVA : {{ current.seller.vatNumber }}</p> }
+          @if (current.seller.uid) { <p>{{ 'shop.invoice.seller.uid' | transloco }} : {{ current.seller.uid }}</p> }
+          @if (current.seller.vatNumber) { <p>{{ 'shop.invoice.seller.vatNumber' | transloco }} : {{ current.seller.vatNumber }}</p> }
           <p>{{ current.seller.email }}<br>{{ current.seller.phone }}</p>
         </section>
         <section aria-labelledby="billing-title">
-          <h2 id="billing-title">ADRESSE DE FACTURATION</h2>
+          <h2 id="billing-title">{{ 'shop.invoice.billingTitle' | transloco }}</h2>
           @if (current.customer.name) { <strong>{{ current.customer.name }}</strong> }
           <address>{{ current.billingAddress.address }}<br>{{ current.billingAddress.postalCode }} {{ current.billingAddress.locality }}<br>{{ current.billingAddress.country }}</address>
         </section>
       </div>
 
       <header>
-        <h1 id="invoice-page-title">FACTURE</h1>
+        <h1 id="invoice-page-title">{{ 'shop.invoice.title' | transloco }}</h1>
         <dl>
-          <div><dt>N° :</dt><dd>{{ current.invoiceNumber }}</dd></div>
-          <div><dt>Date :</dt><dd>{{ civilDate(current.invoiceDate) }}</dd></div>
-          <div><dt>Commande :</dt><dd>{{ current.orderNumber }}</dd></div>
+          <div><dt>{{ 'shop.invoice.number' | transloco }} :</dt><dd>{{ current.invoiceNumber }}</dd></div>
+          <div><dt>{{ 'shop.invoice.date' | transloco }} :</dt><dd>{{ civilDate(current.invoiceDate) }}</dd></div>
+          <div><dt>{{ 'shop.invoice.orderNumber' | transloco }} :</dt><dd>{{ current.orderNumber }}</dd></div>
         </dl>
       </header>
 
-      <p class="payment">Paiement : {{ current.paymentMode === 'INVOICE' ? 'Facture' : 'À la livraison' }} · {{ current.paymentStatus === 'PENDING' ? 'en attente' : current.paymentStatus === 'PAID' ? 'payé' : 'en retard' }}</p>
+      <p class="payment">{{ 'shop.orders.detail.payment' | transloco }} : {{ paymentLabel(current.paymentMode, current.paymentStatus) }}</p>
 
       <div class="table-wrap">
         <table class="invoice-items">
-          <thead><tr><th>Article</th><th>Quantité</th><th>Poids</th><th>Poids total</th><th>Prix HT</th><th>Montant HT</th></tr></thead>
+          <thead><tr><th>{{ 'shop.orders.detail.article' | transloco }}</th><th>{{ 'shop.orders.detail.quantity' | transloco }}</th><th>{{ 'shop.orders.detail.weight' | transloco }}</th><th>{{ 'shop.orders.detail.totalWeight' | transloco }}</th><th>{{ 'shop.orders.detail.netPrice' | transloco }}</th><th>{{ 'shop.invoice.lineNetAmount' | transloco }}</th></tr></thead>
           <tbody>
             @for (item of current.items; track item.id) {
               <tr>
-                <th scope="row" data-label="Article"><strong>{{ item.productName }}</strong><span class="item-meta">{{ item.productReference }}@if(item.productDetail){ · {{item.productDetail}}}@if(item.productOrigin){ · Origine : {{item.productOrigin}}}</span></th>
-                <td data-label="Quantité">{{ lineQuantity(item) }}</td>
+                <th scope="row" [attr.data-label]="'shop.orders.detail.article' | transloco"><strong>{{ item.productName }}</strong><span class="item-meta">{{ item.productReference }}@if(item.productDetail){ · {{item.productDetail}}}@if(item.productOrigin){ · {{ 'shop.orders.detail.origin' | transloco }} : {{item.productOrigin}}}</span></th>
+                <td [attr.data-label]="'shop.orders.detail.quantity' | transloco">{{ lineQuantity(item) }}</td>
                 @if (packageWeight(item); as weight) {
-                  <td data-label="Poids">{{ weight }}</td>
-                  <td data-label="Poids total">{{ totalWeight(item) }}</td>
+                  <td [attr.data-label]="'shop.orders.detail.weight' | transloco">{{ weight }}</td>
+                  <td [attr.data-label]="'shop.orders.detail.totalWeight' | transloco">{{ totalWeight(item) }}</td>
                 } @else {
-                  <td data-label="Poids" class="empty-value" aria-label="Poids non applicable">—</td>
-                  <td data-label="Poids total" class="empty-value" aria-label="Poids total non applicable">—</td>
+                  <td [attr.data-label]="'shop.orders.detail.weight' | transloco" class="empty-value" [attr.aria-label]="'shop.orders.detail.weightNotApplicable' | transloco">—</td>
+                  <td [attr.data-label]="'shop.orders.detail.totalWeight' | transloco" class="empty-value" [attr.aria-label]="'shop.orders.detail.totalWeightNotApplicable' | transloco">—</td>
                 }
-                <td data-label="Prix HT">{{ linePrice(item) }}<span class="vat-rate">TVA {{ quantity(item.vatRate) }} %</span></td>
-                <td data-label="Montant HT">{{ money(item.totalHtCents) }}</td>
+                <td [attr.data-label]="'shop.orders.detail.netPrice' | transloco">{{ linePrice(item) }}<span class="vat-rate">{{ 'shop.orders.detail.vat' | transloco }} {{ percent(item.vatRate) }}</span></td>
+                <td [attr.data-label]="'shop.invoice.lineNetAmount' | transloco">{{ money(item.totalHtCents) }}</td>
               </tr>
             }
           </tbody>
@@ -81,31 +81,31 @@
       </div>
 
       <section class="vat" aria-labelledby="vat-title">
-        <h2 id="vat-title">Récapitulatif TVA</h2>
+        <h2 id="vat-title">{{ 'shop.invoice.vat.summaryTitle' | transloco }}</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Taux TVA</th><th>Base HT</th><th>Montant TVA</th></tr></thead>
+            <thead><tr><th>{{ 'shop.invoice.vat.rate' | transloco }}</th><th>{{ 'shop.invoice.vat.taxableBase' | transloco }}</th><th>{{ 'shop.invoice.vat.amount' | transloco }}</th></tr></thead>
             <tbody>
               @for (group of current.vatSummaries; track group.vatRate) {
-                <tr><td>{{ quantity(group.vatRate) }} %</td><td>{{ money(group.taxableBaseCents) }}</td><td>{{ money(group.vatAmountCents) }}</td></tr>
+                <tr><td>{{ percent(group.vatRate) }}</td><td>{{ money(group.taxableBaseCents) }}</td><td>{{ money(group.vatAmountCents) }}</td></tr>
               }
             </tbody>
           </table>
         </div>
       </section>
 
-      <section class="totals" aria-label="Totaux">
+      <section class="totals" [attr.aria-label]="'shop.invoice.totals.ariaLabel' | transloco">
         <dl>
-          <div><dt>Total HT</dt><dd>{{ money(current.totals.totalHtCents) }}</dd></div>
-          <div><dt>Total TVA</dt><dd>{{ money(current.totals.totalVatCents) }}</dd></div>
+          <div><dt>{{ 'shop.orders.detail.totalNet' | transloco }}</dt><dd>{{ money(current.totals.totalHtCents) }}</dd></div>
+          <div><dt>{{ 'shop.invoice.totals.totalVat' | transloco }}</dt><dd>{{ money(current.totals.totalVatCents) }}</dd></div>
           @if (current.totals.totalTtcRoundingPolicy === 'CASH_0_05' && current.totals.cashRoundingCents !== '0') {
-            <div class="cash-rounding"><dt>Arrondi</dt><dd>{{ cashRounding(current.totals.cashRoundingCents) }}</dd></div>
+            <div class="cash-rounding"><dt>{{ 'shop.orders.detail.rounding' | transloco }}</dt><dd>{{ cashRounding(current.totals.cashRoundingCents) }}</dd></div>
           }
-          <div><dt>TOTAL TTC</dt><dd>{{ money(current.totals.totalTtcCents) }}</dd></div>
+          <div><dt>{{ 'shop.orders.detail.totalGross' | transloco }}</dt><dd>{{ money(current.totals.totalTtcCents) }}</dd></div>
           @if (current.totals.creditAppliedCents !== '0') {
-            <div class="credit-applied"><dt>Avoir appliqué</dt><dd>-{{ money(current.totals.creditAppliedCents) }}</dd></div>
+            <div class="credit-applied"><dt>{{ 'shop.invoice.totals.creditApplied' | transloco }}</dt><dd>{{ creditApplied(current.totals.creditAppliedCents) }}</dd></div>
           }
-          <div class="grand amount-due"><dt>Net à payer</dt><dd>{{ money(current.totals.amountDueCents) }}</dd></div>
+          <div class="grand amount-due"><dt>{{ 'shop.invoice.totals.amountDue' | transloco }}</dt><dd>{{ money(current.totals.amountDueCents) }}</dd></div>
         </dl>
       </section>
     </article>

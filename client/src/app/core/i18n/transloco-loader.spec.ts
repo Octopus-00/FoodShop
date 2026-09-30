@@ -56,6 +56,7 @@ describe('FoodShopTranslocoLoader', () => {
     expect(referenceKeys.filter((key) => key.startsWith('shop.cart.'))).toHaveSize(39);
     expect(referenceKeys.filter((key) => key.startsWith('shop.checkout.'))).toHaveSize(7);
     expect(referenceKeys.filter((key) => key.startsWith('shop.orders.'))).toHaveSize(71);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.invoice.'))).toHaveSize(28);
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
     expect(
       readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),
@@ -78,6 +79,16 @@ describe('FoodShopTranslocoLoader', () => {
     ).toBe('Gesamtgewicht nicht zutreffend');
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.orders.detail.weightNotApplicable')).toBe(
       'Gewicht nicht zutreffend',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('fr')!, 'shop.invoice.title')).toBe('FACTURE');
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.invoice.billingTitle')).toBe(
+      'RECHNUNGSADRESSE',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('it')!, 'shop.invoice.pdf.download')).toBe(
+      'Scarica il PDF',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('en')!, 'shop.invoice.totals.amountDue')).toBe(
+      'Amount due',
     );
   });
 

@@ -251,6 +251,26 @@ export const translation = {
         unknown: 'Event unavailable',
       },
     },
+    invoice: {
+      navigation: { ariaLabel: 'Invoice navigation', backToOrder: 'Back to order' },
+      state: { loading: 'Loading invoice…', myOrders: 'My orders' },
+      error: {
+        notFoundTitle: 'Invoice not found', unavailable: 'This invoice is not available.',
+        loadError: 'Unable to load the invoice',
+      },
+      pdf: {
+        download: 'Download PDF', downloadAria: 'Download invoice {{invoice}} as a PDF',
+        unavailable: 'PDF unavailable.',
+      },
+      seller: { ariaLabel: 'Seller', logoAlt: 'Seller logo', uid: 'UID', vatNumber: 'VAT no.' },
+      billingTitle: 'BILLING ADDRESS', title: 'INVOICE', number: 'Invoice number',
+      date: 'Date', orderNumber: 'Order number', lineNetAmount: 'Amount excl. VAT',
+      vat: { summaryTitle: 'VAT summary', rate: 'VAT rate', taxableBase: 'Taxable amount', amount: 'VAT amount' },
+      totals: {
+        ariaLabel: 'Totals', totalVat: 'Total VAT', creditApplied: 'Credit note applied',
+        amountDue: 'Amount due',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',

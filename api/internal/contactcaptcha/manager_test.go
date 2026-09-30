@@ -118,6 +118,25 @@ func TestIncorrectAnswerConsumesImmediately(t *testing.T) {
 	}
 }
 
+func TestInvalidateRemovesOnlyTheNamedChallenge(t *testing.T) {
+	manager := seededManager(t, time.Now, MaxChallenges)
+	invalidated := mustCreate(t, manager)
+	retained := mustCreate(t, manager)
+
+	if !manager.Invalidate(invalidated.ID) {
+		t.Fatal("stored challenge was not invalidated")
+	}
+	if manager.Invalidate(invalidated.ID) || manager.Invalidate("malformed") {
+		t.Fatal("unknown or malformed challenge reported as invalidated")
+	}
+	if got := manager.VerifyAndConsume(invalidated.ID, invalidated.Code); got != VerificationUnavailable {
+		t.Fatalf("invalidated verification=%v", got)
+	}
+	if got := manager.VerifyAndConsume(retained.ID, retained.Code); got != VerificationValid {
+		t.Fatalf("unrelated verification=%v", got)
+	}
+}
+
 func TestUnknownAndMalformedIDsAreUnavailable(t *testing.T) {
 	manager := seededManager(t, time.Now, MaxChallenges)
 	unknown := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, IDBytes))

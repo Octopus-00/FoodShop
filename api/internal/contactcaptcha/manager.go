@@ -151,6 +151,24 @@ func (m *Manager) VerifyAndConsume(id, answer string) VerificationResult {
 	return VerificationIncorrect
 }
 
+// Invalidate removes a challenge without attempting verification. The HTTP
+// generation boundary uses it when rendering fails after Create stored the
+// challenge, so unusable identifiers do not occupy capacity until expiry.
+func (m *Manager) Invalidate(id string) bool {
+	mapKey, ok := canonicalIDKey(id)
+	if !ok {
+		return false
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.challenges[mapKey]; !exists {
+		return false
+	}
+	delete(m.challenges, mapKey)
+	return true
+}
+
 func (m *Manager) readAlphabetIndex() (int, error) {
 	var value [1]byte
 	for {

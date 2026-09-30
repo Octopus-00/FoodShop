@@ -111,6 +111,7 @@ func NewRouter(
 	// nettoyer son cookie. Aucun RequireAuthentication sur cette route POST.
 	mux.HandleFunc("POST /auth/logout", authHandler.Logout)
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Contact != nil {
+		mux.HandleFunc("GET /contact/captcha", applicationHandlers[0].Contact.Captcha)
 		mux.HandleFunc("POST /contact", applicationHandlers[0].Contact.Send)
 	}
 	if len(applicationHandlers) > 0 && applicationHandlers[0].Passwords != nil {

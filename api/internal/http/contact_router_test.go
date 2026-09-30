@@ -6,14 +6,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"foodshop/api/internal/auth"
 	"foodshop/api/internal/catalog"
 	"foodshop/api/internal/categories"
 	"foodshop/api/internal/contact"
+	"foodshop/api/internal/contactcaptcha"
 	"foodshop/api/internal/orders"
 	"foodshop/api/internal/products"
 	"foodshop/api/internal/promotions"
+	"foodshop/api/internal/ratelimit"
 	"foodshop/api/internal/subcategories"
 )
 
@@ -60,14 +63,53 @@ func TestContactRouteAllowsOnlyPost(t *testing.T) {
 	}
 }
 
+func TestContactCaptchaRouteIsPublicAndAllowsOnlyGET(t *testing.T) {
+	router := newContactRouter(&contactRouterSender{})
+	for _, authenticated := range []bool{false, true} {
+		request := httptest.NewRequest(http.MethodGet, "/contact/captcha", nil)
+		request.RemoteAddr = "192.0.2.1:1234"
+		if authenticated {
+			request.AddCookie(&http.Cookie{Name: "foodshop_session", Value: "SESSION"})
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("authenticated=%v status=%d content-type=%q", authenticated, response.Code, response.Header().Get("Content-Type"))
+		}
+	}
+
+	for _, test := range []struct {
+		method string
+		allow  string
+	}{
+		{http.MethodHead, http.MethodGet},
+		{http.MethodPost, "GET, HEAD"},
+		{http.MethodPut, "GET, HEAD"},
+		{http.MethodPatch, "GET, HEAD"},
+		{http.MethodDelete, "GET, HEAD"},
+	} {
+		request := httptest.NewRequest(test.method, "/contact/captcha", nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != test.allow {
+			t.Fatalf("method=%s status=%d allow=%q", test.method, response.Code, response.Header().Get("Allow"))
+		}
+	}
+}
+
 func newContactRouter(sender contact.Sender) http.Handler {
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	blocked := func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "blocked", http.StatusUnauthorized) })
 	}
+	captchaManager, err := contactcaptcha.NewManager()
+	if err != nil {
+		panic(err)
+	}
+	contactHandler := contact.NewHandler(sender).WithCaptcha(captchaManager, contactcaptcha.NewRenderer(), ratelimit.NewMemory(10, 15*time.Minute))
 	return NewRouter(
 		auth.NewHandler(nil, nil, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil),
 		subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil),
-		blocked, blocked, ApplicationHandlers{Contact: contact.NewHandler(sender)},
+		blocked, blocked, ApplicationHandlers{Contact: contactHandler},
 	)
 }

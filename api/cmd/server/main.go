@@ -22,6 +22,7 @@ import (
 	"foodshop/api/internal/companies"
 	"foodshop/api/internal/config"
 	"foodshop/api/internal/contact"
+	"foodshop/api/internal/contactcaptcha"
 	"foodshop/api/internal/dashboard"
 	"foodshop/api/internal/database"
 	"foodshop/api/internal/deliverydays"
@@ -110,7 +111,16 @@ func run() error {
 		return fmt.Errorf("initialisation mailer : %w", err)
 	}
 	contactService := contact.NewService(passwordMailer)
-	contactHandler := contact.NewHandler(contactService, clientIPResolver)
+	captchaManager, err := contactcaptcha.NewManager()
+	if err != nil {
+		return errors.New("initialisation CAPTCHA impossible")
+	}
+	captchaRenderer := contactcaptcha.NewRenderer()
+	contactHandler := contact.NewHandler(contactService, clientIPResolver).WithCaptcha(
+		captchaManager,
+		captchaRenderer,
+		contact.NewCaptchaGenerationLimiter(),
+	)
 	// Ce contexte devient la racine du cycle de vie : Ctrl-C et SIGTERM
 	// déclenchent le même chemin d'arrêt pour le serveur et le worker.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

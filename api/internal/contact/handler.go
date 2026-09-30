@@ -4,27 +4,45 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"foodshop/api/internal/clientip"
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"foodshop/api/internal/clientip"
+	"foodshop/api/internal/contactcaptcha"
 	"foodshop/api/internal/ratelimit"
 )
 
-const maxBodyBytes = 16 * 1024
+const (
+	maxBodyBytes            = 16 * 1024
+	captchaGenerationLimit  = 10
+	captchaGenerationWindow = 15 * time.Minute
+)
 
 type Sender interface {
 	SendContactMessage(context.Context, Message) error
 }
 
+type CaptchaManager interface {
+	Create() (contactcaptcha.Challenge, error)
+	Invalidate(string) bool
+}
+
+type CaptchaRenderer interface {
+	RenderPNG(string) ([]byte, error)
+}
+
 type Handler struct {
-	sender   Sender
-	limiter  ratelimit.Limiter
-	clientIP clientip.Resolver
+	sender         Sender
+	limiter        ratelimit.Limiter
+	clientIP       clientip.Resolver
+	captchas       CaptchaManager
+	renderer       CaptchaRenderer
+	captchaLimiter ratelimit.Limiter
 }
 
 func NewHandler(sender Sender, resolvers ...clientip.Resolver) *Handler {
@@ -33,6 +51,63 @@ func NewHandler(sender Sender, resolvers ...clientip.Resolver) *Handler {
 		resolver = resolvers[0]
 	}
 	return &Handler{sender: sender, limiter: ratelimit.NewMemory(3, 15*time.Minute), clientIP: resolver}
+}
+
+func (h *Handler) WithCaptcha(manager CaptchaManager, renderer CaptchaRenderer, limiter ratelimit.Limiter) *Handler {
+	h.captchas = manager
+	h.renderer = renderer
+	h.captchaLimiter = limiter
+	return h
+}
+
+func NewCaptchaGenerationLimiter() ratelimit.Limiter {
+	return ratelimit.NewMemory(captchaGenerationLimit, captchaGenerationWindow)
+}
+
+func (h *Handler) Captcha(w http.ResponseWriter, r *http.Request) {
+	setCaptchaNoCacheHeaders(w)
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if h.captchaLimiter == nil || !h.captchaLimiter.Allow(h.clientIP.Key(r)) {
+		w.Header().Set("Content-Type", "application/json")
+		writeError(w, http.StatusTooManyRequests, "captcha_rate_limit_exceeded", "Trop de demandes de CAPTCHA. Réessayez plus tard.")
+		return
+	}
+	if h.captchas == nil || h.renderer == nil {
+		writeCaptchaUnavailable(w)
+		return
+	}
+	challenge, err := h.captchas.Create()
+	if err != nil {
+		writeCaptchaUnavailable(w)
+		return
+	}
+	content, err := h.renderer.RenderPNG(challenge.Code)
+	if err != nil {
+		h.captchas.Invalidate(challenge.ID)
+		writeCaptchaUnavailable(w)
+		return
+	}
+
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-FoodShop-Captcha-ID", challenge.ID)
+	w.Header().Set("X-FoodShop-Captcha-Expires-In", strconv.FormatInt(int64(contactcaptcha.Lifetime/time.Second), 10))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
+}
+
+func setCaptchaNoCacheHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
+func writeCaptchaUnavailable(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	writeError(w, http.StatusServiceUnavailable, "captcha_unavailable", "CAPTCHA temporairement indisponible. Réessayez plus tard.")
 }
 
 // Send applies the public Contact pipeline in a fixed order: consume the IP

@@ -27,6 +27,7 @@ describe('CatalogPage', () => {
   let originalIntersectionObserver: typeof IntersectionObserver;
 
   beforeEach(async () => {
+    window.scrollTo(0, 0);
     originalIntersectionObserver = window.IntersectionObserver;
     window.IntersectionObserver =
       MockIntersectionObserver as unknown as typeof IntersectionObserver;
@@ -60,6 +61,7 @@ describe('CatalogPage', () => {
 
   afterEach(() => {
     window.IntersectionObserver = originalIntersectionObserver;
+    window.scrollTo(0, 0);
   });
 
   it('initializes the state once and presents the catalog landmarks', () => {
@@ -238,6 +240,7 @@ describe('CatalogPage', () => {
       '.mobile-categories-button',
     ) as HTMLButtonElement;
     trigger.focus();
+    const scrollTop = window.scrollY;
     trigger.click();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -250,7 +253,6 @@ describe('CatalogPage', () => {
     expect(close.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(document.activeElement).toBe(close);
     const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
-    const scrollTop = window.scrollY;
 
     close.click();
     await fixture.whenStable();
@@ -273,12 +275,12 @@ describe('CatalogPage', () => {
       '.mobile-categories-button',
     ) as HTMLButtonElement;
     trigger.focus();
+    const scrollTop = window.scrollY;
     trigger.click();
     await fixture.whenStable();
     fixture.detectChanges();
     const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
     const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
-    const scrollTop = window.scrollY;
 
     drawer.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }),

@@ -19,10 +19,14 @@ import (
 )
 
 type captchaManagerStub struct {
-	challenge   contactcaptcha.Challenge
-	err         error
-	creates     int
-	invalidated []string
+	challenge      contactcaptcha.Challenge
+	err            error
+	creates        int
+	invalidated    []string
+	verification   contactcaptcha.VerificationResult
+	verifyCalls    int
+	verifiedID     string
+	verifiedAnswer string
 }
 
 func (s *captchaManagerStub) Create() (contactcaptcha.Challenge, error) {
@@ -33,6 +37,13 @@ func (s *captchaManagerStub) Create() (contactcaptcha.Challenge, error) {
 func (s *captchaManagerStub) Invalidate(id string) bool {
 	s.invalidated = append(s.invalidated, id)
 	return true
+}
+
+func (s *captchaManagerStub) VerifyAndConsume(id, answer string) contactcaptcha.VerificationResult {
+	s.verifyCalls++
+	s.verifiedID = id
+	s.verifiedAnswer = answer
+	return s.verification
 }
 
 type captchaRendererStub struct {

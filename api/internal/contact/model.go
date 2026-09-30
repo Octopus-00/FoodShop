@@ -29,6 +29,8 @@ type Input struct {
 	Email           string `json:"email"`
 	Message         string `json:"message"`
 	PrivacyAccepted *bool  `json:"privacy_accepted"`
+	CaptchaID       string `json:"captcha_id"`
+	CaptchaAnswer   string `json:"captcha_answer"`
 }
 
 type Message struct {

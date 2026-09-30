@@ -147,6 +147,38 @@ func TestUnknownAndMalformedIDsAreUnavailable(t *testing.T) {
 	}
 }
 
+func TestPublicCaptchaSyntaxValidation(t *testing.T) {
+	canonical := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x5a}, IDBytes))
+	if !IsCanonicalID(canonical) {
+		t.Fatal("canonical ID rejected")
+	}
+	for _, id := range []string{"", "not/base64", canonical + "=", " " + canonical, base64.RawURLEncoding.EncodeToString(make([]byte, IDBytes-1))} {
+		if IsCanonicalID(id) {
+			t.Fatalf("invalid ID accepted: %q", id)
+		}
+	}
+
+	for _, test := range []struct {
+		answer     string
+		normalized string
+		valid      bool
+	}{
+		{"2a7kqz", "2A7KQZ", true},
+		{"  2A7KQZ\t", "2A7KQZ", true},
+		{"", "", false},
+		{"2A7KQ", "", false},
+		{"2A7KQZZ", "", false},
+		{"2A7 QZ", "", false},
+		{"2A7KQO", "", false},
+		{"2A7KQ0", "", false},
+	} {
+		normalized, valid := NormalizeAnswer(test.answer)
+		if normalized != test.normalized || valid != test.valid {
+			t.Fatalf("answer=%q normalized=%q valid=%v", test.answer, normalized, valid)
+		}
+	}
+}
+
 func TestTTLBoundaryUsesInjectedClock(t *testing.T) {
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	manager := seededManager(t, func() time.Time { return now }, MaxChallenges)

@@ -3,7 +3,7 @@ package contact
 import (
 	"context"
 	"encoding/json"
-	"foodshop/api/internal/clientip"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"foodshop/api/internal/clientip"
+	"foodshop/api/internal/contactcaptcha"
 	"foodshop/api/internal/ratelimit"
 )
 
@@ -27,7 +29,16 @@ func (s *senderStub) SendContactMessage(_ context.Context, message Message) erro
 }
 
 func validJSON() string {
-	return `{"company":"Petracca SA","last_name":"Dupont","first_name":"Jean","address":"Rue Exemple 1","postal_locality":"1800 Vevey","phone":"+41 21 000 00 00","email":"client@example.com","message":"Bonjour été","privacy_accepted":true}`
+	challenge := captchaTestChallenge()
+	return validJSONFor(challenge.ID, challenge.Code)
+}
+
+func validJSONFor(captchaID, captchaAnswer string) string {
+	return fmt.Sprintf(`{"company":"Petracca SA","last_name":"Dupont","first_name":"Jean","address":"Rue Exemple 1","postal_locality":"1800 Vevey","phone":"+41 21 000 00 00","email":"client@example.com","message":"Bonjour été","privacy_accepted":true,"captcha_id":%q,"captcha_answer":%q}`, captchaID, captchaAnswer)
+}
+
+func validCaptchaHandler(sender Sender) *Handler {
+	return NewHandler(sender).WithCaptcha(&captchaManagerStub{verification: contactcaptcha.VerificationValid}, nil, nil)
 }
 
 func request(t *testing.T, handler *Handler, body, contentType, remote string) *httptest.ResponseRecorder {
@@ -44,7 +55,7 @@ func request(t *testing.T, handler *Handler, body, contentType, remote string) *
 
 func TestHandlerAcceptsValidMessageAndReturns202(t *testing.T) {
 	sender := &senderStub{}
-	h := NewHandler(sender)
+	h := validCaptchaHandler(sender)
 	w := request(t, h, validJSON(), "application/json; charset=UTF-8", "192.0.2.1:1234")
 	if w.Code != http.StatusAccepted || sender.calls != 1 || sender.message.Email != "client@example.com" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status=%d calls=%d message=%#v", w.Code, sender.calls, sender.message)
@@ -73,7 +84,7 @@ func TestHandlerStrictJSON(t *testing.T) {
 	for index, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			sender := &senderStub{}
-			w := request(t, NewHandler(sender), test.body, test.contentType, "192.0.2."+string(rune('A'+index))+":1234")
+			w := request(t, validCaptchaHandler(sender), test.body, test.contentType, "192.0.2."+string(rune('A'+index))+":1234")
 			if w.Code != test.status || sender.calls != 0 {
 				t.Fatalf("status=%d calls=%d", w.Code, sender.calls)
 			}
@@ -84,7 +95,7 @@ func TestHandlerStrictJSON(t *testing.T) {
 func TestHandlerRateLimitUsesRemoteIPAndHasDeterministicWindow(t *testing.T) {
 	now := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
 	sender := &senderStub{}
-	h := NewHandler(sender)
+	h := validCaptchaHandler(sender)
 	h.limiter = ratelimit.NewMemoryWithClock(3, 15*time.Minute, func() time.Time { return now })
 	for range 3 {
 		if status := request(t, h, validJSON(), "application/json", "192.0.2.10:1234").Code; status != 202 {
@@ -105,7 +116,7 @@ func TestHandlerRateLimitUsesRemoteIPAndHasDeterministicWindow(t *testing.T) {
 
 func TestHandlerRateLimitIgnoresSpoofedHeadersFromDirectClient(t *testing.T) {
 	sender := &senderStub{}
-	handler := NewHandler(sender)
+	handler := validCaptchaHandler(sender)
 	handler.limiter = ratelimit.NewMemory(1, time.Hour)
 	for index, address := range []string{"198.51.100.1", "203.0.113.1"} {
 		r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(validJSON()))
@@ -131,7 +142,7 @@ func TestHandlerRateLimitIgnoresSpoofedHeadersFromDirectClient(t *testing.T) {
 func TestHandlerRateLimitUsesRealIPFromTrustedProxy(t *testing.T) {
 	sender := &senderStub{}
 	resolver := clientip.NewResolver([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
-	handler := NewHandler(sender, resolver)
+	handler := NewHandler(sender, resolver).WithCaptcha(&captchaManagerStub{verification: contactcaptcha.VerificationValid}, nil, nil)
 	handler.limiter = ratelimit.NewMemory(1, time.Hour)
 	for _, address := range []string{"198.51.100.1", "203.0.113.1"} {
 		r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(validJSON()))
@@ -151,7 +162,7 @@ func TestHandlerRateLimitUsesRealIPFromTrustedProxy(t *testing.T) {
 
 func TestHandlerReturnsNeutralDeliveryFailure(t *testing.T) {
 	sender := &senderStub{err: ErrDelivery}
-	w := request(t, NewHandler(sender), validJSON(), "application/json", "192.0.2.1:1234")
+	w := request(t, validCaptchaHandler(sender), validJSON(), "application/json", "192.0.2.1:1234")
 	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "SMTP") || strings.Contains(w.Body.String(), "recipient") {
 		t.Fatal(w.Code, w.Body.String())
 	}

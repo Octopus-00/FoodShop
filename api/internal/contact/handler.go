@@ -30,6 +30,7 @@ type Sender interface {
 type CaptchaManager interface {
 	Create() (contactcaptcha.Challenge, error)
 	Invalidate(string) bool
+	VerifyAndConsume(string, string) contactcaptcha.VerificationResult
 }
 
 type CaptchaRenderer interface {
@@ -111,8 +112,8 @@ func writeCaptchaUnavailable(w http.ResponseWriter) {
 }
 
 // Send applies the public Contact pipeline in a fixed order: consume the IP
-// quota, decode a bounded strict JSON object, validate it, then attempt SMTP
-// delivery. A rejected request therefore never reaches the Mailer.
+// quota, decode a bounded strict JSON object, validate the business fields,
+// validate and consume the CAPTCHA, then attempt SMTP delivery.
 func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -129,6 +130,27 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 	message, err := Validate(input)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Les données du formulaire sont invalides.")
+		return
+	}
+	captchaAnswer, validCaptchaSyntax := contactcaptcha.NormalizeAnswer(input.CaptchaAnswer)
+	if !contactcaptcha.IsCanonicalID(input.CaptchaID) || !validCaptchaSyntax {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Les données du formulaire sont invalides.")
+		return
+	}
+	if h.captchas == nil {
+		writeCaptchaUnavailable(w)
+		return
+	}
+	switch h.captchas.VerifyAndConsume(input.CaptchaID, captchaAnswer) {
+	case contactcaptcha.VerificationValid:
+	case contactcaptcha.VerificationIncorrect:
+		writeError(w, http.StatusBadRequest, "captcha_incorrect", "Le code CAPTCHA est incorrect. Chargez un nouveau CAPTCHA.")
+		return
+	case contactcaptcha.VerificationUnavailable:
+		writeError(w, http.StatusGone, "captcha_expired", "Ce CAPTCHA n'est plus valide. Chargez-en un nouveau.")
+		return
+	default:
+		writeCaptchaUnavailable(w)
 		return
 	}
 	if h.sender == nil || h.sender.SendContactMessage(r.Context(), message) != nil {

@@ -9,7 +9,7 @@ import (
 func accepted(value bool) *bool { return &value }
 
 func validInput() Input {
-	return Input{Company: " Petracca SA ", LastName: " Dupont ", FirstName: " Jean ", Address: " Rue Exemple 1 ", PostalLocality: " 1800 Vevey ", Phone: " +41 21 000 00 00 ", Email: " Client@Example.com ", Message: "Bonjour,\nJe souhaiterais…", PrivacyAccepted: accepted(true)}
+	return Input{Company: " Petracca SA ", LastName: " Dupont ", FirstName: " Jean ", Address: " Rue Exemple 1 ", PostalLocality: " 1800 Vevey ", Phone: " +41 21 000 00 00 ", Email: " Client@Example.com ", Message: "Bonjour,\nJe souhaiterais…", PrivacyAccepted: accepted(true), CaptchaID: "opaque", CaptchaAnswer: "2A7KQZ"}
 }
 
 func TestValidateAcceptsCompleteAndOptionalContactMessages(t *testing.T) {

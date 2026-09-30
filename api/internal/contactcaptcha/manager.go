@@ -197,6 +197,28 @@ func canonicalIDKey(id string) ([sha256.Size]byte, bool) {
 	return sha256.Sum256([]byte(id)), true
 }
 
+// IsCanonicalID validates the public identifier format without consulting the
+// challenge store or exposing the internal map key.
+func IsCanonicalID(id string) bool {
+	_, ok := canonicalIDKey(id)
+	return ok
+}
+
+// NormalizeAnswer applies the public input rules before a caller consumes a
+// challenge. Only outer whitespace and ASCII letter case are normalized.
+func NormalizeAnswer(answer string) (string, bool) {
+	normalized := normalizeAnswer(answer)
+	if len(normalized) != CodeLength {
+		return "", false
+	}
+	for index := range len(normalized) {
+		if !strings.ContainsRune(Alphabet, rune(normalized[index])) {
+			return "", false
+		}
+	}
+	return normalized, true
+}
+
 func normalizeAnswer(answer string) string {
 	return strings.ToUpper(strings.TrimSpace(answer))
 }

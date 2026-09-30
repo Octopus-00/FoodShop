@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,8 +32,12 @@ func TestContactRouteIsPublicForAnonymousAndAuthenticatedSessions(t *testing.T) 
 	for _, authenticated := range []bool{false, true} {
 		t.Run(map[bool]string{false: "anonymous", true: "authenticated"}[authenticated], func(t *testing.T) {
 			sender := &contactRouterSender{}
-			router := newContactRouter(sender)
-			request := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(`{"company":"","last_name":"Dupont","first_name":"Jean","address":"Rue 1","postal_locality":"1000 Lausanne","phone":"","email":"client@example.com","message":"Bonjour","privacy_accepted":true}`))
+			router, manager := newContactRouter(t, sender)
+			challenge, err := manager.Create()
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(contactRouterJSON(challenge)))
 			request.Header.Set("Content-Type", "application/json")
 			request.RemoteAddr = "192.0.2.1:1234"
 			if authenticated {
@@ -49,7 +54,7 @@ func TestContactRouteIsPublicForAnonymousAndAuthenticatedSessions(t *testing.T) 
 
 func TestContactRouteAllowsOnlyPost(t *testing.T) {
 	sender := &contactRouterSender{}
-	router := newContactRouter(sender)
+	router, _ := newContactRouter(t, sender)
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		request := httptest.NewRequest(method, "/contact", nil)
 		response := httptest.NewRecorder()
@@ -64,7 +69,7 @@ func TestContactRouteAllowsOnlyPost(t *testing.T) {
 }
 
 func TestContactCaptchaRouteIsPublicAndAllowsOnlyGET(t *testing.T) {
-	router := newContactRouter(&contactRouterSender{})
+	router, _ := newContactRouter(t, &contactRouterSender{})
 	for _, authenticated := range []bool{false, true} {
 		request := httptest.NewRequest(http.MethodGet, "/contact/captcha", nil)
 		request.RemoteAddr = "192.0.2.1:1234"
@@ -97,19 +102,24 @@ func TestContactCaptchaRouteIsPublicAndAllowsOnlyGET(t *testing.T) {
 	}
 }
 
-func newContactRouter(sender contact.Sender) http.Handler {
+func newContactRouter(t *testing.T, sender contact.Sender) (http.Handler, *contactcaptcha.Manager) {
+	t.Helper()
 	cookie := auth.CookieConfig{LocalHTTP: true}
 	blocked := func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "blocked", http.StatusUnauthorized) })
 	}
 	captchaManager, err := contactcaptcha.NewManager()
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	contactHandler := contact.NewHandler(sender).WithCaptcha(captchaManager, contactcaptcha.NewRenderer(), ratelimit.NewMemory(10, 15*time.Minute))
 	return NewRouter(
 		auth.NewHandler(nil, nil, cookie), catalog.NewHandler(nil, nil), categories.NewHandler(nil),
 		subcategories.NewHandler(nil), products.NewHandler(nil), promotions.NewHandler(nil), orders.NewHandler(nil),
 		blocked, blocked, ApplicationHandlers{Contact: contactHandler},
-	)
+	), captchaManager
+}
+
+func contactRouterJSON(challenge contactcaptcha.Challenge) string {
+	return fmt.Sprintf(`{"company":"","last_name":"Dupont","first_name":"Jean","address":"Rue 1","postal_locality":"1000 Lausanne","phone":"","email":"client@example.com","message":"Bonjour","privacy_accepted":true,"captcha_id":%q,"captcha_answer":%q}`, challenge.ID, challenge.Code)
 }

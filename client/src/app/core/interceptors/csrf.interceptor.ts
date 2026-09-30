@@ -3,6 +3,7 @@ import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 
 import { readCookieValue } from './cookie.util';
+import { stripApiPrefix } from '../http/api-url';
 
 const CSRF_HEADER_NAME = 'X-CSRF-Token';
 const CSRF_COOKIE_NAMES = ['__Host-foodshop_csrf', 'foodshop_csrf'] as const;
@@ -29,7 +30,7 @@ export const csrfInterceptor: HttpInterceptorFn = (request, next) => {
     // le token local à un serveur externe.
     SAFE_METHODS.has(request.method.toUpperCase()) ||
     url.origin !== document.location.origin ||
-    PUBLIC_AUTH_MUTATIONS.has(url.pathname)
+    PUBLIC_AUTH_MUTATIONS.has(stripApiPrefix(url.pathname))
   ) {
     return next(request);
   }

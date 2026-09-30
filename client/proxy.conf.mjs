@@ -4,36 +4,13 @@ const goApi = {
   changeOrigin: false,
 };
 
-const invoicePdfPath = /^\/admin\/orders\/[1-9]\d*\/invoice\/pdf(?:[?#]|$)/;
-
-export function shouldServeAngular(request) {
-  const acceptsHtml = (request.headers.accept ?? '')
-    .split(',')
-    .some((value) => value.trim().split(';', 1)[0] === 'text/html');
-  return request.method === 'GET' && acceptsHtml && !invoicePdfPath.test(request.url ?? '');
+export function stripPublicApiPrefix(path) {
+  return path.replace(/^\/api(?=\/|$)/, '') || '/';
 }
 
 export default {
-  '/auth': goApi,
-  '/catalog': goApi,
-  '^/contact(?:\\?.*)?$': {
+  '/api': {
     ...goApi,
-    bypass(request) {
-      if (request.method === 'POST') {
-        return undefined;
-      }
-      return shouldServeAngular(request) ? '/index.html' : (request.url ?? '/contact');
-    },
+    pathRewrite: stripPublicApiPrefix,
   },
-  '/admin': {
-    ...goApi,
-    bypass(request) {
-      return shouldServeAngular(request) ? '/index.html' : undefined;
-    },
-  },
-  '/orders': goApi,
-  '/profile': goApi,
-  '/shop/company-status': goApi,
-  '/shop/employee-companies': goApi,
-  '/health': goApi,
 };

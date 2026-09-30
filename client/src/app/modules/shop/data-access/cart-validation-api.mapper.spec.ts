@@ -20,6 +20,7 @@ describe('Cart validation API mapper', () => {
     expect(result.products[0].id).toBe('9007199254740993');
     expect(result.products[0].price.effectiveNetCents).toBe(800);
     expect(result.products[0].price.isPromotional).toBeTrue();
+    expect(result.products[0].imageUrl).toBe('/api/catalog/products/9007199254740993/image');
     expect(result.unavailableProductIds).toEqual(['9223372036854775807']);
   });
 

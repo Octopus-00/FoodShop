@@ -47,6 +47,16 @@ describe('CartStorage', () => {
     expect(Object.isFrozen(restored[0])).toBeTrue();
   });
 
+  it('migrates a legacy backend image path to the public API namespace on load', () => {
+    const key = 'foodshop_cart:v1:42';
+    browserStorage.setItem(
+      key,
+      JSON.stringify({ lines: [{ ...line('7', '3'), imageUrl: '/catalog/products/7/image' }] }),
+    );
+
+    expect(storage.load('42')[0].imageUrl).toBe('/api/catalog/products/7/image');
+  });
+
   it('fails closed and removes invalid JSON or schema', () => {
     const key = 'foodshop_cart:v1:42';
     for (const value of ['{', '[]', '{"lines":"wrong"}']) {
@@ -137,7 +147,7 @@ function line(productId: string, quantity: string): CartLine {
     unit: 'KG',
     weightKg: '1.000',
     quantity,
-    imageUrl: `/catalog/products/${productId}/image`,
+    imageUrl: `/api/catalog/products/${productId}/image`,
     effectiveNetCents: 450,
     effectiveGrossCents: 486,
     isPromotional: true,

@@ -119,7 +119,10 @@ describe('AdminProductsApiService', () => {
 
   it('uploads multipart, deletes separately and creates a deterministic image URL', () => {
     const file = new File(['png'], '../../unsafe.png', { type: 'image/png' });
-    api.uploadProductImage('9223372036854775807', file).subscribe((product) => expect(product.hasCustomImage).toBeTrue());
+    api.uploadProductImage('9223372036854775807', file).subscribe((product) => {
+      expect(product.hasCustomImage).toBeTrue();
+      expect(product.imageUrl).toBe('/api/admin/products/1/image');
+    });
     let request = http.expectOne('/admin/products/9223372036854775807/image');
     expect(request.request.method).toBe('PUT');
     expect(request.request.body instanceof FormData).toBeTrue();
@@ -133,7 +136,7 @@ describe('AdminProductsApiService', () => {
     expect(request.request.body).toBeNull();
     request.flush(null);
 
-    expect(api.productImageUrl({ imageUrl: '/admin/products/7/image', updatedAt: '2026-01-03T00:00:00+02:00' })).toBe('/admin/products/7/image?v=2026-01-03T00%3A00%3A00%2B02%3A00');
+    expect(api.productImageUrl({ imageUrl: '/admin/products/7/image', updatedAt: '2026-01-03T00:00:00+02:00' })).toBe('/api/admin/products/7/image?v=2026-01-03T00%3A00%3A00%2B02%3A00');
   });
 
   it('downloads the Products export as an observed Blob response', () => {

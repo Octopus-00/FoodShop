@@ -129,6 +129,17 @@ describe('sessionExpirationInterceptor', () => {
     });
   }
 
+  for (const url of ['/api/auth/login', '/api/auth/logout']) {
+    it(`ignores a 401 from prefixed POST ${url}`, () => {
+      session.setAuthenticated(IDENTITY);
+
+      client.post(url, {}).subscribe({ error: () => undefined });
+      http.expectOne(url).flush(null, { status: 401, statusText: 'Unauthorized' });
+
+      expect(expiration.expire).not.toHaveBeenCalled();
+    });
+  }
+
   it('leaves the bootstrap /auth/me 401 to the initializer while the session is unknown', () => {
     client.get('/auth/me').subscribe({ error: () => undefined });
     http.expectOne('/auth/me').flush(null, { status: 401, statusText: 'Unauthorized' });

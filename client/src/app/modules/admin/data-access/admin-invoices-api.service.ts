@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { AdminInvoice } from './admin-invoices-api.models';
+import { apiUrl } from '../../../core/http/api-url';
 
 @Injectable({ providedIn: 'root' })
 /** Charge la facture d'une Order et pilote la génération de son PDF côté serveur. */
@@ -16,7 +17,7 @@ export class AdminInvoicesApiService {
   }
 
   pdfUrl(orderId: string): string {
-    return `/admin/orders/${encodeURIComponent(orderId)}/invoice/pdf`;
+    return apiUrl(`/admin/orders/${encodeURIComponent(orderId)}/invoice/pdf`);
   }
 }
 
@@ -54,5 +55,13 @@ function validateInvoice(invoice: AdminInvoice): AdminInvoice {
       throw new TypeError('Invalid admin invoice quantity');
     }
   }
-  return invoice;
+  const logoUrl = invoice.seller?.logo_url;
+  if (logoUrl === undefined || logoUrl === null) return invoice;
+  return {
+    ...invoice,
+    seller: {
+      ...invoice.seller,
+      logo_url: apiUrl(logoUrl),
+    },
+  };
 }

@@ -1,18 +1,12 @@
 declare module '*.mjs' {
-  interface ProxyRequest {
-    readonly method?: string;
-    readonly url?: string;
-    readonly headers: { readonly accept?: string };
-  }
-
   interface ProxyTarget {
     readonly target: string;
     readonly secure: boolean;
     readonly changeOrigin: boolean;
-    readonly bypass?: (request: ProxyRequest) => string | undefined;
+    readonly pathRewrite?: (path: string) => string;
   }
 
-  export function shouldServeAngular(request: ProxyRequest): boolean;
+  export function stripPublicApiPrefix(path: string): string;
   const proxyConfig: Readonly<Record<string, ProxyTarget>>;
   export default proxyConfig;
 }

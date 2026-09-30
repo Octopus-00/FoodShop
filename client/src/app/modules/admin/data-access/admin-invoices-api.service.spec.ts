@@ -90,6 +90,19 @@ describe('AdminInvoicesApiService', () => {
     http.verify();
   });
 
+  it('maps the persisted seller logo to the browser-facing API namespace', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(AdminInvoicesApiService), http = TestBed.inject(HttpTestingController);
+    let logoUrl: string | null | undefined;
+    service.getByOrder('7').subscribe((invoice) => (logoUrl = invoice.seller.logo_url));
+    http.expectOne('/admin/orders/7/invoice').flush({
+      ...invoiceResponse([]),
+      seller: { logo_url: '/admin/orders/7/invoice/logo' },
+    });
+    expect(logoUrl).toBe('/api/admin/orders/7/invoice/logo');
+    http.verify();
+  });
+
   it('rejects an unknown pricing model or a fractional PACKAGE_V2 quantity', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const service = TestBed.inject(AdminInvoicesApiService), http = TestBed.inject(HttpTestingController);
@@ -142,7 +155,7 @@ describe('AdminInvoicesApiService', () => {
     expect(request.request.body).toBeNull();
     expect(request.request.headers.has('X-CSRF-Token')).toBeFalse();
     request.flush({ has_pdf: true });
-    expect(service.pdfUrl('9007199254740993')).toBe('/admin/orders/9007199254740993/invoice/pdf');
+    expect(service.pdfUrl('9007199254740993')).toBe('/api/admin/orders/9007199254740993/invoice/pdf');
     http.verify();
   });
 });

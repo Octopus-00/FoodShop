@@ -94,7 +94,7 @@ describe('Catalog API mapper', () => {
           weightKg: '2.125',
           origin: 'Suisse',
           available: true,
-          imageUrl: '/catalog/products/9007199254740993/image',
+          imageUrl: '/api/catalog/products/9007199254740993/image',
           hasImage: true,
         },
       ],

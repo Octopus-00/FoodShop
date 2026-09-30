@@ -3,6 +3,7 @@ import { inject, Injectable, InjectionToken } from '@angular/core';
 import { CartLine } from '../models/cart.models';
 import { parseCartQuantity } from '../models/cart-quantity';
 import { CatalogProductUnit } from '../models/catalog.models';
+import { apiUrl } from '../../../core/http/api-url';
 import { isOrderablePackage, isPackageV2Unit } from '../models/package-v2';
 
 const CART_KEY_PREFIX = 'foodshop_cart:v1:';
@@ -149,7 +150,7 @@ function parseStoredLine(value: unknown): CartLine | null {
     unit: value['unit'],
     weightKg,
     quantity: value['quantity'],
-    imageUrl: value['imageUrl'],
+    imageUrl: apiUrl(value['imageUrl']),
     effectiveNetCents: value['effectiveNetCents'],
     effectiveGrossCents: value['effectiveGrossCents'],
     isPromotional: value['isPromotional'],

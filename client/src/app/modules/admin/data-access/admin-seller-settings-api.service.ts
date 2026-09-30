@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { SellerSettings, SellerSettingsDto, UpdateSellerSettingsRequest } from './admin-seller-settings-api.models';
+import { apiUrl } from '../../../core/http/api-url';
 
 @Injectable({ providedIn: 'root' })
 /** Charge et sauvegarde l'identité globale du vendeur, avec un flux binaire séparé pour le logo. */
@@ -27,7 +28,7 @@ export class AdminSellerSettingsApiService {
   }
 
   logoURL(settings: SellerSettings): string | null {
-    return settings.logoUrl ? `${settings.logoUrl}?v=${encodeURIComponent(settings.updatedAt)}` : null;
+    return settings.logoUrl ? `${apiUrl(settings.logoUrl)}?v=${encodeURIComponent(settings.updatedAt)}` : null;
   }
 }
 
@@ -44,7 +45,7 @@ export function mapSettings(dto: SellerSettingsDto): SellerSettings {
     email: dto.email,
     phone: dto.phone,
     hasLogo: dto.has_logo,
-    logoUrl: dto.logo_url,
+    logoUrl: dto.logo_url === null ? null : apiUrl(dto.logo_url),
     updatedAt: dto.updated_at,
   };
 }

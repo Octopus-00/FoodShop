@@ -13,8 +13,8 @@ describe('ClientInvoicesApiService', () => {
     service.getInvoice('9007199254740993').subscribe((invoice) => (id = invoice.id));
     http.expectOne('/orders/9007199254740993/invoice').flush(invoiceDTO());
     expect(id).toBe('9223372036854775807');
-    expect(service.invoiceLogoUrl('9/../2')).toBe('/orders/9%2F..%2F2/invoice/logo');
-    expect(service.invoicePdfUrl('9/../2')).toBe('/orders/9%2F..%2F2/invoice/pdf');
+    expect(service.invoiceLogoUrl('9/../2')).toBe('/api/orders/9%2F..%2F2/invoice/logo');
+    expect(service.invoicePdfUrl('9/../2')).toBe('/api/orders/9%2F..%2F2/invoice/pdf');
     http.verify();
   });
 });

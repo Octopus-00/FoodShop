@@ -10,6 +10,7 @@ import { provideRouter } from '@angular/router';
 
 import { csrfInterceptor } from './core/interceptors/csrf.interceptor';
 import { sessionExpirationInterceptor } from './core/interceptors/session-expiration.interceptor';
+import { apiPrefixInterceptor } from './core/interceptors/api-prefix.interceptor';
 import { AuthSessionCoordinator } from './core/auth/auth-session-coordinator';
 import { initializeAuthSession } from './core/auth/auth-session.initializer';
 import { routes } from './app.routes';
@@ -30,7 +31,9 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     // Installe un HttpClient partagé. Les interceptors s'appliquent à toutes les requêtes ;
     // leur logique de sécurité et d'expiration est détaillée dans DOC-D.
-    provideHttpClient(withInterceptors([csrfInterceptor, sessionExpirationInterceptor])),
+    provideHttpClient(
+      withInterceptors([csrfInterceptor, sessionExpirationInterceptor, apiPrefixInterceptor]),
+    ),
     // La session est restaurée pendant l'initialisation afin que les premières décisions
     // de navigation reposent sur un état déjà déterminé.
     provideAppInitializer(() => initializeAuthSession(inject(AuthSessionCoordinator))),

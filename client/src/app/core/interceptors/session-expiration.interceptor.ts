@@ -5,6 +5,7 @@ import { catchError, throwError } from 'rxjs';
 
 import { SessionExpirationCoordinator } from '../auth/session-expiration-coordinator';
 import { SessionState } from '../session/session-state';
+import { stripApiPrefix } from '../http/api-url';
 
 const EXCLUDED_AUTH_POSTS = new Set(['/auth/login', '/auth/logout']);
 
@@ -18,7 +19,7 @@ export const sessionExpirationInterceptor: HttpInterceptorFn = (request, next) =
   const expiration = inject(SessionExpirationCoordinator);
   const url = new URL(request.url, document.location.origin);
   const isExcludedAuthPost =
-    request.method.toUpperCase() === 'POST' && EXCLUDED_AUTH_POSTS.has(url.pathname);
+    request.method.toUpperCase() === 'POST' && EXCLUDED_AUTH_POSTS.has(stripApiPrefix(url.pathname));
 
   return next(request).pipe(
     catchError((error: unknown) => {

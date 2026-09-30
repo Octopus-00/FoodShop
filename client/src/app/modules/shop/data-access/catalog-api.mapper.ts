@@ -4,6 +4,7 @@ import {
   CatalogProductsResponseDto,
 } from './catalog-api.models';
 import { CatalogCategory, CatalogProduct, CatalogProductPage } from '../models/catalog.models';
+import { apiUrl } from '../../../core/http/api-url';
 
 /**
  * Frontière DTO → modèle du Catalogue. Le type générique de HttpClient n'effectue
@@ -57,7 +58,7 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
     weightKg: product.weight_kg,
     origin: product.origin,
     available: product.available,
-    imageUrl: product.image_url,
+    imageUrl: apiUrl(product.image_url),
     hasImage: product.has_image,
   };
 }

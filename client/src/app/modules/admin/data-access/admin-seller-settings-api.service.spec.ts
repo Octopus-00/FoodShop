@@ -30,7 +30,9 @@ describe('AdminSellerSettingsApiService', () => {
 
   it('uploads one multipart file, deletes and versions the preview URL', () => {
     const file = new File(['png'], '../../logo.png', { type: 'image/png' });
-    api.uploadLogo(file).subscribe();
+    api.uploadLogo(file).subscribe((settings) => {
+      expect(settings.logoUrl).toBe('/api/admin/settings/seller/logo');
+    });
     let request = http.expectOne('/admin/settings/seller/logo');
     expect(request.request.method).toBe('PUT');
     expect((request.request.body as FormData).get('file')).toBe(file);
@@ -44,7 +46,7 @@ describe('AdminSellerSettingsApiService', () => {
 
     expect(api.logoURL({ legalName:'x',address:'x',postalCode:'x',locality:'x',country:'x',uid:null,
       vatNumber:null,email:'x@y.ch',phone:'x',hasLogo:true,logoUrl:'/admin/settings/seller/logo',updatedAt:'a+b' }))
-      .toBe('/admin/settings/seller/logo?v=a%2Bb');
+      .toBe('/api/admin/settings/seller/logo?v=a%2Bb');
   });
 });
 

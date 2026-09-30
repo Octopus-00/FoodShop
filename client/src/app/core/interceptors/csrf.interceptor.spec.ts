@@ -61,6 +61,21 @@ describe('csrfInterceptor', () => {
     }
   });
 
+  it('should preserve public auth exemptions after the public API prefix is present', () => {
+    setLocalCsrfCookie('OLD-TOKEN');
+    for (const url of [
+      '/api/auth/login',
+      '/api/auth/forgot-password',
+      '/api/auth/set-password',
+      '/api/auth/reset-password',
+    ]) {
+      client.post(url, {}).subscribe();
+      const pending = http.expectOne(url);
+      expect(pending.request.headers.has('X-CSRF-Token')).toBeFalse();
+      pending.flush(null);
+    }
+  });
+
   it('should add the current CSRF token to logout', () => {
     setLocalCsrfCookie('LOGOUT-TOKEN');
 

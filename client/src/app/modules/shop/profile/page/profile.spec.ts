@@ -95,6 +95,72 @@ describe('ProfilePage', () => {
     expect(fixture.nativeElement.textContent).not.toContain('[object Object]');
   });
 
+  it('switches FR, DE, IT and EN without refetching, saving or changing profile values', async () => {
+    const current = { ...profile(), phone: null };
+    api.getProfile.and.returnValue(of(current));
+    await router.navigateByUrl('/shop/profile');
+    const fixture = TestBed.createComponent(ProfilePage);
+    fixture.detectChanges();
+    const locale = TestBed.inject(LocaleService);
+    const expected = [
+      ['fr', 'Mon profil', 'Informations personnelles', 'Prénom', 'Non renseigné'],
+      ['de', 'Mein Profil', 'Persönliche Angaben', 'Vorname', 'Nicht angegeben'],
+      ['it', 'Il mio profilo', 'Dati personali', 'Nome', 'Non indicato'],
+      ['en', 'My profile', 'Personal information', 'First name', 'Not provided'],
+    ] as const;
+
+    for (const [language, title, section, firstName, missing] of expected) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent;
+      expect(text).withContext(language).toContain(title);
+      expect(text).withContext(language).toContain(section);
+      expect(text).withContext(language).toContain(firstName);
+      expect(text).withContext(language).toContain(missing);
+      expect(text).withContext(language).toContain('Ada');
+      expect(text).withContext(language).toContain('Lovelace');
+      expect(text).withContext(language).toContain('Ada@Example.invalid');
+      expect(text).withContext(language).toContain('Rue 1');
+      expect(text).withContext(language).toContain('Lausanne');
+      expect(text).withContext(language).toContain('C-42');
+      expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      expect(fixture.nativeElement.querySelector('input')).toBeNull();
+    }
+    expect(api.getProfile).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.profile()).toEqual(current);
+    expect(router.url).toBe('/shop/profile');
+  });
+
+  it('localizes loading, errors and retry actions in all four languages', async () => {
+    const locale = TestBed.inject(LocaleService);
+    const expected = [
+      ['fr', 'Chargement de votre profil', 'Impossible de charger votre profil.', 'Réessayer'],
+      ['de', 'Ihr Profil wird geladen', 'Ihr Profil konnte nicht geladen werden.', 'Erneut versuchen'],
+      ['it', 'Caricamento del profilo', 'Impossibile caricare il profilo.', 'Riprova'],
+      ['en', 'Loading your profile', 'Unable to load your profile.', 'Try again'],
+    ] as const;
+
+    for (const [language, loading, error, retry] of expected) {
+      await locale.setLanguage(language);
+      const pending = new Subject<IndividualProfile>();
+      api.getProfile.and.returnValue(pending);
+      let fixture = TestBed.createComponent(ProfilePage);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent)
+        .withContext(`${language}:loading`).toContain(loading);
+      fixture.destroy();
+
+      api.getProfile.and.returnValue(throwError(() => new Error('PRIVATE_DETAIL')));
+      fixture = TestBed.createComponent(ProfilePage);
+      fixture.detectChanges();
+      const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+      expect(alert.textContent).withContext(`${language}:error`).toContain(error);
+      expect(alert.textContent).withContext(`${language}:retry`).toContain(retry);
+      expect(alert.textContent).not.toContain('PRIVATE_DETAIL');
+      fixture.destroy();
+    }
+  });
+
   it('shows a controlled error and retries', () => {
     api.getProfile.and.returnValues(throwError(() => new Error('PRIVATE')), of(profile()));
     const fixture = TestBed.createComponent(ProfilePage);

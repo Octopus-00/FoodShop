@@ -271,6 +271,18 @@ export const translation = {
         amountDue: 'Amount due',
       },
     },
+    profile: {
+      title: 'My profile', notProvided: 'Not provided',
+      state: { loading: 'Loading your profile…', loadError: 'Unable to load your profile.' },
+      section: {
+        personal: 'Personal information', address: 'Address', customer: 'Customer information',
+      },
+      field: {
+        firstName: 'First name', lastName: 'Last name', email: 'Email', phone: 'Phone',
+        address: 'Address', postalCode: 'Postcode', locality: 'Town', country: 'Country',
+        customerNumber: 'Customer number',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',

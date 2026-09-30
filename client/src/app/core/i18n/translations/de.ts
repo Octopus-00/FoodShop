@@ -272,6 +272,18 @@ export const translation = {
         amountDue: 'Zu zahlender Betrag',
       },
     },
+    profile: {
+      title: 'Mein Profil', notProvided: 'Nicht angegeben',
+      state: { loading: 'Ihr Profil wird geladen…', loadError: 'Ihr Profil konnte nicht geladen werden.' },
+      section: {
+        personal: 'Persönliche Angaben', address: 'Adresse', customer: 'Kundeninformationen',
+      },
+      field: {
+        firstName: 'Vorname', lastName: 'Nachname', email: 'E-Mail', phone: 'Telefon',
+        address: 'Adresse', postalCode: 'Postleitzahl', locality: 'Ort', country: 'Land',
+        customerNumber: 'Kundennummer',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',

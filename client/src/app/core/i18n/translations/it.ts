@@ -272,6 +272,18 @@ export const translation = {
         amountDue: 'Netto da pagare',
       },
     },
+    profile: {
+      title: 'Il mio profilo', notProvided: 'Non indicato',
+      state: { loading: 'Caricamento del profilo…', loadError: 'Impossibile caricare il profilo.' },
+      section: {
+        personal: 'Dati personali', address: 'Indirizzo', customer: 'Informazioni cliente',
+      },
+      field: {
+        firstName: 'Nome', lastName: 'Cognome', email: 'E-mail', phone: 'Telefono',
+        address: 'Indirizzo', postalCode: 'NPA', locality: 'Località', country: 'Paese',
+        customerNumber: 'N. cliente',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contatti',

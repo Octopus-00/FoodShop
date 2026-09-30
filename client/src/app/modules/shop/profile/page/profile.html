@@ -2,38 +2,38 @@
   <app-shop-header />
 
   <div class="profile-content">
-    <h1 id="profile-title">Mon profil</h1>
+    <h1 id="profile-title">{{ 'shop.profile.title' | transloco }}</h1>
     @if (loading()) {
-      <section class="state" role="status"><mat-spinner diameter="36" /><p>Chargement de votre profil…</p></section>
+      <section class="state" role="status"><mat-spinner diameter="36" /><p>{{ 'shop.profile.state.loading' | transloco }}</p></section>
     } @else if (error()) {
       <section class="state" role="alert">
-        <p>Impossible de charger votre profil.</p>
-        <button mat-flat-button type="button" (click)="retry()">Réessayer</button>
+        <p>{{ 'shop.profile.state.loadError' | transloco }}</p>
+        <button mat-flat-button type="button" (click)="retry()">{{ 'shop.common.retry' | transloco }}</button>
       </section>
     } @else if (profile(); as current) {
       <div class="profile-grid">
         <section aria-labelledby="personal-title">
-          <h2 id="personal-title">Informations personnelles</h2>
+          <h2 id="personal-title">{{ 'shop.profile.section.personal' | transloco }}</h2>
           <dl>
-            <div><dt>Prénom</dt><dd>{{ display(current.firstName) }}</dd></div>
-            <div><dt>Nom</dt><dd>{{ display(current.lastName) }}</dd></div>
-            <div><dt>Email</dt><dd>{{ display(current.email) }}</dd></div>
-            <div><dt>Téléphone</dt><dd>{{ display(current.phone) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.firstName' | transloco }}</dt><dd>{{ display(current.firstName) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.lastName' | transloco }}</dt><dd>{{ display(current.lastName) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.email' | transloco }}</dt><dd>{{ display(current.email) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.phone' | transloco }}</dt><dd>{{ display(current.phone) }}</dd></div>
           </dl>
         </section>
         <section aria-labelledby="address-title">
-          <h2 id="address-title">Adresse</h2>
+          <h2 id="address-title">{{ 'shop.profile.section.address' | transloco }}</h2>
           <dl>
-            <div><dt>Adresse</dt><dd>{{ display(current.address) }}</dd></div>
-            <div><dt>Code postal</dt><dd>{{ display(current.postalCode) }}</dd></div>
-            <div><dt>Localité</dt><dd>{{ display(current.locality) }}</dd></div>
-            <div><dt>Pays</dt><dd>{{ display(current.country) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.address' | transloco }}</dt><dd>{{ display(current.address) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.postalCode' | transloco }}</dt><dd>{{ display(current.postalCode) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.locality' | transloco }}</dt><dd>{{ display(current.locality) }}</dd></div>
+            <div><dt>{{ 'shop.profile.field.country' | transloco }}</dt><dd>{{ display(current.country) }}</dd></div>
           </dl>
         </section>
         @if (current.customerNumber !== null) {
           <section aria-labelledby="customer-title">
-            <h2 id="customer-title">Informations client</h2>
-            <dl><div><dt>N° client</dt><dd>{{ display(current.customerNumber) }}</dd></div></dl>
+            <h2 id="customer-title">{{ 'shop.profile.section.customer' | transloco }}</h2>
+            <dl><div><dt>{{ 'shop.profile.field.customerNumber' | transloco }}</dt><dd>{{ display(current.customerNumber) }}</dd></div></dl>
           </section>
         }
       </div>

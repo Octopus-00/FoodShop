@@ -57,6 +57,7 @@ describe('FoodShopTranslocoLoader', () => {
     expect(referenceKeys.filter((key) => key.startsWith('shop.checkout.'))).toHaveSize(7);
     expect(referenceKeys.filter((key) => key.startsWith('shop.orders.'))).toHaveSize(71);
     expect(referenceKeys.filter((key) => key.startsWith('shop.invoice.'))).toHaveSize(28);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.profile.'))).toHaveSize(16);
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
     expect(
       readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),
@@ -89,6 +90,14 @@ describe('FoodShopTranslocoLoader', () => {
     );
     expect(readLeaf(dictionaryByLanguage.get('en')!, 'shop.invoice.totals.amountDue')).toBe(
       'Amount due',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('fr')!, 'shop.profile.title')).toBe('Mon profil');
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.profile.section.personal')).toBe(
+      'Persönliche Angaben',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('it')!, 'shop.profile.field.postalCode')).toBe('NPA');
+    expect(readLeaf(dictionaryByLanguage.get('en')!, 'shop.profile.notProvided')).toBe(
+      'Not provided',
     );
   });
 

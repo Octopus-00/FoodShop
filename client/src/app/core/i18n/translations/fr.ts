@@ -208,6 +208,17 @@ export const translation = {
         generic: 'Impossible d’enregistrer la commande. Réessayez.',
       },
     },
+    checkout: {
+      success: {
+        confirmedTitle: 'Commande enregistrée',
+        confirmedMessage: 'Votre commande a bien été transmise.',
+        orderNumber: 'Numéro de commande',
+        definitiveTotal: 'Total définitif TTC',
+        unavailableTitle: 'Confirmation indisponible',
+        unavailableMessage: 'Cette page ne correspond pas à une commande confirmée dans cette navigation.',
+        viewOrder: 'Voir ma commande',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',

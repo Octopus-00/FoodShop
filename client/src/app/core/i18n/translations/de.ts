@@ -208,6 +208,17 @@ export const translation = {
         generic: 'Die Bestellung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
       },
     },
+    checkout: {
+      success: {
+        confirmedTitle: 'Bestellung erfasst',
+        confirmedMessage: 'Ihre Bestellung wurde erfolgreich übermittelt.',
+        orderNumber: 'Bestellnummer',
+        definitiveTotal: 'Definitiver Gesamtbetrag inkl. MwSt.',
+        unavailableTitle: 'Bestätigung nicht verfügbar',
+        unavailableMessage: 'Diese Seite gehört nicht zu einer in dieser Navigation bestätigten Bestellung.',
+        viewOrder: 'Meine Bestellung ansehen',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',

@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { of } from 'rxjs';
 import { provideTransloco } from '@jsverse/transloco';
 
+import { FormatService } from '../../../../core/i18n/format.service';
 import { LocaleService } from '../../../../core/i18n/locale.service';
 import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
 import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
@@ -55,10 +56,27 @@ describe('OrderSuccessPage', () => {
     const fixture = TestBed.createComponent(OrderSuccessPage);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Commande enregistrée');
-    expect(fixture.nativeElement.textContent).toContain('FS-20260907-ABC');
-    expect(fixture.nativeElement.textContent).toContain("CHF 92'233'720'368'547'758.07");
-    expect(fixture.nativeElement.textContent).not.toContain('validée');
+    const locale = TestBed.inject(LocaleService);
+    const format = TestBed.inject(FormatService);
+    const expected = {
+      fr: ['Commande enregistrée', 'Numéro de commande', 'Total définitif TTC', 'Voir ma commande'],
+      de: ['Bestellung erfasst', 'Bestellnummer', 'Definitiver Gesamtbetrag inkl. MwSt.', 'Meine Bestellung ansehen'],
+      it: ['Ordine registrato', 'Numero d’ordine', 'Totale definitivo IVA inclusa', 'Visualizza il mio ordine'],
+      en: ['Order placed', 'Order number', 'Final total incl. VAT', 'View my order'],
+    } as const;
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent as string;
+      for (const label of expected[language]) {
+        expect(text).withContext(`${language}: ${label}`).toContain(label);
+      }
+      expect(text).withContext(language).toContain('FS-20260907-ABC');
+      expect(text).withContext(language).toContain(format.formatCurrency('9223372036854775807'));
+      expect(TestBed.inject(Router).url).withContext(language).toBe('/shop/order-success/FS-20260907-ABC');
+    }
+
     const links = [...fixture.nativeElement.querySelectorAll('a')].map((link) => link.getAttribute('href'));
     expect(links).toContain('/shop/orders/9223372036854775807');
     expect(links).toContain('/shop/orders');
@@ -66,7 +84,7 @@ describe('OrderSuccessPage', () => {
     expect(fixture.debugElement.queryAll(By.directive(ShopHeader))).toHaveSize(1);
     expect(fixture.debugElement.queryAll(By.directive(ShopPrimaryNavigation))).toHaveSize(1);
     expect(fixture.debugElement.queryAll(By.directive(ShopUserMenu))).toHaveSize(1);
-    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent).toContain('Commandes');
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent).toContain('Orders');
     expect(fixture.nativeElement.querySelector('.confirmation-content')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Catégories');
@@ -92,10 +110,21 @@ describe('OrderSuccessPage', () => {
     });
     const fixture = TestBed.createComponent(OrderSuccessPage);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Confirmation indisponible');
-    expect(fixture.nativeElement.textContent).not.toContain('Commande enregistrée');
-    expect(fixture.nativeElement.textContent).not.toContain('FS-20260907-REFRESH');
-    expect(fixture.nativeElement.textContent).not.toContain('Total définitif');
+    const locale = TestBed.inject(LocaleService);
+    const expected = {
+      fr: 'Confirmation indisponible',
+      de: 'Bestätigung nicht verfügbar',
+      it: 'Conferma non disponibile',
+      en: 'Confirmation unavailable',
+    } as const;
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent as string;
+      expect(text).withContext(language).toContain(expected[language]);
+      expect(text).withContext(language).not.toContain('FS-20260907-REFRESH');
+    }
+    expect(fixture.nativeElement.querySelector('.definitive-total')).toBeNull();
   });
 });
 

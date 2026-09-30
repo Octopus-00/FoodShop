@@ -54,6 +54,7 @@ describe('FoodShopTranslocoLoader', () => {
     expect(referenceKeys.filter((key) => key.startsWith('shop.common.'))).toHaveSize(6);
     expect(referenceKeys.filter((key) => key.startsWith('shop.shell.'))).toHaveSize(34);
     expect(referenceKeys.filter((key) => key.startsWith('shop.cart.'))).toHaveSize(39);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.checkout.'))).toHaveSize(7);
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
     expect(
       readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),

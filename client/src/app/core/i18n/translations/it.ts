@@ -208,6 +208,17 @@ export const translation = {
         generic: 'Impossibile effettuare l’ordine. Riprovate.',
       },
     },
+    checkout: {
+      success: {
+        confirmedTitle: 'Ordine registrato',
+        confirmedMessage: 'Il vostro ordine è stato trasmesso correttamente.',
+        orderNumber: 'Numero d’ordine',
+        definitiveTotal: 'Totale definitivo IVA inclusa',
+        unavailableTitle: 'Conferma non disponibile',
+        unavailableMessage: 'Questa pagina non corrisponde a un ordine confermato durante questa navigazione.',
+        viewOrder: 'Visualizza il mio ordine',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contatti',

@@ -4,22 +4,22 @@
   <section>
     <p class="brand">FoodShop</p>
     @if (confirmed) {
-      <h1 id="confirmation-title">Commande enregistrée</h1>
-      <p>Votre commande a bien été transmise.</p>
+      <h1 id="confirmation-title">{{ 'shop.checkout.success.confirmedTitle' | transloco }}</h1>
+      <p>{{ 'shop.checkout.success.confirmedMessage' | transloco }}</p>
       <p class="order-number">
-        Numéro de commande : <strong>{{ orderNumber }}</strong>
+        {{ 'shop.checkout.success.orderNumber' | transloco }} : <strong>{{ orderNumber }}</strong>
       </p>
-      @if (definitiveTotal; as total) {
-        <p class="definitive-total">Total définitif TTC : <strong>{{ total }}</strong></p>
+      @if (definitiveTotal(); as total) {
+        <p class="definitive-total">{{ 'shop.checkout.success.definitiveTotal' | transloco }} : <strong>{{ total }}</strong></p>
       }
     } @else {
-      <h1 id="confirmation-title">Confirmation indisponible</h1>
-      <p>Cette page ne correspond pas à une commande confirmée dans cette navigation.</p>
+      <h1 id="confirmation-title">{{ 'shop.checkout.success.unavailableTitle' | transloco }}</h1>
+      <p>{{ 'shop.checkout.success.unavailableMessage' | transloco }}</p>
     }
     <div class="actions">
-      @if (orderId; as id) { <a mat-flat-button [routerLink]="['/shop/orders', id]">Voir ma commande</a> }
-      <a mat-stroked-button routerLink="/shop/orders">Mes commandes</a>
-      <a mat-stroked-button routerLink="/shop">Retour au catalogue</a>
+      @if (orderId; as id) { <a mat-flat-button [routerLink]="['/shop/orders', id]">{{ 'shop.checkout.success.viewOrder' | transloco }}</a> }
+      <a mat-stroked-button routerLink="/shop/orders">{{ 'shop.shell.accountMenu.orders' | transloco }}</a>
+      <a mat-stroked-button routerLink="/shop">{{ 'shop.cart.empty.back' | transloco }}</a>
     </div>
   </section>
   </div>

@@ -883,6 +883,42 @@ describe('CartPage', () => {
     ]);
   });
 
+  it('keeps the request, cart binding and idempotency attempt across language changes', async () => {
+    selectEmployeeCompany('9007199254740993', ['9007199254740993']);
+    cart.setQuantity(product('7'), '2');
+    checkoutApi.checkout.and.returnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    await router.navigateByUrl('/shop/cart');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const locale = TestBed.inject(LocaleService);
+    const fingerprint = cart.validationFingerprint();
+    const stored = storage.getItem('foodshop_cart:v1:42:company:9007199254740993');
+    const request = {
+      company_id: '9007199254740993',
+      items: [{ product_id: '7', quantity: '2' }],
+    };
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      fixture.componentInstance.checkout();
+
+      expect(checkoutApi.checkout.calls.mostRecent().args).withContext(language).toEqual([
+        request,
+        'attempt-1',
+      ]);
+      expect(cart.validationFingerprint()).withContext(language).toBe(fingerprint);
+      expect(cart.activeCompanyId()).withContext(language).toBe('9007199254740993');
+      expect(storage.getItem('foodshop_cart:v1:42:company:9007199254740993'))
+        .withContext(language)
+        .toBe(stored);
+      expect(router.url).withContext(language).toBe('/shop/cart');
+    }
+
+    expect(checkoutApi.newIdempotencyKey).toHaveBeenCalledTimes(1);
+    expect(checkoutApi.checkout).toHaveBeenCalledTimes(4);
+  });
+
   function selectEmployeeCompany(companyId: string, companyIds: readonly string[]): void {
     session.setAuthenticated({
       userId: '42',

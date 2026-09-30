@@ -207,6 +207,17 @@ export const translation = {
         generic: 'Unable to place the order. Try again.',
       },
     },
+    checkout: {
+      success: {
+        confirmedTitle: 'Order placed',
+        confirmedMessage: 'Your order has been submitted.',
+        orderNumber: 'Order number',
+        definitiveTotal: 'Final total incl. VAT',
+        unavailableTitle: 'Confirmation unavailable',
+        unavailableMessage: 'This page does not match an order confirmed during this navigation.',
+        viewOrder: 'View my order',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',

@@ -264,6 +264,33 @@ describe('CatalogProductRow', () => {
     expect(fixture.nativeElement.textContent).toContain('8.1%');
   });
 
+  it('localizes product UI in all languages without translating API catalog data', async () => {
+    const locale = TestBed.inject(LocaleService);
+    const source = product({
+      name: 'FROMAGE DB',
+      detail: 'Description DB',
+      origin: 'Origine DB',
+      available: false,
+    });
+    const fixture = createRow(source);
+    const expectations = {
+      fr: ['Indisponible', 'Détail', 'Origine'],
+      de: ['Nicht verfügbar', 'Details', 'Herkunft'],
+      it: ['Non disponibile', 'Dettaglio', 'Origine'],
+      en: ['Unavailable', 'Details', 'Origin'],
+    } as const;
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent as string;
+      for (const label of expectations[language]) expect(text).toContain(label);
+      expect(text).toContain('FROMAGE DB');
+      expect(text).toContain('Description DB');
+      expect(text).toContain('Origine DB');
+    }
+  });
+
   it('renders a long title without changing or truncating its accessible text', () => {
     const name = 'Ail AGLIONE en très long conditionnement professionnel pour restauration collective';
     const fixture = createRow(product({ name }));

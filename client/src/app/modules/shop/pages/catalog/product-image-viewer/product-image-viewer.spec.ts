@@ -1,7 +1,11 @@
 import { Component, inject } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DIALOG_DATA, Dialog, DialogRef } from '@angular/cdk/dialog';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../../core/i18n/transloco.config';
 import {
   ProductImageViewer,
   ProductImageViewerData,
@@ -12,11 +16,12 @@ describe('ProductImageViewer', () => {
   const imageDataUrl =
     'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
 
-  it('renders the product context and closes from the visible button', () => {
+  it('renders the product context and closes from the visible button', async () => {
     const close = jasmine.createSpy('close');
     TestBed.configureTestingModule({
       imports: [ProductImageViewer],
       providers: [
+        ...catalogI18nProviders(),
         {
           provide: DIALOG_DATA,
           useValue: {
@@ -27,6 +32,7 @@ describe('ProductImageViewer', () => {
         { provide: DialogRef, useValue: { close } },
       ],
     });
+    await TestBed.inject(LocaleService).setLanguage('fr');
     const fixture = TestBed.createComponent(ProductImageViewer);
     fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
@@ -41,10 +47,11 @@ describe('ProductImageViewer', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('replaces a broken large image with a neutral error and stays closable', () => {
+  it('replaces a broken large image with a neutral error and stays closable', async () => {
     TestBed.configureTestingModule({
       imports: [ProductImageViewer],
       providers: [
+        ...catalogI18nProviders(),
         {
           provide: DIALOG_DATA,
           useValue: {
@@ -55,6 +62,7 @@ describe('ProductImageViewer', () => {
         { provide: DialogRef, useValue: { close: jasmine.createSpy('close') } },
       ],
     });
+    await TestBed.inject(LocaleService).setLanguage('fr');
     const fixture = TestBed.createComponent(ProductImageViewer);
     fixture.detectChanges();
 
@@ -74,8 +82,9 @@ describe('ProductImageViewer', () => {
 describe('ProductImageViewer CDK dialog behavior', () => {
   let fixture: ComponentFixture<ViewerHost>;
 
-  beforeEach(() => {
-    TestBed.configureTestingModule({ imports: [ViewerHost] });
+  beforeEach(async () => {
+    TestBed.configureTestingModule({ imports: [ViewerHost], providers: catalogI18nProviders() });
+    await TestBed.inject(LocaleService).setLanguage('fr');
     fixture = TestBed.createComponent(ViewerHost);
     fixture.detectChanges();
   });
@@ -149,4 +158,12 @@ function keyboardEvent(key: string, keyCode: number): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key, bubbles: true });
   Object.defineProperty(event, 'keyCode', { get: () => keyCode });
   return event;
+}
+
+function catalogI18nProviders() {
+  return [
+    provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+    { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+    { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
+  ];
 }

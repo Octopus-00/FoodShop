@@ -38,6 +38,7 @@ describe('FoodShopTranslocoLoader', () => {
     const dictionaries = await Promise.all(
       SUPPORTED_LANGUAGES.map(async (language) => [language, await loader.getTranslation(language)] as const),
     );
+    const dictionaryByLanguage = new Map(dictionaries);
     const referenceKeys = flattenedKeys(dictionaries[0][1]);
 
     for (const [language, dictionary] of dictionaries) {
@@ -49,6 +50,12 @@ describe('FoodShopTranslocoLoader', () => {
     }
     expect(referenceKeys.filter((key) => key.startsWith('auth.'))).toHaveSize(36);
     expect(referenceKeys.filter((key) => key.startsWith('format.unit.'))).toHaveSize(6);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.catalog.'))).toHaveSize(47);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.common.'))).toHaveSize(6);
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
+    expect(
+      readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),
+    ).toBe('pkg.');
   });
 
   it('provides the final Auth vocabulary in French, German, Italian and English', async () => {

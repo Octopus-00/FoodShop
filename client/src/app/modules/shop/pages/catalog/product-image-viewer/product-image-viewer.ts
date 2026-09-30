@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 export interface ProductImageViewerData {
   readonly imageUrl: string;
@@ -10,6 +11,7 @@ export interface ProductImageViewerData {
 @Component({
   selector: 'app-product-image-viewer',
   standalone: true,
+  imports: [TranslocoPipe],
   templateUrl: './product-image-viewer.html',
   styleUrl: './product-image-viewer.scss',
 })

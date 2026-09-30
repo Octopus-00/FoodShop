@@ -96,6 +96,54 @@ export const translation = {
       package: { one: 'package', other: 'packages' },
     },
   },
+  shop: {
+    common: {
+      retry: 'Try again',
+      quantity: {
+        ariaLabel: 'Quantity for {{product}}', invalid: 'Invalid quantity.',
+        integerRequired: 'A whole number is required.', minimumOne: 'Minimum quantity: 1.',
+        unavailable: 'Product unavailable',
+      },
+    },
+    catalog: {
+      title: 'Catalog',
+      search: {
+        label: 'Search products', placeholder: 'Search by product or reference…',
+        clear: 'Clear search',
+      },
+      count: { displayed: 'Showing', of: 'of', one: 'product', other: 'products' },
+      categories: {
+        title: 'Categories', open: 'Open categories', close: 'Close categories',
+        filtersAria: 'Catalog filters', navigationAria: 'Browse by category',
+        all: 'All products', loading: 'Loading…', loadError: 'Unable to load categories.',
+      },
+      products: {
+        title: 'Products', clearFilters: 'Clear filters', loading: 'Loading catalog…',
+        loadError: 'Unable to load the catalog. Try again.', empty: 'No products found.',
+        nextLoadError: 'Unable to load more products.', loadingMore: 'Loading more products…',
+        allLoaded: 'All products are loaded.',
+      },
+      table: {
+        quantity: 'Qty', article: 'Product', detail: 'Details', price: 'Price', unit: 'Unit',
+        weight: 'Weight', origin: 'Origin',
+      },
+      product: {
+        enlargeImage: 'Enlarge image of {{product}}', unavailable: 'Unavailable',
+        normalNetPrice: 'Regular net price:', netPrice: 'Net price:',
+        promotionalPrice: 'Promotional price', promotionShort: 'Promo',
+        netVat: 'Net · VAT {{rate}}', onePackageWeight: '1 package: {{weight}}',
+        packageOne: 'package', packageOther: 'packages',
+      },
+      promotion: {
+        threshold: 'From {{quantity}}', packageAbbreviation: 'pkg.',
+        accessible: 'From {{threshold}}, previous price {{oldPrice}} per {{unit}}, new price {{newPrice}} per {{unit}}.',
+      },
+      image: {
+        close: 'Close image', loadError: 'Unable to load the image.',
+        alt: 'Image of {{product}}',
+      },
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',
     introduction: 'Do you have a question about our products or services? Send us a message using the form below.',

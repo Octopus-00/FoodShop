@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { CatalogCategory } from '../../../models/catalog.models';
 
@@ -31,7 +32,7 @@ const iconBasePath = '/icons/categories/';
  */
 @Component({
   selector: 'app-catalog-category-navigation',
-  imports: [MatButtonModule, MatProgressSpinnerModule],
+  imports: [MatButtonModule, MatProgressSpinnerModule, TranslocoPipe],
   templateUrl: './category-navigation.html',
   styleUrl: './category-navigation.scss',
 })

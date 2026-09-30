@@ -1,5 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { CatalogProduct, CatalogProductUnit } from '../../models/catalog.models';
 import { CartState } from '../../state/cart-state';
 import { QuantityInput } from './quantity-input';
@@ -9,7 +13,15 @@ describe('QuantityInput', () => {
   let cart: CartState;
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [QuantityInput] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [QuantityInput],
+      providers: [
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
+      ],
+    }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     cart = TestBed.inject(CartState);
     cart.clear();
   });
@@ -179,6 +191,16 @@ describe('QuantityInput', () => {
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(error.id);
     expect(error.textContent).toContain('Quantité invalide.');
+  });
+
+  it('updates accessible and validation text when the locale changes', async () => {
+    const fixture = createComponent(product('1'));
+    await TestBed.inject(LocaleService).setLanguage('en');
+    fixture.detectChanges();
+    expect(inputOf(fixture).getAttribute('aria-label')).toBe('Quantity for Produit 1');
+
+    enterValue(fixture, 'invalid');
+    expect(fixture.nativeElement.textContent).toContain('Invalid quantity.');
   });
 
   it('follows external CartState changes while it is not being edited', () => {

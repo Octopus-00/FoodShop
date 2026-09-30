@@ -6,7 +6,7 @@
     inputmode="numeric"
     step="1"
     [attr.min]="minimum()"
-    [attr.aria-label]="ariaLabel()"
+    [attr.aria-label]="'shop.common.quantity.ariaLabel' | transloco: { product: target().name }"
     [attr.aria-invalid]="errorMessage() ? 'true' : null"
     [attr.aria-describedby]="errorMessage() ? errorId : null"
     [disabled]="!target().enabled"
@@ -16,9 +16,9 @@
     (blur)="handleBlur()"
   />
   @if (errorMessage(); as message) {
-    <p class="quantity-error" [id]="errorId" role="alert">{{ message }}</p>
+    <p class="quantity-error" [id]="errorId" role="alert">{{ message | transloco }}</p>
   }
   @if (!target().enabled) {
-    <span class="cdk-visually-hidden">Produit indisponible</span>
+    <span class="cdk-visually-hidden">{{ 'shop.common.quantity.unavailable' | transloco }}</span>
   }
 </div>

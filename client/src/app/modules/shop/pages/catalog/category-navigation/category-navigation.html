@@ -1,4 +1,7 @@
-<nav class="category-navigation" aria-label="Navigation par catégorie">
+<nav
+  class="category-navigation"
+  [attr.aria-label]="'shop.catalog.categories.navigationAria' | transloco"
+>
   <button
     type="button"
     class="all-products"
@@ -11,16 +14,18 @@
     <span class="category-icon" aria-hidden="true">
       <img src="/icons/categories/all-products.svg" alt="" draggable="false" />
     </span>
-    <span class="category-label">Tous les produits</span>
+    <span class="category-label">{{ 'shop.catalog.categories.all' | transloco }}</span>
   </button>
   @if (loading()) {
     <div class="category-status" role="status">
-      <mat-spinner diameter="24" /><span>Chargement…</span>
+      <mat-spinner diameter="24" /><span>{{ 'shop.catalog.categories.loading' | transloco }}</span>
     </div>
   } @else if (hasError()) {
     <div class="category-error" role="alert">
-      <p>Impossible de charger les catégories.</p>
-      <button mat-button type="button" (click)="retryRequested.emit()">Réessayer</button>
+      <p>{{ 'shop.catalog.categories.loadError' | transloco }}</p>
+      <button mat-button type="button" (click)="retryRequested.emit()">
+        {{ 'shop.common.retry' | transloco }}
+      </button>
     </div>
   } @else {
     @for (category of categories(); track category.id) {

@@ -1,15 +1,15 @@
 <section class="viewer-shell">
   <header>
     <h2 id="product-image-viewer-title">{{ data.productName }}</h2>
-    <button type="button" aria-label="Fermer l’image" (click)="close()">×</button>
+    <button type="button" [attr.aria-label]="'shop.catalog.image.close' | transloco" (click)="close()">×</button>
   </header>
   <div class="image-surface">
     @if (imageFailed()) {
-      <p role="status">Impossible de charger l’image.</p>
+      <p role="status">{{ 'shop.catalog.image.loadError' | transloco }}</p>
     } @else {
       <img
         [src]="data.imageUrl"
-        [alt]="'Image de ' + data.productName"
+        [alt]="'shop.catalog.image.alt' | transloco: { product: data.productName }"
         (error)="imageFailed.set(true)"
       />
     }

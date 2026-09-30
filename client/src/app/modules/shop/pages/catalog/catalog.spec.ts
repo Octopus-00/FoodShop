@@ -3,9 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { MatDrawer } from '@angular/material/sidenav';
 import { provideRouter } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { FormatService, ProductUnit } from '../../../../core/i18n/format.service';
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
@@ -43,6 +47,9 @@ describe('CatalogPage', () => {
       imports: [CatalogPage],
       providers: [
         provideRouter([]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
         { provide: AuthApiService, useValue: authApi },
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CatalogState, useValue: state },
@@ -50,6 +57,7 @@ describe('CatalogPage', () => {
         { provide: FormatService, useValue: frenchFormatService() },
       ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     cart = TestBed.inject(CartState);
     session = TestBed.inject(SessionState);
     session.setAuthenticated({
@@ -144,6 +152,29 @@ describe('CatalogPage', () => {
     const stickyStyle = getComputedStyle(sticky);
     expect(stickyStyle.position).toBe('sticky');
     expect(stickyStyle.top).toBe('0px');
+  });
+
+  it('updates catalog UI language without resetting the loaded catalog or cart', async () => {
+    state.searchQuery.set('tomate');
+    state.products.set([product({ id: '73' })]);
+    state.total.set('1');
+    const source = state.products()[0];
+    cart.setQuantity(source, '2');
+    const fixture = TestBed.createComponent(CatalogPage);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Produits');
+    expect(fixture.nativeElement.textContent).toContain('Tomates de test 73');
+
+    await TestBed.inject(LocaleService).setLanguage('de');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Produkte');
+    expect(fixture.nativeElement.textContent).toContain('Alle Produkte');
+    expect(fixture.nativeElement.textContent).toContain('Tomates de test 73');
+    expect(state.searchQuery()).toBe('tomate');
+    expect(state.products().map(({ id }) => id)).toEqual(['73']);
+    expect(state.initialize).toHaveBeenCalledTimes(1);
+    expect(cart.lineFor('73')?.quantity).toBe('2');
   });
 
   it('keeps the desktop category sidebar sticky relative to the page viewport', () => {

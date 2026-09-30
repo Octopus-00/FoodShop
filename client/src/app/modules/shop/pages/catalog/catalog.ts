@@ -13,6 +13,7 @@ import { Overlay } from '@angular/cdk/overlay';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDrawer, MatSidenavModule } from '@angular/material/sidenav';
+import { TranslocoPipe } from '@jsverse/transloco';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { CartState } from '../../state/cart-state';
 import { CatalogState } from '../../state/catalog-state';
@@ -34,6 +35,7 @@ import { CatalogProductRow } from './product-row/product-row';
     MatSidenavModule,
     CatalogProductRow,
     ShopHeader,
+    TranslocoPipe,
   ],
   templateUrl: './catalog.html',
   styleUrl: './catalog.scss',

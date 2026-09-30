@@ -3,9 +3,13 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 import { of, Subject, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { FoodShopMascotComponent } from '../../../../shared/foodshop-mascot/foodshop-mascot';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
@@ -58,6 +62,9 @@ describe('CartPage', () => {
       imports: [CartPage],
       providers: [
         provideRouter([{ path: '**', component: RouteStub }]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
         { provide: AuthApiService, useValue: authApi },
         { provide: CheckoutApiService, useValue: checkoutApi },
         { provide: CartValidationApiService, useValue: cartValidationApi },
@@ -65,6 +72,7 @@ describe('CartPage', () => {
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     session = TestBed.inject(SessionState);
     session.setAuthenticated({
       userId: '42',

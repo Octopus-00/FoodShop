@@ -3,39 +3,48 @@
     <app-shop-header />
     <div class="catalog-tools">
       <label class="search-field">
-        <span class="cdk-visually-hidden">Rechercher des produits</span>
+        <span class="cdk-visually-hidden">{{ 'shop.catalog.search.label' | transloco }}</span>
         <span class="search-control"
           ><span aria-hidden="true">⌕</span>
           <input
             matInput
             type="search"
             autocomplete="off"
-            placeholder="Rechercher un produit, une référence…"
+            [placeholder]="'shop.catalog.search.placeholder' | transloco"
             [value]="searchInput()"
             (input)="updateSearch($event)"
           />
           @if (searchInput()) {
-            <button type="button" aria-label="Effacer la recherche" (click)="clearSearch()">
+            <button
+              type="button"
+              [attr.aria-label]="'shop.catalog.search.clear' | transloco"
+              (click)="clearSearch()"
+            >
               ×
             </button>
           }
         </span>
       </label>
       <div class="catalog-count" aria-live="polite">
-        Affiché <strong>{{ state.products().length }}</strong> sur
+        {{ 'shop.catalog.count.displayed' | transloco }}
+        <strong>{{ state.products().length }}</strong>
+        {{ 'shop.catalog.count.of' | transloco }}
         <strong>{{ state.total() }}</strong>
-        {{ state.total() === '1' ? 'produit' : 'produits' }}
+        {{
+          (state.total() === '1' ? 'shop.catalog.count.one' : 'shop.catalog.count.other')
+            | transloco
+        }}
       </div>
     </div>
   </div>
-  <h1 id="catalog-title" class="cdk-visually-hidden">Catalogue</h1>
+  <h1 id="catalog-title" class="cdk-visually-hidden">{{ 'shop.catalog.title' | transloco }}</h1>
   <ng-content />
   <button
     #mobileCategoriesTrigger
     class="mobile-categories-button"
     mat-stroked-button
     type="button"
-    aria-label="Ouvrir les catégories"
+    [attr.aria-label]="'shop.catalog.categories.open' | transloco"
     aria-controls="mobile-categories-panel"
     [attr.aria-expanded]="mobileCategories.opened"
     (click)="openMobileCategories(mobileCategories)"
@@ -48,7 +57,7 @@
     >
       <path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11" />
     </svg>
-    Catégories
+    {{ 'shop.catalog.categories.title' | transloco }}
   </button>
 
   <mat-drawer-container
@@ -70,13 +79,13 @@
     >
       <div class="drawer-shell">
         <div class="drawer-heading">
-          <h2 id="mobile-categories-title">Catégories</h2>
+          <h2 id="mobile-categories-title">{{ 'shop.catalog.categories.title' | transloco }}</h2>
           <button
             class="drawer-close-button"
             mat-icon-button
             color="primary"
             type="button"
-            aria-label="Fermer les catégories"
+            [attr.aria-label]="'shop.catalog.categories.close' | transloco"
             (click)="mobileCategories.close()"
           >
             <svg
@@ -115,8 +124,11 @@
     </mat-drawer>
     <mat-drawer-content>
       <div class="catalog-layout">
-        <aside class="desktop-categories" aria-label="Filtres du catalogue">
-          <h2>Catégories</h2>
+        <aside
+          class="desktop-categories"
+          [attr.aria-label]="'shop.catalog.categories.filtersAria' | transloco"
+        >
+          <h2>{{ 'shop.catalog.categories.title' | transloco }}</h2>
           <app-catalog-category-navigation
             [categories]="state.categories()"
             [loading]="state.categoriesLoading()"
@@ -142,42 +154,48 @@
           [attr.aria-busy]="state.initialLoading()"
         >
           <div class="products-heading">
-            <h2 id="products-title">Produits</h2>
+            <h2 id="products-title">{{ 'shop.catalog.products.title' | transloco }}</h2>
             @if (
               state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
             ) {
               <button mat-button type="button" (click)="resetFilters()">
-                Effacer les filtres
+                {{ 'shop.catalog.products.clearFilters' | transloco }}
               </button>
             }
           </div>
 
           @if (state.initialLoading()) {
             <div class="state-panel" role="status">
-              <mat-spinner diameter="36" /><span>Chargement du catalogue…</span>
+              <mat-spinner diameter="36" /><span>{{ 'shop.catalog.products.loading' | transloco }}</span>
             </div>
           } @else if (state.productsError() && state.products().length === 0) {
             <div class="state-panel error-panel" role="alert">
-              <p>Impossible de charger le catalogue. Réessayez.</p>
-              <button mat-stroked-button type="button" (click)="retryProducts()">Réessayer</button>
+              <p>{{ 'shop.catalog.products.loadError' | transloco }}</p>
+              <button mat-stroked-button type="button" (click)="retryProducts()">
+                {{ 'shop.common.retry' | transloco }}
+              </button>
             </div>
           } @else if (displayedProducts().length === 0) {
             <div class="state-panel empty-panel">
-              <p>Aucun produit trouvé.</p>
+              <p>{{ 'shop.catalog.products.empty' | transloco }}</p>
               @if (
                 state.selectedCategoryId() || state.selectedSubcategoryId() || state.searchQuery()
               ) {
                 <button mat-stroked-button type="button" (click)="resetFilters()">
-                  Effacer les filtres
+                  {{ 'shop.catalog.products.clearFilters' | transloco }}
                 </button>
               }
             </div>
           } @else {
             <div class="product-table">
               <div class="product-header" aria-hidden="true">
-                <span>Qté</span><span>Article</span><span>Détail</span
-                ><span class="price-header">Prix</span><span>Unité</span><span>Poids</span
-                ><span>Origine</span>
+                <span>{{ 'shop.catalog.table.quantity' | transloco }}</span
+                ><span>{{ 'shop.catalog.table.article' | transloco }}</span
+                ><span>{{ 'shop.catalog.table.detail' | transloco }}</span
+                ><span class="price-header">{{ 'shop.catalog.table.price' | transloco }}</span
+                ><span>{{ 'shop.catalog.table.unit' | transloco }}</span
+                ><span>{{ 'shop.catalog.table.weight' | transloco }}</span
+                ><span>{{ 'shop.catalog.table.origin' | transloco }}</span>
               </div>
               <div class="product-list">
                 @for (product of displayedProducts(); track product.id) {
@@ -193,18 +211,18 @@
 
             @if (state.productsError() && state.products().length > 0) {
               <div class="pagination-message error-panel" role="alert">
-                <span>Impossible de charger la suite.</span
+                <span>{{ 'shop.catalog.products.nextLoadError' | transloco }}</span
                 ><button mat-stroked-button type="button" (click)="retryProducts()">
-                  Réessayer
+                  {{ 'shop.common.retry' | transloco }}
                 </button>
               </div>
             }
             @if (state.nextPageLoading()) {
               <div class="pagination-message" role="status">
-                <mat-spinner diameter="28" /><span>Chargement de la suite…</span>
+                <mat-spinner diameter="28" /><span>{{ 'shop.catalog.products.loadingMore' | transloco }}</span>
               </div>
             } @else if (!state.hasMore()) {
-              <p class="catalog-end">Tous les produits sont chargés.</p>
+              <p class="catalog-end">{{ 'shop.catalog.products.allLoaded' | transloco }}</p>
             }
           }
           <div #loadMoreSentinel class="load-more-sentinel" aria-hidden="true"></div>

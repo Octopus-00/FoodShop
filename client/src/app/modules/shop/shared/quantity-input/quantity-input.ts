@@ -1,4 +1,5 @@
 import { Component, computed, effect, input, output, signal } from '@angular/core';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { QuantityTarget } from '../../models/cart.models';
 import { parseCartQuantity } from '../../models/cart-quantity';
@@ -9,6 +10,7 @@ import { parseCartQuantity } from '../../models/cart-quantity';
  */
 @Component({
   selector: 'app-quantity-input',
+  imports: [TranslocoPipe],
   templateUrl: './quantity-input.html',
   styleUrl: './quantity-input.scss',
 })
@@ -22,7 +24,6 @@ export class QuantityInput {
   readonly errorMessage = signal<string | null>(null);
   readonly editing = signal(false);
   readonly errorId = `quantity-error-${QuantityInput.nextId++}`;
-  readonly ariaLabel = computed(() => `Quantité pour ${this.target().name}`);
   readonly minimum = computed(() => (this.allowZero() ? 0 : 1));
 
   constructor() {
@@ -45,7 +46,7 @@ export class QuantityInput {
     this.draftValue.set(value);
 
     if (value === '') {
-      this.errorMessage.set(this.allowZero() ? null : 'Quantité invalide.');
+      this.errorMessage.set(this.allowZero() ? null : 'shop.common.quantity.invalid');
       return;
     }
     const parsed = parseCartQuantity(value, this.target().unit);
@@ -58,10 +59,10 @@ export class QuantityInput {
     }
     this.errorMessage.set(
       value.includes('.') || value.includes(',')
-        ? 'Quantité entière requise.'
+        ? 'shop.common.quantity.integerRequired'
         : parsed?.milliUnits === 0n
-          ? 'Quantité minimale : 1.'
-          : 'Quantité invalide.',
+          ? 'shop.common.quantity.minimumOne'
+          : 'shop.common.quantity.invalid',
     );
   }
 

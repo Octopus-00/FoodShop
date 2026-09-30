@@ -1,7 +1,9 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 
 import { FormatService } from '../../../../../core/i18n/format.service';
+import { LocaleService } from '../../../../../core/i18n/locale.service';
 import { QuantityTarget } from '../../../models/cart.models';
 import { CatalogProduct, CatalogProductUnit } from '../../../models/catalog.models';
 import {
@@ -28,7 +30,7 @@ interface CatalogPromotionOfferView {
  */
 @Component({
   selector: 'article[appCatalogProductRow]',
-  imports: [QuantityInput],
+  imports: [QuantityInput, TranslocoPipe],
   templateUrl: './product-row.html',
   styleUrl: './product-row.scss',
   host: {
@@ -39,6 +41,8 @@ interface CatalogPromotionOfferView {
 export class CatalogProductRow {
   private readonly dialog = inject(Dialog);
   private readonly format = inject(FormatService);
+  private readonly locale = inject(LocaleService);
+  private readonly transloco = inject(TranslocoService);
   private viewerRef: DialogRef<void, ProductImageViewer> | null = null;
 
   readonly product = input.required<CatalogProduct>();
@@ -75,7 +79,10 @@ export class CatalogProductRow {
     return weight === null ? null : this.format.formatQuantity(weight, 'KG');
   });
   readonly vatRate = computed(() => this.format.formatPercent(this.product().price.vatRate));
-  readonly promotionOffer = computed(() => promotionOfferView(this.product(), this.format));
+  readonly promotionOffer = computed(() => {
+    this.locale.activeLanguage();
+    return promotionOfferView(this.product(), this.format, this.transloco);
+  });
   readonly quantityTarget = computed<QuantityTarget>(() => ({
     // QuantityInput ne reçoit que le contrat minimal nécessaire à sa validation.
     id: this.product().id,
@@ -135,23 +142,30 @@ function catalogPackageWeight(product: CatalogProduct): string | null {
   return weight === null ? null : formatMilliValue(weight);
 }
 
-function promotionOfferView(product: CatalogProduct, format: FormatService): CatalogPromotionOfferView | null {
+function promotionOfferView(
+  product: CatalogProduct,
+  format: FormatService,
+  transloco: TranslocoService,
+): CatalogPromotionOfferView | null {
   // L'offre à seuil décrit un prix futur selon la quantité ; elle ne remplace pas
   // silencieusement le prix effectif reçu pour la quantité courante.
   const offer = product.promotionOffer;
   if (!offer || !['KG', 'PIECE', 'COLIS', 'BOUTEILLE'].includes(product.unit)) return null;
-  const minimumLabel = thresholdQuantityLabel(product.unit, offer.minimumQuantity, format);
+  const minimumLabel = thresholdQuantityLabel(product.unit, offer.minimumQuantity, format, transloco);
   const priceUnit = format.unitLabel(product.unit);
   const oldPrice = `${format.formatCurrency(product.price.normalNetCents)} / ${priceUnit}`;
   const newPrice = `${format.formatCurrency(offer.finalNetCents)} / ${priceUnit}`;
+  const threshold = accessibleThresholdLabel(product.unit, offer.minimumQuantity, format, transloco);
   return {
     minimumLabel,
     oldPrice,
     newPrice,
-    accessibleLabel:
-      `Dès ${accessibleThresholdLabel(product.unit, offer.minimumQuantity, format)}, ` +
-      `ancien prix ${format.formatCurrency(product.price.normalNetCents)} par ${format.unitLabel(product.unit)}, ` +
-      `nouveau prix ${format.formatCurrency(offer.finalNetCents)} par ${format.unitLabel(product.unit)}.`,
+    accessibleLabel: transloco.translate('shop.catalog.promotion.accessible', {
+      threshold,
+      oldPrice: format.formatCurrency(product.price.normalNetCents),
+      newPrice: format.formatCurrency(offer.finalNetCents),
+      unit: format.unitLabel(product.unit),
+    }),
   };
 }
 
@@ -159,8 +173,11 @@ function thresholdQuantityLabel(
   unit: CatalogProductUnit,
   minimum: number,
   format: FormatService,
+  transloco: TranslocoService,
 ): string {
-  if (unit === 'KG') return `${format.formatNumber(minimum)} cond.`;
+  if (unit === 'KG') {
+    return `${format.formatNumber(minimum)} ${transloco.translate('shop.catalog.promotion.packageAbbreviation')}`;
+  }
   return format.formatQuantity(String(minimum), unit);
 }
 
@@ -168,9 +185,13 @@ function accessibleThresholdLabel(
   unit: CatalogProductUnit,
   minimum: number,
   format: FormatService,
+  transloco: TranslocoService,
 ): string {
   if (unit === 'KG') {
-    return `${format.formatNumber(minimum)} ${minimum === 1 ? 'conditionnement' : 'conditionnements'}`;
+    const packageLabel = transloco.translate(
+      minimum === 1 ? 'shop.catalog.product.packageOne' : 'shop.catalog.product.packageOther',
+    );
+    return `${format.formatNumber(minimum)} ${packageLabel}`;
   }
-  return thresholdQuantityLabel(unit, minimum, format);
+  return thresholdQuantityLabel(unit, minimum, format, transloco);
 }

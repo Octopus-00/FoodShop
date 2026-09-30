@@ -96,6 +96,55 @@ export const translation = {
       package: { one: 'collo', other: 'colli' },
     },
   },
+  shop: {
+    common: {
+      retry: 'Riprova',
+      quantity: {
+        ariaLabel: 'Quantità per {{product}}', invalid: 'Quantità non valida.',
+        integerRequired: 'È richiesta una quantità intera.', minimumOne: 'Quantità minima: 1.',
+        unavailable: 'Prodotto non disponibile',
+      },
+    },
+    catalog: {
+      title: 'Catalogo',
+      search: {
+        label: 'Cerca prodotti', placeholder: 'Cerca un prodotto o un riferimento…',
+        clear: 'Cancella la ricerca',
+      },
+      count: { displayed: 'Visualizzati', of: 'di', one: 'prodotto', other: 'prodotti' },
+      categories: {
+        title: 'Categorie', open: 'Apri le categorie', close: 'Chiudi le categorie',
+        filtersAria: 'Filtri del catalogo', navigationAria: 'Navigazione per categoria',
+        all: 'Tutti i prodotti', loading: 'Caricamento…',
+        loadError: 'Impossibile caricare le categorie.',
+      },
+      products: {
+        title: 'Prodotti', clearFilters: 'Cancella i filtri', loading: 'Caricamento del catalogo…',
+        loadError: 'Impossibile caricare il catalogo. Riprovate.', empty: 'Nessun prodotto trovato.',
+        nextLoadError: 'Impossibile caricare altri prodotti.',
+        loadingMore: 'Caricamento di altri prodotti…', allLoaded: 'Tutti i prodotti sono stati caricati.',
+      },
+      table: {
+        quantity: 'Q.tà', article: 'Articolo', detail: 'Dettaglio', price: 'Prezzo', unit: 'Unità',
+        weight: 'Peso', origin: 'Origine',
+      },
+      product: {
+        enlargeImage: 'Ingrandisci l’immagine di {{product}}', unavailable: 'Non disponibile',
+        normalNetPrice: 'Prezzo normale IVA esclusa:', netPrice: 'Prezzo IVA esclusa:',
+        promotionalPrice: 'Prezzo promozionale', promotionShort: 'Promo',
+        netVat: 'IVA escl. · IVA {{rate}}', onePackageWeight: '1 confezione: {{weight}}',
+        packageOne: 'confezione', packageOther: 'confezioni',
+      },
+      promotion: {
+        threshold: 'A partire da {{quantity}}', packageAbbreviation: 'conf.',
+        accessible: 'A partire da {{threshold}}, prezzo precedente {{oldPrice}} per {{unit}}, nuovo prezzo {{newPrice}} per {{unit}}.',
+      },
+      image: {
+        close: 'Chiudi l’immagine', loadError: 'Impossibile caricare l’immagine.',
+        alt: 'Immagine di {{product}}',
+      },
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Contatti',
     introduction: 'Avete una domanda sui nostri prodotti o servizi? Inviateci un messaggio tramite il modulo seguente.',

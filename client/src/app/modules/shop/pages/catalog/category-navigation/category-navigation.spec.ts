@@ -1,5 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../../core/i18n/transloco.config';
 import { CatalogCategory } from '../../../models/catalog.models';
 import {
   CatalogCategoryNavigation,
@@ -11,7 +15,13 @@ describe('CatalogCategoryNavigation', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CatalogCategoryNavigation],
+      providers: [
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
+      ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
   });
 
   it('renders the category navigation landmark and all-products action', () => {
@@ -26,6 +36,19 @@ describe('CatalogCategoryNavigation', () => {
     expect(allProducts.querySelector('img')?.getAttribute('src')).toBe(
       '/icons/categories/all-products.svg',
     );
+  });
+
+  it('localizes navigation chrome while preserving category and subcategory data', async () => {
+    const fixture = createNavigation({ expandedCategoryId: '30' });
+    await TestBed.inject(LocaleService).setLanguage('it');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('nav').getAttribute('aria-label')).toBe(
+      'Navigazione per categoria',
+    );
+    expect(button(fixture, 'Tutti i prodotti')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('Zestes');
+    expect(fixture.nativeElement.textContent).toContain('Alizé');
   });
 
   it('maps every known category and the Company alias without changing their order', () => {

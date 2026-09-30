@@ -11,7 +11,7 @@
     <button
       class="product-image product-image-trigger"
       type="button"
-      [attr.aria-label]="'Agrandir l’image de ' + product().name"
+      [attr.aria-label]="'shop.catalog.product.enlargeImage' | transloco: { product: product().name }"
       (click)="openImage()"
     >
       <img
@@ -43,51 +43,53 @@
     <h3>{{ product().name }}</h3>
     <p class="product-reference">{{ product().reference }}</p>
     @if (!orderable()) {
-      <p class="availability" role="status">Indisponible</p>
+      <p class="availability" role="status">{{ 'shop.catalog.product.unavailable' | transloco }}</p>
     }
   </div>
 </div>
 <p class="detail-cell">
-  <span class="mobile-label">Détail</span>{{ product().detail || '—' }}
+  <span class="mobile-label">{{ 'shop.catalog.table.detail' | transloco }}</span>{{ product().detail || '—' }}
 </p>
 <div class="price-cell">
   @if (promotionOffer(); as offer) {
     <div class="threshold-offer" [attr.aria-label]="offer.accessibleLabel">
-      <p class="promotion-label">Dès {{ offer.minimumLabel }}</p>
+      <p class="promotion-label">
+        {{ 'shop.catalog.promotion.threshold' | transloco: { quantity: offer.minimumLabel } }}
+      </p>
       <p class="normal-price"><del>{{ offer.oldPrice }}</del></p>
       <p class="effective-price"><strong>{{ offer.newPrice }}</strong></p>
     </div>
   } @else if (product().price.isPromotional) {
     <p class="normal-price">
-      <span class="cdk-visually-hidden">Prix normal HT :</span>{{ normalNet() }} /
+      <span class="cdk-visually-hidden">{{ 'shop.catalog.product.normalNetPrice' | transloco }}</span>{{ normalNet() }} /
       {{ priceUnit() }}
     </p>
   }
   @if (!promotionOffer()) {
     <p class="effective-price">
-      <span class="cdk-visually-hidden">Prix HT :</span>{{ effectiveNet() }} /
+      <span class="cdk-visually-hidden">{{ 'shop.catalog.product.netPrice' | transloco }}</span>{{ effectiveNet() }} /
       {{ priceUnit() }}
     </p>
   }
   @if (!promotionOffer() && product().price.isPromotional) {
     <p class="promotion-label">
-      <span aria-hidden="true">Promo</span>
-      <span class="cdk-visually-hidden">Prix promotionnel</span>
+      <span aria-hidden="true">{{ 'shop.catalog.product.promotionShort' | transloco }}</span>
+      <span class="cdk-visually-hidden">{{ 'shop.catalog.product.promotionalPrice' | transloco }}</span>
     </p>
   }
-  <p class="net-price">HT · TVA {{ vatRate() }}</p>
+  <p class="net-price">{{ 'shop.catalog.product.netVat' | transloco: { rate: vatRate() } }}</p>
 </div>
-<p class="unit-cell"><span class="mobile-label">Unité</span>{{ unit() }}</p>
+<p class="unit-cell"><span class="mobile-label">{{ 'shop.catalog.table.unit' | transloco }}</span>{{ unit() }}</p>
 <p class="weight-cell">
-  <span class="mobile-label">Poids</span
+  <span class="mobile-label">{{ 'shop.catalog.table.weight' | transloco }}</span
   >{{
     product().unit === 'KG' && packageWeight()
-      ? '1 conditionnement : ' + packageWeight()
+      ? ('shop.catalog.product.onePackageWeight' | transloco: { weight: packageWeight() })
       : packageWeight()
         ? packageWeight()
         : '—'
   }}
 </p>
 <p class="origin-cell">
-  <span class="mobile-label">Origine</span>{{ product().origin || '—' }}
+  <span class="mobile-label">{{ 'shop.catalog.table.origin' | transloco }}</span>{{ product().origin || '—' }}
 </p>

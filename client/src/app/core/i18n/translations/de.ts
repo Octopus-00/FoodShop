@@ -96,6 +96,55 @@ export const translation = {
       package: { one: 'Paket', other: 'Pakete' },
     },
   },
+  shop: {
+    common: {
+      retry: 'Erneut versuchen',
+      quantity: {
+        ariaLabel: 'Menge für {{product}}', invalid: 'Ungültige Menge.',
+        integerRequired: 'Eine ganze Menge ist erforderlich.', minimumOne: 'Mindestmenge: 1.',
+        unavailable: 'Produkt nicht verfügbar',
+      },
+    },
+    catalog: {
+      title: 'Katalog',
+      search: {
+        label: 'Produkte suchen', placeholder: 'Produkt oder Artikelnummer suchen…',
+        clear: 'Suche löschen',
+      },
+      count: { displayed: 'Angezeigt', of: 'von', one: 'Produkt', other: 'Produkte' },
+      categories: {
+        title: 'Kategorien', open: 'Kategorien öffnen', close: 'Kategorien schliessen',
+        filtersAria: 'Katalogfilter', navigationAria: 'Navigation nach Kategorie',
+        all: 'Alle Produkte', loading: 'Wird geladen…',
+        loadError: 'Die Kategorien konnten nicht geladen werden.',
+      },
+      products: {
+        title: 'Produkte', clearFilters: 'Filter löschen', loading: 'Katalog wird geladen…',
+        loadError: 'Der Katalog konnte nicht geladen werden. Versuchen Sie es erneut.',
+        empty: 'Keine Produkte gefunden.', nextLoadError: 'Weitere Produkte konnten nicht geladen werden.',
+        loadingMore: 'Weitere Produkte werden geladen…', allLoaded: 'Alle Produkte sind geladen.',
+      },
+      table: {
+        quantity: 'Menge', article: 'Artikel', detail: 'Details', price: 'Preis', unit: 'Einheit',
+        weight: 'Gewicht', origin: 'Herkunft',
+      },
+      product: {
+        enlargeImage: 'Bild von {{product}} vergrössern', unavailable: 'Nicht verfügbar',
+        normalNetPrice: 'Normalpreis exkl. MwSt.:', netPrice: 'Preis exkl. MwSt.:',
+        promotionalPrice: 'Aktionspreis', promotionShort: 'Aktion',
+        netVat: 'exkl. MwSt. · MwSt. {{rate}}', onePackageWeight: '1 Packung: {{weight}}',
+        packageOne: 'Packung', packageOther: 'Packungen',
+      },
+      promotion: {
+        threshold: 'Ab {{quantity}}', packageAbbreviation: 'Pack.',
+        accessible: 'Ab {{threshold}}, bisheriger Preis {{oldPrice}} pro {{unit}}, neuer Preis {{newPrice}} pro {{unit}}.',
+      },
+      image: {
+        close: 'Bild schliessen', loadError: 'Das Bild konnte nicht geladen werden.',
+        alt: 'Bild von {{product}}',
+      },
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',
     introduction: 'Haben Sie eine Frage zu unseren Produkten oder Dienstleistungen? Senden Sie uns Ihre Nachricht über das folgende Formular.',

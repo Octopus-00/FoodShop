@@ -107,6 +107,51 @@
       }
     </div>
 
+    <section class="captcha" aria-labelledby="contact-captcha-label">
+      <div class="captcha-heading">
+        <div>
+          <label id="contact-captcha-label" for="contact-captcha-answer">
+            Code de confirmation <span aria-hidden="true">*</span>
+          </label>
+          <p id="contact-captcha-help" class="captcha-help">
+            Recopiez les 6 caractères affichés. La casse n'est pas prise en compte.
+          </p>
+        </div>
+        <button type="button" class="captcha-refresh" [disabled]="captchaLoading()"
+          (click)="loadCaptcha()">
+          Nouveau code
+        </button>
+      </div>
+
+      @if (captchaImageSrc()) {
+        <div class="captcha-image-frame">
+          <img [src]="captchaImageSrc()" width="240" height="88"
+            alt="Code de confirmation visuel">
+        </div>
+      }
+      @if (captchaLoading()) {
+        <p class="captcha-status" role="status" aria-live="polite">Chargement du code de confirmation…</p>
+      }
+      @if (captchaLoadError()) {
+        <p class="captcha-load-error" role="alert">{{ captchaLoadError() }}</p>
+      }
+
+      <input #field #captchaField id="contact-captcha-answer" type="text"
+        formControlName="captchaAnswer" autocomplete="off" autocapitalize="characters"
+        spellcheck="false" inputmode="text" (blur)="captchaBlurred()"
+        [attr.aria-invalid]="captchaInvalid()"
+        [attr.aria-describedby]="captchaInvalid()
+          ? 'contact-captcha-help contact-captcha-error'
+          : 'contact-captcha-help'" required>
+      @if (captchaInvalid()) {
+        <small id="contact-captcha-error" class="field-error">
+          {{ form.controls.captchaAnswer.hasError('required')
+            ? 'Code de confirmation requis.'
+            : 'Saisissez les 6 caractères affichés.' }}
+        </small>
+      }
+    </section>
+
     <label class="privacy" for="contact-privacy">
       <input #field id="contact-privacy" type="checkbox" formControlName="privacyAccepted"
         [attr.aria-invalid]="invalid(form.controls.privacyAccepted)"
@@ -131,7 +176,7 @@
       <p #feedback tabindex="-1" class="feedback error" role="alert">{{ error() }}</p>
     }
 
-    <button type="submit" [disabled]="submitting()">
+    <button type="submit" [disabled]="submitting() || captchaLoading() || !captchaId()">
       {{ submitting() ? 'ENVOI EN COURS…' : 'ENVOYER' }}
     </button>
   </form>

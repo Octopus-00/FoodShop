@@ -102,6 +102,81 @@ textarea[aria-invalid='true'] {
   border-color: #ba1a1a;
 }
 
+.captcha {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid #c8d5c9;
+  border-radius: 0.75rem;
+  background: #f3f7f1;
+}
+
+.captcha-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.captcha-help,
+.captcha-status,
+.captcha-load-error {
+  margin: 0.3rem 0 0;
+  line-height: 1.4;
+}
+
+.captcha-help,
+.captcha-status {
+  color: #526057;
+  font-size: 0.9rem;
+}
+
+.captcha-load-error {
+  color: #8d1717;
+}
+
+.captcha-image-frame {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid #91a296;
+  border-radius: 0.55rem;
+  background: #fff;
+  line-height: 0;
+}
+
+.captcha img {
+  display: block;
+  width: min(15rem, 100%);
+  height: auto;
+  aspect-ratio: 240 / 88;
+}
+
+.captcha-refresh {
+  flex: 0 0 auto;
+  min-height: 2.6rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid #315c45;
+  background: #fff;
+  color: #315c45;
+  letter-spacing: 0;
+}
+
+.captcha-refresh:hover:not(:disabled) {
+  background: #e5f2e8;
+}
+
+.captcha input {
+  max-width: 15rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
 .field-error {
   color: #8d1717;
   line-height: 1.35;

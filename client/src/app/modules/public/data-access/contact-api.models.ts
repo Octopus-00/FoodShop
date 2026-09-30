@@ -8,8 +8,16 @@ export interface ContactRequest {
   email: string;
   message: string;
   privacy_accepted: true;
+  captcha_id: string;
+  captcha_answer: string;
 }
 
 export interface ContactResponse {
   message: string;
+}
+
+export interface ContactCaptcha {
+  id: string;
+  imageSrc: string;
+  expiresInSeconds: number;
 }

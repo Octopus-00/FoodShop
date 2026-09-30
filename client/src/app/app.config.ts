@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 
 import { csrfInterceptor } from './core/interceptors/csrf.interceptor';
 import { sessionExpirationInterceptor } from './core/interceptors/session-expiration.interceptor';
@@ -14,6 +15,8 @@ import { apiPrefixInterceptor } from './core/interceptors/api-prefix.interceptor
 import { AuthSessionCoordinator } from './core/auth/auth-session-coordinator';
 import { initializeAuthSession } from './core/auth/auth-session.initializer';
 import { routes } from './app.routes';
+import { foodshopTranslocoConfig } from './core/i18n/transloco.config';
+import { FoodShopTranslocoLoader } from './core/i18n/transloco-loader';
 
 /**
  * Configuration globale utilisée pendant le bootstrap standalone de FoodShop.
@@ -29,6 +32,10 @@ export const appConfig: ApplicationConfig = {
     provideZoneChangeDetection({ eventCoalescing: true }),
     // Installe le Router avec la table de routes racine de FoodShop.
     provideRouter(routes),
+    provideTransloco({
+      config: foodshopTranslocoConfig(),
+      loader: FoodShopTranslocoLoader,
+    }),
     // Installe un HttpClient partagé. Les interceptors s'appliquent à toutes les requêtes ;
     // leur logique de sécurité et d'expiration est détaillée dans DOC-D.
     provideHttpClient(

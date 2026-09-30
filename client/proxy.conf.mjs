@@ -11,6 +11,6 @@ export function stripPublicApiPrefix(path) {
 export default {
   '/api': {
     ...goApi,
-    pathRewrite: stripPublicApiPrefix,
+    rewrite: stripPublicApiPrefix,
   },
 };

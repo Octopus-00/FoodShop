@@ -3,7 +3,7 @@ declare module '*.mjs' {
     readonly target: string;
     readonly secure: boolean;
     readonly changeOrigin: boolean;
-    readonly pathRewrite?: (path: string) => string;
+    readonly rewrite?: (path: string) => string;
   }
 
   export function stripPublicApiPrefix(path: string): string;

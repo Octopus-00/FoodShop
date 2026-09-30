@@ -108,6 +108,32 @@ describe('ClientOrderListPage', () => {
     expect(linkTo(fixture.nativeElement, '/shop/orders/9007199254740993')).toBeTruthy();
   });
 
+  it('switches FR, DE, IT and EN in place without refetching or changing the order', async () => {
+    api.listOrders.and.returnValue(of(page([summary('9007199254740993', 'PENDING')])));
+    await router.navigateByUrl('/shop/orders');
+    const fixture = TestBed.createComponent(ClientOrderListPage);
+    fixture.detectChanges();
+    const locale = TestBed.inject(LocaleService);
+    const expected = [
+      ['fr', 'Mes commandes', 'Commande reçue', 'À la livraison · en attente'],
+      ['de', 'Meine Bestellungen', 'Bestellung eingegangen', 'Bei Lieferung · ausstehend'],
+      ['it', 'I miei ordini', 'Ordine ricevuto', 'Alla consegna · in attesa'],
+      ['en', 'My orders', 'Order received', 'On delivery · pending'],
+    ] as const;
+
+    for (const [language, title, status, payment] of expected) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).withContext(language).toContain(title);
+      expect(fixture.nativeElement.textContent).withContext(language).toContain(status);
+      expect(fixture.nativeElement.textContent).withContext(language).toContain(payment);
+      expect(fixture.nativeElement.textContent).withContext(language).toContain('FS-48B');
+      expect(linkTo(fixture.nativeElement, '/shop/orders/9007199254740993')).toBeTruthy();
+    }
+    expect(api.listOrders).toHaveBeenCalledTimes(1);
+    expect(router.url).toBe('/shop/orders');
+  });
+
   it('uses the shared Orders shell without catalogue search or categories', async () => {
     api.listOrders.and.returnValue(of(page([])));
     await router.navigateByUrl('/shop/orders');

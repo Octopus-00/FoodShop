@@ -74,14 +74,45 @@ describe('ClientOrderDetailPage', () => {
 
     expect(api.getOrder).toHaveBeenCalledWith('9007199254740993');
     expect(fixture.nativeElement.textContent).toContain('Produit snapshot supprimé');
-    expect(fixture.nativeElement.textContent).toContain('2.5 kg');
-    expect(fixture.nativeElement.textContent).toContain('CHF 65.51');
+    expect(fixture.nativeElement.textContent).toContain('2,5 kg');
+    expect(normalizeSpaces(fixture.nativeElement.textContent)).toContain('65.51 CHF');
     expect(fixture.nativeElement.textContent).toContain('Commande reçue');
     expect(fixture.nativeElement.textContent).toContain('Commande livrée');
     expect(fixture.nativeElement.textContent).not.toContain('Livraison prévue');
     expect(fixture.nativeElement.textContent).not.toContain('10.09.2026');
     const invoiceLink = [...fixture.nativeElement.querySelectorAll('a')].find((link: HTMLAnchorElement) => link.textContent?.includes('Consulter la facture')) as HTMLAnchorElement;
     expect(invoiceLink.getAttribute('href')).toBe('/shop/orders/9007199254740993/invoice');
+  });
+
+  it('switches four languages without refetching or changing historical snapshots', async () => {
+    api.getOrder.and.returnValue(of(detail()));
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/shop/orders/9007199254740993');
+    const fixture = TestBed.createComponent(ClientOrderDetailPage);
+    fixture.detectChanges();
+    const locale = TestBed.inject(LocaleService);
+    const expected = [
+      ['fr', 'Adresse de livraison', 'Livrée', 'À la livraison · payé', 'Consulter la facture'],
+      ['de', 'Lieferadresse', 'Geliefert', 'Bei Lieferung · bezahlt', 'Rechnung ansehen'],
+      ['it', 'Indirizzo di consegna', 'Consegnato', 'Alla consegna · pagato', 'Visualizza la fattura'],
+      ['en', 'Delivery address', 'Delivered', 'On delivery · paid', 'View invoice'],
+    ] as const;
+
+    for (const [language, addressLabel, status, payment, invoice] of expected) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent;
+      expect(text).withContext(language).toContain(addressLabel);
+      expect(text).withContext(language).toContain(status);
+      expect(text).withContext(language).toContain(payment);
+      expect(text).withContext(language).toContain(invoice);
+      expect(text).withContext(language).toContain('Produit snapshot supprimé');
+      expect(text).withContext(language).toContain('Rue historique 1');
+      expect(text).withContext(language).toContain('FS-48B-DETAIL');
+    }
+    expect(api.getOrder).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.order()).toEqual(detail());
+    expect(router.url).toBe('/shop/orders/9007199254740993');
   });
 
   it('keeps the invoice link for a Company main account', () => {
@@ -186,7 +217,7 @@ describe('ClientOrderDetailPage', () => {
       if (label === null) {
         expect(rounding).toBeNull();
       } else {
-        expect(rounding?.textContent).toContain(label);
+        expect(normalizeSpaces(rounding?.textContent ?? '')).toContain(label);
       }
       fixture.destroy();
     }
@@ -210,14 +241,14 @@ describe('ClientOrderDetailPage', () => {
     expect(headers).toEqual(['Article', 'Quantité', 'Poids', 'Poids total', 'Prix HT', 'Total HT']);
     expect(rows[0].querySelector('[data-label="Article"]')?.textContent).toContain('Ail AGLIONE x7');
     expect(rows[0].querySelector('[data-label="Quantité"]')?.textContent).toContain('2');
-    expect(rows[0].querySelector('[data-label="Poids"]')?.textContent).toContain('1.5 kg');
+    expect(rows[0].querySelector('[data-label="Poids"]')?.textContent).toContain('1,5 kg');
     expect(rows[0].querySelector('[data-label="Poids total"]')?.textContent).toContain('3 kg');
-    expect(rows[0].querySelector('[data-label="Prix HT"]')?.textContent).toContain('CHF 35.00/kg');
-    expect(rows[0].querySelector('[data-label="Total HT"]')?.textContent).toContain('CHF 105.00');
-    expect(rows[1].querySelector('[data-label="Prix HT"]')?.textContent).toContain('CHF 25.00/colis');
+    expect(normalizeSpaces(rows[0].textContent ?? '')).toContain('35.00 CHF/kg');
+    expect(normalizeSpaces(rows[0].textContent ?? '')).toContain('105.00 CHF');
+    expect(normalizeSpaces(rows[1].textContent ?? '')).toContain('25.00 CHF/colis');
     expect(rows[1].querySelector('[data-label="Poids"]')?.textContent?.trim()).toBe('—');
     expect(rows[1].querySelector('[data-label="Poids total"]')?.textContent?.trim()).toBe('—');
-    expect(rows[2].querySelector('[data-label="Quantité"]')?.textContent).toContain('1.5 kg');
+    expect(rows[2].querySelector('[data-label="Quantité"]')?.textContent).toContain('1,5 kg');
     expect(rows[2].querySelector('[data-label="Poids total"]')?.textContent?.trim()).toBe('—');
     expect(fixture.nativeElement.querySelector('.totals-card .grand-total')?.textContent).toContain('Total TTC');
     expect(fixture.nativeElement.querySelector('.tracking-card .timeline')).toBeTruthy();
@@ -239,6 +270,10 @@ function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
   const button = [...root.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes(text));
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
+}
+
+function normalizeSpaces(value: string): string {
+  return value.replace(/[\u00a0\u202f]/g, ' ');
 }
 
 function shopShellProviders() {

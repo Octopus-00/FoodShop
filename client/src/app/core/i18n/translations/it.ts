@@ -219,6 +219,39 @@ export const translation = {
         viewOrder: 'Visualizza il mio ordine',
       },
     },
+    orders: {
+      list: {
+        title: 'I miei ordini', loading: 'Caricamento degli ordini…', loadError: 'Impossibile caricare gli ordini.',
+        empty: 'Non avete ancora effettuato ordini.', backToCatalog: 'Torna al catalogo',
+        ariaLabel: 'Elenco dei vostri ordini', order: 'Ordine', date: 'Data', status: 'Stato', payment: 'Pagamento',
+        totalGross: 'Totale IVA incl.', view: 'Visualizza', viewAria: "Visualizza l'ordine {{order}}", paginationAria: 'Paginazione degli ordini',
+        previous: 'Precedente', page: 'Pagina {{page}}', next: 'Successiva',
+      },
+      detail: {
+        fallbackTitle: 'Ordine', navigationAria: "Navigazione dell'ordine", back: 'Torna ai miei ordini',
+        loading: "Caricamento dell'ordine…", notFound: 'Ordine non trovato', myOrders: 'I miei ordini',
+        loadError: "Impossibile caricare l'ordine", title: 'Ordine {{order}}', invoice: 'Visualizza la fattura',
+        refresh: 'Aggiorna', summaryAria: "Riepilogo dell'ordine", date: 'Data', status: 'Stato', payment: 'Pagamento',
+        deliveryAddress: 'Indirizzo di consegna', items: 'Articoli', article: 'Articolo', quantity: 'Quantità',
+        weight: 'Peso', totalWeight: 'Peso totale', netPrice: 'Prezzo IVA escl.', netTotal: 'Totale IVA escl.', origin: 'Origine',
+        weightNotApplicable: 'Peso non applicabile', totalWeightNotApplicable: 'Peso totale non applicabile',
+        vat: 'IVA', totals: 'Totali', totalNet: 'Totale IVA escl.', rounding: 'Arrotondamento', totalGross: 'Totale IVA incl.', tracking: 'Stato di avanzamento',
+      },
+      status: {
+        pending: 'Ordine ricevuto', validated: 'Ordine confermato', preparation: 'In preparazione', delivery: 'In consegna',
+        delivered: 'Consegnato', cancelled: 'Annullato', unknown: 'Stato non disponibile',
+      },
+      payment: {
+        cancelled: 'Nessun pagamento — ordine annullato', combined: '{{mode}} · {{status}}',
+        mode: { invoice: 'Fattura', delivery: 'Alla consegna', unknown: 'Modalità non disponibile' },
+        status: { pending: 'in attesa', paid: 'pagato', overdue: 'scaduto', unknown: 'stato non disponibile' },
+      },
+      event: {
+        created: 'Ordine ricevuto', validated: 'Ordine confermato', preparationStarted: 'Preparazione iniziata',
+        deliveryStarted: 'Consegna iniziata', delivered: 'Ordine consegnato', cancelled: 'Ordine annullato',
+        unknown: 'Evento non disponibile',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contatti',

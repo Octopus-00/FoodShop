@@ -55,6 +55,7 @@ describe('FoodShopTranslocoLoader', () => {
     expect(referenceKeys.filter((key) => key.startsWith('shop.shell.'))).toHaveSize(34);
     expect(referenceKeys.filter((key) => key.startsWith('shop.cart.'))).toHaveSize(39);
     expect(referenceKeys.filter((key) => key.startsWith('shop.checkout.'))).toHaveSize(7);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.orders.'))).toHaveSize(71);
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
     expect(
       readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),
@@ -67,6 +68,16 @@ describe('FoodShopTranslocoLoader', () => {
     );
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.cart.summary.note')).toBe(
       'Der endgültige Betrag wird bei der Bestellbestätigung neu berechnet.',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('fr')!, 'shop.orders.payment.mode.delivery')).toBe('À la livraison');
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.orders.payment.mode.delivery')).toBe('Bei Lieferung');
+    expect(readLeaf(dictionaryByLanguage.get('it')!, 'shop.orders.payment.mode.delivery')).toBe('Alla consegna');
+    expect(readLeaf(dictionaryByLanguage.get('en')!, 'shop.orders.payment.mode.delivery')).toBe('On delivery');
+    expect(
+      readLeaf(dictionaryByLanguage.get('de')!, 'shop.orders.detail.totalWeightNotApplicable'),
+    ).toBe('Gesamtgewicht nicht zutreffend');
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.orders.detail.weightNotApplicable')).toBe(
+      'Gewicht nicht zutreffend',
     );
   });
 

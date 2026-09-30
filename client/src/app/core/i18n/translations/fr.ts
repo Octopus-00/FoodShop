@@ -219,6 +219,39 @@ export const translation = {
         viewOrder: 'Voir ma commande',
       },
     },
+    orders: {
+      list: {
+        title: 'Mes commandes', loading: 'Chargement de vos commandes…', loadError: 'Impossible de charger vos commandes.',
+        empty: "Vous n'avez aucune commande pour le moment.", backToCatalog: 'Retour au catalogue',
+        ariaLabel: 'Liste de vos commandes', order: 'Commande', date: 'Date', status: 'Statut', payment: 'Paiement',
+        totalGross: 'Total TTC', view: 'Voir', viewAria: 'Voir la commande {{order}}', paginationAria: 'Pagination des commandes',
+        previous: 'Précédente', page: 'Page {{page}}', next: 'Suivante',
+      },
+      detail: {
+        fallbackTitle: 'Commande', navigationAria: 'Navigation commande', back: 'Retour à mes commandes',
+        loading: 'Chargement de la commande…', notFound: 'Commande introuvable', myOrders: 'Mes commandes',
+        loadError: 'Impossible de charger la commande', title: 'Commande {{order}}', invoice: 'Consulter la facture',
+        refresh: 'Actualiser', summaryAria: 'Résumé de la commande', date: 'Date', status: 'Statut', payment: 'Paiement',
+        deliveryAddress: 'Adresse de livraison', items: 'Articles', article: 'Article', quantity: 'Quantité',
+        weight: 'Poids', totalWeight: 'Poids total', netPrice: 'Prix HT', netTotal: 'Total HT', origin: 'Origine',
+        weightNotApplicable: 'Poids non applicable', totalWeightNotApplicable: 'Poids total non applicable',
+        vat: 'TVA', totals: 'Totaux', totalNet: 'Total HT', rounding: 'Arrondi', totalGross: 'Total TTC', tracking: 'Suivi',
+      },
+      status: {
+        pending: 'Commande reçue', validated: 'Commande validée', preparation: 'En préparation', delivery: 'En livraison',
+        delivered: 'Livrée', cancelled: 'Annulée', unknown: 'Statut indisponible',
+      },
+      payment: {
+        cancelled: 'Sans paiement — commande annulée', combined: '{{mode}} · {{status}}',
+        mode: { invoice: 'Facture', delivery: 'À la livraison', unknown: 'Mode indisponible' },
+        status: { pending: 'en attente', paid: 'payé', overdue: 'en retard', unknown: 'statut indisponible' },
+      },
+      event: {
+        created: 'Commande reçue', validated: 'Commande validée', preparationStarted: 'Préparation commencée',
+        deliveryStarted: 'Livraison commencée', delivered: 'Commande livrée', cancelled: 'Commande annulée',
+        unknown: 'Événement indisponible',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',

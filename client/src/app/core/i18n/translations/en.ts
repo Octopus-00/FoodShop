@@ -218,6 +218,39 @@ export const translation = {
         viewOrder: 'View my order',
       },
     },
+    orders: {
+      list: {
+        title: 'My orders', loading: 'Loading your orders…', loadError: 'Unable to load your orders.',
+        empty: 'You have not placed any orders yet.', backToCatalog: 'Back to catalog',
+        ariaLabel: 'List of your orders', order: 'Order', date: 'Date', status: 'Status', payment: 'Payment',
+        totalGross: 'Total incl. VAT', view: 'View', viewAria: 'View order {{order}}', paginationAria: 'Order pagination',
+        previous: 'Previous', page: 'Page {{page}}', next: 'Next',
+      },
+      detail: {
+        fallbackTitle: 'Order', navigationAria: 'Order navigation', back: 'Back to my orders',
+        loading: 'Loading order…', notFound: 'Order not found', myOrders: 'My orders',
+        loadError: 'Unable to load the order', title: 'Order {{order}}', invoice: 'View invoice',
+        refresh: 'Refresh', summaryAria: 'Order summary', date: 'Date', status: 'Status', payment: 'Payment',
+        deliveryAddress: 'Delivery address', items: 'Items', article: 'Item', quantity: 'Quantity',
+        weight: 'Weight', totalWeight: 'Total weight', netPrice: 'Price excl. VAT', netTotal: 'Total excl. VAT', origin: 'Origin',
+        weightNotApplicable: 'Weight not applicable', totalWeightNotApplicable: 'Total weight not applicable',
+        vat: 'VAT', totals: 'Totals', totalNet: 'Total excl. VAT', rounding: 'Rounding', totalGross: 'Total incl. VAT', tracking: 'Tracking',
+      },
+      status: {
+        pending: 'Order received', validated: 'Order validated', preparation: 'In preparation', delivery: 'Out for delivery',
+        delivered: 'Delivered', cancelled: 'Cancelled', unknown: 'Status unavailable',
+      },
+      payment: {
+        cancelled: 'No payment — order cancelled', combined: '{{mode}} · {{status}}',
+        mode: { invoice: 'Invoice', delivery: 'On delivery', unknown: 'Payment method unavailable' },
+        status: { pending: 'pending', paid: 'paid', overdue: 'overdue', unknown: 'status unavailable' },
+      },
+      event: {
+        created: 'Order received', validated: 'Order validated', preparationStarted: 'Preparation started',
+        deliveryStarted: 'Delivery started', delivered: 'Order delivered', cancelled: 'Order cancelled',
+        unknown: 'Event unavailable',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',

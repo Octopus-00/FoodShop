@@ -1,4 +1,4 @@
-import { clientCashRounding, clientCivilDate, clientLinePrice, clientLineQuantity, clientMoney, clientOrderStatusLabel, clientPackageWeight, clientPaymentLabel, clientQuantity, clientTotalWeight, publicOrderEventLabel } from './client-order-formatters';
+import { clientCashRounding, clientCivilDate, clientLinePrice, clientLineQuantity, clientMoney, clientOrderStatusKey, clientPackageWeight, clientPaymentModeKey, clientPaymentStatusKey, clientQuantity, clientTotalWeight, clientTotalWeightValue, publicOrderEventKey } from './client-order-formatters';
 
 describe('client order formatters', () => {
   it('formats exact cents without floating point', () => {
@@ -18,11 +18,26 @@ describe('client order formatters', () => {
   it('formats signed cash rounding without floating point', () => {
     expect(['2', '-2', '0'].map(clientCashRounding)).toEqual(['+0.02 CHF', '-0.02 CHF', '0.00 CHF']);
   });
-  it('uses client labels and neutralizes cancelled payment', () => {
-    expect(clientOrderStatusLabel('PENDING')).toBe('Commande reçue');
-    expect(clientPaymentLabel('DELIVERY', 'PENDING', 'PENDING')).toBe('À la livraison · en attente');
-    expect(clientPaymentLabel('INVOICE', 'PENDING', 'CANCELLED')).toBe('Sans paiement — commande annulée');
-    expect(publicOrderEventLabel('DELIVERY_STARTED')).toBe('Livraison commencée');
+  it('maps business codes to semantic translation keys with safe fallbacks', () => {
+    expect(['PENDING', 'VALIDATED', 'PREPARATION', 'DELIVERY', 'DELIVERED', 'CANCELLED'].map(clientOrderStatusKey)).toEqual([
+      'shop.orders.status.pending', 'shop.orders.status.validated', 'shop.orders.status.preparation',
+      'shop.orders.status.delivery', 'shop.orders.status.delivered', 'shop.orders.status.cancelled',
+    ]);
+    expect(clientOrderStatusKey('FUTURE')).toBe('shop.orders.status.unknown');
+    expect(['INVOICE', 'DELIVERY'].map(clientPaymentModeKey)).toEqual([
+      'shop.orders.payment.mode.invoice', 'shop.orders.payment.mode.delivery',
+    ]);
+    expect(clientPaymentModeKey('FUTURE')).toBe('shop.orders.payment.mode.unknown');
+    expect(['PENDING', 'PAID', 'OVERDUE'].map(clientPaymentStatusKey)).toEqual([
+      'shop.orders.payment.status.pending', 'shop.orders.payment.status.paid',
+      'shop.orders.payment.status.overdue',
+    ]);
+    expect(clientPaymentStatusKey('FUTURE')).toBe('shop.orders.payment.status.unknown');
+    expect(['CREATED', 'VALIDATED', 'PREPARATION_STARTED', 'DELIVERY_STARTED', 'DELIVERED', 'CANCELLED'].map(publicOrderEventKey)).toEqual([
+      'shop.orders.event.created', 'shop.orders.event.validated', 'shop.orders.event.preparationStarted',
+      'shop.orders.event.deliveryStarted', 'shop.orders.event.delivered', 'shop.orders.event.cancelled',
+    ]);
+    expect(publicOrderEventKey('FUTURE')).toBe('shop.orders.event.unknown');
   });
 });
 
@@ -33,6 +48,7 @@ describe('client line snapshot formatters', () => {
     expect(clientLineQuantity(packageKg)).toBe('2');
     expect(clientPackageWeight(packageKg)).toBe('1.5 kg');
     expect(clientTotalWeight(packageKg)).toBe('3 kg');
+    expect(clientTotalWeightValue(packageKg)).toBe('3');
     expect(clientLinePrice(packageKg)).toBe('CHF 35.00/kg');
     expect(clientTotalWeight({ ...packageKg, quantity: '3.000', packageWeightKg: '0.750' })).toBe('2.25 kg');
   });

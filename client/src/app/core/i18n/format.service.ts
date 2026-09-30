@@ -44,6 +44,10 @@ export class FormatService {
     }).format(value);
   }
 
+  formatDecimal(value: string): string {
+    return this.formatExactDecimal(value);
+  }
+
   formatQuantity(value: string, unit: ProductUnit): string {
     const formattedValue = this.formatExactDecimal(value);
     return `${formattedValue} ${this.unitLabel(unit, isExactlyOne(value))}`;

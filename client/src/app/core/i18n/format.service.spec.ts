@@ -65,6 +65,13 @@ describe('FormatService', () => {
     }
   });
 
+  it('formats an exact decimal without appending a unit', async () => {
+    await locale.setLanguage('fr');
+    expect(format.formatDecimal('9007199254740993.125')).toBe('9 007 199 254 740 993,125');
+    await locale.setLanguage('en');
+    expect(format.formatDecimal('9007199254740993.125')).toBe("9'007'199'254'740'993.125");
+  });
+
   it('formats civil dates without allowing a timezone to change the calendar day', async () => {
     const expected = {
       fr: '1 oct. 2026', de: '01.10.2026', it: '1 ott 2026', en: '1 Oct 2026',
@@ -107,6 +114,7 @@ describe('FormatService', () => {
     expect(() => format.formatCurrency('01')).toThrowError(TypeError);
     expect(() => format.formatNumber(Number.NaN)).toThrowError(TypeError);
     expect(() => format.formatQuantity('1.2345', 'KG')).toThrowError(TypeError);
+    expect(() => format.formatDecimal('1.2345')).toThrowError(TypeError);
     expect(() => format.formatDateTime('not-a-date')).toThrowError(TypeError);
     expect(() => format.formatPercent('not-a-rate')).toThrowError(TypeError);
   });

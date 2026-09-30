@@ -2,35 +2,35 @@
   <app-shop-header />
 
   <div class="orders-content">
-    <h1 id="orders-title">Mes commandes</h1>
+    <h1 id="orders-title">{{ 'shop.orders.list.title' | transloco }}</h1>
     @if (isEmployee()) {
       <app-employee-company-context />
     }
 
     @if (loading()) {
-      <section class="state" role="status"><mat-spinner diameter="36" /> Chargement de vos commandes…</section>
+      <section class="state" role="status"><mat-spinner diameter="36" /> {{ 'shop.orders.list.loading' | transloco }}</section>
     } @else if (error()) {
-      <section class="state error" role="alert"><p>Impossible de charger vos commandes.</p><button mat-stroked-button type="button" (click)="retry()">Réessayer</button></section>
+      <section class="state error" role="alert"><p>{{ 'shop.orders.list.loadError' | transloco }}</p><button mat-stroked-button type="button" (click)="retry()">{{ 'shop.common.retry' | transloco }}</button></section>
     } @else if (result(); as current) {
       @if (current.items.length === 0) {
-        <section class="state"><p>Vous n'avez aucune commande pour le moment.</p>@if (canShop()) { <a mat-flat-button routerLink="/shop">Retour au catalogue</a> }</section>
+        <section class="state"><p>{{ 'shop.orders.list.empty' | transloco }}</p>@if (canShop()) { <a mat-flat-button routerLink="/shop">{{ 'shop.orders.list.backToCatalog' | transloco }}</a> }</section>
       } @else {
-        <section class="order-list" aria-label="Liste de vos commandes">
+        <section class="order-list" [attr.aria-label]="'shop.orders.list.ariaLabel' | transloco">
           @for (order of current.items; track order.id) {
             <article class="order-card">
-              <div><span>Commande</span><strong>{{ order.orderNumber }}</strong></div>
-              <div><span>Date</span><strong>{{ dateTime(order.createdAt) }}</strong></div>
-              <div><span>Statut</span><strong>{{ statusLabel(order.status) }}</strong></div>
-              <div><span>Paiement</span><strong>{{ paymentLabel(order.paymentMode, order.paymentStatus, order.status) }}</strong></div>
-              <div><span>Total TTC</span><strong>{{ money(order.totalTtcCents) }}</strong></div>
-              <a mat-flat-button [routerLink]="['/shop/orders', order.id]" [attr.aria-label]="'Voir la commande ' + order.orderNumber">Voir</a>
+              <div><span>{{ 'shop.orders.list.order' | transloco }}</span><strong>{{ order.orderNumber }}</strong></div>
+              <div><span>{{ 'shop.orders.list.date' | transloco }}</span><strong>{{ dateTime(order.createdAt) }}</strong></div>
+              <div><span>{{ 'shop.orders.list.status' | transloco }}</span><strong>{{ statusLabel(order.status) }}</strong></div>
+              <div><span>{{ 'shop.orders.list.payment' | transloco }}</span><strong>{{ paymentLabel(order.paymentMode, order.paymentStatus, order.status) }}</strong></div>
+              <div><span>{{ 'shop.orders.list.totalGross' | transloco }}</span><strong>{{ money(order.totalTtcCents) }}</strong></div>
+              <a mat-flat-button [routerLink]="['/shop/orders', order.id]" [attr.aria-label]="'shop.orders.list.viewAria' | transloco: { order: order.orderNumber }">{{ 'shop.orders.list.view' | transloco }}</a>
             </article>
           }
         </section>
-        <nav class="pagination" aria-label="Pagination des commandes">
-          <button mat-stroked-button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Précédente</button>
-          <span>Page {{ page() }}</span>
-          <button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">Suivante</button>
+        <nav class="pagination" [attr.aria-label]="'shop.orders.list.paginationAria' | transloco">
+          <button mat-stroked-button type="button" [disabled]="loading() || page() === 1" (click)="previous()">{{ 'shop.orders.list.previous' | transloco }}</button>
+          <span>{{ 'shop.orders.list.page' | transloco: { page: page() } }}</span>
+          <button mat-stroked-button type="button" [disabled]="loading() || !hasNext()" (click)="next()">{{ 'shop.orders.list.next' | transloco }}</button>
         </nav>
       }
     }

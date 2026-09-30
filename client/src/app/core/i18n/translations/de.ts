@@ -219,6 +219,39 @@ export const translation = {
         viewOrder: 'Meine Bestellung ansehen',
       },
     },
+    orders: {
+      list: {
+        title: 'Meine Bestellungen', loading: 'Ihre Bestellungen werden geladen…', loadError: 'Ihre Bestellungen konnten nicht geladen werden.',
+        empty: 'Sie haben noch keine Bestellungen.', backToCatalog: 'Zurück zum Katalog',
+        ariaLabel: 'Liste Ihrer Bestellungen', order: 'Bestellung', date: 'Datum', status: 'Status', payment: 'Zahlung',
+        totalGross: 'Total inkl. MwSt.', view: 'Ansehen', viewAria: 'Bestellung {{order}} ansehen', paginationAria: 'Seitennavigation der Bestellungen',
+        previous: 'Zurück', page: 'Seite {{page}}', next: 'Weiter',
+      },
+      detail: {
+        fallbackTitle: 'Bestellung', navigationAria: 'Bestellnavigation', back: 'Zurück zu meinen Bestellungen',
+        loading: 'Bestellung wird geladen…', notFound: 'Bestellung nicht gefunden', myOrders: 'Meine Bestellungen',
+        loadError: 'Die Bestellung konnte nicht geladen werden', title: 'Bestellung {{order}}', invoice: 'Rechnung ansehen',
+        refresh: 'Aktualisieren', summaryAria: 'Bestellübersicht', date: 'Datum', status: 'Status', payment: 'Zahlung',
+        deliveryAddress: 'Lieferadresse', items: 'Artikel', article: 'Artikel', quantity: 'Menge',
+        weight: 'Gewicht', totalWeight: 'Gesamtgewicht', netPrice: 'Preis exkl. MwSt.', netTotal: 'Total exkl. MwSt.', origin: 'Herkunft',
+        weightNotApplicable: 'Gewicht nicht zutreffend', totalWeightNotApplicable: 'Gesamtgewicht nicht zutreffend',
+        vat: 'MwSt.', totals: 'Summen', totalNet: 'Total exkl. MwSt.', rounding: 'Rundung', totalGross: 'Total inkl. MwSt.', tracking: 'Verlauf',
+      },
+      status: {
+        pending: 'Bestellung eingegangen', validated: 'Bestellung bestätigt', preparation: 'In Vorbereitung', delivery: 'In Lieferung',
+        delivered: 'Geliefert', cancelled: 'Storniert', unknown: 'Status nicht verfügbar',
+      },
+      payment: {
+        cancelled: 'Keine Zahlung — Bestellung storniert', combined: '{{mode}} · {{status}}',
+        mode: { invoice: 'Rechnung', delivery: 'Bei Lieferung', unknown: 'Zahlungsart nicht verfügbar' },
+        status: { pending: 'ausstehend', paid: 'bezahlt', overdue: 'überfällig', unknown: 'Status nicht verfügbar' },
+      },
+      event: {
+        created: 'Bestellung eingegangen', validated: 'Bestellung bestätigt', preparationStarted: 'Vorbereitung begonnen',
+        deliveryStarted: 'Lieferung begonnen', delivered: 'Bestellung geliefert', cancelled: 'Bestellung storniert',
+        unknown: 'Ereignis nicht verfügbar',
+      },
+    },
   },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',

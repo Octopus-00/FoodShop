@@ -1,33 +1,38 @@
 import {
   ClientLinePricingModel,
-  ClientOrderStatus,
-  ClientPaymentMode,
-  ClientPaymentStatus,
   HistoricalProductUnit,
-  PublicOrderEventType,
 } from './client-orders.models';
 import { formatBigIntCHF } from '../../shared/shop-formatters';
 import { formatCivilDate } from '../../../../shared/civil-date';
 
-export function clientOrderStatusLabel(status: ClientOrderStatus): string {
+export function clientOrderStatusKey(status: string): string {
   return {
-    PENDING: 'Commande reçue', VALIDATED: 'Commande validée', PREPARATION: 'En préparation',
-    DELIVERY: 'En livraison', DELIVERED: 'Livrée', CANCELLED: 'Annulée',
-  }[status];
+    PENDING: 'shop.orders.status.pending', VALIDATED: 'shop.orders.status.validated',
+    PREPARATION: 'shop.orders.status.preparation', DELIVERY: 'shop.orders.status.delivery',
+    DELIVERED: 'shop.orders.status.delivered', CANCELLED: 'shop.orders.status.cancelled',
+  }[status] ?? 'shop.orders.status.unknown';
 }
 
-export function clientPaymentLabel(mode: ClientPaymentMode, status: ClientPaymentStatus, orderStatus: ClientOrderStatus): string {
-  if (orderStatus === 'CANCELLED') return 'Sans paiement — commande annulée';
-  const modeLabel = mode === 'INVOICE' ? 'Facture' : 'À la livraison';
-  const statusLabel = status === 'PENDING' ? 'en attente' : status === 'PAID' ? 'payé' : 'en retard';
-  return `${modeLabel} · ${statusLabel}`;
+export function clientPaymentModeKey(mode: string): string {
+  return mode === 'INVOICE' ? 'shop.orders.payment.mode.invoice'
+    : mode === 'DELIVERY' ? 'shop.orders.payment.mode.delivery'
+    : 'shop.orders.payment.mode.unknown';
 }
 
-export function publicOrderEventLabel(event: PublicOrderEventType): string {
+export function clientPaymentStatusKey(status: string): string {
+  return status === 'PENDING' ? 'shop.orders.payment.status.pending'
+    : status === 'PAID' ? 'shop.orders.payment.status.paid'
+    : status === 'OVERDUE' ? 'shop.orders.payment.status.overdue'
+    : 'shop.orders.payment.status.unknown';
+}
+
+export function publicOrderEventKey(event: string): string {
   return {
-    CREATED: 'Commande reçue', VALIDATED: 'Commande validée', PREPARATION_STARTED: 'Préparation commencée',
-    DELIVERY_STARTED: 'Livraison commencée', DELIVERED: 'Commande livrée', CANCELLED: 'Commande annulée',
-  }[event];
+    CREATED: 'shop.orders.event.created', VALIDATED: 'shop.orders.event.validated',
+    PREPARATION_STARTED: 'shop.orders.event.preparationStarted',
+    DELIVERY_STARTED: 'shop.orders.event.deliveryStarted', DELIVERED: 'shop.orders.event.delivered',
+    CANCELLED: 'shop.orders.event.cancelled',
+  }[event] ?? 'shop.orders.event.unknown';
 }
 
 export function clientMoney(cents: string): string { return formatBigIntCHF(BigInt(cents)); }
@@ -77,11 +82,16 @@ export function clientPackageWeight(item: ClientLineSnapshot): string | null {
 }
 
 export function clientTotalWeight(item: ClientLineSnapshot): string | null {
+  const value = clientTotalWeightValue(item);
+  return value === null ? null : `${value} kg`;
+}
+
+export function clientTotalWeightValue(item: ClientLineSnapshot): string | null {
   if (!isPackageV2KG(item)) return null;
   // L'arithmétique entière en milli-unités conserve exactement quantité et poids du snapshot.
   const quantity = decimalMilliUnits(item.quantity);
   const weight = decimalMilliUnits(item.packageWeightKg);
-  return `${formatMilliUnits(quantity * weight / 1000n)} kg`;
+  return formatMilliUnits(quantity * weight / 1000n);
 }
 
 function isPackageV2KG(item: ClientLineSnapshot): item is ClientLineSnapshot & { packageWeightKg: string } {

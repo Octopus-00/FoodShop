@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, OnDestroy, signal } from '@angular/core';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -10,7 +11,7 @@ import { SessionState } from '../../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../../shell/employee-company-context/employee-company-context';
 import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
-import { clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
+import { clientOrderStatusKey, clientPaymentModeKey, clientPaymentStatusKey } from '../../models/client-order-formatters';
 import { ClientOrderPage } from '../../models/client-orders.models';
 
 @Component({
@@ -21,6 +22,7 @@ import { ClientOrderPage } from '../../models/client-orders.models';
     MatProgressSpinnerModule,
     RouterLink,
     ShopHeader,
+    TranslocoPipe,
   ],
   templateUrl: './client-order-list.html',
   styleUrl: './client-order-list.scss',
@@ -32,6 +34,7 @@ export class ClientOrderListPage implements OnDestroy {
   private readonly router = inject(Router);
   private readonly session = inject(SessionState);
   private readonly format = inject(FormatService);
+  private readonly transloco = inject(TranslocoService);
   private readonly subscription = new Subscription();
   readonly page = signal(1);
   readonly limit = 40;
@@ -46,10 +49,16 @@ export class ClientOrderListPage implements OnDestroy {
     // entiers sûrs de JavaScript.
     return result !== null && BigInt(result.page) * BigInt(result.limit) < BigInt(result.total);
   });
-  readonly statusLabel = clientOrderStatusLabel;
+  readonly statusLabel = (status: string) => this.transloco.translate(clientOrderStatusKey(status));
   readonly money = (cents: string) => this.format.formatCurrency(cents);
   readonly dateTime = (value: Date) => this.format.formatDateTime(value);
-  readonly paymentLabel = clientPaymentLabel;
+  readonly paymentLabel = (mode: string, status: string, orderStatus: string) => {
+    if (orderStatus === 'CANCELLED') return this.transloco.translate('shop.orders.payment.cancelled');
+    return this.transloco.translate('shop.orders.payment.combined', {
+      mode: this.transloco.translate(clientPaymentModeKey(mode)),
+      status: this.transloco.translate(clientPaymentStatusKey(status)),
+    });
+  };
 
   constructor() {
     // La query string est la source de la page courante, ce qui conserve navigation navigateur

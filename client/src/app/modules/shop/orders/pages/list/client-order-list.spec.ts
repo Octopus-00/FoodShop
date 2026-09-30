@@ -4,10 +4,14 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { provideTransloco } from '@jsverse/transloco';
 
 import { AuthApiService } from '../../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../../core/auth/auth.models';
 import { FormatService } from '../../../../../core/i18n/format.service';
+import { LocaleService } from '../../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../../data-access/employee-companies-api.service';
@@ -57,6 +61,7 @@ describe('ClientOrderListPage', () => {
       imports: [ClientOrderListPage],
       providers: [
         provideRouter([{ path: '**', component: RouteStub }]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: ClientOrdersApiService, useValue: api },
         { provide: ActivatedRoute, useValue: { queryParamMap: query, snapshot: {} } },
         { provide: AuthApiService, useValue: authApi },
@@ -72,6 +77,7 @@ describe('ClientOrderListPage', () => {
         },
       ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     session = TestBed.inject(SessionState);
     shopContext = TestBed.inject(ShopContextService);
     cart = TestBed.inject(CartState);
@@ -245,7 +251,7 @@ describe('ClientOrderListPage', () => {
     expect(storage.getItem('foodshop_cart:v1:42:company:10')).toBe(persisted);
     expect(navigate).not.toHaveBeenCalled();
     expect(menu.logoutPending()).toBeFalse();
-    expect(menu.logoutError()).toBe('Impossible de vous déconnecter. Réessayez.');
+    expect(menu.logoutError()).toBe('shop.shell.accountMenu.logoutError');
     expect(menu.logoutError()).not.toContain('SENSITIVE_DETAIL');
   });
 });

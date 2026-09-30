@@ -1,4 +1,4 @@
-<nav class="shop-primary-navigation" aria-label="Navigation principale Shop">
+<nav class="shop-primary-navigation" [attr.aria-label]="'shop.shell.navigationAria' | transloco">
   <a
     class="navigation-action mobile-only"
     routerLink="/shop"
@@ -11,7 +11,7 @@
       <rect x="3" y="14" width="7" height="7" rx="1" />
       <rect x="14" y="14" width="7" height="7" rx="1" />
     </svg>
-    <span>Catalogue</span>
+    <span>{{ 'shop.shell.catalog' | transloco }}</span>
   </a>
 
   <a
@@ -24,7 +24,7 @@
       <path d="M6 3h9l3 3v15H6z" />
       <path d="M15 3v4h4M9 11h6M9 15h6" />
     </svg>
-    <span>Commandes</span>
+    <span>{{ 'shop.shell.orders' | transloco }}</span>
   </a>
 
   @if (cartAvailable()) {
@@ -43,13 +43,13 @@
         </svg>
         <strong class="cart-badge">{{ cart.lineCount() }}</strong>
       </span>
-      <span class="mobile-label" aria-hidden="true">Panier</span>
+      <span class="mobile-label" aria-hidden="true">{{ 'shop.shell.cart' | transloco }}</span>
     </a>
   } @else {
     <span
       class="navigation-action cart-action disabled"
       aria-disabled="true"
-      [attr.aria-label]="cartAccessibleName() + ', indisponible sans entreprise sélectionnée'"
+      [attr.aria-label]="unavailableCartAccessibleName()"
     >
       <span class="cart-visual" aria-hidden="true">
         <svg class="navigation-icon cart-icon" viewBox="0 0 24 24" focusable="false">
@@ -59,7 +59,7 @@
         </svg>
         <strong class="cart-badge">{{ cart.lineCount() }}</strong>
       </span>
-      <span class="mobile-label" aria-hidden="true">Panier</span>
+      <span class="mobile-label" aria-hidden="true">{{ 'shop.shell.cart' | transloco }}</span>
     </span>
   }
 
@@ -73,7 +73,7 @@
         <circle cx="12" cy="8" r="4" />
         <path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
       </svg>
-      <span>Compte</span>
+      <span>{{ 'shop.shell.account' | transloco }}</span>
     </span>
     <app-shop-user-menu [logoutDisabled]="logoutDisabled()" />
   </div>

@@ -105,6 +105,34 @@ export const translation = {
         unavailable: 'Produit indisponible',
       },
     },
+    shell: {
+      navigationAria: 'Navigation principale Shop',
+      catalog: 'Catalogue', orders: 'Commandes', cart: 'Panier', account: 'Compte',
+      headerAria: 'FoodShop, {{catalog}}',
+      cartAria: {
+        empty: 'Ouvrir le panier, aucune référence',
+        one: 'Ouvrir le panier, {{count}} référence',
+        other: 'Ouvrir le panier, {{count}} références',
+        unavailable: '{{cart}}, indisponible sans entreprise sélectionnée',
+      },
+      accountMenu: {
+        open: 'Ouvrir le menu du compte : {{account}}',
+        individual: 'Mon compte', company: 'Compte société', employee: 'Compte employé',
+        default: 'Compte', employeeRole: 'Employé', companyLoading: 'Chargement de l’entreprise…',
+        companyUnavailable: 'Entreprise indisponible', selectCompany: 'Sélectionnez une entreprise',
+        profile: 'Mon profil', orders: 'Mes commandes', logoutPending: 'Déconnexion…',
+        logout: 'Se déconnecter',
+        navigationError: 'Déconnexion effectuée. Impossible d’afficher la page de connexion.',
+        logoutError: 'Impossible de vous déconnecter. Réessayez.',
+      },
+      companyContext: {
+        eyebrow: 'Contexte Shop', title: 'Entreprise actuelle', loading: 'Chargement des entreprises…',
+        loadError: 'Impossible de charger vos entreprises.', empty: 'Aucune entreprise disponible pour votre compte.',
+        choose: 'Choisir l’entreprise pour le futur panier', placeholder: 'Sélectionner une entreprise',
+        selected: 'Entreprise sélectionnée : {{company}}',
+        help: 'Sélectionnez une entreprise avant de préparer un panier.',
+      },
+    },
     catalog: {
       title: 'Catalogue',
       search: {
@@ -142,6 +170,42 @@ export const translation = {
       image: {
         close: 'Fermer l’image', loadError: 'Impossible de charger l’image.',
         alt: 'Image de {{product}}',
+      },
+    },
+    cart: {
+      title: 'Panier', contentAria: 'Contenu du panier',
+      count: { one: 'référence', other: 'références' },
+      package: { one: 'conditionnement', other: 'conditionnements' },
+      empty: { message: 'Votre panier est vide.', back: 'Retour au catalogue' },
+      validation: {
+        loading: 'Vérification des prix et disponibilités…',
+        unavailable: 'Produit indisponible dans votre catalogue ou stock insuffisant.',
+      },
+      table: {
+        article: 'Article', quantity: 'Quantité', unitNetPrice: 'Prix unitaire HT',
+        subtotalNet: 'Sous-total HT', action: 'Action',
+      },
+      line: {
+        packageWeight: '{{weight}}/cond.', totalWeight: 'Poids total {{weight}}', promotion: 'Promo',
+        netSuffix: 'HT', remove: 'Supprimer', removeAria: 'Supprimer {{product}} du panier',
+        unitNetPriceAria: 'Prix unitaire HT {{price}}', subtotalNetAria: 'Sous-total HT {{price}}',
+      },
+      summary: {
+        totalNet: 'Total HT', note: 'Le montant définitif sera recalculé lors de la validation de la commande.',
+        rounding: 'Arrondi au CHF 0.05', clear: 'Vider le panier', pending: 'Commande en cours…',
+        checkout: 'Commander',
+      },
+      errors: {
+        validation: 'Impossible de vérifier les prix du panier. Réessayez.',
+        invalidRequest: 'Le panier contient une donnée invalide. Vérifiez les quantités.',
+        unauthorized: 'Votre session a expiré. Reconnectez-vous pour commander.',
+        csrf: 'La vérification de sécurité a échoué. Rechargez la page puis réessayez.',
+        forbidden: 'Vous n’êtes pas autorisé à créer cette commande.',
+        productUnavailable: 'Un produit du panier n’est plus disponible.',
+        companyClosed: 'Le Shop Company est actuellement fermé. Veuillez réessayer pendant les horaires d’ouverture.',
+        conflict: 'Le panier n’est plus compatible avec le catalogue ou le stock. Vérifiez-le puis réessayez.',
+        unprocessable: 'La commande ne peut pas être traitée. Vérifiez votre profil et le montant minimum.',
+        generic: 'Impossible d’enregistrer la commande. Réessayez.',
       },
     },
   },

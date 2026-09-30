@@ -1,8 +1,10 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { filter, map } from 'rxjs';
 
+import { LocaleService } from '../../../../core/i18n/locale.service';
 import { SessionState } from '../../../../core/session/session-state';
 import { CartState } from '../../state/cart-state';
 import { ShopContextService } from '../shop-context';
@@ -12,7 +14,7 @@ type ShopDestination = 'catalog' | 'orders' | 'cart' | 'account' | null;
 
 @Component({
   selector: 'app-shop-primary-navigation',
-  imports: [RouterLink, ShopUserMenu],
+  imports: [RouterLink, ShopUserMenu, TranslocoPipe],
   templateUrl: './shop-primary-navigation.html',
   styleUrl: './shop-primary-navigation.scss',
 })
@@ -21,6 +23,8 @@ export class ShopPrimaryNavigation {
   private readonly session = inject(SessionState);
   private readonly context = inject(ShopContextService);
   private readonly router = inject(Router);
+  private readonly locale = inject(LocaleService);
+  private readonly transloco = inject(TranslocoService);
   readonly cart = inject(CartState);
 
   readonly logoutDisabled = input(false);
@@ -44,12 +48,22 @@ export class ShopPrimaryNavigation {
     );
   });
   readonly cartAccessibleName = computed(() => {
+    this.locale.activeLanguage();
     // lineCount compte les références du panier et alimente ensemble badge et nom accessible.
     const count = this.cart.lineCount();
     if (count === 0) {
-      return 'Ouvrir le panier, aucune référence';
+      return this.transloco.translate('shop.shell.cartAria.empty');
     }
-    return `Ouvrir le panier, ${count} ${count === 1 ? 'référence' : 'références'}`;
+    return this.transloco.translate(
+      count === 1 ? 'shop.shell.cartAria.one' : 'shop.shell.cartAria.other',
+      { count },
+    );
+  });
+  readonly unavailableCartAccessibleName = computed(() => {
+    this.locale.activeLanguage();
+    return this.transloco.translate('shop.shell.cartAria.unavailable', {
+      cart: this.cartAccessibleName(),
+    });
   });
 }
 

@@ -5,7 +5,11 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideRouter, Router } from '@angular/router';
 import { signal } from '@angular/core';
 import { of } from 'rxjs';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { CartState } from '../../state/cart-state';
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
@@ -25,7 +29,7 @@ describe('ShopPrimaryNavigation', () => {
   let shopSession: jasmine.SpyObj<ShopSessionCoordinator>;
   let overlayContainer: OverlayContainer;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     lineCount = signal(0);
     selectedCompanyId = signal<string | null>(null);
     contextStatus = signal<ShopContextStatus>('idle');
@@ -39,6 +43,9 @@ describe('ShopPrimaryNavigation', () => {
       imports: [ShopPrimaryNavigation],
       providers: [
         provideRouter([{ path: '**', component: ShopPrimaryNavigation }]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
         { provide: CartState, useValue: { lineCount: lineCount.asReadonly() } },
         {
           provide: ShopContextService,
@@ -52,6 +59,7 @@ describe('ShopPrimaryNavigation', () => {
       ],
     });
 
+    await TestBed.inject(LocaleService).setLanguage('fr');
     router = TestBed.inject(Router);
     session = TestBed.inject(SessionState);
     overlayContainer = TestBed.inject(OverlayContainer);
@@ -175,6 +183,24 @@ describe('ShopPrimaryNavigation', () => {
     expect(text).not.toContain('Paramètres');
     expect(text).not.toContain('Profil');
     expect(text).not.toContain('Catégories');
+  });
+
+  it('reacts to the four supported languages without changing the Shop route', async () => {
+    await router.navigateByUrl('/shop/cart');
+    const locale = TestBed.inject(LocaleService);
+    const expected = {
+      fr: ['Catalogue', 'Commandes', 'Panier', 'Compte'],
+      de: ['Katalog', 'Bestellungen', 'Warenkorb', 'Konto'],
+      it: ['Catalogo', 'Ordini', 'Carrello', 'Account'],
+      en: ['Catalog', 'Orders', 'Cart', 'Account'],
+    } as const;
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      expect(actionLabels()).withContext(language).toEqual(expected[language]);
+      expect(router.url).withContext(language).toBe('/shop/cart');
+    }
   });
 
   function actionLabels(): string[] {

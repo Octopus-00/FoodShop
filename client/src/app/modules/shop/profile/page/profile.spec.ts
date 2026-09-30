@@ -3,9 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { provideTransloco } from '@jsverse/transloco';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../core/auth/auth.models';
+import { LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
@@ -43,12 +47,14 @@ describe('ProfilePage', () => {
       imports: [ProfilePage],
       providers: [
         provideRouter([{ path: '**', component: RouteStub }]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: ProfileApiService, useValue: api },
         { provide: AuthApiService, useValue: authApi },
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
       ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     TestBed.inject(ShopSessionCoordinator);
     session = TestBed.inject(SessionState);
     shopContext = TestBed.inject(ShopContextService);
@@ -185,7 +191,7 @@ describe('ProfilePage', () => {
     expect(storage.getItem('foodshop_cart:v1:42')).not.toBeNull();
     expect(navigate).not.toHaveBeenCalled();
     expect(menu.logoutPending()).toBeFalse();
-    expect(menu.logoutError()).toBe('Impossible de vous déconnecter. Réessayez.');
+    expect(menu.logoutError()).toBe('shop.shell.accountMenu.logoutError');
     expect(menu.logoutError()).not.toContain('SENSITIVE_DETAIL');
   });
 

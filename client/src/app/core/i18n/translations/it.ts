@@ -105,6 +105,34 @@ export const translation = {
         unavailable: 'Prodotto non disponibile',
       },
     },
+    shell: {
+      navigationAria: 'Navigazione principale Shop',
+      catalog: 'Catalogo', orders: 'Ordini', cart: 'Carrello', account: 'Account',
+      headerAria: 'FoodShop, {{catalog}}',
+      cartAria: {
+        empty: 'Apri il carrello, nessun articolo',
+        one: 'Apri il carrello, {{count}} articolo',
+        other: 'Apri il carrello, {{count}} articoli',
+        unavailable: '{{cart}}, non disponibile senza un’azienda selezionata',
+      },
+      accountMenu: {
+        open: 'Apri il menu dell’account: {{account}}',
+        individual: 'Il mio account', company: 'Account aziendale', employee: 'Account dipendente',
+        default: 'Account', employeeRole: 'Dipendente', companyLoading: 'Caricamento dell’azienda…',
+        companyUnavailable: 'Azienda non disponibile', selectCompany: 'Selezionate un’azienda',
+        profile: 'Il mio profilo', orders: 'I miei ordini', logoutPending: 'Disconnessione…',
+        logout: 'Disconnettersi',
+        navigationError: 'Disconnessione effettuata. Impossibile visualizzare la pagina di accesso.',
+        logoutError: 'Impossibile disconnettersi. Riprovate.',
+      },
+      companyContext: {
+        eyebrow: 'Contesto Shop', title: 'Azienda attuale', loading: 'Caricamento delle aziende…',
+        loadError: 'Impossibile caricare le vostre aziende.', empty: 'Nessuna azienda disponibile per il vostro account.',
+        choose: 'Scegliete l’azienda per il prossimo carrello', placeholder: 'Selezionate un’azienda',
+        selected: 'Azienda selezionata: {{company}}',
+        help: 'Selezionate un’azienda prima di preparare un carrello.',
+      },
+    },
     catalog: {
       title: 'Catalogo',
       search: {
@@ -142,6 +170,42 @@ export const translation = {
       image: {
         close: 'Chiudi l’immagine', loadError: 'Impossibile caricare l’immagine.',
         alt: 'Immagine di {{product}}',
+      },
+    },
+    cart: {
+      title: 'Carrello', contentAria: 'Contenuto del carrello',
+      count: { one: 'articolo', other: 'articoli' },
+      package: { one: 'confezione', other: 'confezioni' },
+      empty: { message: 'Il vostro carrello è vuoto.', back: 'Torna al catalogo' },
+      validation: {
+        loading: 'Verifica dei prezzi e delle disponibilità…',
+        unavailable: 'Il prodotto non è disponibile nel vostro catalogo o le scorte sono insufficienti.',
+      },
+      table: {
+        article: 'Articolo', quantity: 'Quantità', unitNetPrice: 'Prezzo unitario IVA esclusa',
+        subtotalNet: 'Subtotale IVA esclusa', action: 'Azione',
+      },
+      line: {
+        packageWeight: '{{weight}}/confezione', totalWeight: 'Peso totale {{weight}}', promotion: 'Promo',
+        netSuffix: 'IVA escl.', remove: 'Rimuovi', removeAria: 'Rimuovi {{product}} dal carrello',
+        unitNetPriceAria: 'Prezzo unitario IVA esclusa {{price}}', subtotalNetAria: 'Subtotale IVA esclusa {{price}}',
+      },
+      summary: {
+        totalNet: 'Totale IVA esclusa', note: 'L’importo definitivo sarà ricalcolato alla conferma dell’ordine.',
+        rounding: 'Arrotondato a CHF 0.05', clear: 'Svuota il carrello', pending: 'Ordine in corso…',
+        checkout: "Effettua l'ordine",
+      },
+      errors: {
+        validation: 'Impossibile verificare i prezzi del carrello. Riprovate.',
+        invalidRequest: 'Il carrello contiene dati non validi. Verificate le quantità.',
+        unauthorized: 'La sessione è scaduta. Accedete nuovamente per ordinare.',
+        csrf: 'La verifica di sicurezza non è riuscita. Ricaricate la pagina e riprovate.',
+        forbidden: 'Non siete autorizzati a creare questo ordine.',
+        productUnavailable: 'Un prodotto nel carrello non è più disponibile.',
+        companyClosed: 'Il Company Shop è attualmente chiuso. Riprovate durante gli orari di apertura.',
+        conflict: 'Il carrello non è più compatibile con il catalogo o le scorte. Verificatelo e riprovate.',
+        unprocessable: 'L’ordine non può essere elaborato. Verificate il profilo e l’importo minimo.',
+        generic: 'Impossibile effettuare l’ordine. Riprovate.',
       },
     },
   },

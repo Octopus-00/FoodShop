@@ -52,10 +52,21 @@ describe('FoodShopTranslocoLoader', () => {
     expect(referenceKeys.filter((key) => key.startsWith('format.unit.'))).toHaveSize(6);
     expect(referenceKeys.filter((key) => key.startsWith('shop.catalog.'))).toHaveSize(47);
     expect(referenceKeys.filter((key) => key.startsWith('shop.common.'))).toHaveSize(6);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.shell.'))).toHaveSize(34);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.cart.'))).toHaveSize(39);
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
     expect(
       readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),
     ).toBe('pkg.');
+    expect(readLeaf(dictionaryByLanguage.get('it')!, 'shop.cart.summary.checkout')).toBe(
+      "Effettua l'ordine",
+    );
+    expect(readLeaf(dictionaryByLanguage.get('it')!, 'shop.cart.errors.generic')).toBe(
+      'Impossibile effettuare l’ordine. Riprovate.',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.cart.summary.note')).toBe(
+      'Der endgültige Betrag wird bei der Bestellbestätigung neu berechnet.',
+    );
   });
 
   it('provides the final Auth vocabulary in French, German, Italian and English', async () => {

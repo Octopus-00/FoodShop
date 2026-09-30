@@ -1,6 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
 import { ShopContextService, ShopContextStatus } from '../shop-context';
 import { EmployeeCompanyContext } from './employee-company-context';
@@ -12,8 +16,14 @@ describe('EmployeeCompanyContext', () => {
     context = new ContextStub();
     await TestBed.configureTestingModule({
       imports: [EmployeeCompanyContext],
-      providers: [{ provide: ShopContextService, useValue: context }],
+      providers: [
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
+        { provide: ShopContextService, useValue: context },
+      ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
   });
 
   it('initializes and exposes the controlled zero-Company state', () => {
@@ -71,6 +81,21 @@ describe('EmployeeCompanyContext', () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeTruthy();
     (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
     expect(context.refresh).toHaveBeenCalledOnceWith();
+  });
+
+  it('translates the Company context without changing the selected Company', async () => {
+    context.status.set('ready');
+    context.companies.set([{ companyId: '10', name: 'Entreprise A' }]);
+    context.selectedCompany.set({ companyId: '10', name: 'Entreprise A' });
+    context.selectedCompanyId.set('10');
+    const fixture = TestBed.createComponent(EmployeeCompanyContext);
+    fixture.detectChanges();
+
+    await TestBed.inject(LocaleService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Current company');
+    expect(fixture.nativeElement.textContent).toContain('Entreprise A');
+    expect(context.selectedCompanyId()).toBe('10');
   });
 });
 

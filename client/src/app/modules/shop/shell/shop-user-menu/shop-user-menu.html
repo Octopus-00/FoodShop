@@ -3,7 +3,7 @@
   mat-stroked-button
   type="button"
   [matMenuTriggerFor]="accountMenu"
-  [attr.aria-label]="'Ouvrir le menu du compte : ' + triggerLabel()"
+  [attr.aria-label]="'shop.shell.accountMenu.open' | transloco: { account: triggerLabel() }"
 >
   <span class="trigger-label">{{ triggerLabel() }}</span>
   <span aria-hidden="true">▾</span>
@@ -29,7 +29,7 @@
         routerLinkActive="active"
         ariaCurrentWhenActive="page"
       >
-        Mon profil
+        {{ 'shop.shell.accountMenu.profile' | transloco }}
       </a>
     }
     @if (canViewOrders()) {
@@ -39,7 +39,7 @@
         routerLinkActive="active"
         ariaCurrentWhenActive="page"
       >
-        Mes commandes
+        {{ 'shop.shell.accountMenu.orders' | transloco }}
       </a>
     }
   }
@@ -51,9 +51,9 @@
     [disabled]="logoutPending() || logoutDisabled()"
     (click)="logout($event)"
   >
-    {{ logoutPending() ? 'Déconnexion…' : 'Se déconnecter' }}
+    {{ (logoutPending() ? 'shop.shell.accountMenu.logoutPending' : 'shop.shell.accountMenu.logout') | transloco }}
   </button>
   @if (logoutError(); as message) {
-    <p class="logout-error" role="alert">{{ message }}</p>
+    <p class="logout-error" role="alert">{{ message | transloco }}</p>
   }
 </mat-menu>

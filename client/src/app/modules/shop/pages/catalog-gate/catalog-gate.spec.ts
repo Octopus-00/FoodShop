@@ -3,8 +3,12 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { provideTransloco } from '@jsverse/transloco';
 
 import { AuthSessionCoordinator } from '../../../../core/auth/auth-session-coordinator';
+import { LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
@@ -66,6 +70,7 @@ describe('CatalogGatePage', () => {
       imports: [CatalogGatePage],
       providers: [
         provideRouter([]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: ShopContextService, useValue: context },
         { provide: ShopStatusService, useValue: shopStatus },
         { provide: CatalogState, useValue: catalog },
@@ -78,6 +83,7 @@ describe('CatalogGatePage', () => {
         add: { imports: [CatalogStub, EmployeeCompanyContextStub] },
       })
       .compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
   });
 
   it('does not instantiate or render catalogue data while Company Shop is closed', () => {
@@ -150,9 +156,7 @@ describe('CatalogGatePage', () => {
       .componentInstance as ShopUserMenu;
     menu.logout(new MouseEvent('click'));
     fixture.detectChanges();
-    expect(menu.logoutError()).toContain(
-      'Impossible de vous déconnecter. Réessayez.',
-    );
+    expect(menu.logoutError()).toBe('shop.shell.accountMenu.logoutError');
     expect(context.reset).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(menu.logoutPending()).toBeFalse();
@@ -213,6 +217,7 @@ describe('CatalogGatePage Employee context composition', () => {
       imports: [CatalogGatePage],
       providers: [
         provideRouter([]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         {
           provide: CartState,
@@ -241,6 +246,7 @@ describe('CatalogGatePage Employee context composition', () => {
         add: { imports: [CatalogStub] },
       })
       .compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     context = TestBed.inject(ShopContextService);
   });
 

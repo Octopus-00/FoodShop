@@ -5,7 +5,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatMenuHarness } from '@angular/material/menu/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { AuthIdentity } from '../../../../core/auth/auth.models';
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
@@ -26,7 +30,7 @@ describe('ShopUserMenu', () => {
   let router: Router;
   let overlayContainer: OverlayContainer;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     contextStatus = signal<ShopContextStatus>('idle');
     selectedCompany = signal<EmployeeCompany | null>(null);
     shopSession = jasmine.createSpyObj<ShopSessionCoordinator>('ShopSessionCoordinator', [
@@ -42,6 +46,9 @@ describe('ShopUserMenu', () => {
           { path: 'shop/profile', component: DestinationStub },
           { path: 'shop/orders', component: DestinationStub },
         ]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
         {
           provide: ShopContextService,
           useValue: {
@@ -52,6 +59,7 @@ describe('ShopUserMenu', () => {
         { provide: ShopSessionCoordinator, useValue: shopSession },
       ],
     });
+    await TestBed.inject(LocaleService).setLanguage('fr');
     session = TestBed.inject(SessionState);
     router = TestBed.inject(Router);
     overlayContainer = TestBed.inject(OverlayContainer);
@@ -269,6 +277,20 @@ describe('ShopUserMenu', () => {
     expect(shopSession.logout).not.toHaveBeenCalled();
     const items = await menu.getItems({ text: 'Mes commandes' });
     expect(await items[0].isDisabled()).toBeFalse();
+  });
+
+  it('translates the account menu at runtime while preserving its destinations', async () => {
+    session.setAuthenticated(identity('USER', 'INDIVIDUAL', 'individual@example.invalid'));
+    const menu = await createAndOpen();
+    await TestBed.inject(LocaleService).setLanguage('it');
+    fixture.detectChanges();
+
+    expect(trigger().textContent).toContain('Il mio account');
+    expect(menuText()).toContain('Il mio profilo');
+    expect(menuText()).toContain('I miei ordini');
+    expect(menuElement().querySelector('a[href="/shop/profile"]')).toBeTruthy();
+    expect(menuElement().querySelector('a[href="/shop/orders"]')).toBeTruthy();
+    expect(await menu.isOpen()).toBeTrue();
   });
 
   async function createAndOpen(): Promise<MatMenuHarness> {

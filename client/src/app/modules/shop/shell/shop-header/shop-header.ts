@@ -1,11 +1,13 @@
 import { Component, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 
+import { LanguageSwitcher } from '../../../../shared/language-switcher/language-switcher';
 import { ShopPrimaryNavigation } from '../shop-primary-navigation/shop-primary-navigation';
 
 @Component({
   selector: 'app-shop-header',
-  imports: [RouterLink, RouterLinkActive, ShopPrimaryNavigation],
+  imports: [LanguageSwitcher, RouterLink, RouterLinkActive, ShopPrimaryNavigation, TranslocoPipe],
   templateUrl: './shop-header.html',
   styleUrl: './shop-header.scss',
 })

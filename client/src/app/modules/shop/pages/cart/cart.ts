@@ -3,8 +3,11 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { finalize } from 'rxjs';
 
+import { FormatService } from '../../../../core/i18n/format.service';
+import { LocaleService } from '../../../../core/i18n/locale.service';
 import { FoodShopMascotComponent } from '../../../../shared/foodshop-mascot/foodshop-mascot';
 import { QuantityInput } from '../../shared/quantity-input/quantity-input';
 import { CartValidationApiService } from '../../data-access/cart-validation-api.service';
@@ -14,18 +17,15 @@ import { CheckoutApiService } from '../../data-access/checkout-api.service';
 import { CartLine, QuantityTarget } from '../../models/cart.models';
 import {
   formatMilliValue,
-  packageQuantityLabel,
   packageWeightMilliKg,
-  priceUnitLabel,
 } from '../../models/package-v2';
-import { formatBigIntCHF, unitLabel } from '../../shared/shop-formatters';
 import { ShopHeader } from '../../shell/shop-header/shop-header';
 import { ShopSessionCoordinator } from '../../shell/shop-session-coordinator';
 import { CartState } from '../../state/cart-state';
 
 @Component({
   selector: 'app-cart',
-  imports: [MatButtonModule, QuantityInput, RouterLink, ShopHeader, FoodShopMascotComponent],
+  imports: [MatButtonModule, QuantityInput, RouterLink, ShopHeader, FoodShopMascotComponent, TranslocoPipe],
   templateUrl: './cart.html',
   styleUrl: './cart.scss',
 })
@@ -36,6 +36,9 @@ export class CartPage implements OnInit {
   private readonly cartValidationApi = inject(CartValidationApiService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly format = inject(FormatService);
+  private readonly locale = inject(LocaleService);
+  private readonly transloco = inject(TranslocoService);
   private retryAttempt: CheckoutAttempt | null = null;
   private validationGeneration = 0;
 
@@ -44,13 +47,14 @@ export class CartPage implements OnInit {
   readonly validationStatus = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
   readonly validationError = signal<string | null>(null);
   readonly unavailableProductIds = signal<ReadonlySet<string>>(new Set());
-  readonly formattedTotalNet = computed(() => formatBigIntCHF(this.cart.totalNetCents()));
+  readonly formattedTotalNet = computed(() => this.format.formatCurrency(this.cart.totalNetCents()));
   readonly pricesReady = computed(() => this.validationStatus() === 'ready');
   readonly canCheckout = computed(
     () => this.pricesReady() && this.unavailableProductIds().size === 0 && !this.cart.isEmpty(),
   );
-  readonly lineViews = computed(() =>
-    this.cart.lines().map((line) => ({
+  readonly lineViews = computed(() => {
+    this.locale.activeLanguage();
+    return this.cart.lines().map((line) => ({
       line,
       target: quantityTarget(
         line,
@@ -58,15 +62,15 @@ export class CartPage implements OnInit {
           !this.unavailableProductIds().has(line.productId) &&
           !this.checkoutPending(),
       ),
-      unit: unitLabel(line.unit),
-      quantitySummary: packageQuantityLabel(line.unit, line.quantity),
-      priceUnit: priceUnitLabel(line.unit),
-      packageWeight: cartPackageWeight(line),
-      totalWeight: cartTotalWeight(line),
-      netPrice: formatBigIntCHF(BigInt(line.effectiveNetCents)),
-      netSubtotal: formatBigIntCHF(this.cart.lineNetCents(line)),
-    })),
-  );
+      unit: this.format.unitLabel(line.unit),
+      quantitySummary: cartQuantityLabel(line, this.format, this.transloco),
+      priceUnit: this.format.unitLabel(line.unit),
+      packageWeight: cartPackageWeight(line, this.format),
+      totalWeight: cartTotalWeight(line, this.format),
+      netPrice: this.format.formatCurrency(BigInt(line.effectiveNetCents)),
+      netSubtotal: this.format.formatCurrency(this.cart.lineNetCents(line)),
+    }));
+  });
 
   ngOnInit(): void {
     // L'ordre est intentionnel : restaurer le panier du bon binding avant d'envoyer ses lignes
@@ -111,7 +115,7 @@ export class CartPage implements OnInit {
             lines.some((line) => !returned.has(line.productId))
           ) {
             this.validationStatus.set('error');
-            this.validationError.set('Impossible de vérifier les prix du panier. Réessayez.');
+            this.validationError.set('shop.cart.errors.validation');
             return;
           }
           if (!this.cart.applyValidation(result.products, fingerprint)) {
@@ -132,7 +136,7 @@ export class CartPage implements OnInit {
             return;
           }
           this.validationStatus.set('error');
-          this.validationError.set('Impossible de vérifier les prix du panier. Réessayez.');
+          this.validationError.set('shop.cart.errors.validation');
         },
       });
   }
@@ -196,16 +200,33 @@ export class CartPage implements OnInit {
 
 }
 
-function cartPackageWeight(line: CartLine): string | null {
-  const weight = packageWeightMilliKg(line.weightKg);
-  return line.unit === 'KG' && weight !== null ? formatMilliValue(weight) : null;
-}
-
-function cartTotalWeight(line: CartLine): string | null {
+function cartPackageWeight(line: CartLine, format: FormatService): string | null {
   const weight = packageWeightMilliKg(line.weightKg);
   return line.unit === 'KG' && weight !== null
-    ? formatMilliValue(weight * BigInt(line.quantity))
+    ? format.formatQuantity(formatMilliValue(weight), 'KG')
     : null;
+}
+
+function cartTotalWeight(line: CartLine, format: FormatService): string | null {
+  const weight = packageWeightMilliKg(line.weightKg);
+  return line.unit === 'KG' && weight !== null
+    ? format.formatQuantity(formatMilliValue(weight * BigInt(line.quantity)), 'KG')
+    : null;
+}
+
+function cartQuantityLabel(
+  line: CartLine,
+  format: FormatService,
+  transloco: TranslocoService,
+): string {
+  if (line.unit !== 'KG') {
+    return format.formatQuantity(line.quantity, line.unit);
+  }
+  const count = BigInt(line.quantity);
+  const packageLabel = transloco.translate(
+    count === 1n ? 'shop.cart.package.one' : 'shop.cart.package.other',
+  );
+  return `${format.formatNumber(count)} ${packageLabel}`;
 }
 
 interface CheckoutAttempt {
@@ -219,30 +240,30 @@ function quantityTarget(line: CartLine, enabled: boolean): QuantityTarget {
 
 function checkoutErrorMessage(error: unknown): string {
   if (!(error instanceof HttpErrorResponse)) {
-    return 'Impossible d’enregistrer la commande. Réessayez.';
+    return 'shop.cart.errors.generic';
   }
 
   const code = httpErrorCode(error);
   switch (error.status) {
     case 400:
-      return 'Le panier contient une donnée invalide. Vérifiez les quantités.';
+      return 'shop.cart.errors.invalidRequest';
     case 401:
-      return 'Votre session a expiré. Reconnectez-vous pour commander.';
+      return 'shop.cart.errors.unauthorized';
     case 403:
       return code === 'csrf_invalid'
-        ? 'La vérification de sécurité a échoué. Rechargez la page puis réessayez.'
-        : 'Vous n’êtes pas autorisé à créer cette commande.';
+        ? 'shop.cart.errors.csrf'
+        : 'shop.cart.errors.forbidden';
     case 404:
-      return 'Un produit du panier n’est plus disponible.';
+      return 'shop.cart.errors.productUnavailable';
     case 409:
       if (code === 'company_shop_closed') {
-        return "Le Shop Company est actuellement fermé. Veuillez réessayer pendant les horaires d'ouverture.";
+        return 'shop.cart.errors.companyClosed';
       }
-      return 'Le panier n’est plus compatible avec le catalogue ou le stock. Vérifiez-le puis réessayez.';
+      return 'shop.cart.errors.conflict';
     case 422:
-      return 'La commande ne peut pas être traitée. Vérifiez votre profil et le montant minimum.';
+      return 'shop.cart.errors.unprocessable';
     default:
-      return 'Impossible d’enregistrer la commande. Réessayez.';
+      return 'shop.cart.errors.generic';
   }
 }
 

@@ -4,8 +4,12 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { provideTransloco } from '@jsverse/transloco';
 
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
+import { LocaleService } from '../../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../../core/session/session-state';
 import { CartState } from '../../../state/cart-state';
 import { ShopContextService } from '../../../shell/shop-context';
@@ -34,6 +38,7 @@ describe('ClientOrderDetailPage', () => {
         ...shopShellProviders(),
       ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     TestBed.inject(SessionState).setAuthenticated({
       userId: '42', email: 'client@example.invalid', role: 'USER', customerType: 'INDIVIDUAL',
     });
@@ -244,6 +249,7 @@ function shopShellProviders() {
   const shopSession = jasmine.createSpyObj<ShopSessionCoordinator>('ShopSessionCoordinator', ['logout']);
   shopSession.logout.and.returnValue(of(undefined));
   return [
+    provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
     { provide: CartState, useValue: { lineCount: lineCount.asReadonly() } },
     { provide: ShopContextService, useValue: { selectedCompanyId: selectedCompanyId.asReadonly(), status: status.asReadonly(), selectedCompany: selectedCompany.asReadonly() } },
     { provide: ShopSessionCoordinator, useValue: shopSession },

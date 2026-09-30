@@ -5,12 +5,13 @@
     routerLinkActive="active"
     ariaCurrentWhenActive="page"
     [routerLinkActiveOptions]="{ exact: true }"
-    aria-label="FoodShop, Catalogue"
+    [attr.aria-label]="'shop.shell.headerAria' | transloco: { catalog: ('shop.shell.catalog' | transloco) }"
   >
     <span class="brand">FoodShop</span>
     <span class="separator" aria-hidden="true">/</span>
-    <span class="catalog-label">Catalogue</span>
+    <span class="catalog-label">{{ 'shop.shell.catalog' | transloco }}</span>
   </a>
 
+  <app-language-switcher />
   <app-shop-primary-navigation [logoutDisabled]="logoutDisabled()" />
 </header>

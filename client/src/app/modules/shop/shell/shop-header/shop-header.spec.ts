@@ -2,7 +2,11 @@ import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompany } from '../../data-access/employee-companies-api.models';
 import { CartState } from '../../state/cart-state';
@@ -34,6 +38,9 @@ describe('ShopHeader', () => {
           { path: 'shop', component: DestinationStub },
           { path: 'shop/cart', component: DestinationStub },
         ]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
         { provide: CartState, useValue: { lineCount: lineCount.asReadonly() } },
         {
           provide: ShopContextService,
@@ -51,6 +58,7 @@ describe('ShopHeader', () => {
         },
       ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
     session = TestBed.inject(SessionState);
     session.setAuthenticated({
       userId: '42',
@@ -141,5 +149,17 @@ describe('ShopHeader', () => {
     expect(fixture.nativeElement.querySelector('.catalog-link')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.cart-action')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-language-switcher')).toBeTruthy();
+  });
+
+  it('updates the common Shop labels without changing the current private route', async () => {
+    await TestBed.inject(Router).navigateByUrl('/shop/cart');
+    await TestBed.inject(LocaleService).setLanguage('de');
+    fixture.detectChanges();
+
+    expect(TestBed.inject(Router).url).toBe('/shop/cart');
+    expect(fixture.nativeElement.querySelector('.catalog-link').textContent).toContain('Katalog');
+    expect(fixture.nativeElement.textContent).toContain('Warenkorb');
+    expect(fixture.nativeElement.textContent).toContain('Konto');
   });
 });

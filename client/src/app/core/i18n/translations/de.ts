@@ -105,6 +105,34 @@ export const translation = {
         unavailable: 'Produkt nicht verfügbar',
       },
     },
+    shell: {
+      navigationAria: 'Shop-Hauptnavigation',
+      catalog: 'Katalog', orders: 'Bestellungen', cart: 'Warenkorb', account: 'Konto',
+      headerAria: 'FoodShop, {{catalog}}',
+      cartAria: {
+        empty: 'Warenkorb öffnen, keine Artikel',
+        one: 'Warenkorb öffnen, {{count}} Artikel',
+        other: 'Warenkorb öffnen, {{count}} Artikel',
+        unavailable: '{{cart}}, nicht verfügbar, solange kein Unternehmen ausgewählt ist',
+      },
+      accountMenu: {
+        open: 'Kontomenü öffnen: {{account}}',
+        individual: 'Mein Konto', company: 'Firmenkonto', employee: 'Mitarbeiterkonto',
+        default: 'Konto', employeeRole: 'Mitarbeiter', companyLoading: 'Unternehmen wird geladen…',
+        companyUnavailable: 'Unternehmen nicht verfügbar', selectCompany: 'Unternehmen auswählen',
+        profile: 'Mein Profil', orders: 'Meine Bestellungen', logoutPending: 'Abmeldung…',
+        logout: 'Abmelden',
+        navigationError: 'Sie wurden abgemeldet. Die Anmeldeseite konnte nicht angezeigt werden.',
+        logoutError: 'Abmeldung nicht möglich. Versuchen Sie es erneut.',
+      },
+      companyContext: {
+        eyebrow: 'Shop-Kontext', title: 'Aktuelles Unternehmen', loading: 'Unternehmen werden geladen…',
+        loadError: 'Ihre Unternehmen konnten nicht geladen werden.', empty: 'Für Ihr Konto ist kein Unternehmen verfügbar.',
+        choose: 'Unternehmen für den nächsten Warenkorb auswählen', placeholder: 'Unternehmen auswählen',
+        selected: 'Ausgewähltes Unternehmen: {{company}}',
+        help: 'Wählen Sie ein Unternehmen aus, bevor Sie einen Warenkorb zusammenstellen.',
+      },
+    },
     catalog: {
       title: 'Katalog',
       search: {
@@ -142,6 +170,42 @@ export const translation = {
       image: {
         close: 'Bild schliessen', loadError: 'Das Bild konnte nicht geladen werden.',
         alt: 'Bild von {{product}}',
+      },
+    },
+    cart: {
+      title: 'Warenkorb', contentAria: 'Inhalt des Warenkorbs',
+      count: { one: 'Artikel', other: 'Artikel' },
+      package: { one: 'Packung', other: 'Packungen' },
+      empty: { message: 'Ihr Warenkorb ist leer.', back: 'Zurück zum Katalog' },
+      validation: {
+        loading: 'Preise und Verfügbarkeit werden geprüft…',
+        unavailable: 'Das Produkt ist in Ihrem Katalog nicht verfügbar oder der Lagerbestand reicht nicht aus.',
+      },
+      table: {
+        article: 'Artikel', quantity: 'Menge', unitNetPrice: 'Stückpreis exkl. MwSt.',
+        subtotalNet: 'Zwischensumme exkl. MwSt.', action: 'Aktion',
+      },
+      line: {
+        packageWeight: '{{weight}}/Packung', totalWeight: 'Gesamtgewicht {{weight}}', promotion: 'Aktion',
+        netSuffix: 'exkl. MwSt.', remove: 'Entfernen', removeAria: '{{product}} aus dem Warenkorb entfernen',
+        unitNetPriceAria: 'Stückpreis exkl. MwSt. {{price}}', subtotalNetAria: 'Zwischensumme exkl. MwSt. {{price}}',
+      },
+      summary: {
+        totalNet: 'Total exkl. MwSt.', note: 'Der endgültige Betrag wird bei der Bestellbestätigung neu berechnet.',
+        rounding: 'Auf CHF 0.05 gerundet', clear: 'Warenkorb leeren', pending: 'Bestellung wird aufgegeben…',
+        checkout: 'Bestellen',
+      },
+      errors: {
+        validation: 'Die Preise des Warenkorbs konnten nicht geprüft werden. Versuchen Sie es erneut.',
+        invalidRequest: 'Der Warenkorb enthält ungültige Daten. Prüfen Sie die Mengen.',
+        unauthorized: 'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um zu bestellen.',
+        csrf: 'Die Sicherheitsprüfung ist fehlgeschlagen. Laden Sie die Seite neu und versuchen Sie es erneut.',
+        forbidden: 'Sie sind nicht berechtigt, diese Bestellung aufzugeben.',
+        productUnavailable: 'Ein Produkt im Warenkorb ist nicht mehr verfügbar.',
+        companyClosed: 'Der Company Shop ist derzeit geschlossen. Versuchen Sie es während der Öffnungszeiten erneut.',
+        conflict: 'Der Warenkorb ist nicht mehr mit dem Katalog oder dem Lagerbestand vereinbar. Prüfen Sie ihn und versuchen Sie es erneut.',
+        unprocessable: 'Die Bestellung kann nicht verarbeitet werden. Prüfen Sie Ihr Profil und den Mindestbetrag.',
+        generic: 'Die Bestellung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
       },
     },
   },

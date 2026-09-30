@@ -2,33 +2,37 @@
   <app-shop-header [logoutDisabled]="checkoutPending()" />
 
   <header class="cart-heading">
-    <h1 id="cart-title">Panier</h1>
+    <h1 id="cart-title">{{ 'shop.cart.title' | transloco }}</h1>
     <p class="reference-count" aria-live="polite">
-      {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
+      {{ cart.lineCount() }}
+      {{ (cart.lineCount() === 1 ? 'shop.cart.count.one' : 'shop.cart.count.other') | transloco }}
     </p>
   </header>
 
-  <section class="cart-content" aria-label="Contenu du panier">
+  <section class="cart-content" [attr.aria-label]="'shop.cart.contentAria' | transloco">
     @if (cart.isEmpty()) {
       <div class="empty-cart">
         <app-foodshop-mascot />
-        <p>Votre panier est vide.</p>
-        <p class="empty-total"><span>Total HT</span> <strong>{{ formattedTotalNet() }}</strong></p>
-        <a mat-flat-button routerLink="/shop">Retour au catalogue</a>
+        <p>{{ 'shop.cart.empty.message' | transloco }}</p>
+        <p class="empty-total"><span>{{ 'shop.cart.summary.totalNet' | transloco }}</span> <strong>{{ formattedTotalNet() }}</strong></p>
+        <a mat-flat-button routerLink="/shop">{{ 'shop.cart.empty.back' | transloco }}</a>
       </div>
     } @else {
       @if (validationStatus() === 'loading') {
-        <p class="validation-status" role="status">Vérification des prix et disponibilités…</p>
+        <p class="validation-status" role="status">{{ 'shop.cart.validation.loading' | transloco }}</p>
       } @else if (validationStatus() === 'error') {
         <div class="validation-error" role="alert">
-          <p>{{ validationError() }}</p>
-          <button mat-stroked-button type="button" (click)="revalidateCart()">Réessayer</button>
+          <p>{{ validationError() | transloco }}</p>
+          <button mat-stroked-button type="button" (click)="revalidateCart()">{{ 'shop.common.retry' | transloco }}</button>
         </div>
       }
       <div class="cart-table">
         <div class="cart-header" aria-hidden="true">
-          <span>Article</span><span>Quantité</span><span>Prix unitaire HT</span
-          ><span>Sous-total HT</span><span>Action</span>
+          <span>{{ 'shop.cart.table.article' | transloco }}</span
+          ><span>{{ 'shop.cart.table.quantity' | transloco }}</span
+          ><span>{{ 'shop.cart.table.unitNetPrice' | transloco }}</span
+          ><span>{{ 'shop.cart.table.subtotalNet' | transloco }}</span
+          ><span>{{ 'shop.cart.table.action' | transloco }}</span>
         </div>
         <div class="cart-lines">
           @for (view of lineViews(); track view.line.productId) {
@@ -54,9 +58,9 @@
                     <span>{{ view.quantitySummary }}</span>
                     @if (view.packageWeight && view.totalWeight) {
                       <span class="meta-separator" aria-hidden="true">·</span>
-                      <span>{{ view.packageWeight }} kg/cond.</span>
+                      <span>{{ 'shop.cart.line.packageWeight' | transloco: { weight: view.packageWeight } }}</span>
                       <span class="meta-separator" aria-hidden="true">·</span>
-                      <span>Poids total {{ view.totalWeight }} kg</span>
+                      <span>{{ 'shop.cart.line.totalWeight' | transloco: { weight: view.totalWeight } }}</span>
                     }
                   </p>
                   @if (
@@ -64,15 +68,15 @@
                     !unavailableProductIds().has(view.line.productId) &&
                     view.line.isPromotional
                   ) {
-                    <span class="promotion">Promo</span>
+                    <span class="promotion">{{ 'shop.cart.line.promotion' | transloco }}</span>
                   }
                   @if (unavailableProductIds().has(view.line.productId)) {
-                    <p class="unavailable" role="status">Produit indisponible dans votre catalogue ou stock insuffisant.</p>
+                    <p class="unavailable" role="status">{{ 'shop.cart.validation.unavailable' | transloco }}</p>
                   }
                 </div>
               </div>
               <div class="quantity-cell">
-                <span class="mobile-label">Quantité</span>
+                <span class="mobile-label">{{ 'shop.cart.table.quantity' | transloco }}</span>
                 <app-quantity-input
                   [target]="view.target"
                   [quantity]="view.line.quantity"
@@ -81,18 +85,18 @@
                 />
               </div>
               <div class="price-cell">
-                <span class="mobile-label">Prix HT</span>
+                <span class="mobile-label">{{ 'shop.cart.table.unitNetPrice' | transloco }}</span>
                 @if (pricesReady() && !unavailableProductIds().has(view.line.productId)) {
-                  <strong [attr.aria-label]="'Prix unitaire HT ' + view.netPrice">
-                    {{ view.netPrice }} HT / {{ view.priceUnit }}
+                  <strong [attr.aria-label]="'shop.cart.line.unitNetPriceAria' | transloco: { price: view.netPrice }">
+                    {{ view.netPrice }} {{ 'shop.cart.line.netSuffix' | transloco }} / {{ view.priceUnit }}
                   </strong>
                 } @else { <span>—</span> }
               </div>
               <div class="subtotal-cell">
-                <span class="mobile-label">Sous-total HT</span>
+                <span class="mobile-label">{{ 'shop.cart.table.subtotalNet' | transloco }}</span>
                 @if (pricesReady() && !unavailableProductIds().has(view.line.productId)) {
-                  <strong [attr.aria-label]="'Sous-total HT ' + view.netSubtotal">
-                    {{ view.netSubtotal }} HT
+                  <strong [attr.aria-label]="'shop.cart.line.subtotalNetAria' | transloco: { price: view.netSubtotal }">
+                    {{ view.netSubtotal }} {{ 'shop.cart.line.netSuffix' | transloco }}
                   </strong>
                 } @else { <span>—</span> }
               </div>
@@ -101,10 +105,10 @@
                   mat-button
                   type="button"
                   [disabled]="checkoutPending()"
-                  [attr.aria-label]="'Supprimer ' + view.line.name + ' du panier'"
+                  [attr.aria-label]="'shop.cart.line.removeAria' | transloco: { product: view.line.name }"
                   (click)="removeLine(view.line.productId)"
                 >
-                  Supprimer
+                  {{ 'shop.cart.line.remove' | transloco }}
                 </button>
               </div>
             </article>
@@ -114,17 +118,18 @@
       <footer class="cart-summary" aria-labelledby="cart-total-label">
         <div class="summary-copy">
           <p class="summary-count">
-            {{ cart.lineCount() }} {{ cart.lineCount() === 1 ? 'référence' : 'références' }}
+            {{ cart.lineCount() }}
+            {{ (cart.lineCount() === 1 ? 'shop.cart.count.one' : 'shop.cart.count.other') | transloco }}
           </p>
           <p id="checkout-preparation" class="checkout-note">
-            Le montant définitif sera recalculé lors de la validation de la commande.
+            {{ 'shop.cart.summary.note' | transloco }}
           </p>
         </div>
         <div class="summary-checkout">
           <div class="summary-total">
-            <span id="cart-total-label">Total HT</span>
+            <span id="cart-total-label">{{ 'shop.cart.summary.totalNet' | transloco }}</span>
             <strong>{{ pricesReady() && unavailableProductIds().size === 0 ? formattedTotalNet() : '—' }}</strong>
-            <small>Arrondi au CHF 0.05</small>
+            <small>{{ 'shop.cart.summary.rounding' | transloco }}</small>
           </div>
           <div class="summary-actions">
             <button
@@ -133,7 +138,7 @@
               [disabled]="checkoutPending()"
               (click)="cart.clear()"
             >
-              Vider le panier
+              {{ 'shop.cart.summary.clear' | transloco }}
             </button>
             <button
               mat-flat-button
@@ -142,12 +147,12 @@
               aria-describedby="checkout-preparation"
               (click)="checkout()"
             >
-              {{ checkoutPending() ? 'Commande en cours…' : 'Commander' }}
+              {{ (checkoutPending() ? 'shop.cart.summary.pending' : 'shop.cart.summary.checkout') | transloco }}
             </button>
           </div>
         </div>
         @if (checkoutError(); as message) {
-          <p class="checkout-error" role="alert">{{ message }}</p>
+          <p class="checkout-error" role="alert">{{ message | transloco }}</p>
         }
       </footer>
     }

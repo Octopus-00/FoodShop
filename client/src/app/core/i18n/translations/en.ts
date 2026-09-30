@@ -105,6 +105,34 @@ export const translation = {
         unavailable: 'Product unavailable',
       },
     },
+    shell: {
+      navigationAria: 'Main Shop navigation',
+      catalog: 'Catalog', orders: 'Orders', cart: 'Cart', account: 'Account',
+      headerAria: 'FoodShop, {{catalog}}',
+      cartAria: {
+        empty: 'Open cart, no items',
+        one: 'Open cart, {{count}} item',
+        other: 'Open cart, {{count}} items',
+        unavailable: '{{cart}}, unavailable until a company is selected',
+      },
+      accountMenu: {
+        open: 'Open account menu: {{account}}',
+        individual: 'My account', company: 'Company account', employee: 'Employee account',
+        default: 'Account', employeeRole: 'Employee', companyLoading: 'Loading company…',
+        companyUnavailable: 'Company unavailable', selectCompany: 'Select a company',
+        profile: 'My profile', orders: 'My orders', logoutPending: 'Signing out…',
+        logout: 'Sign out',
+        navigationError: 'You have been signed out. The sign-in page could not be displayed.',
+        logoutError: 'Unable to sign out. Try again.',
+      },
+      companyContext: {
+        eyebrow: 'Shop context', title: 'Current company', loading: 'Loading companies…',
+        loadError: 'Unable to load your companies.', empty: 'No company is available for your account.',
+        choose: 'Choose the company for the next cart', placeholder: 'Select a company',
+        selected: 'Selected company: {{company}}',
+        help: 'Select a company before preparing a cart.',
+      },
+    },
     catalog: {
       title: 'Catalog',
       search: {
@@ -141,6 +169,42 @@ export const translation = {
       image: {
         close: 'Close image', loadError: 'Unable to load the image.',
         alt: 'Image of {{product}}',
+      },
+    },
+    cart: {
+      title: 'Cart', contentAria: 'Cart contents',
+      count: { one: 'item', other: 'items' },
+      package: { one: 'package', other: 'packages' },
+      empty: { message: 'Your cart is empty.', back: 'Back to catalog' },
+      validation: {
+        loading: 'Checking prices and availability…',
+        unavailable: 'The product is unavailable in your catalog or there is insufficient stock.',
+      },
+      table: {
+        article: 'Product', quantity: 'Quantity', unitNetPrice: 'Unit price excl. VAT',
+        subtotalNet: 'Subtotal excl. VAT', action: 'Action',
+      },
+      line: {
+        packageWeight: '{{weight}}/package', totalWeight: 'Total weight {{weight}}', promotion: 'Promo',
+        netSuffix: 'excl. VAT', remove: 'Remove', removeAria: 'Remove {{product}} from cart',
+        unitNetPriceAria: 'Unit price excl. VAT {{price}}', subtotalNetAria: 'Subtotal excl. VAT {{price}}',
+      },
+      summary: {
+        totalNet: 'Total excl. VAT', note: 'The final amount will be recalculated when the order is confirmed.',
+        rounding: 'Rounded to CHF 0.05', clear: 'Clear cart', pending: 'Placing order…',
+        checkout: 'Place order',
+      },
+      errors: {
+        validation: 'Unable to check the cart prices. Try again.',
+        invalidRequest: 'The cart contains invalid data. Check the quantities.',
+        unauthorized: 'Your session has expired. Sign in again to place an order.',
+        csrf: 'The security check failed. Reload the page and try again.',
+        forbidden: 'You are not allowed to place this order.',
+        productUnavailable: 'A product in the cart is no longer available.',
+        companyClosed: 'The Company Shop is currently closed. Try again during opening hours.',
+        conflict: 'The cart is no longer compatible with the catalog or stock. Check it and try again.',
+        unprocessable: 'The order cannot be processed. Check your profile and the minimum amount.',
+        generic: 'Unable to place the order. Try again.',
       },
     },
   },

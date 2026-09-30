@@ -2,12 +2,15 @@ import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 import { of } from 'rxjs';
 
 import { App } from './app';
 import { routes } from './app.routes';
 import { AuthApiService } from './core/auth/auth-api.service';
 import { AuthIdentity } from './core/auth/auth.models';
+import { foodshopTranslocoConfig } from './core/i18n/transloco.config';
+import { FoodShopTranslocoLoader } from './core/i18n/transloco-loader';
 import { SessionState } from './core/session/session-state';
 import { EmployeeCompaniesApiService } from './modules/shop/data-access/employee-companies-api.service';
 import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
@@ -232,6 +235,7 @@ describe('application routes', () => {
         providers: [
           provideHttpClient(),
           provideRouter(routes),
+          provideFoodShopTransloco(),
           { provide: AuthApiService, useValue: authApi },
           { provide: ShopStatusApiService, useValue: openShopStatusApi() },
         ],
@@ -290,6 +294,7 @@ async function navigate(
     providers: [
       provideHttpClient(),
       provideRouter(routes),
+      provideFoodShopTransloco(),
       { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
       { provide: ShopStatusApiService, useValue: openShopStatusApi() },
     ],
@@ -306,6 +311,13 @@ async function navigate(
   fixture.detectChanges();
 
   return { fixture, router, context, employeeCompaniesApi };
+}
+
+function provideFoodShopTransloco() {
+  return provideTransloco({
+    config: foodshopTranslocoConfig(),
+    loader: FoodShopTranslocoLoader,
+  });
 }
 
 function openShopStatusApi(): Pick<ShopStatusApiService, 'getStatus'> {

@@ -1,0 +1,84 @@
+:host {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.language-trigger {
+  display: inline-flex;
+  min-width: 4.5rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c7d3c6;
+  border-radius: 999px;
+  background: #fffefa;
+  color: #285a3a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.language-trigger:hover:not(:disabled) {
+  background: #e5eee1;
+}
+
+.language-trigger:focus-visible {
+  outline: 3px solid #b46d28;
+  outline-offset: 3px;
+}
+
+.language-trigger:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.language-chevron {
+  font-size: 0.7rem;
+}
+
+.language-error {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #e5b7b7;
+  border-radius: 0.4rem;
+  background: #fff7f7;
+  color: #8d1717;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-align: right;
+}
+
+.language-option {
+  width: 144px;
+  min-width: 144px;
+  min-height: 44px;
+  height: 44px;
+  padding-inline: 0.75rem;
+}
+
+.language-option-content {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.4rem;
+}
+
+.language-check {
+  display: block;
+  width: 1rem;
+  color: #285a3a;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}

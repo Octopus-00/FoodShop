@@ -18,16 +18,7 @@ h2 { margin-bottom: 2.3rem; font-size: clamp(2.35rem, 5vw, 4rem); line-height: 1
 a { color: inherit; }
 a:focus-visible { outline: 3px solid #b46d28; outline-offset: 4px; }
 
-.home-header { border-bottom: 1px solid var(--line); background: #fffefa; }
-.header-content { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 5.5rem; }
-.wordmark { flex: none; text-decoration: none; font-size: 1.5rem; font-weight: 800; letter-spacing: -.075em; }
-.wordmark span:first-child { color: var(--forest); }
-.wordmark-dot { color: #dd9254; }
-.home-nav { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; column-gap: clamp(.75rem, 2.4vw, 2rem); row-gap: .5rem; }
-.home-nav a { padding-block: .55rem; text-decoration: none; font-size: .9rem; font-weight: 600; }
-.home-nav a:hover, .text-link:hover, .service-link:hover { text-decoration: underline; text-underline-offset: .3em; }
-.home-nav .header-login { padding: .7rem 1.05rem; border: 1px solid var(--forest); border-radius: 999px; color: var(--forest); }
-.header-login span { margin-left: .35rem; }
+.text-link:hover, .service-link:hover { text-decoration: underline; text-underline-offset: .3em; }
 
 .delivery-strip { background: #f4f5e9; border-bottom: 1px solid #e2e6d9; }
 .delivery-content, .hero, .hero-art, .benefits, .steps, .universe-grid, .service-content { display: grid; }
@@ -116,8 +107,6 @@ h1 em { color: var(--forest); font-weight: inherit; }
   .section-heading > p { max-width: none; }
 }
 @media (max-width: 39.99rem) {
-  .header-content { align-items: flex-start; flex-direction: column; padding-block: .9rem; }
-  .home-nav { width: 100%; justify-content: space-between; }
   .delivery-content { grid-template-columns: 1fr; padding-block: .6rem; }
   .delivery-item { justify-content: flex-start; padding: .65rem 0; }
   .delivery-item + .delivery-item { border-left: 0; border-top: 1px solid #d7dfd2; }
@@ -130,9 +119,6 @@ h1 em { color: var(--forest); font-weight: inherit; }
 }
 @media (max-width: 23rem) {
   .content { width: min(100% - 1.5rem, 72rem); }
-  .home-nav { gap: .35rem; }
-  .home-nav a { font-size: .82rem; }
-  .home-nav .header-login { padding: .55rem .7rem; }
   .hero-art { min-height: 20rem; }
   .art-label { font-size: .65rem; }
   .actions { flex-direction: column; }

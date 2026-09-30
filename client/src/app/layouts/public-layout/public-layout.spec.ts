@@ -2,7 +2,11 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, RouterOutlet } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { FoodShopTranslocoLoader } from '../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../core/i18n/transloco.config';
+import { LanguageSwitcher } from '../../shared/language-switcher/language-switcher';
 import { PublicLayout } from './public-layout';
 
 @Component({
@@ -14,7 +18,13 @@ describe('PublicLayout', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [PublicLayout],
-      providers: [provideRouter([{ path: '', component: PublicContentStub }])],
+      providers: [
+        provideRouter([{ path: '', component: PublicContentStub }]),
+        provideTransloco({
+          config: foodshopTranslocoConfig(),
+          loader: FoodShopTranslocoLoader,
+        }),
+      ],
     }).compileComponents();
   });
 
@@ -29,6 +39,29 @@ describe('PublicLayout', () => {
 
     expect(fixture.debugElement.query(By.directive(RouterOutlet))).toBeTruthy();
     expect(fixture.nativeElement.querySelector('footer')).toBeTruthy();
+    expect(fixture.debugElement.query(By.directive(LanguageSwitcher))).toBeTruthy();
+  });
+
+  it('integrates the language switcher in the shared public navigation before login', () => {
+    const fixture = TestBed.createComponent(PublicLayout);
+    fixture.detectChanges();
+    const header = fixture.nativeElement.querySelector('header.public-header');
+    const nav = header.querySelector('nav.public-nav');
+    const children = [...nav.children] as HTMLElement[];
+
+    expect(header).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.public-utility-bar')).toBeNull();
+    expect(nav.getAttribute('aria-label')).toBe('Navigation principale');
+    expect(children.map((element) => element.textContent?.trim())).toEqual([
+      'Accueil',
+      'Contact',
+      '🌐FR▾',
+      'Se connecter ↗',
+    ]);
+    expect(children[2].tagName).toBe('APP-LANGUAGE-SWITCHER');
+    expect(fixture.nativeElement.querySelector('main app-language-switcher')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('main').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('footer').length).toBe(1);
   });
 
   it('keeps Contact in the existing footer section as an accessible route link', () => {

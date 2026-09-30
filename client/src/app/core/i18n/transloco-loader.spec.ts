@@ -21,7 +21,15 @@ describe('FoodShopTranslocoLoader', () => {
     for (const language of SUPPORTED_LANGUAGES) {
       const value = await loader.getTranslation(language);
       expect(readCommonTest(value)).toBe(expected[language]);
-      expect(readLanguageKeys(value)).toEqual(['de', 'en', 'fr', 'it']);
+      expect(readLanguageKeys(value)).toEqual([
+        'changeFailed',
+        'changingLabel',
+        'de',
+        'en',
+        'fr',
+        'it',
+        'selectorLabel',
+      ]);
     }
   });
 

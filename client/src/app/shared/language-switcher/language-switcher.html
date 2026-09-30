@@ -1,0 +1,52 @@
+<button
+  class="language-trigger"
+  type="button"
+  [matMenuTriggerFor]="languageMenu"
+  aria-haspopup="menu"
+  [attr.aria-label]="
+    ('common.language.selectorLabel' | transloco) + ' : ' + activeOption().accessibleName
+  "
+  [attr.aria-busy]="pendingLanguage() !== null"
+  [disabled]="pendingLanguage() !== null"
+>
+  <span aria-hidden="true">🌐</span>
+  <span>{{ activeOption().shortName }}</span>
+  <span class="language-chevron" aria-hidden="true">▾</span>
+</button>
+
+<mat-menu
+  #languageMenu="matMenu"
+  class="language-menu"
+  [aria-label]="'common.language.selectorLabel' | transloco"
+>
+  @for (option of options; track option.code) {
+    <button
+      mat-menu-item
+      type="button"
+      class="language-option"
+      role="menuitemradio"
+      [attr.lang]="option.locale"
+      [attr.aria-checked]="activeLanguage() === option.code"
+      [disabled]="pendingLanguage() !== null"
+      (click)="selectLanguage(option.code)"
+    >
+      <span class="language-option-content">
+        <span class="language-check" aria-hidden="true">
+          {{ activeLanguage() === option.code ? '✓' : '' }}
+        </span>
+        <span>{{ option.accessibleName }}</span>
+      </span>
+    </button>
+  }
+</mat-menu>
+
+@if (pendingLanguage() !== null) {
+  <span class="cdk-visually-hidden" role="status" aria-live="polite">
+    {{ 'common.language.changingLabel' | transloco }}
+  </span>
+}
+@if (changeFailed()) {
+  <span class="language-error" role="alert">
+    {{ 'common.language.changeFailed' | transloco }}
+  </span>
+}

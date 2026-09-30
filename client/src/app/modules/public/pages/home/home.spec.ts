@@ -31,12 +31,12 @@ describe('HomePage', () => {
     }).compileComponents();
   });
 
-  it('renders the public Home sections with one H1 and real navigation links', () => {
+  it('renders the public Home content without duplicating the shared layout header', () => {
     const fixture = TestBed.createComponent(HomePage);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
 
-    expect(root.querySelector('header.home-header nav')).not.toBeNull();
+    expect(root.querySelector('header')).toBeNull();
     expect(root.querySelector('.delivery-strip')).not.toBeNull();
     expect(root.querySelector('.hero')).not.toBeNull();
     expect(root.querySelector('.why')).not.toBeNull();

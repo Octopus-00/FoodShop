@@ -1,5 +1,6 @@
 import { Component, computed, inject, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { LocaleService } from '../../../../core/i18n/locale.service';
 import { localizedPublicUrl } from '../../../../core/i18n/localized-public-routing';
@@ -25,7 +26,7 @@ export function countdownToZurichMidnight(now: Date): string {
 
 @Component({
   selector: 'app-home',
-  imports: [RouterLink],
+  imports: [RouterLink, TranslocoPipe],
   templateUrl: './home.html',
   styleUrl: './home.scss',
 })
@@ -37,12 +38,12 @@ export class HomePage implements OnInit, OnDestroy {
     localizedPublicUrl(this.locale.activeLanguage(), 'contact'),
   );
   readonly universes = [
-    { name: 'Épicerie', icon: 'grocery.svg' },
-    { name: 'Fruits + légumes', icon: 'produce.svg' },
-    { name: 'Boissons', icon: 'drinks.svg' },
-    { name: 'Produits laitiers', icon: 'dairy.svg' },
-    { name: 'Boucherie', icon: 'butcher.svg' },
-    { name: 'Entretien', icon: 'cleaning.svg' },
+    { key: 'home.universes.grocery', icon: 'grocery.svg' },
+    { key: 'home.universes.produce', icon: 'produce.svg' },
+    { key: 'home.universes.drinks', icon: 'drinks.svg' },
+    { key: 'home.universes.dairy', icon: 'dairy.svg' },
+    { key: 'home.universes.butcher', icon: 'butcher.svg' },
+    { key: 'home.universes.cleaning', icon: 'cleaning.svg' },
   ] as const;
 
   private timer: ReturnType<typeof setInterval> | null = null;

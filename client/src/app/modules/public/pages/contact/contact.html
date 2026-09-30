@@ -1,108 +1,107 @@
 <section class="contact-page" aria-labelledby="contact-title">
   <header class="contact-introduction">
-    <p class="eyebrow">FoodShop</p>
-    <h1 id="contact-title">Contact</h1>
+    <p class="eyebrow">{{ 'contact.eyebrow' | transloco }}</p>
+    <h1 id="contact-title">{{ 'contact.title' | transloco }}</h1>
     <p>
-      Une question sur nos produits ou nos services ? Envoyez-nous votre message à l’aide du
-      formulaire ci-dessous.
+      {{ 'contact.introduction' | transloco }}
     </p>
   </header>
 
   <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <div class="field">
-      <label for="contact-company">Entreprise</label>
+      <label for="contact-company">{{ 'contact.fields.company' | transloco }}</label>
       <input #field id="contact-company" type="text" formControlName="company"
         autocomplete="organization" [attr.aria-invalid]="invalid(form.controls.company)"
         [attr.aria-describedby]="invalid(form.controls.company) ? 'contact-company-error' : null">
       @if (invalid(form.controls.company)) {
-        <small id="contact-company-error" class="field-error">Entreprise limitée à 255 caractères.</small>
+        <small id="contact-company-error" class="field-error">{{ 'contact.validation.companyMax' | transloco }}</small>
       }
     </div>
 
     <div class="field-grid">
       <div class="field">
-        <label for="contact-last-name">Nom <span aria-hidden="true">*</span></label>
+        <label for="contact-last-name">{{ 'contact.fields.lastName' | transloco }} <span aria-hidden="true">*</span></label>
         <input #field id="contact-last-name" type="text" formControlName="lastName"
           autocomplete="family-name" [attr.aria-invalid]="invalid(form.controls.lastName)"
           [attr.aria-describedby]="invalid(form.controls.lastName) ? 'contact-last-name-error' : null" required>
         @if (invalid(form.controls.lastName)) {
           <small id="contact-last-name-error" class="field-error">
-            {{ form.controls.lastName.hasError('required') ? 'Nom requis.' : 'Nom limité à 100 caractères.' }}
+            {{ (form.controls.lastName.hasError('required') ? 'contact.validation.lastNameRequired' : 'contact.validation.lastNameMax') | transloco }}
           </small>
         }
       </div>
 
       <div class="field">
-        <label for="contact-first-name">Prénom <span aria-hidden="true">*</span></label>
+        <label for="contact-first-name">{{ 'contact.fields.firstName' | transloco }} <span aria-hidden="true">*</span></label>
         <input #field id="contact-first-name" type="text" formControlName="firstName"
           autocomplete="given-name" [attr.aria-invalid]="invalid(form.controls.firstName)"
           [attr.aria-describedby]="invalid(form.controls.firstName) ? 'contact-first-name-error' : null" required>
         @if (invalid(form.controls.firstName)) {
           <small id="contact-first-name-error" class="field-error">
-            {{ form.controls.firstName.hasError('required') ? 'Prénom requis.' : 'Prénom limité à 100 caractères.' }}
+            {{ (form.controls.firstName.hasError('required') ? 'contact.validation.firstNameRequired' : 'contact.validation.firstNameMax') | transloco }}
           </small>
         }
       </div>
     </div>
 
     <div class="field">
-      <label for="contact-address">Adresse <span aria-hidden="true">*</span></label>
+      <label for="contact-address">{{ 'contact.fields.address' | transloco }} <span aria-hidden="true">*</span></label>
       <input #field id="contact-address" type="text" formControlName="address"
         autocomplete="street-address" [attr.aria-invalid]="invalid(form.controls.address)"
         [attr.aria-describedby]="invalid(form.controls.address) ? 'contact-address-error' : null" required>
       @if (invalid(form.controls.address)) {
         <small id="contact-address-error" class="field-error">
-          {{ form.controls.address.hasError('required') ? 'Adresse requise.' : 'Adresse limitée à 255 caractères.' }}
+          {{ (form.controls.address.hasError('required') ? 'contact.validation.addressRequired' : 'contact.validation.addressMax') | transloco }}
         </small>
       }
     </div>
 
     <div class="field-grid">
       <div class="field">
-        <label for="contact-postal-locality">NPA / Localité <span aria-hidden="true">*</span></label>
+        <label for="contact-postal-locality">{{ 'contact.fields.postalLocality' | transloco }} <span aria-hidden="true">*</span></label>
         <input #field id="contact-postal-locality" type="text" formControlName="postalLocality"
-          placeholder="1800 Vevey" [attr.aria-invalid]="invalid(form.controls.postalLocality)"
+          [placeholder]="'contact.fields.postalPlaceholder' | transloco" [attr.aria-invalid]="invalid(form.controls.postalLocality)"
           [attr.aria-describedby]="invalid(form.controls.postalLocality) ? 'contact-postal-locality-error' : null" required>
         @if (invalid(form.controls.postalLocality)) {
           <small id="contact-postal-locality-error" class="field-error">
-            {{ form.controls.postalLocality.hasError('required') ? 'NPA / Localité requis.' : 'NPA / Localité limité à 150 caractères.' }}
+            {{ (form.controls.postalLocality.hasError('required') ? 'contact.validation.postalRequired' : 'contact.validation.postalMax') | transloco }}
           </small>
         }
       </div>
 
       <div class="field">
-        <label for="contact-phone">Téléphone</label>
+        <label for="contact-phone">{{ 'contact.fields.phone' | transloco }}</label>
         <input #field id="contact-phone" type="tel" formControlName="phone"
           autocomplete="tel" [attr.aria-invalid]="invalid(form.controls.phone)"
           [attr.aria-describedby]="invalid(form.controls.phone) ? 'contact-phone-error' : null">
         @if (invalid(form.controls.phone)) {
-          <small id="contact-phone-error" class="field-error">Téléphone limité à 50 caractères.</small>
+          <small id="contact-phone-error" class="field-error">{{ 'contact.validation.phoneMax' | transloco }}</small>
         }
       </div>
     </div>
 
     <div class="field">
-      <label for="contact-email">E-mail <span aria-hidden="true">*</span></label>
+      <label for="contact-email">{{ 'contact.fields.email' | transloco }} <span aria-hidden="true">*</span></label>
       <input #field id="contact-email" type="email" formControlName="email"
         autocomplete="email" [attr.aria-invalid]="invalid(form.controls.email)"
         [attr.aria-describedby]="invalid(form.controls.email) ? 'contact-email-error' : null" required>
       @if (invalid(form.controls.email)) {
         <small id="contact-email-error" class="field-error">
-          @if (form.controls.email.hasError('required')) { E-mail requis. }
-          @else if (form.controls.email.hasError('email')) { E-mail invalide. }
-          @else { E-mail limité à 254 caractères. }
+          @if (form.controls.email.hasError('required')) { {{ 'contact.validation.emailRequired' | transloco }} }
+          @else if (form.controls.email.hasError('email')) { {{ 'contact.validation.emailInvalid' | transloco }} }
+          @else { {{ 'contact.validation.emailMax' | transloco }} }
         </small>
       }
     </div>
 
     <div class="field">
-      <label for="contact-message">Votre message <span aria-hidden="true">*</span></label>
+      <label for="contact-message">{{ 'contact.fields.message' | transloco }} <span aria-hidden="true">*</span></label>
       <textarea #field id="contact-message" formControlName="message" rows="8"
         [attr.aria-invalid]="invalid(form.controls.message)"
         [attr.aria-describedby]="invalid(form.controls.message) ? 'contact-message-error' : null" required></textarea>
       @if (invalid(form.controls.message)) {
         <small id="contact-message-error" class="field-error">
-          {{ form.controls.message.hasError('required') ? 'Message requis.' : 'Message limité à 2000 caractères.' }}
+          {{ (form.controls.message.hasError('required') ? 'contact.validation.messageRequired' : 'contact.validation.messageMax') | transloco }}
         </small>
       }
     </div>
@@ -111,29 +110,29 @@
       <div class="captcha-heading">
         <div>
           <label id="contact-captcha-label" for="contact-captcha-answer">
-            Code de confirmation <span aria-hidden="true">*</span>
+            {{ 'contact.captcha.label' | transloco }} <span aria-hidden="true">*</span>
           </label>
           <p id="contact-captcha-help" class="captcha-help">
-            Recopiez les 6 caractères affichés. La casse n'est pas prise en compte.
+            {{ 'contact.captcha.help' | transloco }}
           </p>
         </div>
         <button type="button" class="captcha-refresh" [disabled]="captchaLoading()"
           (click)="loadCaptcha()">
-          Nouveau code
+          {{ 'contact.captcha.refresh' | transloco }}
         </button>
       </div>
 
       @if (captchaImageSrc()) {
         <div class="captcha-image-frame">
           <img [src]="captchaImageSrc()" width="240" height="88"
-            alt="Code de confirmation visuel">
+            [alt]="'contact.captcha.imageAlt' | transloco">
         </div>
       }
       @if (captchaLoading()) {
-        <p class="captcha-status" role="status" aria-live="polite">Chargement du code de confirmation…</p>
+        <p class="captcha-status" role="status" aria-live="polite">{{ 'contact.captcha.loading' | transloco }}</p>
       }
       @if (captchaLoadError()) {
-        <p class="captcha-load-error" role="alert">{{ captchaLoadError() }}</p>
+        <p class="captcha-load-error" role="alert">{{ captchaLoadError() | transloco }}</p>
       }
 
       <input #field #captchaField id="contact-captcha-answer" type="text"
@@ -146,8 +145,8 @@
       @if (captchaInvalid()) {
         <small id="contact-captcha-error" class="field-error">
           {{ form.controls.captchaAnswer.hasError('required')
-            ? 'Code de confirmation requis.'
-            : 'Saisissez les 6 caractères affichés.' }}
+            ? ('contact.validation.captchaRequired' | transloco)
+            : ('contact.validation.captchaInvalid' | transloco) }}
         </small>
       }
     </section>
@@ -156,28 +155,28 @@
       <input #field id="contact-privacy" type="checkbox" formControlName="privacyAccepted"
         [attr.aria-invalid]="invalid(form.controls.privacyAccepted)"
         [attr.aria-describedby]="invalid(form.controls.privacyAccepted) ? 'contact-privacy-error' : null" required>
-      <span>J’accepte les dispositions de protection des données.</span>
+      <span>{{ 'contact.privacy' | transloco }}</span>
     </label>
     @if (invalid(form.controls.privacyAccepted)) {
       <small id="contact-privacy-error" class="field-error privacy-error">
-        Vous devez accepter les dispositions de protection des données.
+        {{ 'contact.validation.privacyRequired' | transloco }}
       </small>
     }
 
-    <p class="required-note">* Champs obligatoires</p>
+    <p class="required-note">{{ 'contact.requiredNote' | transloco }}</p>
 
     @if (submitting()) {
-      <p class="pending" role="status">Envoi en cours…</p>
+      <p class="pending" role="status">{{ 'contact.submit.pending' | transloco }}</p>
     }
     @if (success()) {
-      <p #feedback tabindex="-1" class="feedback success" role="status">{{ success() }}</p>
+      <p #feedback tabindex="-1" class="feedback success" role="status">{{ success() | transloco }}</p>
     }
     @if (error()) {
-      <p #feedback tabindex="-1" class="feedback error" role="alert">{{ error() }}</p>
+      <p #feedback tabindex="-1" class="feedback error" role="alert">{{ error() | transloco }}</p>
     }
 
     <button type="submit" [disabled]="submitting() || captchaLoading() || !captchaId()">
-      {{ submitting() ? 'ENVOI EN COURS…' : 'ENVOYER' }}
+      {{ (submitting() ? 'contact.submit.pendingButton' : 'contact.submit.send') | transloco }}
     </button>
   </form>
 </section>

@@ -32,8 +32,16 @@ a:focus-visible { outline: 3px solid #b46d28; outline-offset: 4px; }
 .countdown-item .countdown { font-size: 1.45rem; font-variant-numeric: tabular-nums; letter-spacing: .07em; white-space: nowrap; }
 
 .hero { align-items: center; grid-template-columns: 1fr 1fr; gap: clamp(2rem, 5vw, 5rem); padding-block: clamp(3.5rem, 7vw, 6.5rem); }
-.hero-copy { max-width: 34rem; }
-h1 { margin: 0 0 1.6rem; font-size: clamp(3.2rem, 5.7vw, 5.7rem); line-height: 1.04; }
+.hero-copy { min-width: 0; max-width: 34rem; }
+h1 {
+  max-width: 100%;
+  margin: 0 0 1.6rem;
+  font-size: clamp(2.65rem, 4.8vw, 3.6rem);
+  line-height: 1.04;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
 h1 em { color: var(--forest); font-weight: inherit; }
 .hero-copy > p:not(.hero-note) { max-width: 31rem; color: var(--muted); font-size: clamp(1rem, 1.5vw, 1.18rem); line-height: 1.7; }
 .actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 2rem; }
@@ -95,6 +103,7 @@ h1 em { color: var(--forest); font-weight: inherit; }
 }
 @media (max-width: 47.99rem) {
   .hero { grid-template-columns: 1fr; }
+  h1 { font-size: clamp(2rem, 10vw, 4rem); }
   .hero-art { min-height: 25rem; }
   .delivery-item { gap: .6rem; padding-inline: .4rem; }
   .delivery-icon { width: 2.4rem; height: 2.4rem; }

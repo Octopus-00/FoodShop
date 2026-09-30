@@ -2,7 +2,8 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, RouterOutlet } from '@angular/router';
-import { provideTransloco } from '@jsverse/transloco';
+import { provideTransloco, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 
 import { FoodShopTranslocoLoader } from '../../core/i18n/transloco-loader';
 import { foodshopTranslocoConfig } from '../../core/i18n/transloco.config';
@@ -26,6 +27,9 @@ describe('PublicLayout', () => {
         }),
       ],
     }).compileComponents();
+    const service = TestBed.inject(TranslocoService);
+    await firstValueFrom(service.load('fr'));
+    service.setActiveLang('fr');
   });
 
   it('should create', () => {
@@ -75,5 +79,24 @@ describe('PublicLayout', () => {
     expect(contact).toBeTruthy();
     expect(contact?.getAttribute('href')).toBe('/fr/contact');
     expect(fixture.nativeElement.querySelectorAll('.footer-content > section').length).toBe(3);
+  });
+
+  it('renders the public navigation and footer in every supported language', async () => {
+    const service = TestBed.inject(TranslocoService);
+    const fixture = TestBed.createComponent(PublicLayout);
+    const expected = {
+      fr: ['Accueil', 'Se connecter', 'Informations'],
+      de: ['Startseite', 'Anmelden', 'Informationen'],
+      it: ['Home', 'Accedi', 'Informazioni'],
+      en: ['Home', 'Sign in', 'Information'],
+    } as const;
+
+    for (const [language, labels] of Object.entries(expected)) {
+      await firstValueFrom(service.load(language));
+      service.setActiveLang(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent;
+      for (const label of labels) expect(text).withContext(language).toContain(label);
+    }
   });
 });

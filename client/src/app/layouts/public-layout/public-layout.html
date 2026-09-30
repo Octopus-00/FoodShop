@@ -1,14 +1,14 @@
 <header class="public-header">
   <div class="header-content">
-    <a class="wordmark" [routerLink]="homeLink()" aria-label="FoodShop, accueil">
+    <a class="wordmark" [routerLink]="homeLink()" [attr.aria-label]="'public.wordmarkAria' | transloco">
       Food<span>Shop</span><span class="wordmark-dot" aria-hidden="true">.</span>
     </a>
-    <nav class="public-nav" aria-label="Navigation principale">
-      <a [routerLink]="homeLink()">Accueil</a>
-      <a [routerLink]="contactLink()">Contact</a>
+    <nav class="public-nav" [attr.aria-label]="'public.nav.ariaLabel' | transloco">
+      <a [routerLink]="homeLink()">{{ 'public.nav.home' | transloco }}</a>
+      <a [routerLink]="contactLink()">{{ 'public.nav.contact' | transloco }}</a>
       <app-language-switcher />
       <a class="header-login" routerLink="/login">
-        Se connecter <span aria-hidden="true">↗</span>
+        {{ 'public.nav.login' | transloco }} <span aria-hidden="true">↗</span>
       </a>
     </nav>
   </div>
@@ -21,25 +21,25 @@
 <footer class="public-footer">
   <div class="footer-content">
     <section aria-labelledby="footer-contact">
-      <h2 id="footer-contact">Contact</h2>
+      <h2 id="footer-contact">{{ 'public.footer.contact' | transloco }}</h2>
       <p class="footer-brand">FoodShop</p>
-      <p>Suisse</p>
+      <p>{{ 'public.footer.country' | transloco }}</p>
     </section>
 
     <section aria-labelledby="footer-foodshop">
       <h2 id="footer-foodshop">FoodShop</h2>
       <ul>
-        <li>À propos</li>
-        <li><a [routerLink]="contactLink()">Contact</a></li>
+        <li>{{ 'public.footer.about' | transloco }}</li>
+        <li><a [routerLink]="contactLink()">{{ 'public.footer.contact' | transloco }}</a></li>
       </ul>
     </section>
 
     <section aria-labelledby="footer-information">
-      <h2 id="footer-information">Informations</h2>
+      <h2 id="footer-information">{{ 'public.footer.information' | transloco }}</h2>
       <ul>
-        <li>Conditions générales</li>
-        <li>Confidentialité</li>
-        <li>Mentions légales</li>
+        <li>{{ 'public.footer.terms' | transloco }}</li>
+        <li>{{ 'public.footer.privacy' | transloco }}</li>
+        <li>{{ 'public.footer.legal' | transloco }}</li>
       </ul>
     </section>
   </div>

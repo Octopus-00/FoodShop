@@ -29,6 +29,13 @@ import { LanguageSwitcher } from './shared/language-switcher/language-switcher';
 
 // Navigation runs through the real route tree so lazy layouts, guards, redirects and route-scoped providers are verified together.
 describe('application routes', () => {
+  const localizedPublicText = {
+    fr: { home: 'Votre épicerie,', contact: 'Une question sur nos produits ou nos services' },
+    de: { home: 'Ihr Lebensmittelgeschäft', contact: 'Haben Sie eine Frage zu unseren Produkten' },
+    it: { home: 'Il vostro negozio di alimentari', contact: 'Avete una domanda sui nostri prodotti' },
+    en: { home: 'Your grocery store', contact: 'Do you have a question about our products' },
+  } as const;
+
   it('redirects the legacy root to the French localized Home', async () => {
     const { fixture, router } = await navigate('/');
 
@@ -52,6 +59,9 @@ describe('application routes', () => {
         expect(
           result.fixture.nativeElement.querySelector(page === '' ? 'app-home' : 'app-contact'),
         ).toBeTruthy();
+        expect(result.fixture.nativeElement.textContent).toContain(
+          page === '' ? localizedPublicText[language].home : localizedPublicText[language].contact,
+        );
         if (page === '') {
           const homeLinks = Array.from(
             result.fixture.nativeElement.querySelectorAll('app-home a'),

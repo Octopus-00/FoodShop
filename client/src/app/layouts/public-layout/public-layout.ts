@@ -1,5 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { LocaleService } from '../../core/i18n/locale.service';
 import { localizedPublicUrl } from '../../core/i18n/localized-public-routing';
@@ -7,7 +8,7 @@ import { LanguageSwitcher } from '../../shared/language-switcher/language-switch
 
 @Component({
   selector: 'app-public-layout',
-  imports: [LanguageSwitcher, RouterLink, RouterOutlet],
+  imports: [LanguageSwitcher, RouterLink, RouterOutlet, TranslocoPipe],
   templateUrl: './public-layout.html',
   styleUrl: './public-layout.scss',
 })

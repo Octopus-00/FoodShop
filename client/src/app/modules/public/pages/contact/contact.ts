@@ -19,21 +19,17 @@ import {
   Validators,
 } from '@angular/forms';
 import { finalize } from 'rxjs';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { ContactApiService } from '../../data-access/contact-api.service';
 
-const RATE_LIMIT_MESSAGE = 'Trop de messages ont été envoyés. Veuillez réessayer plus tard.';
-const UNAVAILABLE_MESSAGE =
-  'Le message n’a pas pu être envoyé pour le moment. Veuillez réessayer plus tard.';
-const GENERIC_ERROR_MESSAGE = 'Une erreur est survenue lors de l’envoi du message.';
-const CAPTCHA_LOAD_ERROR =
-  'Le code de confirmation n’a pas pu être chargé. Utilisez « Nouveau code » pour réessayer.';
-const CAPTCHA_INCORRECT_MESSAGE =
-  'Le code de confirmation est incorrect. Un nouveau code a été généré.';
-const CAPTCHA_EXPIRED_MESSAGE =
-  "Le code de confirmation n'est plus valide. Un nouveau code a été généré.";
-const CAPTCHA_UNAVAILABLE_MESSAGE =
-  'Le code de confirmation est temporairement indisponible. Demandez un nouveau code.';
+const RATE_LIMIT_MESSAGE = 'contact.feedback.rateLimit';
+const UNAVAILABLE_MESSAGE = 'contact.feedback.unavailable';
+const GENERIC_ERROR_MESSAGE = 'contact.feedback.generic';
+const CAPTCHA_LOAD_ERROR = 'contact.captcha.loadError';
+const CAPTCHA_INCORRECT_MESSAGE = 'contact.captcha.incorrect';
+const CAPTCHA_EXPIRED_MESSAGE = 'contact.captcha.expired';
+const CAPTCHA_UNAVAILABLE_MESSAGE = 'contact.captcha.unavailable';
 const CAPTCHA_ALPHABET = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/i;
 
 // Array.from compte les points de code affichés plutôt que les unités UTF-16 de String.length.
@@ -59,7 +55,7 @@ function captchaAnswer(control: AbstractControl<string>): ValidationErrors | nul
 
 @Component({
   selector: 'app-contact',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, TranslocoPipe],
   templateUrl: './contact.html',
   styleUrl: './contact.scss',
 })
@@ -181,10 +177,10 @@ export class ContactPage implements OnInit {
       })
       .pipe(finalize(() => this.submitting.set(false)))
       .subscribe({
-        next: (response) => {
+        next: () => {
           this.form.reset();
           this.clearCaptcha();
-          this.success.set(response.message || 'Votre message a bien été envoyé.');
+          this.success.set('contact.feedback.success');
           this.focusFeedback();
           this.loadCaptcha();
         },

@@ -1,8 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { provideTransloco, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { ContactCaptcha } from '../../data-access/contact-api.models';
 import { ContactApiService } from '../../data-access/contact-api.service';
 import { ContactPage } from './contact';
@@ -26,8 +29,15 @@ describe('ContactPage', () => {
     api.loadCaptcha.and.returnValue(of(CAPTCHA));
     await TestBed.configureTestingModule({
       imports: [ContactPage],
-      providers: [provideRouter([]), { provide: ContactApiService, useValue: api }],
+      providers: [
+        provideRouter([]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: ContactApiService, useValue: api },
+      ],
     }).compileComponents();
+    const service = TestBed.inject(TranslocoService);
+    await firstValueFrom(service.load('fr'));
+    service.setActiveLang('fr');
   });
 
   it('loads and renders an accessible CAPTCHA without exposing its answer', () => {
@@ -276,6 +286,104 @@ describe('ContactPage', () => {
     expect(fixture.nativeElement.querySelector('#contact-captcha-answer').getAttribute('aria-describedby'))
       .toContain('contact-captcha-help');
   }));
+
+  it('renders the form and required CAPTCHA validation in every supported language', async () => {
+    const service = TestBed.inject(TranslocoService);
+    const fixture = createFixture();
+    const expected = {
+      fr: ['Votre message', 'Code de confirmation requis.', 'ENVOYER'],
+      de: ['Ihre Nachricht', 'Bestätigungscode ist erforderlich.', 'SENDEN'],
+      it: [
+        'Il vostro messaggio',
+        'Il codice di conferma è obbligatorio.',
+        'Non fa distinzione tra maiuscole e minuscole.',
+        'INVIA',
+      ],
+      en: ['Your message', 'Confirmation code is required.', 'SEND'],
+    } as const;
+
+    for (const [language, labels] of Object.entries(expected)) {
+      await firstValueFrom(service.load(language));
+      service.setActiveLang(language);
+      fixture.componentInstance.form.controls.captchaAnswer.reset();
+      fixture.componentInstance.submit();
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent;
+      for (const label of labels) expect(text).withContext(language).toContain(label);
+      expect(text).withContext(language).not.toContain('contact.');
+    }
+  });
+
+  it('localizes success from an Angular key and ignores the backend message in every language', async () => {
+    const service = TestBed.inject(TranslocoService);
+    const expected = {
+      fr: 'Votre message a bien été envoyé.',
+      de: 'Ihre Nachricht wurde erfolgreich gesendet.',
+      it: 'Il vostro messaggio è stato inviato correttamente.',
+      en: 'Your message has been sent successfully.',
+    } as const;
+
+    for (const [language, message] of Object.entries(expected)) {
+      await firstValueFrom(service.load(language));
+      service.setActiveLang(language);
+      api.sendContact.and.returnValue(of({ message: 'MESSAGE BACKEND À IGNORER' }));
+      const fixture = createFixture();
+      fillValid(fixture.componentInstance);
+      fixture.componentInstance.submit();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.feedback.success').textContent).toContain(message);
+      expect(fixture.nativeElement.textContent).not.toContain('MESSAGE BACKEND À IGNORER');
+      fixture.destroy();
+    }
+  });
+
+  it('localizes CAPTCHA backend errors in every language', async () => {
+    const service = TestBed.inject(TranslocoService);
+    const expected = {
+      fr: 'Le code de confirmation est incorrect. Un nouveau code a été généré.',
+      de: 'Der Bestätigungscode ist falsch. Ein neuer Code wurde erstellt.',
+      it: 'Il codice di conferma non è corretto. È stato generato un nuovo codice.',
+      en: 'The confirmation code is incorrect. A new code has been generated.',
+    } as const;
+
+    for (const [language, message] of Object.entries(expected)) {
+      await firstValueFrom(service.load(language));
+      service.setActiveLang(language);
+      api.sendContact.and.returnValue(httpError(400, 'captcha_incorrect'));
+      api.loadCaptcha.and.returnValue(of(CAPTCHA_B));
+      const fixture = createFixture();
+      fillValid(fixture.componentInstance);
+      fixture.componentInstance.submit();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.feedback.error').textContent).toContain(message);
+      fixture.destroy();
+    }
+  });
+
+  it('renders every Contact and CAPTCHA error key in every supported language', async () => {
+    const service = TestBed.inject(TranslocoService);
+    const fixture = createFixture();
+    const keys = [
+      'contact.captcha.incorrect',
+      'contact.captcha.expired',
+      'contact.captcha.unavailable',
+      'contact.feedback.unavailable',
+      'contact.feedback.rateLimit',
+      'contact.feedback.generic',
+    ];
+
+    for (const language of ['fr', 'de', 'it', 'en']) {
+      await firstValueFrom(service.load(language));
+      service.setActiveLang(language);
+      for (const key of keys) {
+        fixture.componentInstance.error.set(key);
+        fixture.detectChanges();
+        const rendered = fixture.nativeElement.querySelector('.feedback.error').textContent.trim();
+        expect(rendered).withContext(`${language}:${key}`).not.toBe('');
+        expect(rendered).withContext(`${language}:${key}`).not.toBe(key);
+      }
+    }
+  });
 });
 
 function createFixture() {

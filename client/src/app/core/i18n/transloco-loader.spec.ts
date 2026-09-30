@@ -33,6 +33,22 @@ describe('FoodShopTranslocoLoader', () => {
     }
   });
 
+  it('keeps every dictionary structurally identical and every leaf non-empty', async () => {
+    const loader = new FoodShopTranslocoLoader();
+    const dictionaries = await Promise.all(
+      SUPPORTED_LANGUAGES.map(async (language) => [language, await loader.getTranslation(language)] as const),
+    );
+    const referenceKeys = flattenedKeys(dictionaries[0][1]);
+
+    for (const [language, dictionary] of dictionaries) {
+      const keys = flattenedKeys(dictionary);
+      expect(keys).withContext(language).toEqual(referenceKeys);
+      for (const key of keys) {
+        expect(readLeaf(dictionary, key).trim()).withContext(`${language}:${key}`).not.toBe('');
+      }
+    }
+  });
+
   it('rejects an unsupported language', async () => {
     await expectAsync(new FoodShopTranslocoLoader().getTranslation('es')).toBeRejectedWithError(
       TypeError,
@@ -69,4 +85,19 @@ function readCommonTest(value: Translation): string {
 function readLanguageKeys(value: Translation): string[] {
   const common = value['common'] as Translation;
   return Object.keys(common['language'] as Translation).sort();
+}
+
+function flattenedKeys(value: Translation, prefix = ''): string[] {
+  return Object.entries(value)
+    .flatMap(([key, entry]) => {
+      const path = prefix ? `${prefix}.${key}` : key;
+      return typeof entry === 'string' ? [path] : flattenedKeys(entry as Translation, path);
+    })
+    .sort();
+}
+
+function readLeaf(value: Translation, path: string): string {
+  return path.split('.').reduce<Translation | string>((entry, key) => {
+    return (entry as Translation)[key] as Translation | string;
+  }, value) as string;
 }

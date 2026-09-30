@@ -1,8 +1,12 @@
 import { signal } from '@angular/core';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { provideTransloco, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 
 import { LocaleService } from '../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { countdownToZurichMidnight, HomePage } from './home';
 
 describe('countdownToZurichMidnight', () => {
@@ -31,9 +35,13 @@ describe('HomePage', () => {
       imports: [HomePage],
       providers: [
         provideRouter([]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
         { provide: LocaleService, useValue: { activeLanguage: signal('fr') } },
       ],
     }).compileComponents();
+    const service = TestBed.inject(TranslocoService);
+    await firstValueFrom(service.load('fr'));
+    service.setActiveLang('fr');
   });
 
   it('renders the public Home content without duplicating the shared layout header', () => {
@@ -70,6 +78,29 @@ describe('HomePage', () => {
     fixture.destroy();
   });
 
+  it('keeps long translated Hero titles inside the text column without breaking words', async () => {
+    const service = TestBed.inject(TranslocoService);
+    await firstValueFrom(service.load('de'));
+    service.setActiveLang('de');
+    const fixture = TestBed.createComponent(HomePage);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const page = root.querySelector<HTMLElement>('.home-page')!;
+    const copy = root.querySelector<HTMLElement>('.hero-copy')!;
+    const title = root.querySelector<HTMLElement>('#home-title')!;
+    const styles = getComputedStyle(title);
+
+    expect(getComputedStyle(copy).minWidth).toBe('0px');
+    expect(styles.wordBreak).toBe('normal');
+    expect(styles.overflowWrap).toBe('normal');
+    expect(styles.hyphens).toBe('none');
+    expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+      copy.getBoundingClientRect().right,
+    );
+    expect(page.scrollWidth).toBe(page.clientWidth);
+    fixture.destroy();
+  });
+
   it('updates once per second and cleans up its timer on destruction', fakeAsync(() => {
     const clear = spyOn(window, 'clearInterval').and.callThrough();
     const fixture = TestBed.createComponent(HomePage);
@@ -83,4 +114,34 @@ describe('HomePage', () => {
     fixture.destroy();
     expect(clear).toHaveBeenCalledTimes(1);
   }));
+
+  it('renders essential Home content in every supported language without raw keys', async () => {
+    const service = TestBed.inject(TranslocoService);
+    const fixture = TestBed.createComponent(HomePage);
+    const expected = {
+      fr: ['Votre épicerie,', 'Pourquoi FoodShop', 'Nos univers'],
+      de: ['Ihr Lebensmittelgeschäft', 'Warum FoodShop', 'Unsere Produktwelten', 'Haushalt & Reinigung'],
+      it: ['Il vostro negozio di alimentari', 'Perché FoodShop', 'Le nostre categorie', 'VAI AL NEGOZIO'],
+      en: ['Your grocery store', 'Why FoodShop', 'Our ranges', 'Meat', 'Your FoodShop account is ready for you.'],
+    } as const;
+    const hero = {
+      fr: 'Votre épicerie, en ligne.',
+      de: 'Ihr Lebensmittelgeschäft online.',
+      it: 'Il vostro negozio di alimentari online.',
+      en: 'Your grocery store online.',
+    } as const;
+
+    for (const [language, labels] of Object.entries(expected)) {
+      await firstValueFrom(service.load(language));
+      service.setActiveLang(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent;
+      for (const label of labels) expect(text).withContext(language).toContain(label);
+      expect(
+        `${service.translate('home.hero.title')} ${service.translate('home.hero.emphasis')}`,
+      ).withContext(language).toBe(hero[language as keyof typeof hero]);
+      expect(text).withContext(language).not.toContain('home.');
+    }
+    fixture.destroy();
+  });
 });

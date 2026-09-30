@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatMenuHarness } from '@angular/material/menu/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { provideTransloco, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
@@ -180,6 +180,21 @@ describe('LanguageSwitcher', () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
       'Impossible de changer la langue',
     );
+  });
+
+  it('changes the runtime locale without navigating away from an Auth URL', async () => {
+    const router = TestBed.inject(Router);
+    spyOnProperty(router, 'url', 'get').and.returnValue('/login');
+    const navigate = spyOn(router, 'navigateByUrl');
+    const fixture = TestBed.createComponent(LanguageSwitcher);
+
+    await fixture.componentInstance.selectLanguage('de');
+    fixture.detectChanges();
+
+    expect(locale.setLanguage).toHaveBeenCalledOnceWith('de');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(router.url).toBe('/login');
+    expect(languageTrigger(fixture.nativeElement).textContent).toContain('DE');
   });
 });
 

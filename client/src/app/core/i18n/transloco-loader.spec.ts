@@ -47,6 +47,27 @@ describe('FoodShopTranslocoLoader', () => {
         expect(readLeaf(dictionary, key).trim()).withContext(`${language}:${key}`).not.toBe('');
       }
     }
+    expect(referenceKeys.filter((key) => key.startsWith('auth.'))).toHaveSize(36);
+  });
+
+  it('provides the final Auth vocabulary in French, German, Italian and English', async () => {
+    const loader = new FoodShopTranslocoLoader();
+    const expected = {
+      fr: ['Connexion à votre espace', 'Mot de passe oublié', 'Définir votre mot de passe', 'Réinitialiser votre mot de passe'],
+      de: ['Bei Ihrem Konto anmelden', 'Passwort vergessen', 'Passwort festlegen', 'Passwort zurücksetzen'],
+      it: ['Accedi al vostro account', 'Password dimenticata', 'Imposta la password', 'Reimposta la password'],
+      en: ['Sign in to your account', 'Forgot your password?', 'Set your password', 'Reset your password'],
+    } as const;
+
+    for (const language of SUPPORTED_LANGUAGES) {
+      const dictionary = await loader.getTranslation(language);
+      expect([
+        readLeaf(dictionary, 'auth.login.title'),
+        readLeaf(dictionary, 'auth.forgotPassword.title'),
+        readLeaf(dictionary, 'auth.password.setTitle'),
+        readLeaf(dictionary, 'auth.password.resetTitle'),
+      ]).withContext(language).toEqual(expected[language]);
+    }
   });
 
   it('rejects an unsupported language', async () => {

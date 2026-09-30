@@ -56,6 +56,39 @@ export const translation = {
       description: 'Votre espace vous attend.', login: 'SE CONNECTER', contact: 'NOUS CONTACTER',
     },
   },
+  auth: {
+    common: { login: 'Se connecter', backToLogin: 'Retour à la connexion' },
+    login: {
+      title: 'Connexion à votre espace', emailLabel: 'Adresse e-mail', passwordLabel: 'Mot de passe',
+      forgot: 'Mot de passe oublié ?', submitting: 'CONNEXION…', submit: 'SE CONNECTER',
+    },
+    forgotPassword: {
+      title: 'Mot de passe oublié', emailLabel: 'Adresse e-mail', submitting: 'ENVOI…',
+      submit: 'ENVOYER LE LIEN', success: 'Si un compte correspond à cette adresse, un lien a été envoyé.',
+      error: "Impossible d'envoyer le lien. Réessayez.",
+    },
+    password: {
+      setTitle: 'Définir votre mot de passe', resetTitle: 'Réinitialiser votre mot de passe',
+      instructions: 'Utilisez le lien reçu par e-mail.', newPasswordLabel: 'Nouveau mot de passe',
+      confirmationLabel: 'Confirmation', submitting: 'ENREGISTREMENT…', submit: 'ENREGISTRER LE MOT DE PASSE',
+      setSuccess: 'Votre mot de passe a été défini.', resetSuccess: 'Votre mot de passe a été réinitialisé.',
+    },
+    validation: {
+      emailRequired: "L'adresse e-mail est requise.", emailInvalid: 'Saisissez une adresse e-mail valide.',
+      passwordRequired: 'Le mot de passe est requis.', passwordTooShort: 'Le mot de passe doit contenir au moins 8 caractères.',
+      passwordTooLong: 'Le mot de passe ne doit pas dépasser 1024 octets UTF-8.',
+      passwordMismatch: 'Les mots de passe ne correspondent pas.',
+    },
+    feedback: {
+      sessionExpired: 'Votre session a expiré. Veuillez vous reconnecter.',
+      invalidCredentials: 'Adresse e-mail ou mot de passe incorrect.',
+      invalidRequest: 'Impossible de vous connecter. Vérifiez les informations saisies.',
+      unavailable: 'Le service est momentanément indisponible. Réessayez plus tard.',
+      navigationUnavailable: 'Connexion réussie, mais la navigation est indisponible.',
+      invalidOrExpiredToken: 'Ce lien est invalide ou a expiré.',
+      invalidPassword: 'Le mot de passe doit contenir au moins 8 caractères.',
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',
     introduction: 'Une question sur nos produits ou nos services ? Envoyez-nous votre message à l’aide du formulaire ci-dessous.',

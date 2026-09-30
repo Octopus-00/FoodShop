@@ -56,6 +56,39 @@ export const translation = {
       description: 'Ihr persönlicher Bereich wartet auf Sie.', login: 'ANMELDEN', contact: 'KONTAKTIEREN',
     },
   },
+  auth: {
+    common: { login: 'Anmelden', backToLogin: 'Zurück zur Anmeldung' },
+    login: {
+      title: 'Bei Ihrem Konto anmelden', emailLabel: 'E-Mail-Adresse', passwordLabel: 'Passwort',
+      forgot: 'Passwort vergessen?', submitting: 'ANMELDUNG…', submit: 'ANMELDEN',
+    },
+    forgotPassword: {
+      title: 'Passwort vergessen', emailLabel: 'E-Mail-Adresse', submitting: 'VERSAND…',
+      submit: 'LINK SENDEN', success: 'Wenn ein Konto zu dieser Adresse existiert, wurde ein Link gesendet.',
+      error: 'Der Link konnte nicht gesendet werden. Versuchen Sie es erneut.',
+    },
+    password: {
+      setTitle: 'Passwort festlegen', resetTitle: 'Passwort zurücksetzen',
+      instructions: 'Verwenden Sie den Link aus der E-Mail.', newPasswordLabel: 'Neues Passwort',
+      confirmationLabel: 'Bestätigung', submitting: 'SPEICHERN…', submit: 'PASSWORT SPEICHERN',
+      setSuccess: 'Ihr Passwort wurde festgelegt.', resetSuccess: 'Ihr Passwort wurde zurückgesetzt.',
+    },
+    validation: {
+      emailRequired: 'Die E-Mail-Adresse ist erforderlich.', emailInvalid: 'Geben Sie eine gültige E-Mail-Adresse ein.',
+      passwordRequired: 'Das Passwort ist erforderlich.', passwordTooShort: 'Das Passwort muss mindestens 8 Zeichen umfassen.',
+      passwordTooLong: 'Das Passwort darf höchstens 1024 UTF-8-Bytes umfassen.',
+      passwordMismatch: 'Die Passwörter stimmen nicht überein.',
+    },
+    feedback: {
+      sessionExpired: 'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.',
+      invalidCredentials: 'E-Mail-Adresse oder Passwort ist falsch.',
+      invalidRequest: 'Die Anmeldung war nicht möglich. Prüfen Sie Ihre Angaben.',
+      unavailable: 'Der Dienst ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
+      navigationUnavailable: 'Die Anmeldung war erfolgreich, aber die Navigation ist nicht verfügbar.',
+      invalidOrExpiredToken: 'Dieser Link ist ungültig oder abgelaufen.',
+      invalidPassword: 'Das Passwort muss mindestens 8 Zeichen umfassen.',
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',
     introduction: 'Haben Sie eine Frage zu unseren Produkten oder Dienstleistungen? Senden Sie uns Ihre Nachricht über das folgende Formular.',

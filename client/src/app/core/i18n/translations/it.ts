@@ -56,6 +56,39 @@ export const translation = {
       description: 'Il vostro spazio vi aspetta.', login: 'ACCEDI', contact: 'CONTATTACI',
     },
   },
+  auth: {
+    common: { login: 'Accedi', backToLogin: "Torna all'accesso" },
+    login: {
+      title: 'Accedi al vostro account', emailLabel: 'Indirizzo e-mail', passwordLabel: 'Password',
+      forgot: 'Password dimenticata?', submitting: 'ACCESSO…', submit: 'ACCEDI',
+    },
+    forgotPassword: {
+      title: 'Password dimenticata', emailLabel: 'Indirizzo e-mail', submitting: 'INVIO…',
+      submit: 'INVIA IL LINK', success: 'È stato inviato un link se esiste un account associato a questo indirizzo.',
+      error: 'Non è stato possibile inviare il link. Riprovate.',
+    },
+    password: {
+      setTitle: 'Imposta la password', resetTitle: 'Reimposta la password',
+      instructions: 'Utilizzate il link ricevuto via e-mail.', newPasswordLabel: 'Nuova password',
+      confirmationLabel: 'Conferma', submitting: 'SALVATAGGIO…', submit: 'SALVA LA PASSWORD',
+      setSuccess: 'La password è stata impostata.', resetSuccess: 'La password è stata reimpostata.',
+    },
+    validation: {
+      emailRequired: "L'indirizzo e-mail è obbligatorio.", emailInvalid: 'Inserite un indirizzo e-mail valido.',
+      passwordRequired: 'La password è obbligatoria.', passwordTooShort: 'La password deve contenere almeno 8 caratteri.',
+      passwordTooLong: 'La password non può superare 1024 byte UTF-8.',
+      passwordMismatch: 'Le password non corrispondono.',
+    },
+    feedback: {
+      sessionExpired: 'La sessione è scaduta. Accedete nuovamente.',
+      invalidCredentials: 'Indirizzo e-mail o password non corretti.',
+      invalidRequest: "Impossibile accedere. Verificate i dati inseriti.",
+      unavailable: 'Il servizio è temporaneamente non disponibile. Riprovate più tardi.',
+      navigationUnavailable: "L'accesso è riuscito, ma la navigazione non è disponibile.",
+      invalidOrExpiredToken: 'Questo link non è valido o è scaduto.',
+      invalidPassword: 'La password deve contenere almeno 8 caratteri.',
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Contatti',
     introduction: 'Avete una domanda sui nostri prodotti o servizi? Inviateci un messaggio tramite il modulo seguente.',

@@ -56,6 +56,39 @@ export const translation = {
       description: 'Your FoodShop account is ready for you.', login: 'SIGN IN', contact: 'CONTACT US',
     },
   },
+  auth: {
+    common: { login: 'Sign in', backToLogin: 'Back to sign in' },
+    login: {
+      title: 'Sign in to your account', emailLabel: 'Email address', passwordLabel: 'Password',
+      forgot: 'Forgot your password?', submitting: 'SIGNING IN…', submit: 'SIGN IN',
+    },
+    forgotPassword: {
+      title: 'Forgot your password?', emailLabel: 'Email address', submitting: 'SENDING…',
+      submit: 'SEND LINK', success: 'If an account matches this address, a link has been sent.',
+      error: 'The link could not be sent. Please try again.',
+    },
+    password: {
+      setTitle: 'Set your password', resetTitle: 'Reset your password',
+      instructions: 'Use the link you received by email.', newPasswordLabel: 'New password',
+      confirmationLabel: 'Confirmation', submitting: 'SAVING…', submit: 'SAVE PASSWORD',
+      setSuccess: 'Your password has been set.', resetSuccess: 'Your password has been reset.',
+    },
+    validation: {
+      emailRequired: 'Email address is required.', emailInvalid: 'Enter a valid email address.',
+      passwordRequired: 'Password is required.', passwordTooShort: 'Password must contain at least 8 characters.',
+      passwordTooLong: 'Password must not exceed 1024 UTF-8 bytes.',
+      passwordMismatch: 'Passwords do not match.',
+    },
+    feedback: {
+      sessionExpired: 'Your session has expired. Please sign in again.',
+      invalidCredentials: 'Incorrect email address or password.',
+      invalidRequest: 'Unable to sign in. Check the information you entered.',
+      unavailable: 'The service is temporarily unavailable. Please try again later.',
+      navigationUnavailable: 'You signed in successfully, but navigation is unavailable.',
+      invalidOrExpiredToken: 'This link is invalid or has expired.',
+      invalidPassword: 'Password must contain at least 8 characters.',
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Contact',
     introduction: 'Do you have a question about our products or services? Send us a message using the form below.',

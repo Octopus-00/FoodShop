@@ -1,8 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { provideTransloco, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { PasswordTokenFragmentService } from '../../../../core/auth/password-token-fragment.service';
 import { PasswordPage } from './password';
 
@@ -20,11 +23,15 @@ describe('PasswordPage', () => {
           imports: [PasswordPage],
           providers: [
             provideRouter([]),
+            provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
             { provide: AuthApiService, useValue: api },
             { provide: PasswordTokenFragmentService, useValue: fragments },
             { provide: ActivatedRoute, useValue: { snapshot: { data: { mode } } } },
           ],
         }).compileComponents();
+        const transloco = TestBed.inject(TranslocoService);
+        await firstValueFrom(transloco.load('fr'));
+        transloco.setActiveLang('fr');
       });
 
       it('keeps the token in memory and never writes browser storage', () => {
@@ -110,6 +117,44 @@ describe('PasswordPage', () => {
         fixture.detectChanges();
         expect(fixture.nativeElement.textContent).toContain('invalide ou a expiré');
         expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBeTrue();
+      });
+
+      it('renders the password workflow in every supported language', async () => {
+        const transloco = TestBed.inject(TranslocoService);
+        const expected = mode === 'set' ? {
+          fr: ['Définir votre mot de passe', 'au moins 8 caractères', 'invalide ou a expiré', 'ENREGISTREMENT…'],
+          de: ['Passwort festlegen', 'mindestens 8 Zeichen', 'ungültig oder abgelaufen', 'SPEICHERN…'],
+          it: ['Imposta la password', 'almeno 8 caratteri', 'non è valido o è scaduto', 'SALVATAGGIO…'],
+          en: ['Set your password', 'at least 8 characters', 'invalid or has expired', 'SAVING…'],
+        } : {
+          fr: ['Réinitialiser votre mot de passe', 'au moins 8 caractères', 'invalide ou a expiré', 'ENREGISTREMENT…'],
+          de: ['Passwort zurücksetzen', 'mindestens 8 Zeichen', 'ungültig oder abgelaufen', 'SPEICHERN…'],
+          it: ['Reimposta la password', 'almeno 8 caratteri', 'non è valido o è scaduto', 'SALVATAGGIO…'],
+          en: ['Reset your password', 'at least 8 characters', 'invalid or has expired', 'SAVING…'],
+        };
+        const mismatch = {
+          fr: 'Les mots de passe ne correspondent pas.', de: 'Die Passwörter stimmen nicht überein.',
+          it: 'Le password non corrispondono.', en: 'Passwords do not match.',
+        } as const;
+        const fixture = TestBed.createComponent(PasswordPage);
+        const page = fixture.componentInstance;
+        page.form.patchValue({ password: 'short', confirmation: 'different' });
+        page.form.markAllAsTouched();
+        page.error.set('auth.feedback.invalidOrExpiredToken');
+        page.submitting.set(true);
+        for (const [language, labels] of Object.entries(expected)) {
+          await firstValueFrom(transloco.load(language));
+          transloco.setActiveLang(language);
+          fixture.detectChanges();
+          for (const label of labels) expect(fixture.nativeElement.textContent).withContext(language).toContain(label);
+          page.form.patchValue({ password: '12345678', confirmation: 'abcdefgh' });
+          fixture.detectChanges();
+          expect(page.form.hasError('passwordMismatch')).withContext(language).toBeTrue();
+          expect(transloco.translate('auth.validation.passwordMismatch'))
+            .withContext(language).toBe(mismatch[language as keyof typeof mismatch]);
+          page.form.patchValue({ password: 'short', confirmation: 'different' });
+          expect(fixture.nativeElement.textContent).withContext(language).not.toContain('auth.');
+        }
       });
     });
   }

@@ -5,15 +5,16 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 import { finalize } from 'rxjs';
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 
 // Le même message couvre compte absent, demande acceptée et limitation pour éviter l'énumération d'adresses.
-const OPAQUE_MESSAGE = 'Si un compte correspond à cette adresse, un lien a été envoyé.';
+const OPAQUE_MESSAGE = 'auth.forgotPassword.success';
 
 @Component({
   selector: 'app-forgot-password',
-  imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, RouterLink],
+  imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, RouterLink, TranslocoPipe],
   templateUrl: './forgot-password.html',
   styleUrl: '../password-flow.scss',
 })
@@ -49,7 +50,7 @@ export class ForgotPasswordPage {
             this.showMessage();
             return;
           }
-          this.error.set("Impossible d'envoyer le lien. Réessayez.");
+          this.error.set('auth.forgotPassword.error');
           this.focusFeedback();
         },
       });

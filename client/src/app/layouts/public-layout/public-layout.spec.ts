@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { FoodShopTranslocoLoader } from '../../core/i18n/transloco-loader';
 import { foodshopTranslocoConfig } from '../../core/i18n/transloco.config';
+import { LocaleService } from '../../core/i18n/locale.service';
 import { LanguageSwitcher } from '../../shared/language-switcher/language-switcher';
 import { PublicLayout } from './public-layout';
 
@@ -98,5 +99,17 @@ describe('PublicLayout', () => {
       const text = fixture.nativeElement.textContent;
       for (const label of labels) expect(text).withContext(language).toContain(label);
     }
+  });
+
+  it('points Auth layout public links at the active localized Home and Contact pages', async () => {
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLanguage('de');
+    const fixture = TestBed.createComponent(PublicLayout);
+    fixture.detectChanges();
+    const navLinks = fixture.nativeElement.querySelectorAll('nav.public-nav > a') as NodeListOf<HTMLAnchorElement>;
+
+    expect(navLinks[0].getAttribute('href')).toBe('/de');
+    expect(navLinks[1].getAttribute('href')).toBe('/de/contact');
+    await locale.setLanguage('fr');
   });
 });

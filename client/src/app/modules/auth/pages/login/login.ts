@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { Router } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 import { finalize } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
@@ -20,7 +21,7 @@ interface PublicApiError {
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule],
+  imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, TranslocoPipe],
   templateUrl: './login.html',
   styleUrl: './login.scss',
 })
@@ -33,7 +34,9 @@ export class LoginPage {
 
   readonly isSubmitting = signal(false);
   readonly loginError = signal<string | null>(null);
-  readonly sessionExpirationMessage = signal(this.sessionExpiration.consumeMessage());
+  readonly sessionExpirationMessage = signal(
+    this.sessionExpiration.consumeMessage() === null ? null : 'auth.feedback.sessionExpired',
+  );
   readonly loginForm = new FormGroup({
     email: new FormControl('', {
       nonNullable: true,
@@ -69,10 +72,10 @@ export class LoginPage {
           void this.router.navigateByUrl(destinationForIdentity(identity)).then(
             (navigated) => {
               if (!navigated) {
-                this.loginError.set('Connexion réussie, mais la navigation est indisponible.');
+                this.loginError.set('auth.feedback.navigationUnavailable');
               }
             },
-            () => this.loginError.set('Connexion réussie, mais la navigation est indisponible.'),
+            () => this.loginError.set('auth.feedback.navigationUnavailable'),
           );
         },
         error: (error: unknown) => this.loginError.set(this.publicErrorMessage(error)),
@@ -85,14 +88,14 @@ export class LoginPage {
       error.status === 401 &&
       this.errorCode(error) === 'invalid_credentials'
     ) {
-      return 'Adresse e-mail ou mot de passe incorrect.';
+      return 'auth.feedback.invalidCredentials';
     }
 
     if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) {
-      return 'Impossible de vous connecter. Vérifiez les informations saisies.';
+      return 'auth.feedback.invalidRequest';
     }
 
-    return 'Le service est momentanément indisponible. Réessayez plus tard.';
+    return 'auth.feedback.unavailable';
   }
 
   private errorCode(error: HttpErrorResponse): unknown {

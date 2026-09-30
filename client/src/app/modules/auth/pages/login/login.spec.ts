@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { Subject, of, throwError } from 'rxjs';
+import { provideTransloco, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom, Subject, of, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../core/auth/auth.models';
@@ -10,6 +11,8 @@ import {
   SessionExpirationCoordinator,
 } from '../../../../core/auth/session-expiration-coordinator';
 import { SessionState } from '../../../../core/session/session-state';
+import { FoodShopTranslocoLoader } from '../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../core/i18n/transloco.config';
 import { LoginPage } from './login';
 
 const IDENTITY: AuthIdentity = {
@@ -45,8 +48,13 @@ describe('LoginPage', () => {
         { provide: SessionState, useValue: session },
         { provide: SessionExpirationCoordinator, useValue: sessionExpiration },
         { provide: Router, useValue: router },
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
       ],
     }).compileComponents();
+
+    const transloco = TestBed.inject(TranslocoService);
+    await firstValueFrom(transloco.load('fr'));
+    transloco.setActiveLang('fr');
 
     fixture = TestBed.createComponent(LoginPage);
     page = fixture.componentInstance;
@@ -155,7 +163,7 @@ describe('LoginPage', () => {
     fixture.detectChanges();
 
     expect(page.sessionExpirationMessage()).toBeNull();
-    expect(page.loginError()).toBe('Adresse e-mail ou mot de passe incorrect.');
+    expect(page.loginError()).toBe('auth.feedback.invalidCredentials');
     expect(fixture.nativeElement.querySelectorAll('[role="alert"]').length).toBe(1);
   });
 
@@ -190,7 +198,7 @@ describe('LoginPage', () => {
     await fixture.whenStable();
 
     expect(session.setAuthenticated).toHaveBeenCalledOnceWith(IDENTITY);
-    expect(page.loginError()).toBe('Connexion réussie, mais la navigation est indisponible.');
+    expect(page.loginError()).toBe('auth.feedback.navigationUnavailable');
     expect(page.loginError()).not.toContain('technical');
   });
 
@@ -203,7 +211,7 @@ describe('LoginPage', () => {
     await fixture.whenStable();
 
     expect(session.setAuthenticated).toHaveBeenCalledOnceWith(IDENTITY);
-    expect(page.loginError()).toBe('Connexion réussie, mais la navigation est indisponible.');
+    expect(page.loginError()).toBe('auth.feedback.navigationUnavailable');
   });
 
   it('should display the public invalid-credentials message without navigating', () => {
@@ -221,7 +229,7 @@ describe('LoginPage', () => {
     page.submit();
     fixture.detectChanges();
 
-    expect(page.loginError()).toBe('Adresse e-mail ou mot de passe incorrect.');
+    expect(page.loginError()).toBe('auth.feedback.invalidCredentials');
     expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).not.toContain('invalid_credentials');
     expect(router.navigateByUrl).not.toHaveBeenCalled();
   });
@@ -234,9 +242,7 @@ describe('LoginPage', () => {
 
     page.submit();
 
-    expect(page.loginError()).toBe(
-      'Le service est momentanément indisponible. Réessayez plus tard.',
-    );
+    expect(page.loginError()).toBe('auth.feedback.unavailable');
     expect(page.loginError()).not.toContain('SQL');
   });
 
@@ -255,9 +261,7 @@ describe('LoginPage', () => {
 
       page.submit();
 
-      expect(page.loginError()).toBe(
-        'Impossible de vous connecter. Vérifiez les informations saisies.',
-      );
+      expect(page.loginError()).toBe('auth.feedback.invalidRequest');
       expect(session.setAuthenticated).not.toHaveBeenCalled();
       expect(router.navigateByUrl).not.toHaveBeenCalled();
       expect(page.isSubmitting()).toBeFalse();
@@ -270,9 +274,7 @@ describe('LoginPage', () => {
 
     page.submit();
 
-    expect(page.loginError()).toBe(
-      'Le service est momentanément indisponible. Réessayez plus tard.',
-    );
+    expect(page.loginError()).toBe('auth.feedback.unavailable');
     expect(session.setAuthenticated).not.toHaveBeenCalled();
     expect(router.navigateByUrl).not.toHaveBeenCalled();
   });
@@ -304,5 +306,26 @@ describe('LoginPage', () => {
       'current-password',
     );
     expect(element.querySelector('button[type="submit"]')).not.toBeNull();
+  });
+
+  it('renders the login form naturally in every supported language', async () => {
+    const transloco = TestBed.inject(TranslocoService);
+    const expected = {
+      fr: ['Connexion à votre espace', 'Adresse e-mail', "L'adresse e-mail est requise.", 'Le mot de passe est requis.', 'Adresse e-mail ou mot de passe incorrect.', 'CONNEXION…'],
+      de: ['Bei Ihrem Konto anmelden', 'E-Mail-Adresse', 'Die E-Mail-Adresse ist erforderlich.', 'Das Passwort ist erforderlich.', 'E-Mail-Adresse oder Passwort ist falsch.', 'ANMELDUNG…'],
+      it: ['Accedi al vostro account', 'Indirizzo e-mail', "L'indirizzo e-mail è obbligatorio.", 'La password è obbligatoria.', 'Indirizzo e-mail o password non corretti.', 'ACCESSO…'],
+      en: ['Sign in to your account', 'Email address', 'Email address is required.', 'Password is required.', 'Incorrect email address or password.', 'SIGNING IN…'],
+    } as const;
+    page.loginForm.reset();
+    page.loginForm.markAllAsTouched();
+    page.loginError.set('auth.feedback.invalidCredentials');
+    page.isSubmitting.set(true);
+    for (const [language, labels] of Object.entries(expected)) {
+      await firstValueFrom(transloco.load(language));
+      transloco.setActiveLang(language);
+      fixture.detectChanges();
+      for (const label of labels) expect(fixture.nativeElement.textContent).withContext(language).toContain(label);
+      expect(fixture.nativeElement.textContent).withContext(language).not.toContain('auth.');
+    }
   });
 });

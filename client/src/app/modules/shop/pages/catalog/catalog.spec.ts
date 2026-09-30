@@ -267,67 +267,75 @@ describe('CatalogPage', () => {
   }
 
   it('focuses the full-screen drawer close action and restores the trigger focus', async () => {
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
-    const trigger = fixture.nativeElement.querySelector(
-      '.mobile-categories-button',
-    ) as HTMLButtonElement;
-    trigger.focus();
-    const scrollTop = window.scrollY;
-    trigger.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await withMobileViewport(async () => {
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
+      const trigger = fixture.nativeElement.querySelector(
+        '.mobile-categories-button',
+      ) as HTMLButtonElement;
+      expect(getComputedStyle(trigger).display).not.toBe('none');
+      expect(trigger.getClientRects().length).toBeGreaterThan(0);
+      trigger.focus();
+      const scrollTop = window.scrollY;
+      trigger.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
-    const close = drawer.querySelector('.drawer-close-button') as HTMLButtonElement;
-    expect(drawer.getAttribute('role')).toBe('dialog');
-    expect(drawer.getAttribute('aria-modal')).toBe('true');
-    expect(close.getAttribute('aria-label')).toBe('Fermer les catégories');
-    expect(close.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(document.activeElement).toBe(close);
-    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+      const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+      const close = drawer.querySelector('.drawer-close-button') as HTMLButtonElement;
+      expect(drawer.getAttribute('role')).toBe('dialog');
+      expect(drawer.getAttribute('aria-modal')).toBe('true');
+      expect(close.getAttribute('aria-label')).toBe('Fermer les catégories');
+      expect(close.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      expect(document.activeElement).toBe(close);
+      const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
 
-    close.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+      close.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    expect(drawer.classList).not.toContain('mat-drawer-opened');
-    expect(document.documentElement.classList).not.toContain('cdk-global-scrollblock');
-    expect(focusTrigger.calls.mostRecent().args).toEqual([{ preventScroll: true }]);
-    expect(document.activeElement).toBe(trigger);
-    expect(window.scrollY).toBe(scrollTop);
+      expect(drawer.classList).not.toContain('mat-drawer-opened');
+      expect(document.documentElement.classList).not.toContain('cdk-global-scrollblock');
+      expect(focusTrigger.calls.mostRecent().args).toEqual([{ preventScroll: true }]);
+      expect(document.activeElement).toBe(trigger);
+      expect(window.scrollY).toBe(scrollTop);
+    });
   });
 
   it('closes the drawer on Escape and restores focus without resetting catalog state', async () => {
-    state.searchQuery.set('tomate');
-    state.selectedCategoryId.set('10');
-    state.products.set([product({ id: '80' })]);
-    const fixture = TestBed.createComponent(CatalogPage);
-    fixture.detectChanges();
-    const trigger = fixture.nativeElement.querySelector(
-      '.mobile-categories-button',
-    ) as HTMLButtonElement;
-    trigger.focus();
-    const scrollTop = window.scrollY;
-    trigger.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
-    const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
+    await withMobileViewport(async () => {
+      state.searchQuery.set('tomate');
+      state.selectedCategoryId.set('10');
+      state.products.set([product({ id: '80' })]);
+      const fixture = TestBed.createComponent(CatalogPage);
+      fixture.detectChanges();
+      const trigger = fixture.nativeElement.querySelector(
+        '.mobile-categories-button',
+      ) as HTMLButtonElement;
+      expect(getComputedStyle(trigger).display).not.toBe('none');
+      expect(trigger.getClientRects().length).toBeGreaterThan(0);
+      trigger.focus();
+      const scrollTop = window.scrollY;
+      trigger.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const drawer = fixture.nativeElement.querySelector('.mobile-categories') as HTMLElement;
+      const focusTrigger = spyOn(trigger, 'focus').and.callThrough();
 
-    drawer.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }),
-    );
-    await fixture.whenStable();
-    fixture.detectChanges();
+      drawer.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }),
+      );
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    expect(drawer.classList).not.toContain('mat-drawer-opened');
-    expect(focusTrigger.calls.mostRecent().args).toEqual([{ preventScroll: true }]);
-    expect(document.activeElement).toBe(trigger);
-    expect(window.scrollY).toBe(scrollTop);
-    expect(fixture.componentInstance.searchInput()).toBe('tomate');
-    expect(state.selectedCategoryId()).toBe('10');
-    expect(state.products().map(({ id }) => id)).toEqual(['80']);
+      expect(drawer.classList).not.toContain('mat-drawer-opened');
+      expect(focusTrigger.calls.mostRecent().args).toEqual([{ preventScroll: true }]);
+      expect(document.activeElement).toBe(trigger);
+      expect(window.scrollY).toBe(scrollTop);
+      expect(fixture.componentInstance.searchInput()).toBe('tomate');
+      expect(state.selectedCategoryId()).toBe('10');
+      expect(state.products().map(({ id }) => id)).toEqual(['80']);
+    });
   });
 
   it('keeps category expansion open and closes after a subcategory selection', async () => {
@@ -984,6 +992,45 @@ function withDesktopViewport(run: () => void): void {
       browserWindow.resizeTo(originalOuterWidth, originalOuterHeight);
     }
     window.dispatchEvent(new Event('resize'));
+  }
+}
+
+async function withMobileViewport(run: () => Promise<void>): Promise<void> {
+  const testFrame = window.frameElement as HTMLElement | null;
+  const browserWindow = window.top ?? window;
+  const originalOuterWidth = browserWindow.outerWidth;
+  const originalOuterHeight = browserWindow.outerHeight;
+  const originalFrameWidth = testFrame?.style.width ?? '';
+  const originalFrameHeight = testFrame?.style.height ?? '';
+  const originalActiveElement = document.activeElement;
+  try {
+    if (testFrame) {
+      testFrame.style.width = '480px';
+      testFrame.style.height = '800px';
+    } else {
+      browserWindow.resizeTo(480, 800);
+    }
+    window.dispatchEvent(new Event('resize'));
+    expect(window.matchMedia('(min-width: 48rem)').matches).toBeFalse();
+    await run();
+  } finally {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    if (testFrame) {
+      testFrame.style.width = originalFrameWidth;
+      testFrame.style.height = originalFrameHeight;
+    } else {
+      browserWindow.resizeTo(originalOuterWidth, originalOuterHeight);
+    }
+    window.dispatchEvent(new Event('resize'));
+    if (
+      originalActiveElement instanceof HTMLElement
+      && originalActiveElement !== document.body
+      && originalActiveElement.isConnected
+    ) {
+      originalActiveElement.focus({ preventScroll: true });
+    }
   }
 }
 

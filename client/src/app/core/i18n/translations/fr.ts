@@ -7,6 +7,12 @@ export const translation = {
     },
     test: 'Socle multilingue actif.',
   },
+  shared: { mascot: { waveAria: 'Faire saluer la mascotte FoodShop' } },
+  notFound: {
+    title: 'Page introuvable',
+    message: 'La page que vous recherchez n’existe pas ou n’est plus disponible.',
+    back: 'Retour à l’accueil',
+  },
   public: {
     wordmarkAria: 'FoodShop, accueil',
     nav: { ariaLabel: 'Navigation principale', home: 'Accueil', contact: 'Contact', login: 'Se connecter' },
@@ -131,6 +137,21 @@ export const translation = {
         choose: 'Choisir l’entreprise pour le futur panier', placeholder: 'Sélectionner une entreprise',
         selected: 'Entreprise sélectionnée : {{company}}',
         help: 'Sélectionnez une entreprise avant de préparer un panier.',
+      },
+    },
+    catalogGate: {
+      loading: 'Vérification des horaires du Shop…',
+      closed: {
+        title: 'Le Shop Company est actuellement fermé.',
+        message: 'Vous pourrez consulter le catalogue pendant les horaires d’ouverture.',
+        viewCart: 'Voir mon panier', refresh: 'Actualiser',
+      },
+      contextRequired: {
+        title: 'Choisissez une entreprise',
+        message: 'Sélectionnez une entreprise pour consulter son Shop.',
+      },
+      error: {
+        title: 'Shop indisponible', message: 'Impossible de vérifier les horaires du Shop.',
       },
     },
     catalog: {

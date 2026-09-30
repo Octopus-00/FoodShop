@@ -7,6 +7,12 @@ export const translation = {
     },
     test: 'Multilingual foundation active.',
   },
+  shared: { mascot: { waveAria: 'Make the FoodShop mascot wave' } },
+  notFound: {
+    title: 'Page not found',
+    message: 'The page you are looking for does not exist or is no longer available.',
+    back: 'Back to home',
+  },
   public: {
     wordmarkAria: 'FoodShop, home',
     nav: { ariaLabel: 'Main navigation', home: 'Home', contact: 'Contact', login: 'Sign in' },
@@ -131,6 +137,21 @@ export const translation = {
         choose: 'Choose the company for the next cart', placeholder: 'Select a company',
         selected: 'Selected company: {{company}}',
         help: 'Select a company before preparing a cart.',
+      },
+    },
+    catalogGate: {
+      loading: 'Checking Shop opening hours…',
+      closed: {
+        title: 'The Company Shop is currently closed.',
+        message: 'You can browse the catalog during opening hours.',
+        viewCart: 'View my cart', refresh: 'Refresh',
+      },
+      contextRequired: {
+        title: 'Choose a company',
+        message: 'Select a company to browse its Shop.',
+      },
+      error: {
+        title: 'Shop unavailable', message: 'Unable to check Shop opening hours.',
       },
     },
     catalog: {

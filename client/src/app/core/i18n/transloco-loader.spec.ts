@@ -58,6 +58,9 @@ describe('FoodShopTranslocoLoader', () => {
     expect(referenceKeys.filter((key) => key.startsWith('shop.orders.'))).toHaveSize(71);
     expect(referenceKeys.filter((key) => key.startsWith('shop.invoice.'))).toHaveSize(28);
     expect(referenceKeys.filter((key) => key.startsWith('shop.profile.'))).toHaveSize(16);
+    expect(referenceKeys.filter((key) => key.startsWith('shop.catalogGate.'))).toHaveSize(9);
+    expect(referenceKeys.filter((key) => key.startsWith('notFound.'))).toHaveSize(3);
+    expect(referenceKeys.filter((key) => key.startsWith('shared.mascot.'))).toHaveSize(1);
     expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalog.count.other')).toBe('Produkte');
     expect(
       readLeaf(dictionaryByLanguage.get('en')!, 'shop.catalog.promotion.packageAbbreviation'),
@@ -98,6 +101,15 @@ describe('FoodShopTranslocoLoader', () => {
     expect(readLeaf(dictionaryByLanguage.get('it')!, 'shop.profile.field.postalCode')).toBe('NPA');
     expect(readLeaf(dictionaryByLanguage.get('en')!, 'shop.profile.notProvided')).toBe(
       'Not provided',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('de')!, 'shop.catalogGate.error.title')).toBe(
+      'Shop nicht verfügbar',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('it')!, 'notFound.title')).toBe(
+      'Pagina non trovata',
+    );
+    expect(readLeaf(dictionaryByLanguage.get('en')!, 'shared.mascot.waveAria')).toBe(
+      'Make the FoodShop mascot wave',
     );
   });
 

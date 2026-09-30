@@ -1,6 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LocaleService } from '../../i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../i18n/transloco.config';
 import { SessionState } from '../../session/session-state';
 import { NotFoundPage } from './not-found';
 
@@ -8,8 +12,35 @@ describe('NotFoundPage', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [NotFoundPage],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([]),
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+      ],
     }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
+  });
+
+  it('reacts to FR, DE, IT and EN without changing the fallback destination', async () => {
+    TestBed.inject(SessionState).setAnonymous();
+    const fixture = TestBed.createComponent(NotFoundPage);
+    fixture.detectChanges();
+    const locale = TestBed.inject(LocaleService);
+    const expected = {
+      fr: ['Page introuvable', 'La page que vous recherchez n’existe pas ou n’est plus disponible.', 'Retour à l’accueil'],
+      de: ['Seite nicht gefunden', 'Die gesuchte Seite existiert nicht oder ist nicht mehr verfügbar.', 'Zur Startseite'],
+      it: ['Pagina non trovata', 'La pagina che cercate non esiste o non è più disponibile.', 'Torna alla pagina iniziale'],
+      en: ['Page not found', 'The page you are looking for does not exist or is no longer available.', 'Back to home'],
+    } as const;
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      const text = fixture.nativeElement.textContent as string;
+      for (const value of expected[language]) {
+        expect(text).withContext(language).toContain(value);
+      }
+      expect(fixture.nativeElement.querySelector('a').getAttribute('href')).toBe('/');
+    }
   });
 
   it('shows generic accessible content and focuses the heading', () => {

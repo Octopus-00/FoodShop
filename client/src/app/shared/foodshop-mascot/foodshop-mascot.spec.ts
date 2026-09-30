@@ -1,11 +1,40 @@
 import { TestBed } from '@angular/core/testing';
+import { provideTransloco } from '@jsverse/transloco';
 
+import { LocaleService } from '../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../core/i18n/transloco.config';
 import { FoodShopMascotComponent } from './foodshop-mascot';
 
 // The animation fixture separates normal motion from reduced-motion behavior while keeping timer-driven transitions deterministic.
 describe('FoodShopMascotComponent', () => {
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [FoodShopMascotComponent] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [FoodShopMascotComponent],
+      providers: [
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+      ],
+    }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
+  });
+
+  it('localizes its accessible name at runtime in FR, DE, IT and EN', async () => {
+    const fixture = TestBed.createComponent(FoodShopMascotComponent);
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    const locale = TestBed.inject(LocaleService);
+    const expected = {
+      fr: 'Faire saluer la mascotte FoodShop',
+      de: 'FoodShop-Maskottchen winken lassen',
+      it: 'Fate salutare la mascotte FoodShop',
+      en: 'Make the FoodShop mascot wave',
+    } as const;
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      fixture.detectChanges();
+      expect(button.getAttribute('aria-label')).withContext(language).toBe(expected[language]);
+    }
   });
 
   it('uses the single local SVG asset and exposes a named native button', () => {

@@ -2,6 +2,7 @@ import { Component, computed, effect, inject } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { SessionState } from '../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../shell/employee-company-context/employee-company-context';
@@ -24,6 +25,7 @@ import { ShopStatusService } from '../../shell/shop-status';
     MatProgressSpinnerModule,
     RouterLink,
     ShopHeader,
+    TranslocoPipe,
   ],
   templateUrl: './catalog-gate.html',
   styleUrl: './catalog-gate.scss',

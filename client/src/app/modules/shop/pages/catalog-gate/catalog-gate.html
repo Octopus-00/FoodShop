@@ -11,27 +11,27 @@
       <app-employee-company-context />
     }
     @if (shopStatus.state() === 'loading') {
-      <main class="shop-gate"><mat-spinner diameter="36" /><p role="status">Vérification des horaires du Shop…</p></main>
+      <main class="shop-gate"><mat-spinner diameter="36" /><p role="status">{{ 'shop.catalogGate.loading' | transloco }}</p></main>
     } @else if (shopStatus.state() === 'closed') {
       <main class="shop-gate" aria-labelledby="closed-title">
-        <h1 id="closed-title">Le Shop Company est actuellement fermé.</h1>
-        <p>Vous pourrez consulter le catalogue pendant les horaires d'ouverture.</p>
-        <a mat-stroked-button routerLink="/shop/cart">Voir mon panier</a>
+        <h1 id="closed-title">{{ 'shop.catalogGate.closed.title' | transloco }}</h1>
+        <p>{{ 'shop.catalogGate.closed.message' | transloco }}</p>
+        <a mat-stroked-button routerLink="/shop/cart">{{ 'shop.catalogGate.closed.viewCart' | transloco }}</a>
         <div class="gate-actions">
-          <button mat-button type="button" (click)="refresh()">Actualiser</button>
+          <button mat-button type="button" (click)="refresh()">{{ 'shop.catalogGate.closed.refresh' | transloco }}</button>
         </div>
       </main>
     } @else if (shopStatus.state() === 'context-required') {
       <main class="shop-gate">
-        <h1>Choisissez une entreprise</h1>
-        <p role="status">Sélectionnez une entreprise pour consulter son Shop.</p>
+        <h1>{{ 'shop.catalogGate.contextRequired.title' | transloco }}</h1>
+        <p role="status">{{ 'shop.catalogGate.contextRequired.message' | transloco }}</p>
       </main>
     } @else if (shopStatus.state() === 'error') {
       <main class="shop-gate">
-        <h1>Shop indisponible</h1>
-        <p role="alert">Impossible de vérifier les horaires du Shop.</p>
+        <h1>{{ 'shop.catalogGate.error.title' | transloco }}</h1>
+        <p role="alert">{{ 'shop.catalogGate.error.message' | transloco }}</p>
         <div class="gate-actions">
-          <button mat-stroked-button type="button" (click)="refresh()">Réessayer</button>
+          <button mat-stroked-button type="button" (click)="refresh()">{{ 'shop.common.retry' | transloco }}</button>
         </div>
       </main>
     }

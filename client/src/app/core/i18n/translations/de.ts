@@ -7,6 +7,12 @@ export const translation = {
     },
     test: 'Mehrsprachige Grundlage aktiv.',
   },
+  shared: { mascot: { waveAria: 'FoodShop-Maskottchen winken lassen' } },
+  notFound: {
+    title: 'Seite nicht gefunden',
+    message: 'Die gesuchte Seite existiert nicht oder ist nicht mehr verfügbar.',
+    back: 'Zur Startseite',
+  },
   public: {
     wordmarkAria: 'FoodShop, Startseite',
     nav: { ariaLabel: 'Hauptnavigation', home: 'Startseite', contact: 'Kontakt', login: 'Anmelden' },
@@ -131,6 +137,22 @@ export const translation = {
         choose: 'Unternehmen für den nächsten Warenkorb auswählen', placeholder: 'Unternehmen auswählen',
         selected: 'Ausgewähltes Unternehmen: {{company}}',
         help: 'Wählen Sie ein Unternehmen aus, bevor Sie einen Warenkorb zusammenstellen.',
+      },
+    },
+    catalogGate: {
+      loading: 'Shop-Öffnungszeiten werden geprüft…',
+      closed: {
+        title: 'Der Company Shop ist derzeit geschlossen.',
+        message: 'Sie können den Katalog während der Öffnungszeiten aufrufen.',
+        viewCart: 'Mein Warenkorb', refresh: 'Aktualisieren',
+      },
+      contextRequired: {
+        title: 'Unternehmen auswählen',
+        message: 'Wählen Sie ein Unternehmen aus, um dessen Shop aufzurufen.',
+      },
+      error: {
+        title: 'Shop nicht verfügbar',
+        message: 'Die Shop-Öffnungszeiten konnten nicht geprüft werden.',
       },
     },
     catalog: {

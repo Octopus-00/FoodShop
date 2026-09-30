@@ -1,7 +1,9 @@
 import { Component, signal } from '@angular/core';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 @Component({
   selector: 'app-foodshop-mascot',
+  imports: [TranslocoPipe],
   templateUrl: './foodshop-mascot.html',
   styleUrl: './foodshop-mascot.scss',
 })

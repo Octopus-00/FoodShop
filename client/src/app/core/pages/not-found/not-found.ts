@@ -1,12 +1,13 @@
 import { AfterViewInit, Component, computed, ElementRef, inject, ViewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 
 import { SessionState } from '../../session/session-state';
 
 @Component({
   selector: 'app-not-found',
-  imports: [MatButtonModule, RouterLink],
+  imports: [MatButtonModule, RouterLink, TranslocoPipe],
   templateUrl: './not-found.html',
   styleUrl: './not-found.scss',
 })

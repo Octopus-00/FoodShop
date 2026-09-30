@@ -92,7 +92,7 @@ describe('CatalogGatePage', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Le Shop Company est actuellement fermé.');
-    expect(fixture.nativeElement.textContent).toContain("Vous pourrez consulter le catalogue pendant les horaires d'ouverture.");
+    expect(fixture.nativeElement.textContent).toContain('Vous pourrez consulter le catalogue pendant les horaires d’ouverture.');
     expect(fixture.nativeElement.querySelector('a[href="/shop/cart"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-shop-header')).toBeTruthy();
     expect(fixture.nativeElement.querySelectorAll('app-shop-primary-navigation')).toHaveSize(1);
@@ -111,6 +111,50 @@ describe('CatalogGatePage', () => {
     expect(shopStatus.refresh).toHaveBeenCalledTimes(1);
     expect(fixture.nativeElement.querySelector('app-shop-user-menu')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="catalog"]')).toBeNull();
+  });
+
+  it('localizes every gate state at runtime in FR, DE, IT and EN', async () => {
+    TestBed.inject(SessionState).setAuthenticated({ userId: '1', email: 'c@example.invalid', role: 'USER', customerType: 'COMPANY' });
+    const fixture = TestBed.createComponent(CatalogGatePage);
+    const locale = TestBed.inject(LocaleService);
+    const expected = {
+      fr: {
+        loading: ['Vérification des horaires du Shop'],
+        closed: ['Le Shop Company est actuellement fermé.', "Vous pourrez consulter le catalogue pendant les horaires d’ouverture.", 'Voir mon panier', 'Actualiser'],
+        'context-required': ['Choisissez une entreprise', 'Sélectionnez une entreprise pour consulter son Shop.'],
+        error: ['Shop indisponible', 'Impossible de vérifier les horaires du Shop.', 'Réessayer'],
+      },
+      de: {
+        loading: ['Shop-Öffnungszeiten werden geprüft'],
+        closed: ['Der Company Shop ist derzeit geschlossen.', 'Sie können den Katalog während der Öffnungszeiten aufrufen.', 'Mein Warenkorb', 'Aktualisieren'],
+        'context-required': ['Unternehmen auswählen', 'Wählen Sie ein Unternehmen aus, um dessen Shop aufzurufen.'],
+        error: ['Shop nicht verfügbar', 'Die Shop-Öffnungszeiten konnten nicht geprüft werden.', 'Erneut versuchen'],
+      },
+      it: {
+        loading: ['Verifica degli orari dello Shop'],
+        closed: ['Il Company Shop è attualmente chiuso.', 'Potrete consultare il catalogo durante gli orari di apertura.', 'Visualizza il carrello', 'Aggiorna'],
+        'context-required': ['Selezionate un’azienda', 'Selezionate un’azienda per consultare il suo Shop.'],
+        error: ['Shop non disponibile', 'Impossibile verificare gli orari dello Shop.', 'Riprova'],
+      },
+      en: {
+        loading: ['Checking Shop opening hours'],
+        closed: ['The Company Shop is currently closed.', 'You can browse the catalog during opening hours.', 'View my cart', 'Refresh'],
+        'context-required': ['Choose a company', 'Select a company to browse its Shop.'],
+        error: ['Shop unavailable', 'Unable to check Shop opening hours.', 'Try again'],
+      },
+    } as const;
+
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      await locale.setLanguage(language);
+      for (const gateState of ['loading', 'closed', 'context-required', 'error'] as const) {
+        status.set(gateState);
+        fixture.detectChanges();
+        const text = fixture.nativeElement.textContent as string;
+        for (const value of expected[language][gateState]) {
+          expect(text).withContext(`${language}:${gateState}`).toContain(value);
+        }
+      }
+    }
   });
 
   it('renders the catalogue only after authoritative open status', () => {

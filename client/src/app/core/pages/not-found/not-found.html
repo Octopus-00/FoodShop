@@ -1,8 +1,8 @@
 <section class="not-found" aria-labelledby="not-found-title">
   <div class="panel">
     <p class="code" aria-hidden="true">404</p>
-    <h1 #heading id="not-found-title" tabindex="-1">Page introuvable</h1>
-    <p>La page que vous recherchez n’existe pas ou n’est plus disponible.</p>
-    <a mat-flat-button [routerLink]="homeDestination()">Retour à l’accueil</a>
+    <h1 #heading id="not-found-title" tabindex="-1">{{ 'notFound.title' | transloco }}</h1>
+    <p>{{ 'notFound.message' | transloco }}</p>
+    <a mat-flat-button [routerLink]="homeDestination()">{{ 'notFound.back' | transloco }}</a>
   </div>
 </section>

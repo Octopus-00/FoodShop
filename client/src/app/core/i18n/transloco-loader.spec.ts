@@ -48,6 +48,7 @@ describe('FoodShopTranslocoLoader', () => {
       }
     }
     expect(referenceKeys.filter((key) => key.startsWith('auth.'))).toHaveSize(36);
+    expect(referenceKeys.filter((key) => key.startsWith('format.unit.'))).toHaveSize(6);
   });
 
   it('provides the final Auth vocabulary in French, German, Italian and English', async () => {

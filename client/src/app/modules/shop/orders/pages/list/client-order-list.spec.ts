@@ -7,6 +7,7 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { AuthApiService } from '../../../../../core/auth/auth-api.service';
 import { AuthIdentity } from '../../../../../core/auth/auth.models';
+import { FormatService } from '../../../../../core/i18n/format.service';
 import { SessionState } from '../../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../../data-access/employee-companies-api.service';
@@ -62,6 +63,13 @@ describe('ClientOrderListPage', () => {
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: ShopStatusApiService, useValue: shopStatusApi },
         { provide: CART_LOCAL_STORAGE, useValue: storage },
+        {
+          provide: FormatService,
+          useValue: {
+            formatCurrency: (cents: string) => cents === '6551' ? 'CHF 65.51' : `CHF ${cents}`,
+            formatDateTime: () => '08.09.2026 12:00',
+          },
+        },
       ],
     }).compileComponents();
     session = TestBed.inject(SessionState);

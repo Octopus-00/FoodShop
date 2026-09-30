@@ -5,6 +5,7 @@ import { MatDrawer } from '@angular/material/sidenav';
 import { provideRouter } from '@angular/router';
 
 import { AuthApiService } from '../../../../core/auth/auth-api.service';
+import { FormatService, ProductUnit } from '../../../../core/i18n/format.service';
 import { SessionState } from '../../../../core/session/session-state';
 import { CART_LOCAL_STORAGE } from '../../data-access/cart-storage';
 import { EmployeeCompaniesApiService } from '../../data-access/employee-companies-api.service';
@@ -46,6 +47,7 @@ describe('CatalogPage', () => {
         { provide: EmployeeCompaniesApiService, useValue: employeeCompaniesApi },
         { provide: CatalogState, useValue: state },
         { provide: CART_LOCAL_STORAGE, useValue: new MemoryStorage() },
+        { provide: FormatService, useValue: frenchFormatService() },
       ],
     }).compileComponents();
     cart = TestBed.inject(CartState);
@@ -568,7 +570,7 @@ describe('CatalogPage', () => {
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('35.00 CHF / kg');
-    expect(fixture.nativeElement.textContent).toContain('1 conditionnement : 1.5 kg');
+    expect(fixture.nativeElement.textContent).toContain('1 conditionnement : 1,5 kg');
     expect(fixture.nativeElement.textContent).not.toContain('≈');
   });
 
@@ -630,7 +632,7 @@ describe('CatalogPage', () => {
     expect(element.textContent).toContain('5.46 CHF');
     expect(element.textContent).not.toContain('4.50 CHF');
     expect(element.textContent).not.toContain('5.90 CHF');
-    expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8.10 %');
+    expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8,1%');
     expect(element.textContent).toContain('Suisse');
     expect(element.textContent).toContain('Indisponible');
     expect(element.querySelector('.catalog-count')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
@@ -675,7 +677,7 @@ describe('CatalogPage', () => {
       const price = fixture.nativeElement.querySelector('.price-cell') as HTMLElement;
       expect(price.textContent).toContain(testCase.displayed);
       expect(price.textContent).not.toContain(testCase.hiddenGross);
-      expect(price.querySelector('.net-price')?.textContent).toContain('HT · TVA 2.60 %');
+      expect(price.querySelector('.net-price')?.textContent).toContain('HT · TVA 2,6%');
       fixture.destroy();
     }
   });
@@ -780,6 +782,32 @@ describe('CatalogPage', () => {
   });
 
 });
+
+function frenchFormatService(): Pick<
+  FormatService,
+  'formatCurrency' | 'formatNumber' | 'formatQuantity' | 'formatPercent' | 'unitLabel'
+> {
+  const unitLabel = (unit: ProductUnit, singular = true): string => ({
+    KG: 'kg', G: 'g', L: 'l', ML: 'ml',
+    PIECE: singular ? 'pièce' : 'pièces',
+    BOUTEILLE: singular ? 'bouteille' : 'bouteilles',
+    COLIS: 'colis',
+  })[unit];
+  const decimal = (value: string): string => {
+    const [whole, fraction = ''] = value.split('.');
+    const trimmed = fraction.replace(/0+$/, '');
+    return trimmed === '' ? whole : `${whole},${trimmed}`;
+  };
+  return {
+    formatCurrency: (cents) => new Intl.NumberFormat('fr-CH', {
+      style: 'currency', currency: 'CHF', minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }).format(Number(cents) / 100),
+    formatNumber: (value) => String(value).replace('.', ','),
+    formatQuantity: (value, unit) => `${decimal(value)} ${unitLabel(unit, /^1(?:\.0+)?$/.test(value))}`,
+    formatPercent: (value) => `${String(value).replace('.', ',').replace(/0+$/, '').replace(/,$/, '')}%`,
+    unitLabel,
+  };
+}
 
 class FakeCatalogState {
   readonly categories = signal<readonly CatalogCategory[]>([]);

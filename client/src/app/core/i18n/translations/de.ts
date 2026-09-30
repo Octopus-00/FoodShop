@@ -89,6 +89,13 @@ export const translation = {
       invalidPassword: 'Das Passwort muss mindestens 8 Zeichen umfassen.',
     },
   },
+  format: {
+    unit: {
+      piece: { one: 'Stück', other: 'Stück' },
+      bottle: { one: 'Flasche', other: 'Flaschen' },
+      package: { one: 'Paket', other: 'Pakete' },
+    },
+  },
   contact: {
     eyebrow: 'FoodShop', title: 'Kontakt',
     introduction: 'Haben Sie eine Frage zu unseren Produkten oder Dienstleistungen? Senden Sie uns Ihre Nachricht über das folgende Formular.',

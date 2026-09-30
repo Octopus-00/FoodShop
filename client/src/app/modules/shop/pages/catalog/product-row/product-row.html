@@ -75,16 +75,16 @@
       <span class="cdk-visually-hidden">Prix promotionnel</span>
     </p>
   }
-  <p class="net-price">HT · TVA {{ product().price.vatRate }} %</p>
+  <p class="net-price">HT · TVA {{ vatRate() }}</p>
 </div>
 <p class="unit-cell"><span class="mobile-label">Unité</span>{{ unit() }}</p>
 <p class="weight-cell">
   <span class="mobile-label">Poids</span
   >{{
     product().unit === 'KG' && packageWeight()
-      ? '1 conditionnement : ' + packageWeight() + ' kg'
+      ? '1 conditionnement : ' + packageWeight()
       : packageWeight()
-        ? packageWeight() + ' kg'
+        ? packageWeight()
         : '—'
   }}
 </p>

@@ -2,8 +2,12 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
+import { provideTransloco } from '@jsverse/transloco';
 import { Subject } from 'rxjs';
 
+import { LOCALE_LOCAL_STORAGE, LOCALE_NAVIGATOR, LocaleService } from '../../../../../core/i18n/locale.service';
+import { FoodShopTranslocoLoader } from '../../../../../core/i18n/transloco-loader';
+import { foodshopTranslocoConfig } from '../../../../../core/i18n/transloco.config';
 import { CatalogProduct } from '../../../models/catalog.models';
 import { CatalogProductRow } from './product-row';
 import { ProductImageViewer } from '../product-image-viewer/product-image-viewer';
@@ -11,7 +15,15 @@ import { ProductImageViewer } from '../product-image-viewer/product-image-viewer
 // The dialog double and controlled close result verify overlay lifecycle and duplicate-open protection through the rendered row.
 describe('CatalogProductRow', () => {
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [CatalogProductRow] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [CatalogProductRow],
+      providers: [
+        provideTransloco({ config: foodshopTranslocoConfig(), loader: FoodShopTranslocoLoader }),
+        { provide: LOCALE_LOCAL_STORAGE, useValue: null },
+        { provide: LOCALE_NAVIGATOR, useValue: { languages: ['fr-CH'], language: 'fr-CH' } },
+      ],
+    }).compileComponents();
+    await TestBed.inject(LocaleService).setLanguage('fr');
   });
 
   it('keeps the component host as the semantic article without a wrapper', () => {
@@ -69,9 +81,9 @@ describe('CatalogProductRow', () => {
         (fixture.nativeElement.querySelector('.quantity-cell input') as HTMLInputElement).disabled,
       ).toBeFalse();
       if (test.unit === 'KG') {
-        expect(text).toContain('1 conditionnement : 1.5 kg');
+        expect(text).toContain('1 conditionnement : 1,5 kg');
       } else {
-        expect(text).toContain('1.500 kg');
+        expect(text).toContain('1,5 kg');
       }
     });
   }
@@ -96,7 +108,7 @@ describe('CatalogProductRow', () => {
     expect(element.querySelector('.promotion-label')?.textContent).toContain('Promo');
     expect(element.textContent).toContain('Prix normal HT :');
     expect(element.textContent).toContain('Prix promotionnel');
-    expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8.10 %');
+    expect(element.querySelector('.net-price')?.textContent).toContain('HT · TVA 8,1%');
   });
 
   for (const test of [
@@ -234,6 +246,22 @@ describe('CatalogProductRow', () => {
     expect(element.querySelector('.origin-cell')?.textContent).toContain('—');
     expect(element.textContent).not.toContain('null');
     expect(element.textContent).not.toContain('undefined');
+  });
+
+  it('reformats price, quantity and percentage when the active locale changes', async () => {
+    const locale = TestBed.inject(LocaleService);
+    const fixture = createRow(product({ unit: 'BOUTEILLE', weightKg: '1.500' }));
+
+    expect(fixture.nativeElement.textContent).toContain('5.46 CHF / bouteille');
+    expect(fixture.nativeElement.textContent).toContain('1,5 kg');
+    expect(fixture.nativeElement.textContent).toContain('8,1%');
+
+    await locale.setLanguage('de');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('CHF 5.46 / Flasche');
+    expect(fixture.nativeElement.textContent).toContain('1.5 kg');
+    expect(fixture.nativeElement.textContent).toContain('8.1%');
   });
 
   it('renders a long title without changing or truncating its accessible text', () => {

@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, OnDestroy, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -6,17 +5,17 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
+import { FormatService } from '../../../../../core/i18n/format.service';
 import { SessionState } from '../../../../../core/session/session-state';
 import { EmployeeCompanyContext } from '../../../shell/employee-company-context/employee-company-context';
 import { ShopHeader } from '../../../shell/shop-header/shop-header';
 import { ClientOrdersApiService } from '../../data-access/client-orders-api.service';
-import { clientMoney, clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
+import { clientOrderStatusLabel, clientPaymentLabel } from '../../models/client-order-formatters';
 import { ClientOrderPage } from '../../models/client-orders.models';
 
 @Component({
   selector: 'app-client-order-list',
   imports: [
-    DatePipe,
     EmployeeCompanyContext,
     MatButtonModule,
     MatProgressSpinnerModule,
@@ -32,6 +31,7 @@ export class ClientOrderListPage implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly session = inject(SessionState);
+  private readonly format = inject(FormatService);
   private readonly subscription = new Subscription();
   readonly page = signal(1);
   readonly limit = 40;
@@ -47,7 +47,8 @@ export class ClientOrderListPage implements OnDestroy {
     return result !== null && BigInt(result.page) * BigInt(result.limit) < BigInt(result.total);
   });
   readonly statusLabel = clientOrderStatusLabel;
-  readonly money = clientMoney;
+  readonly money = (cents: string) => this.format.formatCurrency(cents);
+  readonly dateTime = (value: Date) => this.format.formatDateTime(value);
   readonly paymentLabel = clientPaymentLabel;
 
   constructor() {

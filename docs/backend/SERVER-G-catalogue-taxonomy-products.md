@@ -767,3 +767,25 @@ pourquoi le même header avec un autre document reçoit 409.
 - La validation panier revalide sans réserver ; Checkout reste autoritaire.
 - Images et historique sont protégés par clés, Outbox, contraintes et snapshots.
 - Export V1 est un snapshot ; Import V1 met à jour ; Import V2 crée ou met à jour avec idempotence.
+
+## 30. Taxonomie initiale du nouveau catalogue INDIVIDUAL
+
+La migration `079_load_foodshop_catalog_taxonomy.sql` installe la taxonomie de départ destinée à
+l'import du nouveau catalogue FoodShop : 7 Categories, 36 Subcategories, 21 traductions de
+Category et 108 traductions de Subcategory. Le français reste dans `categories.name` et
+`subcategories.name`; les tables de traduction contiennent uniquement `de`, `it` et `en`.
+
+Cette migration est volontairement stricte. Elle exige 077 puis 078 et refuse toute base où une
+Category, Subcategory, traduction, Product ou Publication existe déjà. Le refus intervient avant
+la première insertion et la transaction du Runner garantit un rollback intégral en cas d'échec
+ultérieur. Elle ne doit donc pas être utilisée pour fusionner une taxonomie existante. Elle est
+forward-only : aucun script de migration descendante ne tente de reconstruire l'état antérieur.
+
+Les `icon_key` stables sont `grocery` pour ÉPICERIE, `dairy` pour PRODUITS FRAIS, `drinks` pour
+BOISSONS SANS ALCOOL et `cleaning` pour HYGIÈNE & MAISON. Les trois autres Categories utilisent
+`generic-category`; aucune icône liée à l'alcool n'est introduite.
+
+Les IDs sont générés par PostgreSQL. La migration rattache les Subcategories et les traductions en
+résolvant l'audience et les noms FR exacts. Après application, les IDs nécessaires au Product
+Import V2 doivent être lus depuis la base ou l'API Admin; ils ne doivent jamais être déduits d'une
+base locale ni codés en dur dans un catalogue d'import préparé avant migration.

@@ -647,3 +647,15 @@ Pour le service : endpoint, méthode, body exact, headers, DTO, mapper, Observab
 - Les erreurs métier sont structurées par path, code et message.
 - Le backend reste l'autorité pour la Taxonomy, Package, prix, concurrence et transaction.
 - L'export utilise Blob, Object URL, lien temporaire puis nettoyage.
+
+## 29. Préparer les IDs de taxonomie après la migration 079
+
+La migration 079 crée les 7 Categories et 36 Subcategories INDIVIDUAL nécessaires au nouveau
+catalogue, mais leurs IDs `BIGSERIAL` dépendent de l'environnement. Un document Product Import V2
+doit donc être construit après la migration, à partir des IDs réellement retournés par l'Admin ou
+lus dans la base en résolvant les noms FR et l'audience `INDIVIDUAL`.
+
+Chaque opération Create conserve ensuite ces valeurs sous forme de chaînes JSON dans
+`publications[].category_id` et `publications[].subcategory_id`. Le dry-run vérifie la paire exacte,
+son audience et son état actif. La migration 079 ne crée aucun Product ni Publication : elle rend
+seulement les 36 paires de taxonomie disponibles pour ce contrôle.

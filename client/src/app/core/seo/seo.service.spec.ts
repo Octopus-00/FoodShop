@@ -11,6 +11,10 @@ import {
   seoEntry,
 } from './seo-registry';
 import { SeoService } from './seo.service';
+import {
+  FOODSHOP_STRUCTURED_DATA_SELECTOR,
+  structuredDataFor,
+} from './structured-data';
 
 @Component({ standalone: true, template: '' })
 class EmptyPage {}
@@ -69,7 +73,8 @@ describe('SeoService', () => {
       'beforeend',
       '<meta name="description" content="stale"><meta name="robots" content="stale">' +
         '<link rel="canonical" href="https://example.invalid/stale">' +
-        '<link rel="alternate" hreflang="fr-CH" href="https://example.invalid/stale">',
+        '<link rel="alternate" hreflang="fr-CH" href="https://example.invalid/stale">' +
+        '<script type="application/ld+json" data-foodshop-structured-data>{"stale":true}</script>',
     );
     await router.navigateByUrl('/fr/contact?source=test#form');
     await router.navigateByUrl('/it/contact?source=other#captcha');
@@ -92,6 +97,9 @@ describe('SeoService', () => {
     expect(canonical[0].href).toBe(entry.canonical);
     expect(alternates.length).toBe(5);
     expect(alternates.map(({ hreflang, href }) => ({ hreflang, href }))).toEqual(entry.alternates);
+    const scripts = structuredDataScripts();
+    expect(scripts.length).toBe(1);
+    expect(scripts[0].textContent).toBe(JSON.stringify(structuredDataFor(entry)));
   }
 
   function expectNonIndexable(): void {
@@ -100,6 +108,7 @@ describe('SeoService', () => {
     expect(meta.getTag("name='robots'")?.content).toBe(NON_INDEXABLE_ROBOTS);
     expect(canonicalLinks()).toEqual([]);
     expect(alternateLinks()).toEqual([]);
+    expect(structuredDataScripts()).toEqual([]);
   }
 
   function canonicalLinks(): HTMLLinkElement[] {
@@ -112,10 +121,14 @@ describe('SeoService', () => {
     ];
   }
 
+  function structuredDataScripts(): HTMLScriptElement[] {
+    return [...document.head.querySelectorAll<HTMLScriptElement>(FOODSHOP_STRUCTURED_DATA_SELECTOR)];
+  }
+
   function clearSeoElements(): void {
     document.head
       .querySelectorAll(
-        'meta[name="description"], meta[name="robots"], link[rel="canonical"], link[rel="alternate"][hreflang]',
+        `meta[name="description"], meta[name="robots"], link[rel="canonical"], link[rel="alternate"][hreflang], ${FOODSHOP_STRUCTURED_DATA_SELECTOR}`,
       )
       .forEach((element) => element.remove());
   }

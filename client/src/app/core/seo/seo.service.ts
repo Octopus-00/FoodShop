@@ -13,6 +13,12 @@ import {
   SeoEntry,
   seoEntry,
 } from './seo-registry';
+import {
+  FOODSHOP_STRUCTURED_DATA_ATTRIBUTE,
+  FOODSHOP_STRUCTURED_DATA_SELECTOR,
+  serializeStructuredData,
+  structuredDataFor,
+} from './structured-data';
 
 @Injectable({ providedIn: 'root' })
 export class SeoService {
@@ -38,6 +44,7 @@ export class SeoService {
   }
 
   private applyForUrl(url: string): void {
+    this.removeStructuredData();
     const publicRoute = localizedPublicRouteFromUrlTree(this.router.parseUrl(url));
     if (publicRoute === null) {
       this.applyNonIndexable();
@@ -52,6 +59,7 @@ export class SeoService {
     this.replaceMeta('description', entry.description);
     this.replaceMeta('robots', entry.robots);
     this.replaceLinks(entry.canonical, entry.alternates);
+    this.appendStructuredData(entry);
   }
 
   private applyNonIndexable(): void {
@@ -96,5 +104,19 @@ export class SeoService {
     // appendChild est pris en charge à la fois par le DOM navigateur et par le DOM serveur
     // utilisé pendant le prerender Angular.
     this.document.head.appendChild(link);
+  }
+
+  private appendStructuredData(entry: SeoEntry): void {
+    const script = this.document.createElement('script');
+    script.type = 'application/ld+json';
+    script.setAttribute(FOODSHOP_STRUCTURED_DATA_ATTRIBUTE, '');
+    script.textContent = serializeStructuredData(structuredDataFor(entry));
+    this.document.head.appendChild(script);
+  }
+
+  private removeStructuredData(): void {
+    this.document.head
+      .querySelectorAll(FOODSHOP_STRUCTURED_DATA_SELECTOR)
+      .forEach((script) => script.remove());
   }
 }

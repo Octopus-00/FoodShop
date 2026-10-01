@@ -72,6 +72,31 @@ const expectedRoutes = languages.flatMap((language) => [
   `/${language}/contact`,
 ]);
 
+const structuredDataForbiddenNames = new Set([
+  'logo',
+  'address',
+  'telephone',
+  'email',
+  'sameAs',
+  'taxID',
+  'vatID',
+  'areaServed',
+  'openingHours',
+  'legalName',
+  'foundingDate',
+  'paymentAccepted',
+  'shippingDetails',
+  'returnPolicy',
+  'ContactPoint',
+  'Product',
+  'Offer',
+  'AggregateRating',
+  'Review',
+  'FAQPage',
+  'GroceryStore',
+  'LocalBusiness',
+]);
+
 function fail(message) {
   throw new Error(`Prerender validation failed: ${message}`);
 }
@@ -131,6 +156,144 @@ function links(html, rel) {
   return tags(html, 'link').filter((tag) => attribute(tag, 'rel') === rel);
 }
 
+function foodShopStructuredData(html, route) {
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
+    ([, attributes]) =>
+      /\btype=(?:"application\/ld\+json"|'application\/ld\+json')/i.test(attributes) &&
+      /\bdata-foodshop-structured-data(?:\s|=|$)/i.test(attributes),
+  );
+  assert(scripts.length === 1, `${route}: expected one FoodShop JSON-LD script, got ${scripts.length}`);
+
+  try {
+    return JSON.parse(scripts[0][2]);
+  } catch (error) {
+    fail(`${route}: FoodShop JSON-LD is not parseable (${error.message})`);
+  }
+}
+
+function assertNoEmptyOrForbiddenStructuredData(value, route, path = '$') {
+  if (typeof value === 'string') {
+    assert(value.trim() !== '', `${route}: empty structured-data value at ${path}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    assert(value.length > 0, `${route}: empty structured-data array at ${path}`);
+    value.forEach((item, index) =>
+      assertNoEmptyOrForbiddenStructuredData(item, route, `${path}[${index}]`),
+    );
+    return;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      assert(!structuredDataForbiddenNames.has(key), `${route}: forbidden structured-data property ${key}`);
+      if (key === '@type') {
+        for (const type of Array.isArray(item) ? item : [item]) {
+          assert(!structuredDataForbiddenNames.has(type), `${route}: forbidden structured-data type ${type}`);
+        }
+      }
+      assertNoEmptyOrForbiddenStructuredData(item, route, `${path}.${key}`);
+    }
+  }
+}
+
+function assertAbsoluteStructuredDataUrls(value, route) {
+  if (Array.isArray(value)) {
+    value.forEach((item) => assertAbsoluteStructuredDataUrls(item, route));
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value)) {
+    if (key === '@id' || key === 'url') {
+      assert(typeof item === 'string' && new URL(item).origin === origin, `${route}: invalid absolute ${key}`);
+    }
+    assertAbsoluteStructuredDataUrls(item, route);
+  }
+}
+
+function assertPageNode(node, route, type, canonical, title, description, locale) {
+  assert(node['@type'] === type, `${route}: wrong page structured-data type`);
+  assert(node['@id'] === `${canonical}#webpage`, `${route}: wrong page structured-data @id`);
+  assert(node.url === canonical, `${route}: structured-data URL differs from canonical`);
+  assert(node.name === title, `${route}: structured-data name differs from SEO title`);
+  assert(node.description === description, `${route}: structured-data description differs from SEO description`);
+  assert(node.inLanguage === locale, `${route}: wrong page structured-data language`);
+  assert(node.isPartOf?.['@id'] === `${origin}/#website`, `${route}: wrong WebSite reference`);
+  assert(node.about?.['@id'] === `${origin}/#organization`, `${route}: wrong OnlineStore reference`);
+  assert(
+    JSON.stringify(Object.keys(node).sort()) ===
+      JSON.stringify(
+        [
+          ...(Object.hasOwn(node, '@context') ? ['@context'] : []),
+          '@type',
+          '@id',
+          'url',
+          'name',
+          'description',
+          'inLanguage',
+          'isPartOf',
+          'about',
+        ].sort(),
+      ),
+    `${route}: unexpected ${type} property`,
+  );
+}
+
+function assertStructuredData(html, route, page, entry, title, description) {
+  const data = foodShopStructuredData(html, route);
+  assert(data['@context'] === 'https://schema.org', `${route}: wrong structured-data context`);
+  assertNoEmptyOrForbiddenStructuredData(data, route);
+  assertAbsoluteStructuredDataUrls(data, route);
+  const canonical = `${origin}${route}${page === 'home' ? '/' : ''}`;
+
+  if (page === 'contact') {
+    assert(!('@graph' in data), `${route}: ContactPage must not duplicate shared entities`);
+    assertPageNode(data, route, 'ContactPage', canonical, title, description, entry.locale);
+    assert(
+      JSON.stringify(Object.keys(data).sort()) ===
+        JSON.stringify(
+          ['@context', '@type', '@id', 'url', 'name', 'description', 'inLanguage', 'isPartOf', 'about'].sort(),
+        ),
+      `${route}: unexpected ContactPage property`,
+    );
+    return;
+  }
+
+  assert(Array.isArray(data['@graph']) && data['@graph'].length === 3, `${route}: wrong Home graph size`);
+  assert(
+    JSON.stringify(Object.keys(data).sort()) === JSON.stringify(['@context', '@graph'].sort()),
+    `${route}: unexpected Home graph property`,
+  );
+  const nodes = new Map(data['@graph'].map((node) => [node['@type'], node]));
+  assert(
+    JSON.stringify([...nodes.keys()].sort()) ===
+      JSON.stringify(['OnlineStore', 'WebPage', 'WebSite'].sort()),
+    `${route}: wrong Home graph types`,
+  );
+  assertPageNode(nodes.get('WebPage'), route, 'WebPage', canonical, title, description, entry.locale);
+  assert(
+    JSON.stringify(nodes.get('WebSite')) ===
+      JSON.stringify({
+        '@type': 'WebSite',
+        '@id': `${origin}/#website`,
+        name: 'FoodShop',
+        url: `${origin}/`,
+        inLanguage: languages.map((language) => seo[language].locale),
+        publisher: { '@id': `${origin}/#organization` },
+      }),
+    `${route}: WebSite is not minimal or exact`,
+  );
+  assert(
+    JSON.stringify(nodes.get('OnlineStore')) ===
+      JSON.stringify({
+        '@type': 'OnlineStore',
+        '@id': `${origin}/#organization`,
+        name: 'FoodShop',
+        url: `${origin}/`,
+      }),
+    `${route}: OnlineStore is not minimal or exact`,
+  );
+}
+
 function assertCommonHtml(html, route, entry, title, description, heading, primary) {
   const page = route.endsWith('/contact') ? 'contact' : 'home';
   assert(/^<!doctype html>/i.test(html), `${route}: missing complete document`);
@@ -140,6 +303,7 @@ function assertCommonHtml(html, route, entry, title, description, heading, prima
   assert(html.includes(`<title>${escapeHtml(title)}</title>`), `${route}: wrong title`);
   assert(metaContent(html, 'description') === description, `${route}: wrong description`);
   assert(metaContent(html, 'robots') === 'index,follow', `${route}: wrong robots directive`);
+  assertStructuredData(html, route, page, entry, title, description);
 
   const canonical = links(html, 'canonical');
   assert(canonical.length === 1, `${route}: expected one canonical, got ${canonical.length}`);
@@ -217,7 +381,12 @@ assert(
   JSON.stringify(actualRoutes) === JSON.stringify([...expectedRoutes].sort()),
   `unexpected prerendered routes: ${actualRoutes.join(', ')}`,
 );
-assert(readFileSync(join(browserRoot, 'index.csr.html'), 'utf8').includes('<app-root'), 'missing CSR shell');
+const csrShell = readFileSync(join(browserRoot, 'index.csr.html'), 'utf8');
+assert(csrShell.includes('<app-root'), 'missing CSR shell');
+assert(
+  !/<script\b[^>]*\bdata-foodshop-structured-data(?:\s|=|>)/i.test(csrShell),
+  'CSR shell contains page-specific FoodShop JSON-LD',
+);
 
 const prerenderSeo = collectPrerenderSeo(outputRoot);
 assert(prerenderSeo.length === expectedRoutes.length, 'SEO file source does not contain eight pages');

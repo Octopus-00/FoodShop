@@ -29,6 +29,9 @@ CSP_REPORT_ONLY_POLICY = (
 CSP_REPORT_ONLY_HEADER = (
     f'add_header Content-Security-Policy-Report-Only "{CSP_REPORT_ONLY_POLICY}" always;'
 )
+PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
+PRODUCT_IMAGE_REQUEST_BYTES = PRODUCT_IMAGE_BYTES + 64 * 1024
+NGINX_API_BODY_BYTES = 6 * 1024 * 1024
 
 
 def directive_blocks(directive: str) -> list[str]:
@@ -224,6 +227,43 @@ class NginxCandidateTest(unittest.TestCase):
     def test_operational_endpoints_remain_public(self):
         for path in ("/health", "/ready", "/metrics/runtime"):
             self.assertIn(f"location = {path}", CONFIG)
+
+    def test_api_transport_limit_covers_product_image_multipart_request(self):
+        image_blocks = [
+            block
+            for block in directive_blocks("location")
+            if "^/api/admin/products/[0-9]+/image$" in block
+        ]
+        self.assertEqual(len(image_blocks), 1)
+        self.assertEqual(
+            re.findall(r"\bclient_max_body_size\s+[^;]+;", CONFIG),
+            ["client_max_body_size 6m;"],
+        )
+        self.assertEqual(CONFIG.count("client_max_body_size 6m;"), 1)
+        self.assertEqual(image_blocks[0].count("client_max_body_size 6m;"), 1)
+        self.assertIn("rewrite ^/api/(.*)$ /$1 break;", image_blocks[0])
+        self.assertIn("proxy_pass http://127.0.0.1:8080;", image_blocks[0])
+
+        pattern = re.compile(r"^/api/admin/products/[0-9]+/image$")
+        for path in ("/api/admin/products/1/image", "/api/admin/products/9223372036854775807/image"):
+            self.assertIsNotNone(pattern.fullmatch(path), path)
+        for path in (
+            "/api/admin/products/import",
+            "/api/admin/products/1",
+            "/api/admin/products/1/image/",
+            "/admin/products/1/image",
+        ):
+            self.assertIsNone(pattern.fullmatch(path), path)
+
+        # Nginx owns a narrow transport ceiling. Go still owns both its total
+        # multipart request limit and the exact 5 MiB image-file limit.
+        self.assertLess(PRODUCT_IMAGE_BYTES, PRODUCT_IMAGE_REQUEST_BYTES)
+        self.assertLess(PRODUCT_IMAGE_REQUEST_BYTES, NGINX_API_BODY_BYTES)
+        self.assertEqual(NGINX_API_BODY_BYTES - PRODUCT_IMAGE_REQUEST_BYTES, 960 * 1024)
+
+        for block in directive_blocks("location"):
+            if block != image_blocks[0]:
+                self.assertNotIn("client_max_body_size", block)
 
     def test_smoke_script_covers_the_release_contract(self):
         for value in (

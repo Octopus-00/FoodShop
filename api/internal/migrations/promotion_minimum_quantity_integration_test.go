@@ -32,7 +32,7 @@ func TestPromotionMinimumQuantityMigrationPreservesStandardsAndThresholds(t *tes
 		t.Fatalf("create historical Company promotion: %v", err)
 	}
 
-	runner := migrations.NewRunner(conn, "../../migrations")
+	runner := migrations.NewRunner(conn, claimsMigrationDirectoryThrough(t, 72))
 	if err := runner.Run(); err != nil {
 		t.Fatalf("migrate through 072: %v", err)
 	}

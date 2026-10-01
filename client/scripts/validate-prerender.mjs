@@ -10,6 +10,8 @@ import {
 const outputRoot = join(process.cwd(), 'dist', 'foodshop-client');
 const browserRoot = join(outputRoot, 'browser');
 const origin = 'https://zozan-shop.ch';
+const openGraphImageUrl = `${origin}/assets/seo/foodshop-social-1200x630.png`;
+const openGraphImageFile = join(browserRoot, 'assets', 'seo', 'foodshop-social-1200x630.png');
 
 const seo = {
   fr: {
@@ -24,6 +26,7 @@ const seo = {
       'Une question sur FoodShop ? Utilisez le formulaire de contact pour nous écrire.',
     contactHeading: 'Contact',
     contactPrimary: 'Une question sur nos produits ou nos services',
+    imageAlt: 'FoodShop avec une sélection de produits alimentaires devant le lac et les montagnes',
   },
   de: {
     locale: 'de-CH',
@@ -37,6 +40,7 @@ const seo = {
       'Haben Sie eine Frage zu FoodShop? Schreiben Sie uns über das Kontaktformular.',
     contactHeading: 'Kontakt',
     contactPrimary: 'Haben Sie eine Frage zu unseren Produkten oder Dienstleistungen',
+    imageAlt: 'FoodShop mit einer Auswahl an Lebensmitteln vor einer See- und Berglandschaft',
   },
   it: {
     locale: 'it-CH',
@@ -50,6 +54,7 @@ const seo = {
       'Avete una domanda su FoodShop? Scriveteci tramite il modulo di contatto.',
     contactHeading: 'Contatti',
     contactPrimary: 'Avete una domanda sui nostri prodotti o servizi',
+    imageAlt: 'FoodShop con una selezione di prodotti alimentari davanti al lago e alle montagne',
   },
   en: {
     locale: 'en-CH',
@@ -63,6 +68,7 @@ const seo = {
       'Have a question about FoodShop? Send us a message using the contact form.',
     contactHeading: 'Contact',
     contactPrimary: 'Do you have a question about our products or services',
+    imageAlt: 'FoodShop with a selection of food products in front of a lake and mountain landscape',
   },
 };
 
@@ -150,6 +156,14 @@ function tags(html, tagName) {
 function metaContent(html, name) {
   const match = tags(html, 'meta').find((tag) => attribute(tag, 'name') === name);
   return match === undefined ? null : attribute(match, 'content');
+}
+
+function metasByProperty(html, property) {
+  return tags(html, 'meta').filter((tag) => attribute(tag, 'property') === property);
+}
+
+function openGraphTags(html) {
+  return tags(html, 'meta').filter((tag) => attribute(tag, 'property').startsWith('og:'));
 }
 
 function links(html, rel) {
@@ -304,6 +318,7 @@ function assertCommonHtml(html, route, entry, title, description, heading, prima
   assert(metaContent(html, 'description') === description, `${route}: wrong description`);
   assert(metaContent(html, 'robots') === 'index,follow', `${route}: wrong robots directive`);
   assertStructuredData(html, route, page, entry, title, description);
+  assertOpenGraph(html, route, entry, title, description);
 
   const canonical = links(html, 'canonical');
   assert(canonical.length === 1, `${route}: expected one canonical, got ${canonical.length}`);
@@ -347,6 +362,41 @@ function assertCommonHtml(html, route, entry, title, description, heading, prima
   assert(!/"(?:user|email|role|customer_type|company_id)"\s*:/i.test(html), `${route}: Auth or Company identity serialized`);
 }
 
+function assertOpenGraph(html, route, entry, title, description) {
+  const activeLocale = entry.locale.replace('-', '_');
+  const expectedSingletons = new Map([
+    ['og:title', title],
+    ['og:description', description],
+    ['og:url', `${origin}${route}${route.endsWith('/contact') ? '' : '/'}`],
+    ['og:type', 'website'],
+    ['og:site_name', 'FoodShop'],
+    ['og:locale', activeLocale],
+    ['og:image', openGraphImageUrl],
+    ['og:image:width', '1200'],
+    ['og:image:height', '630'],
+    ['og:image:type', 'image/png'],
+    ['og:image:alt', entry.imageAlt],
+  ]);
+  for (const [property, content] of expectedSingletons) {
+    const matching = metasByProperty(html, property);
+    assert(matching.length === 1, `${route}: expected one ${property}, got ${matching.length}`);
+    assert(attribute(matching[0], 'content') === content, `${route}: wrong ${property}`);
+  }
+
+  const alternates = metasByProperty(html, 'og:locale:alternate');
+  const expectedAlternates = languages
+    .map((language) => seo[language].locale.replace('-', '_'))
+    .filter((locale) => locale !== activeLocale);
+  assert(alternates.length === 3, `${route}: expected three Open Graph locale alternates`);
+  assert(
+    JSON.stringify(alternates.map((tag) => attribute(tag, 'content'))) ===
+      JSON.stringify(expectedAlternates),
+    `${route}: wrong Open Graph locale alternates`,
+  );
+  assert(openGraphTags(html).length === 14, `${route}: unexpected Open Graph tag count`);
+  assert(!/name=(?:"|')twitter:/i.test(html), `${route}: unexpected Twitter metadata`);
+}
+
 for (const language of languages) {
   const entry = seo[language];
   for (const page of ['home', 'contact']) {
@@ -383,6 +433,7 @@ assert(
 );
 const csrShell = readFileSync(join(browserRoot, 'index.csr.html'), 'utf8');
 assert(csrShell.includes('<app-root'), 'missing CSR shell');
+assert(openGraphTags(csrShell).length === 0, 'CSR shell contains Open Graph metadata');
 assert(
   !/<script\b[^>]*\bdata-foodshop-structured-data(?:\s|=|>)/i.test(csrShell),
   'CSR shell contains page-specific FoodShop JSON-LD',
@@ -401,6 +452,17 @@ assert(links(notFoundHtml, 'alternate').length === 0, '404.html contains alterna
 assert(!/application\/ld\+json|data-foodshop-structured-data/i.test(notFoundHtml), '404.html contains FoodShop JSON-LD');
 assert(!/(?:foodshop_session|csrf[_-]?token|captcha_id|captcha_answer|active_company|idempotency-key)/i.test(notFoundHtml), '404.html contains private or CAPTCHA data');
 assert(!/(?:notFound|home|contact|public)\.[A-Za-z][\w.]*/.test(visibleText(notFoundHtml)), '404.html contains a raw Transloco key');
+assert(openGraphTags(notFoundHtml).length === 0, '404.html contains Open Graph metadata');
+
+const openGraphImage = readFileSync(openGraphImageFile);
+assert(openGraphImage.length > 24, 'Open Graph image is empty');
+assert(
+  openGraphImage.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+  'Open Graph image is not a PNG',
+);
+assert(openGraphImage.subarray(12, 16).toString('ascii') === 'IHDR', 'Open Graph image has no IHDR');
+assert(openGraphImage.readUInt32BE(16) === 1200, 'Open Graph image width is not 1200');
+assert(openGraphImage.readUInt32BE(20) === 630, 'Open Graph image height is not 630');
 
 const prerenderSeo = collectPrerenderSeo(outputRoot);
 assert(prerenderSeo.length === expectedRoutes.length, 'SEO file source does not contain eight pages');
@@ -415,4 +477,4 @@ assert(
   'sitemap.xml differs from prerendered canonical/hreflang metadata',
 );
 
-console.log(`Validated ${expectedRoutes.length} prerendered routes, 404.html, robots.txt, sitemap.xml and the CSR shell.`);
+console.log(`Validated ${expectedRoutes.length} prerendered routes, Open Graph image, 404.html, robots.txt, sitemap.xml and the CSR shell.`);

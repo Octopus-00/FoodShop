@@ -19,6 +19,7 @@ import {
   serializeStructuredData,
   structuredDataFor,
 } from './structured-data';
+import { OpenGraphMetadata, openGraphFor } from './open-graph';
 
 @Injectable({ providedIn: 'root' })
 export class SeoService {
@@ -45,6 +46,7 @@ export class SeoService {
 
   private applyForUrl(url: string): void {
     this.removeStructuredData();
+    this.removeOpenGraph();
     const publicRoute = localizedPublicRouteFromUrlTree(this.router.parseUrl(url));
     if (publicRoute === null) {
       this.applyNonIndexable();
@@ -59,6 +61,7 @@ export class SeoService {
     this.replaceMeta('description', entry.description);
     this.replaceMeta('robots', entry.robots);
     this.replaceLinks(entry.canonical, entry.alternates);
+    this.appendOpenGraph(openGraphFor(entry));
     this.appendStructuredData(entry);
   }
 
@@ -92,6 +95,34 @@ export class SeoService {
     this.document.head
       .querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]')
       .forEach((link) => link.remove());
+  }
+
+  private appendOpenGraph(metadata: OpenGraphMetadata): void {
+    const singletonProperties: readonly [string, string][] = [
+      ['og:title', metadata.title],
+      ['og:description', metadata.description],
+      ['og:url', metadata.url],
+      ['og:type', metadata.type],
+      ['og:site_name', metadata.siteName],
+      ['og:locale', metadata.locale],
+      ['og:image', metadata.image],
+      ['og:image:width', String(metadata.imageWidth)],
+      ['og:image:height', String(metadata.imageHeight)],
+      ['og:image:type', metadata.imageType],
+      ['og:image:alt', metadata.imageAlt],
+    ];
+    for (const [property, content] of singletonProperties) {
+      this.meta.addTag({ property, content }, true);
+    }
+    for (const alternate of metadata.localeAlternates) {
+      this.meta.addTag({ property: 'og:locale:alternate', content: alternate }, true);
+    }
+  }
+
+  private removeOpenGraph(): void {
+    this.document.head
+      .querySelectorAll('meta[property^="og:"]')
+      .forEach((tag) => tag.remove());
   }
 
   private appendLink(rel: 'canonical' | 'alternate', href: string, hreflang?: string): void {

@@ -15,6 +15,7 @@ import {
   FOODSHOP_STRUCTURED_DATA_SELECTOR,
   structuredDataFor,
 } from './structured-data';
+import { openGraphFor } from './open-graph';
 
 @Component({ standalone: true, template: '' })
 class EmptyPage {}
@@ -72,6 +73,7 @@ describe('SeoService', () => {
     document.head.insertAdjacentHTML(
       'beforeend',
       '<meta name="description" content="stale"><meta name="robots" content="stale">' +
+        '<meta property="og:title" content="stale"><meta property="og:locale:alternate" content="xx_XX">' +
         '<link rel="canonical" href="https://example.invalid/stale">' +
         '<link rel="alternate" hreflang="fr-CH" href="https://example.invalid/stale">' +
         '<script type="application/ld+json" data-foodshop-structured-data>{"stale":true}</script>',
@@ -83,6 +85,7 @@ describe('SeoService', () => {
     expectIndexable('contact', 'it');
     expect(document.head.querySelectorAll('meta[name="description"]').length).toBe(1);
     expect(document.head.querySelectorAll('meta[name="robots"]').length).toBe(1);
+    expect(openGraphTags().length).toBe(14);
   });
 
   function expectIndexable(page: 'home' | 'contact', language: 'fr' | 'de' | 'it' | 'en'): void {
@@ -100,6 +103,20 @@ describe('SeoService', () => {
     const scripts = structuredDataScripts();
     expect(scripts.length).toBe(1);
     expect(scripts[0].textContent).toBe(JSON.stringify(structuredDataFor(entry)));
+    const openGraph = openGraphFor(entry);
+    expectOpenGraphSingleton('og:title', openGraph.title);
+    expectOpenGraphSingleton('og:description', openGraph.description);
+    expectOpenGraphSingleton('og:url', openGraph.url);
+    expectOpenGraphSingleton('og:type', openGraph.type);
+    expectOpenGraphSingleton('og:site_name', openGraph.siteName);
+    expectOpenGraphSingleton('og:locale', openGraph.locale);
+    expectOpenGraphSingleton('og:image', openGraph.image);
+    expectOpenGraphSingleton('og:image:width', String(openGraph.imageWidth));
+    expectOpenGraphSingleton('og:image:height', String(openGraph.imageHeight));
+    expectOpenGraphSingleton('og:image:type', openGraph.imageType);
+    expectOpenGraphSingleton('og:image:alt', openGraph.imageAlt);
+    expect(openGraphContents('og:locale:alternate')).toEqual(openGraph.localeAlternates);
+    expect(openGraphTags().length).toBe(14);
   }
 
   function expectNonIndexable(): void {
@@ -109,6 +126,7 @@ describe('SeoService', () => {
     expect(canonicalLinks()).toEqual([]);
     expect(alternateLinks()).toEqual([]);
     expect(structuredDataScripts()).toEqual([]);
+    expect(openGraphTags()).toEqual([]);
   }
 
   function canonicalLinks(): HTMLLinkElement[] {
@@ -125,10 +143,24 @@ describe('SeoService', () => {
     return [...document.head.querySelectorAll<HTMLScriptElement>(FOODSHOP_STRUCTURED_DATA_SELECTOR)];
   }
 
+  function openGraphTags(): HTMLMetaElement[] {
+    return [...document.head.querySelectorAll<HTMLMetaElement>('meta[property^="og:"]')];
+  }
+
+  function openGraphContents(property: string): string[] {
+    return openGraphTags()
+      .filter((tag) => tag.getAttribute('property') === property)
+      .map((tag) => tag.content);
+  }
+
+  function expectOpenGraphSingleton(property: string, content: string): void {
+    expect(openGraphContents(property)).toEqual([content]);
+  }
+
   function clearSeoElements(): void {
     document.head
       .querySelectorAll(
-        `meta[name="description"], meta[name="robots"], link[rel="canonical"], link[rel="alternate"][hreflang], ${FOODSHOP_STRUCTURED_DATA_SELECTOR}`,
+        `meta[name="description"], meta[name="robots"], meta[property^="og:"], link[rel="canonical"], link[rel="alternate"][hreflang], ${FOODSHOP_STRUCTURED_DATA_SELECTOR}`,
       )
       .forEach((element) => element.remove());
   }

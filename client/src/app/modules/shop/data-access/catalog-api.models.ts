@@ -10,6 +10,7 @@ export interface CatalogSubcategoryDto {
 export interface CatalogCategoryDto {
   readonly id: string;
   readonly name: string;
+  readonly icon_key: string;
   readonly subcategories: readonly CatalogSubcategoryDto[];
 }
 

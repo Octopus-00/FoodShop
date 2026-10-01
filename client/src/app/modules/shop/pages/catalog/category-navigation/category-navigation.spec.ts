@@ -51,24 +51,25 @@ describe('CatalogCategoryNavigation', () => {
     expect(fixture.nativeElement.textContent).toContain('Alizé');
   });
 
-  it('maps every known category and the Company alias without changing their order', () => {
+  it('maps every icon key independently from translated category names', () => {
     const expected = [
-      ['ÉPICERIE', 'grocery.svg'],
-      ['BIÈRES', 'beer.svg'],
-      ['BOISSONS', 'drinks.svg'],
-      ['FRUITS + LÉGUMES', 'produce.svg'],
-      ['SPIRITUEUX', 'spirits.svg'],
-      ['VIN', 'wine.svg'],
-      ['PRODUITS LAITIERS', 'dairy.svg'],
-      ['BOUCHERIE', 'butcher.svg'],
-      ['ENTRETIEN ET NETTOYAGE', 'cleaning.svg'],
-      ['CHARCUTERIE', 'charcuterie.svg'],
-      ['FRUITS & LÉGUMES', 'produce.svg'],
+      ['Lebensmittel', 'grocery', 'grocery.svg'],
+      ['Birre', 'beer', 'beer.svg'],
+      ['Beverages', 'drinks', 'drinks.svg'],
+      ['Obst & Gemüse', 'produce', 'produce.svg'],
+      ['Spirits', 'spirits', 'spirits.svg'],
+      ['Vino', 'wine', 'wine.svg'],
+      ['Dairy products', 'dairy', 'dairy.svg'],
+      ['Metzgerei', 'butcher', 'butcher.svg'],
+      ['Pulizia', 'cleaning', 'cleaning.svg'],
+      ['Cold cuts', 'charcuterie', 'charcuterie.svg'],
+      ['Future', 'generic-category', 'generic-category.svg'],
     ] as const;
     const fixture = createNavigation({
-      categories: expected.map(([name], index) => ({
+      categories: expected.map(([name, iconKey], index) => ({
         id: String(index + 1),
         name,
+        iconKey,
         subcategories: [],
       })),
     });
@@ -78,15 +79,15 @@ describe('CatalogCategoryNavigation', () => {
       expected.map(([name]) => name),
     );
     expect(buttons.map((item) => item.querySelector('img')?.getAttribute('src'))).toEqual(
-      expected.map(([, file]) => `/icons/categories/${file}`),
+      expected.map(([, , file]) => `/icons/categories/${file}`),
     );
   });
 
   it('renders unknown categories with a generic icon and their original name', () => {
     const fixture = createNavigation({
       categories: [
-        { id: '1', name: 'NOUVEAUTÉS', subcategories: [] },
-        { id: '2', name: '__proto__', subcategories: [] },
+        { id: '1', name: 'NOUVEAUTÉS', iconKey: 'unknown', subcategories: [] },
+        { id: '2', name: '__proto__', iconKey: '__proto__', subcategories: [] },
       ],
     });
     const buttons = [...fixture.nativeElement.querySelectorAll('.category-button')] as HTMLElement[];
@@ -246,14 +247,15 @@ const categories: readonly CatalogCategory[] = [
   {
     id: '30',
     name: 'Zestes',
+    iconKey: 'grocery',
     subcategories: [
       { id: '301', name: 'Zéphyr' },
       { id: '302', name: 'Alizé' },
       { id: '303', name: 'Mistral' },
     ],
   },
-  { id: '10', name: 'Agrumes', subcategories: [] },
-  { id: '20', name: 'Maraîchage', subcategories: [] },
+  { id: '10', name: 'Agrumes', iconKey: 'produce', subcategories: [] },
+  { id: '20', name: 'Maraîchage', iconKey: 'generic-category', subcategories: [] },
 ];
 
 function createNavigation(

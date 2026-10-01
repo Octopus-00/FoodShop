@@ -16,24 +16,33 @@ describe('CatalogApiService', () => {
 
   afterEach(() => http.verify());
 
-  it('gets and maps categories without a request body', () => {
-    let result: unknown;
-    service.getCategories().subscribe((categories) => (result = categories));
+  it('sends every supported language and maps icon_key without hardcoding /api', () => {
+    for (const language of ['fr', 'de', 'it', 'en'] as const) {
+      let result: unknown;
+      service.getCategories(language).subscribe((categories) => (result = categories));
 
-    const pending = http.expectOne('/catalog/categories');
-    expect(pending.request.method).toBe('GET');
-    expect(pending.request.body).toBeNull();
-    pending.flush({
-      categories: [{ id: '9007199254740993', name: 'Fruits', subcategories: [] }],
-    });
+      const pending = http.expectOne(`/catalog/categories?lang=${language}`);
+      expect(pending.request.url).toBe('/catalog/categories');
+      expect(pending.request.url.startsWith('/api/')).toBeFalse();
+      expect(pending.request.method).toBe('GET');
+      expect(pending.request.body).toBeNull();
+      pending.flush({
+        categories: [{ id: '9007199254740993', name: 'Fruits', icon_key: 'produce', subcategories: [] }],
+      });
 
-    expect(result).toEqual([{ id: '9007199254740993', name: 'Fruits', subcategories: [] }]);
+      expect(result).toEqual([
+        { id: '9007199254740993', name: 'Fruits', iconKey: 'produce', subcategories: [] },
+      ]);
+    }
   });
 
   it('sends one exact Company context on Employee catalogue reads', () => {
-    service.getCategories('9007199254740993').subscribe();
-    const categories = http.expectOne('/catalog/categories?company_id=9007199254740993');
+    service.getCategories('de', '9007199254740993').subscribe();
+    const categories = http.expectOne(
+      '/catalog/categories?lang=de&company_id=9007199254740993',
+    );
     expect(categories.request.params.getAll('company_id')).toEqual(['9007199254740993']);
+    expect(categories.request.params.getAll('lang')).toEqual(['de']);
     categories.flush({ categories: [] });
 
     service.getProducts({ companyId: '9007199254740993' }).subscribe();

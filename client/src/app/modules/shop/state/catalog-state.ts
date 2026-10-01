@@ -1,8 +1,10 @@
-import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, distinctUntilChanged, Subject } from 'rxjs';
 
 import { CatalogApiService } from '../data-access/catalog-api.service';
+import { LocaleService } from '../../../core/i18n/locale.service';
+import { SupportedLanguage } from '../../../core/i18n/supported-languages';
 import { ShopStatusService } from '../shell/shop-status';
 import {
   CatalogCategory,
@@ -30,6 +32,7 @@ export class CatalogState {
   private readonly api = inject(CatalogApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly shopStatus = inject(ShopStatusService);
+  private readonly locale = inject(LocaleService);
 
   // Les signaux privés sont les sources modifiables ; les vues publiques plus bas
   // empêchent les composants de contourner les transitions du feature state.
@@ -55,6 +58,8 @@ export class CatalogState {
   private contextGeneration = 0;
   private sessionContextKey: string | null | undefined;
   private companyId: string | undefined;
+  private categoriesLanguage: SupportedLanguage | null = null;
+  private initialized = false;
 
   readonly categories = this.categoriesValue.asReadonly();
   readonly categoriesLoading = this.categoriesLoadingValue.asReadonly();
@@ -76,6 +81,18 @@ export class CatalogState {
   });
 
   constructor() {
+    effect(() => {
+      const language = this.locale.activeLanguage();
+      if (language === this.categoriesLanguage) {
+        return;
+      }
+      this.categoriesLanguage = language;
+      if (this.initialized) {
+        // La langue ne change que la projection taxonomique. Les produits, le
+        // panier et les filtres restent donc intacts pendant ce rechargement.
+        this.reloadCategories();
+      }
+    });
     // Le champ reste réactif immédiatement dans la page, tandis que les lectures
     // HTTP attendent 250 ms et ignorent les valeurs identiques. La génération de
     // contexte empêche une recherche encore en attente de survivre à un logout.
@@ -95,6 +112,8 @@ export class CatalogState {
 
   initialize(): void {
     // Taxonomie et première page sont indépendantes et peuvent démarrer ensemble.
+    this.initialized = true;
+    this.categoriesLanguage = this.locale.activeLanguage();
     this.reloadCategories();
     this.reloadProducts();
   }
@@ -137,7 +156,7 @@ export class CatalogState {
     this.categoriesLoadingValue.set(true);
     this.categoriesErrorValue.set(null);
     this.api
-      .getCategories(this.companyId)
+      .getCategories(this.categoriesLanguage ?? this.locale.activeLanguage(), this.companyId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (categories) => {

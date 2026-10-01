@@ -1,6 +1,9 @@
+import { signal } from '@angular/core';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { Observable, Subject } from 'rxjs';
 
+import { LocaleService } from '../../../core/i18n/locale.service';
+import { SupportedLanguage } from '../../../core/i18n/supported-languages';
 import { CatalogApiService } from '../data-access/catalog-api.service';
 import {
   CatalogCategory,
@@ -12,12 +15,16 @@ import { CatalogState } from './catalog-state';
 import { ShopStatusService } from '../shell/shop-status';
 
 class CatalogApiDouble {
-  readonly categoryRequests: Subject<readonly CatalogCategory[]>[] = [];
+  readonly categoryRequests: {
+    language: SupportedLanguage;
+    companyId?: string;
+    response: Subject<readonly CatalogCategory[]>;
+  }[] = [];
   readonly productRequests: { query: CatalogProductQuery; response: Subject<CatalogProductPage> }[] = [];
 
-  getCategories(): Observable<readonly CatalogCategory[]> {
+  getCategories(language: SupportedLanguage, companyId?: string): Observable<readonly CatalogCategory[]> {
     const response = new Subject<readonly CatalogCategory[]>();
-    this.categoryRequests.push(response);
+    this.categoryRequests.push({ language, companyId, response });
     return response;
   }
 
@@ -33,18 +40,97 @@ describe('CatalogState', () => {
   let api: CatalogApiDouble;
   let state: CatalogState;
   let shopStatus: jasmine.SpyObj<ShopStatusService>;
+  let activeLanguage: ReturnType<typeof signal<SupportedLanguage>>;
 
   beforeEach(() => {
     api = new CatalogApiDouble();
+    activeLanguage = signal<SupportedLanguage>('fr');
     shopStatus = jasmine.createSpyObj<ShopStatusService>('ShopStatusService', ['markClosed']);
     TestBed.configureTestingModule({
       providers: [
         CatalogState,
         { provide: CatalogApiService, useValue: api },
         { provide: ShopStatusService, useValue: shopStatus },
+        { provide: LocaleService, useValue: { activeLanguage: activeLanguage.asReadonly() } },
       ],
     });
     state = TestBed.inject(CatalogState);
+  });
+
+  for (const language of ['fr', 'de', 'it', 'en'] as const) {
+    it(`loads the initial taxonomy in ${language}`, () => {
+      activeLanguage.set(language);
+      TestBed.flushEffects();
+
+      state.initialize();
+
+      expect(api.categoryRequests.length).toBe(1);
+      expect(api.categoryRequests[0].language).toBe(language);
+    });
+  }
+
+  it('reloads only taxonomy on runtime language changes and preserves selection and products', () => {
+    state.initialize();
+    const originalProduct = product('P1');
+    api.categoryRequests[0].response.next([
+      { id: '10', name: 'BOISSONS', iconKey: 'drinks', subcategories: [{ id: '20', name: 'SODAS' }] },
+    ]);
+    api.productRequests[0].response.next(page([originalProduct], 1, '1'));
+    state.selectCategory('10');
+    state.selectSubcategory('20');
+    api.productRequests[1].response.next(page([originalProduct], 1, '1'));
+    api.productRequests[2].response.next(page([originalProduct], 1, '1'));
+    const productRequestCount = api.productRequests.length;
+
+    activeLanguage.set('de');
+    TestBed.flushEffects();
+
+    expect(api.categoryRequests[1].language).toBe('de');
+    expect(api.productRequests.length).toBe(productRequestCount);
+    expect(state.selectedCategoryId()).toBe('10');
+    expect(state.selectedSubcategoryId()).toBe('20');
+    expect(state.products()[0]).toEqual(originalProduct);
+
+    api.categoryRequests[1].response.next([
+      { id: '10', name: 'Getränke', iconKey: 'drinks', subcategories: [{ id: '20', name: 'Limonaden' }] },
+    ]);
+    expect(state.categories()[0].name).toBe('Getränke');
+    expect(state.selectedCategoryId()).toBe('10');
+    expect(state.selectedSubcategoryId()).toBe('20');
+  });
+
+  it('ignores an obsolete localized taxonomy response', () => {
+    state.initialize();
+    activeLanguage.set('de');
+    TestBed.flushEffects();
+    activeLanguage.set('it');
+    TestBed.flushEffects();
+
+    expect(api.categoryRequests.map(({ language }) => language)).toEqual(['fr', 'de', 'it']);
+    api.categoryRequests[2].response.next([category('it', 'Bevande')]);
+    api.categoryRequests[1].response.next([category('de', 'Getränke')]);
+
+    expect(state.categories().map(({ name }) => name)).toEqual(['Bevande']);
+  });
+
+  it('keeps Company context and category selections when localized reload fails', () => {
+    state.setSessionContext('2\u0000EMPLOYEE\u0000INDIVIDUAL', '42');
+    state.initialize();
+    api.categoryRequests[0].response.next([category('10', 'BOISSONS')]);
+    api.productRequests[0].response.next(page([product('P1')], 1, '1'));
+    state.selectCategory('10');
+    api.productRequests[1].response.next(page([product('P1')], 1, '1'));
+
+    activeLanguage.set('en');
+    TestBed.flushEffects();
+    expect(api.categoryRequests[1].companyId).toBe('42');
+    expect(api.categoryRequests[1].language).toBe('en');
+    api.categoryRequests[1].response.error(new Error('translation unavailable'));
+
+    expect(state.categories()).toEqual([]);
+    expect(state.categoriesError()).toEqual(jasmine.any(Error));
+    expect(state.selectedCategoryId()).toBe('10');
+    expect(state.products().map(({ id }) => id)).toEqual(['P1']);
   });
 
   it('marks the authoritative Shop closed when a catalogue request returns its exact 409', () => {
@@ -58,7 +144,7 @@ describe('CatalogState', () => {
 
   it('refreshes categories and page one authoritatively on every catalogue entry', () => {
     state.initialize();
-    const firstCategories = api.categoryRequests[0];
+    const firstCategories = api.categoryRequests[0].response;
     const firstProducts = api.productRequests[0].response;
     state.initialize();
 
@@ -74,7 +160,7 @@ describe('CatalogState', () => {
     expect(state.categoriesLoading()).toBeTrue();
     expect(state.initialLoading()).toBeTrue();
 
-    api.categoryRequests[1].error(new Error('categories unavailable'));
+    api.categoryRequests[1].response.error(new Error('categories unavailable'));
     api.productRequests[1].response.next(page([product('1')], 1, '2'));
     firstCategories.next([category('stale')]);
     firstProducts.next(page([product('stale')], 1, '1'));
@@ -137,7 +223,7 @@ describe('CatalogState', () => {
   it('clears catalogue errors and ignores a late 401 after the session is reset', () => {
     state.setSessionContext('1\u0000USER\u0000INDIVIDUAL', null);
     state.initialize();
-    const categories = api.categoryRequests[0];
+    const categories = api.categoryRequests[0].response;
     const products = api.productRequests[0].response;
 
     state.setSessionContext(null, null);
@@ -174,12 +260,12 @@ describe('CatalogState', () => {
   it('ignores late category and product responses from the preceding session', () => {
     state.setSessionContext('1\u0000USER\u0000INDIVIDUAL', null);
     state.initialize();
-    const oldCategories = api.categoryRequests[0];
+    const oldCategories = api.categoryRequests[0].response;
     const oldProducts = api.productRequests[0].response;
 
     state.setSessionContext('2\u0000USER\u0000COMPANY', null);
     state.initialize();
-    api.categoryRequests[1].next([category('new')]);
+    api.categoryRequests[1].response.next([category('new')]);
     api.productRequests[1].response.next(page([product('new')], 1, '1'));
     oldCategories.next([category('old')]);
     oldProducts.next(page([product('old')], 1, '1'));
@@ -418,6 +504,6 @@ function product(id: string): CatalogProduct {
   };
 }
 
-function category(id: string): CatalogCategory {
-  return { id, name: `Category ${id}`, subcategories: [] };
+function category(id: string, name = `Category ${id}`): CatalogCategory {
+  return { id, name, iconKey: 'generic-category', subcategories: [] };
 }

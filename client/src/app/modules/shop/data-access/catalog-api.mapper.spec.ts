@@ -11,6 +11,7 @@ describe('Catalog API mapper', () => {
         Object.freeze({
           id: '9007199254740993',
           name: 'Épicerie',
+          icon_key: 'grocery',
           subcategories: Object.freeze([
             Object.freeze({ id: '9223372036854775807', name: 'Produits frais' }),
           ]),
@@ -24,10 +25,11 @@ describe('Catalog API mapper', () => {
       {
         id: '9007199254740993',
         name: 'Épicerie',
+        iconKey: 'grocery',
         subcategories: [{ id: '9223372036854775807', name: 'Produits frais' }],
       },
     ]);
-    expect(result).not.toBe(source.categories);
+    expect(result as unknown).not.toBe(source.categories as unknown);
     expect(result[0].subcategories).not.toBe(source.categories[0].subcategories);
     expect(source.categories[0].id).toBe('9007199254740993');
   });

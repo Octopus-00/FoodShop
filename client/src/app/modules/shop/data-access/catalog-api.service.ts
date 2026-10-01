@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
+import { SupportedLanguage } from '../../../core/i18n/supported-languages';
 import { catalogCategoriesFromDto, catalogProductPageFromDto } from './catalog-api.mapper';
 import { CatalogCategoriesResponseDto, CatalogProductsResponseDto } from './catalog-api.models';
 import {
@@ -15,10 +16,17 @@ import {
 export class CatalogApiService {
   private readonly http = inject(HttpClient);
 
-  getCategories(companyId?: string): Observable<readonly CatalogCategory[]> {
+  getCategories(
+    language: SupportedLanguage,
+    companyId?: string,
+  ): Observable<readonly CatalogCategory[]> {
+    let params = new HttpParams().set('lang', language);
+    if (companyId !== undefined) {
+      params = params.set('company_id', companyId);
+    }
     return this.http
       .get<CatalogCategoriesResponseDto>('/catalog/categories', {
-        params: companyId === undefined ? undefined : new HttpParams().set('company_id', companyId),
+        params,
       })
       .pipe(map(catalogCategoriesFromDto));
   }

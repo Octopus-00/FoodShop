@@ -340,7 +340,7 @@ describe('CatalogPage', () => {
 
   it('keeps category expansion open and closes after a subcategory selection', async () => {
     state.categories.set([
-      { id: '10', name: 'Fruits', subcategories: [{ id: '11', name: 'Pommes' }] },
+      { id: '10', name: 'Fruits', iconKey: 'produce', subcategories: [{ id: '11', name: 'Pommes' }] },
     ]);
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
@@ -369,7 +369,7 @@ describe('CatalogPage', () => {
   });
 
   it('closes the drawer after selecting a category without subcategories', async () => {
-    state.categories.set([{ id: '20', name: 'Pain', subcategories: [] }]);
+    state.categories.set([{ id: '20', name: 'Pain', iconKey: 'grocery', subcategories: [] }]);
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();
     (fixture.nativeElement.querySelector('.mobile-categories-button') as HTMLButtonElement).click();
@@ -436,8 +436,8 @@ describe('CatalogPage', () => {
 
   it('shares category expansion across both navigation instances and forwards selection', () => {
     state.categories.set([
-      { id: '10', name: 'Fruits', subcategories: [{ id: '11', name: 'Pommes' }] },
-      { id: '20', name: 'Légumes', subcategories: [{ id: '21', name: 'Tomates' }] },
+      { id: '10', name: 'Fruits', iconKey: 'produce', subcategories: [{ id: '11', name: 'Pommes' }] },
+      { id: '20', name: 'Légumes', iconKey: 'produce', subcategories: [{ id: '21', name: 'Tomates' }] },
     ]);
     const fixture = TestBed.createComponent(CatalogPage);
     fixture.detectChanges();

@@ -17,6 +17,7 @@ export function catalogCategoriesFromDto(
   return response.categories.map((category) => ({
     id: category.id,
     name: category.name,
+    iconKey: category.icon_key,
     subcategories: category.subcategories.map((subcategory) => ({
       id: subcategory.id,
       name: subcategory.name,

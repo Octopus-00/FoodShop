@@ -11,17 +11,17 @@ export interface CatalogSubcategorySelection {
 }
 
 const categoryIcons: ReadonlyMap<string, string> = new Map([
-  ['ÉPICERIE', 'grocery.svg'],
-  ['BIÈRES', 'beer.svg'],
-  ['BOISSONS', 'drinks.svg'],
-  ['FRUITS + LÉGUMES', 'produce.svg'],
-  ['FRUITS & LÉGUMES', 'produce.svg'],
-  ['SPIRITUEUX', 'spirits.svg'],
-  ['VIN', 'wine.svg'],
-  ['PRODUITS LAITIERS', 'dairy.svg'],
-  ['BOUCHERIE', 'butcher.svg'],
-  ['ENTRETIEN ET NETTOYAGE', 'cleaning.svg'],
-  ['CHARCUTERIE', 'charcuterie.svg'],
+  ['grocery', 'grocery.svg'],
+  ['beer', 'beer.svg'],
+  ['drinks', 'drinks.svg'],
+  ['produce', 'produce.svg'],
+  ['spirits', 'spirits.svg'],
+  ['wine', 'wine.svg'],
+  ['dairy', 'dairy.svg'],
+  ['butcher', 'butcher.svg'],
+  ['cleaning', 'cleaning.svg'],
+  ['charcuterie', 'charcuterie.svg'],
+  ['generic-category', 'generic-category.svg'],
 ]);
 
 const iconBasePath = '/icons/categories/';
@@ -51,7 +51,8 @@ export class CatalogCategoryNavigation {
   readonly subcategorySelected = output<CatalogSubcategorySelection>();
 
   categoryIcon(category: CatalogCategory): string {
-    // Le fallback garde toute nouvelle catégorie affichable sans modifier son nom ni son ordre.
-    return iconBasePath + (categoryIcons.get(category.name) ?? 'generic-category.svg');
+    // La clé technique reste stable entre les langues. Une clé future ou inconnue
+    // conserve une illustration sûre sans dépendre du libellé traduit.
+    return iconBasePath + (categoryIcons.get(category.iconKey) ?? 'generic-category.svg');
   }
 }

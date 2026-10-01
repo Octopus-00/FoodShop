@@ -17,6 +17,7 @@ export interface CatalogSubcategory {
 export interface CatalogCategory {
   readonly id: string;
   readonly name: string;
+  readonly iconKey: string;
   readonly subcategories: readonly CatalogSubcategory[];
 }
 

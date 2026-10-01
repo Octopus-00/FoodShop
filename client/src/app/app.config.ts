@@ -18,6 +18,7 @@ import { routes } from './app.routes';
 import { foodshopTranslocoConfig } from './core/i18n/transloco.config';
 import { FoodShopTranslocoLoader } from './core/i18n/transloco-loader';
 import { LocaleService } from './core/i18n/locale.service';
+import { SeoService } from './core/seo/seo.service';
 
 /**
  * Configuration globale utilisée pendant le bootstrap standalone de FoodShop.
@@ -45,6 +46,9 @@ export const appConfig: ApplicationConfig = {
     // Résout et charge la locale avant le premier rendu sans retarder ni coupler
     // l'initialisation indépendante de la session Auth.
     provideAppInitializer(() => inject(LocaleService).initialize()),
+    // Synchronise les métadonnées avec la destination finale du Router. Le service ne
+    // modifie ni la locale active ni les règles de navigation.
+    provideAppInitializer(() => inject(SeoService).initialize()),
     // La session est restaurée pendant l'initialisation afin que les premières décisions
     // de navigation reposent sur un état déjà déterminé.
     provideAppInitializer(() => initializeAuthSession(inject(AuthSessionCoordinator))),

@@ -26,6 +26,14 @@ import { ShopUserMenu } from './modules/shop/shell/shop-user-menu/shop-user-menu
 import { ADMIN_ROUTES } from './modules/admin/admin.routes';
 import { SHOP_ROUTES } from './modules/shop/shop.routes';
 import { LanguageSwitcher } from './shared/language-switcher/language-switcher';
+import {
+  INDEXABLE_ROBOTS,
+  NON_INDEXABLE_ROBOTS,
+  SEO_FALLBACK_TITLE,
+  SeoPageKey,
+  seoEntry,
+} from './core/seo/seo-registry';
+import { SeoService } from './core/seo/seo.service';
 
 // Navigation runs through the real route tree so lazy layouts, guards, redirects and route-scoped providers are verified together.
 describe('application routes', () => {
@@ -234,6 +242,31 @@ describe('application routes', () => {
     expect(fixture.nativeElement.textContent).toContain('Page introuvable');
   });
 
+  it('synchronizes SEO metadata across real public, guarded and unknown routes', async () => {
+    for (const page of ['home', 'contact'] as const) {
+      for (const language of ['fr', 'de', 'it', 'en'] as const) {
+        const url = page === 'home' ? `/${language}/` : `/${language}/contact`;
+        const result = await navigate(url, (session) => session.setAnonymous());
+        expectIndexableMetadata(result.document, page, language);
+      }
+    }
+
+    let result = await navigate('/login', (session) => session.setAnonymous());
+    expectNonIndexableMetadata(result.document);
+
+    result = await navigate('/shop', authenticated('USER', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/shop');
+    expectNonIndexableMetadata(result.document);
+
+    result = await navigate('/admin', authenticated('ADMIN', 'INDIVIDUAL'));
+    expect(result.router.url).toBe('/admin');
+    expectNonIndexableMetadata(result.document);
+
+    result = await navigate('/route-inconnue', (session) => session.setAnonymous());
+    expect(result.router.url).toBe('/route-inconnue');
+    expectNonIndexableMetadata(result.document);
+  });
+
   for (const scenario of [
     {
       name: 'anonymous',
@@ -404,6 +437,7 @@ async function navigate(
   const context = TestBed.inject(ShopContextService);
   const locale = TestBed.inject(LocaleService);
   const document = TestBed.inject(DOCUMENT);
+  TestBed.inject(SeoService).initialize();
   await locale.initialize();
   configureSession?.(TestBed.inject(SessionState), context, employeeCompaniesApi);
 
@@ -465,4 +499,34 @@ class MemoryStorage implements Storage {
   setItem(key: string, value: string): void {
     this.values.set(key, value);
   }
+}
+
+function expectIndexableMetadata(
+  document: Document,
+  page: SeoPageKey,
+  language: 'fr' | 'de' | 'it' | 'en',
+): void {
+  const entry = seoEntry(page, language);
+  expect(document.title).toBe(entry.title);
+  expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(
+    entry.description,
+  );
+  expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(
+    INDEXABLE_ROBOTS,
+  );
+  expect(document.head.querySelectorAll('link[rel="canonical"]').length).toBe(1);
+  expect(
+    document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href,
+  ).toBe(entry.canonical);
+  expect(document.head.querySelectorAll('link[rel="alternate"][hreflang]').length).toBe(5);
+}
+
+function expectNonIndexableMetadata(document: Document): void {
+  expect(document.title).toBe(SEO_FALLBACK_TITLE);
+  expect(document.head.querySelector('meta[name="description"]')).toBeNull();
+  expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(
+    NON_INDEXABLE_ROBOTS,
+  );
+  expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
+  expect(document.head.querySelector('link[rel="alternate"][hreflang]')).toBeNull();
 }

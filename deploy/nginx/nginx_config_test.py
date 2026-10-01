@@ -19,6 +19,16 @@ COMMON_SECURITY_HEADERS = (
     'add_header X-Frame-Options "DENY" always;',
 )
 HSTS_HEADER = 'add_header Strict-Transport-Security "max-age=604800" always;'
+CSP_REPORT_ONLY_POLICY = (
+    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+    "form-action 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; "
+    "style-src-attr 'none'; img-src 'self' data:; font-src 'self' "
+    "https://fonts.gstatic.com; connect-src 'self'; frame-src 'none'; media-src 'none'; "
+    "worker-src 'self'; manifest-src 'self';"
+)
+CSP_REPORT_ONLY_HEADER = (
+    f'add_header Content-Security-Policy-Report-Only "{CSP_REPORT_ONLY_POLICY}" always;'
+)
 
 
 def directive_blocks(directive: str) -> list[str]:
@@ -140,11 +150,47 @@ class NginxCandidateTest(unittest.TestCase):
             for header in (*COMMON_SECURITY_HEADERS, HSTS_HEADER):
                 self.assertEqual(block.count(header), 1)
 
-    def test_hsts_is_short_lived_and_csp_remains_absent(self):
+    def test_hsts_is_short_lived_and_enforcement_csp_remains_absent(self):
         self.assertIn(HSTS_HEADER, CONFIG)
         self.assertNotRegex(CONFIG.lower(), r"includesubdomains|\bpreload\b")
-        self.assertNotIn("Content-Security-Policy", CONFIG)
-        self.assertNotIn("Content-Security-Policy-Report-Only", CONFIG)
+        self.assertNotRegex(CONFIG, r"add_header\s+Content-Security-Policy\s")
+
+    def test_report_only_csp_is_exact_and_has_no_reporting_or_unsafe_sources(self):
+        self.assertEqual(CONFIG.count(CSP_REPORT_ONLY_HEADER), 8)
+        for forbidden in (
+            "'unsafe-inline'",
+            "'unsafe-eval'",
+            "report-uri",
+            "report-to",
+            "Reporting-Endpoints",
+        ):
+            self.assertNotIn(forbidden, CONFIG)
+        self.assertNotRegex(CSP_REPORT_ONLY_POLICY, r"(?:^|\s)\*(?:;|\s|$)")
+        self.assertNotRegex(CSP_REPORT_ONLY_POLICY, r"(?:^|\s)https:(?:;|\s|$)")
+        self.assertNotRegex(CSP_REPORT_ONLY_POLICY, r"(?:^|\s)blob:(?:;|\s|$)")
+
+    def test_report_only_csp_covers_documents_but_not_non_document_responses(self):
+        location_blocks = directive_blocks("location")
+        document_markers = (
+            "try_files /$1/index.html =404;",
+            "try_files /$1/contact/index.html =404;",
+            "try_files /index.csr.html =404;",
+            "try_files /404.html =404;",
+        )
+        document_blocks = [
+            block for block in location_blocks if any(marker in block for marker in document_markers)
+        ]
+        self.assertEqual(len(document_blocks), 8)
+        for block in document_blocks:
+            self.assertEqual(block.count(CSP_REPORT_ONLY_HEADER), 1)
+
+        for block in location_blocks:
+            if block not in document_blocks:
+                self.assertNotIn(CSP_REPORT_ONLY_HEADER, block)
+
+        for server in directive_blocks("server"):
+            server_scope = server.split("\n    location", 1)[0]
+            self.assertNotIn(CSP_REPORT_ONLY_HEADER, server_scope)
 
     def test_nginx_owns_one_browser_facing_nosniff_header(self):
         canonical = next(
@@ -196,6 +242,7 @@ class NginxCandidateTest(unittest.TestCase):
             "Permissions-Policy",
             "X-Frame-Options",
             "Strict-Transport-Security",
+            "Content-Security-Policy-Report-Only",
         ):
             self.assertIn(value, SMOKE)
 

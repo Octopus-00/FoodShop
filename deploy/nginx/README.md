@@ -106,10 +106,66 @@ chantier séparé.
 La configuration versionnée ajoute `nosniff`, une politique de référent,
 une politique de permissions et `X-Frame-Options` sur toutes les réponses.
 HSTS est limité aux serveurs HTTPS, avec une durée initiale de sept jours et
-sans `includeSubDomains` ni `preload`. Aucune CSP n'est encore configurée.
+sans `includeSubDomains` ni `preload`. Aucune CSP d'enforcement n'est configurée.
 
 Nginx 1.26.3 n'hérite pas des `add_header` du serveur lorsqu'une `location`
 déclare déjà un header de cache ou d'indexation. Les locations concernées
 répètent donc explicitement les headers de sécurité ; les tests structurels
 contrôlent ce contrat. Le vrai `nginx -t` sur la version de production reste
 obligatoire avant toute activation.
+
+## CSP SEC-HTTP-01C-A
+
+La candidate ajoute une politique `Content-Security-Policy-Report-Only`
+uniquement aux documents HTML servis par Nginx : pages publiques prerendered,
+shell CSR Auth/Shop/Admin et page 404. Les redirections, API, réponses
+opérationnelles, CAPTCHA, assets, `robots.txt` et `sitemap.xml` n'envoient pas
+ce header, car ils ne créent pas de contexte de navigation HTML.
+
+Le mode Report-Only ne bloque encore aucune ressource. Aucun endpoint de
+reporting n'est configuré : les violations doivent être observées dans la
+console du navigateur et dans les parcours de test. La politique conserve
+volontairement `script-src-attr 'none'`, `style-src 'self'` et
+`style-src-attr 'none'` afin de mesurer les scripts, handlers et styles inline
+réellement produits par Angular, Material/CDK et le prerender. Il ne faut pas
+ajouter automatiquement `unsafe-inline`, `unsafe-eval`, un wildcard ou une
+origine inconnue pour faire disparaître un rapport.
+
+L'inventaire déterministe des scripts, styles et attributs inline du build est
+produit avec :
+
+```sh
+cd client
+npm run audit:csp-inline
+```
+
+Avant une future CSP appliquée, chaque violation doit être rattachée à une
+source connue et les parcours publics, Auth, Shop et Admin doivent être revus,
+y compris :
+
+- les Home et Contact FR/DE/IT/EN ;
+- Login, Forgot Password, Set Password et Reset Password ;
+- Catalogue, panier, confirmation Checkout, Orders, Invoice et Profile ;
+- Home, Users, Products, Orders, Claims, Promotions et imports/exports Admin ;
+- menus, overlays et dialogs Material/CDK, drawer, renouvellement CAPTCHA,
+  formulaires, images, PDF, exports Blob et vue mobile 320 px.
+
+Les violations attendues concernent les JSON-LD, le contrat Angular event
+replay/jsaction, `ng-state`, les styles critiques et composants intégrés au
+HTML, le handler `onload="this.media='all'"` des fontes optimisées et les styles
+runtime de Material/CDK. Une origine externe inattendue reste suspecte. Les
+hashes inventoriés ne sont volontairement pas ajoutés à la politique 01C-A.
+`connect-src 'self'` doit suffire aux flux Auth, CAPTCHA, Contact, Catalogue,
+Cart, Checkout, Orders, Invoice, Profile et Admin. `img-src 'self' data:` couvre
+les images et logos servis par FoodShop ainsi que la Data URL CAPTCHA ; `blob:`
+n'est pas autorisé sans violation runtime démontrant un besoin précis.
+
+L'enforcement ne pourra être étudié qu'après un parcours complet sans origine
+inconnue, une décision explicite sur les scripts et styles inline, et une
+validation des comportements Angular d'hydratation et de Material/CDK.
+L'auto-hébergement des polices reste une amélioration possible ; la candidate
+autorise provisoirement `https://fonts.gstatic.com` pour les polices seulement.
+
+Le rollback de 01C consiste à retirer les huit directives Report-Only des
+locations HTML. Il ne doit supprimer ni HSTS, ni `nosniff`, ni la politique de
+référent, ni la politique de permissions, ni `X-Frame-Options`.

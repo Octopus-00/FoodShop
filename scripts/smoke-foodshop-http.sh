@@ -31,6 +31,7 @@ body="$work/body"
 status=
 checks=0
 permissions_policy='geolocation=(), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), clipboard-read=(), clipboard-write=()'
+csp_report_only="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-src 'none'; media-src 'none'; worker-src 'self'; manifest-src 'self';"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -125,12 +126,19 @@ expect_common_security_headers() {
   expect_single_header_exact Permissions-Policy "$permissions_policy"
   expect_single_header_exact X-Frame-Options DENY
   expect_header_absent Content-Security-Policy
-  expect_header_absent Content-Security-Policy-Report-Only
 }
 
 expect_https_security_headers() {
   expect_common_security_headers
   expect_single_header_exact Strict-Transport-Security max-age=604800
+}
+
+expect_document_csp_report_only() {
+  expect_single_header_exact Content-Security-Policy-Report-Only "$csp_report_only"
+}
+
+expect_no_csp_report_only() {
+  expect_header_absent Content-Security-Policy-Report-Only
 }
 
 expect_body_contains() {
@@ -152,33 +160,46 @@ expect_redirect_method() {
 
 expect_redirect "http://$canonical_host/test?source=smoke" "$canonical_origin/test?source=smoke"
 expect_common_security_headers
+expect_no_csp_report_only
 expect_header_absent Strict-Transport-Security
 expect_redirect "http://$www_host/test?source=smoke" "$canonical_origin/test?source=smoke"
 expect_common_security_headers
+expect_no_csp_report_only
 expect_header_absent Strict-Transport-Security
 expect_redirect "https://$www_host/test?source=smoke" "$canonical_origin/test?source=smoke"
 expect_https_security_headers
+expect_no_csp_report_only
 expect_redirect "$canonical_origin/?source=smoke" "$canonical_origin/fr/?source=smoke"
 expect_https_security_headers
+expect_no_csp_report_only
 expect_redirect "$canonical_origin/contact?source=smoke" "$canonical_origin/fr/contact?source=smoke"
 expect_https_security_headers
+expect_no_csp_report_only
 expect_redirect_method HEAD "$canonical_origin/?source=smoke" "$canonical_origin/fr/?source=smoke"
 expect_https_security_headers
+expect_no_csp_report_only
 expect_redirect_method HEAD "$canonical_origin/contact?source=smoke" "$canonical_origin/fr/contact?source=smoke"
 expect_https_security_headers
+expect_no_csp_report_only
 
 request POST "$canonical_origin/"
 expect_status 405
 expect_https_security_headers
+expect_no_csp_report_only
 
 request PUT "$canonical_origin/contact"
 expect_status 405
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Allow POST
 
 for language in fr de it en; do
   expect_redirect "$canonical_origin/$language?source=smoke" "$canonical_origin/$language/?source=smoke"
+  expect_https_security_headers
+  expect_no_csp_report_only
   expect_redirect "$canonical_origin/$language/contact/?source=smoke" "$canonical_origin/$language/contact?source=smoke"
+  expect_https_security_headers
+  expect_no_csp_report_only
 done
 
 for language in fr de it en; do
@@ -187,6 +208,7 @@ for language in fr de it en; do
     request GET "$canonical_origin$path"
     expect_status 200
     expect_https_security_headers
+    expect_document_csp_report_only
     expect_header_contains Content-Type text/html
     expect_header_contains Cache-Control 'no-cache, must-revalidate'
     expect_body_contains "<link rel=\"canonical\" href=\"$canonical_origin$path\""
@@ -201,6 +223,7 @@ for path in /login /forgot-password /set-password /reset-password /shop /shop/ca
   request GET "$canonical_origin$path"
   expect_status 200
   expect_https_security_headers
+  expect_document_csp_report_only
   expect_header_contains Content-Type text/html
   expect_header_contains Cache-Control 'no-cache, must-revalidate'
   expect_header_contains X-Robots-Tag 'noindex, nofollow'
@@ -211,6 +234,7 @@ for path in /es/ /tr/contact /does-not-exist /contact/captcha /shopfoo /adminfoo
   request GET "$canonical_origin$path"
   expect_status 404
   expect_https_security_headers
+  expect_document_csp_report_only
   expect_header_contains Content-Type text/html
   expect_header_contains Cache-Control 'no-cache, must-revalidate'
   expect_header_contains X-Robots-Tag 'noindex, nofollow'
@@ -221,6 +245,7 @@ done
 request GET "$canonical_origin/robots.txt"
 expect_status 200
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Content-Type text/plain
 expect_header_contains Cache-Control 'max-age=3600'
 expect_body_contains 'Disallow: /api/'
@@ -229,6 +254,7 @@ expect_body_contains "Sitemap: $canonical_origin/sitemap.xml"
 request GET "$canonical_origin/sitemap.xml"
 expect_status 200
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Content-Type xml
 expect_header_contains Cache-Control 'max-age=3600'
 [[ $(grep -o '<url>' "$body" | wc -l | tr -d ' ') == 8 ]] || fail "sitemap does not contain eight URLs"
@@ -240,21 +266,25 @@ hashed_asset=$(grep -Eo '(src|href)="[^"/]+-[A-Z0-9]{8,}\.(js|css)"' "$body" | h
 request GET "$canonical_origin/$hashed_asset"
 expect_status 200
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Cache-Control 'max-age=31536000, immutable'
 
 request GET "$canonical_origin/favicon.ico"
 expect_status 200
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Cache-Control 'max-age=3600'
 
 request GET "$canonical_origin/api/auth/me"
 expect_status 401
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Content-Type application/json
 
 request GET "$canonical_origin/api/does-not-exist"
 expect_status 404
 expect_https_security_headers
+expect_no_csp_report_only
 if grep -Fq '<app-root' "$body"; then
   fail "unknown API route fell through to Angular"
 fi
@@ -262,6 +292,7 @@ fi
 request GET "$canonical_origin/api/contact/captcha"
 expect_status 200
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Content-Type image/png
 captcha_id=$(header X-FoodShop-Captcha-ID)
 [[ $captcha_id =~ ^[A-Za-z0-9_-]{43}$ ]] || fail "CAPTCHA response has no valid opaque ID"
@@ -269,12 +300,14 @@ captcha_id=$(header X-FoodShop-Captcha-ID)
 request POST "$canonical_origin/contact"
 [[ $status != 3* ]] || fail "POST /contact was redirected"
 expect_https_security_headers
+expect_no_csp_report_only
 expect_header_contains Content-Type application/json
 
 for path in /health /ready /metrics/runtime; do
   request GET "$canonical_origin$path"
   expect_status 200
   expect_https_security_headers
+  expect_no_csp_report_only
 done
 
 echo "PASS FoodShop HTTP smoke ($checks requests against $canonical_origin)"

@@ -60,7 +60,9 @@ grep -Fq 'expect_single_header_exact Permissions-Policy "$permissions_policy"' "
 grep -Fq 'expect_single_header_exact X-Frame-Options DENY' "$script"
 grep -Fq 'expect_single_header_exact Strict-Transport-Security max-age=604800' "$script"
 grep -Fq 'expect_header_absent Content-Security-Policy' "$script"
-grep -Fq 'expect_header_absent Content-Security-Policy-Report-Only' "$script"
+grep -Fq 'expect_single_header_exact Content-Security-Policy-Report-Only "$csp_report_only"' "$script"
+grep -Fq 'expect_document_csp_report_only' "$script"
+grep -Fq 'expect_no_csp_report_only' "$script"
 grep -Fq '[[ $captcha_id =~ ^[A-Za-z0-9_-]{43}$ ]]' "$script"
 if grep -Fq 'IGNORECASE' "$script"; then
   echo 'non-portable awk IGNORECASE dependency in smoke script' >&2
@@ -80,9 +82,15 @@ grep -Fq 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;' 
 grep -Fq 'add_header Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), clipboard-read=(), clipboard-write=()" always;' "$config"
 grep -Fq 'add_header X-Frame-Options "DENY" always;' "$config"
 grep -Fq 'add_header Strict-Transport-Security "max-age=604800" always;' "$config"
+report_only='add_header Content-Security-Policy-Report-Only "default-src '\''self'\''; base-uri '\''self'\''; object-src '\''none'\''; frame-ancestors '\''none'\''; form-action '\''self'\''; script-src '\''self'\''; script-src-attr '\''none'\''; style-src '\''self'\''; style-src-attr '\''none'\''; img-src '\''self'\'' data:; font-src '\''self'\'' https://fonts.gstatic.com; connect-src '\''self'\''; frame-src '\''none'\''; media-src '\''none'\''; worker-src '\''self'\''; manifest-src '\''self'\'';" always;'
+[[ $(grep -Fc "$report_only" "$config") == 8 ]]
 
-if grep -Eq 'Content-Security-Policy' "$config"; then
-  echo 'CSP must remain absent from SEC-HTTP-01B' >&2
+if grep -Eq 'add_header[[:space:]]+Content-Security-Policy[[:space:]]' "$config"; then
+  echo 'CSP enforcement must remain absent from SEC-HTTP-01C-A' >&2
+  exit 1
+fi
+if grep -Eiq "unsafe-inline|unsafe-eval|report-uri|report-to|Reporting-Endpoints" "$config"; then
+  echo 'unsafe or reporting CSP directive found in SEC-HTTP-01C-A' >&2
   exit 1
 fi
 if grep -Eiq 'includeSubDomains|\bpreload\b' "$config"; then

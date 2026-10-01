@@ -1,9 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   Component,
   ElementRef,
   inject,
-  OnInit,
   QueryList,
   signal,
   ViewChild,
@@ -60,7 +60,7 @@ function captchaAnswer(control: AbstractControl<string>): ValidationErrors | nul
   styleUrl: './contact.scss',
 })
 /** Valide et normalise le formulaire public avant de déléguer l'envoi et l'anti-abus au backend. */
-export class ContactPage implements OnInit {
+export class ContactPage {
   private readonly api = inject(ContactApiService);
   @ViewChildren('field', { read: ElementRef }) private fields?: QueryList<ElementRef<HTMLElement>>;
   @ViewChildren('feedback', { read: ElementRef }) private feedback?: QueryList<ElementRef<HTMLElement>>;
@@ -114,8 +114,10 @@ export class ContactPage implements OnInit {
     }),
   });
 
-  ngOnInit(): void {
-    this.loadCaptcha();
+  constructor() {
+    // Le CAPTCHA est un état éphémère navigateur : aucun challenge n'est créé pendant le
+    // prerender et le premier rendu statique reste volontairement neutre.
+    afterNextRender(() => this.loadCaptcha());
   }
 
   loadCaptcha(focusOnSuccess = false, discardCurrent = false): void {

@@ -102,10 +102,14 @@ describe('HomePage', () => {
   });
 
   it('updates once per second and cleans up its timer on destruction', fakeAsync(() => {
+    const interval = spyOn(window, 'setInterval').and.callThrough();
     const clear = spyOn(window, 'clearInterval').and.callThrough();
     const fixture = TestBed.createComponent(HomePage);
+    expect(fixture.componentInstance.countdown()).toBe('--:--:--');
+    expect(interval).not.toHaveBeenCalled();
     fixture.detectChanges();
     expect(fixture.componentInstance.countdown()).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    expect(interval).toHaveBeenCalledTimes(1);
     tick(1_000);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.countdown').textContent).toBe(

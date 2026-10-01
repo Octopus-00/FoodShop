@@ -1,4 +1,4 @@
-import { Component, computed, inject, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, NgZone, OnDestroy, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 
@@ -30,10 +30,10 @@ export function countdownToZurichMidnight(now: Date): string {
   templateUrl: './home.html',
   styleUrl: './home.scss',
 })
-export class HomePage implements OnInit, OnDestroy {
+export class HomePage implements OnDestroy {
   private readonly zone = inject(NgZone);
   private readonly locale = inject(LocaleService);
-  readonly countdown = signal(countdownToZurichMidnight(new Date()));
+  readonly countdown = signal('--:--:--');
   readonly contactLink = computed(() =>
     localizedPublicUrl(this.locale.activeLanguage(), 'contact'),
   );
@@ -48,12 +48,16 @@ export class HomePage implements OnInit, OnDestroy {
 
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  // Le timer tourne hors Angular ; seule la mise à jour visible du signal réentre dans la zone.
-  ngOnInit(): void {
-    this.zone.runOutsideAngular(() => {
-      this.timer = setInterval(() => {
-        this.zone.run(() => this.countdown.set(countdownToZurichMidnight(new Date())));
-      }, 1_000);
+  constructor() {
+    // afterNextRender n'est exécuté que dans le navigateur. Le serveur et le premier rendu
+    // client partagent ainsi la valeur stable avant que l'horloge vivante ne démarre.
+    afterNextRender(() => {
+      this.countdown.set(countdownToZurichMidnight(new Date()));
+      this.zone.runOutsideAngular(() => {
+        this.timer = setInterval(() => {
+          this.zone.run(() => this.countdown.set(countdownToZurichMidnight(new Date())));
+        }, 1_000);
+      });
     });
   }
 

@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter, Router, UrlSerializer } from '@angular/router';
 import { provideTransloco } from '@jsverse/transloco';
 import { of } from 'rxjs';
 
@@ -18,6 +18,7 @@ import {
   LOCALE_STORAGE_KEY,
   LocaleService,
 } from './core/i18n/locale.service';
+import { LocalizedPublicUrlSerializer } from './core/i18n/localized-public-routing';
 import { SessionState } from './core/session/session-state';
 import { EmployeeCompaniesApiService } from './modules/shop/data-access/employee-companies-api.service';
 import { ShopStatusApiService } from './modules/shop/data-access/shop-status-api.service';
@@ -347,6 +348,7 @@ describe('application routes', () => {
         providers: [
           provideHttpClient(),
           provideRouter(routes),
+          { provide: UrlSerializer, useClass: LocalizedPublicUrlSerializer },
           provideFoodShopTransloco(),
           { provide: AuthApiService, useValue: authApi },
           { provide: ShopStatusApiService, useValue: openShopStatusApi() },
@@ -418,6 +420,7 @@ async function navigate(
     providers: [
       provideHttpClient(),
       provideRouter(routes),
+      { provide: UrlSerializer, useClass: LocalizedPublicUrlSerializer },
       provideFoodShopTransloco(),
       { provide: LOCALE_LOCAL_STORAGE, useValue: storage },
       {

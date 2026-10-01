@@ -5,9 +5,9 @@ import { guestGuard } from './core/guards/guest.guard';
 import { shopGuard } from './core/guards/shop.guard';
 import { customerOrdersGuard } from './core/guards/customer-orders.guard';
 import {
-  localizedPublicLanguageMatcher,
   localizedPublicLocaleGuard,
 } from './core/i18n/localized-public-routing';
+import { SUPPORTED_LANGUAGES } from './core/i18n/supported-languages';
 import { NotFoundPage } from './core/pages/not-found/not-found';
 
 /**
@@ -58,16 +58,19 @@ export const routes: Routes = [
     loadChildren: () =>
       import('./modules/shop/shop.routes').then(({ SHOP_ROUTES }) => SHOP_ROUTES),
   },
-  {
-    matcher: localizedPublicLanguageMatcher,
+  // Angular refuse de prerender une route cliente définie par UrlMatcher. Les quatre
+  // racines littérales conservent la même allowlist stricte et rendent le contrat statique
+  // vérifiable sans accepter une langue arbitraire.
+  ...SUPPORTED_LANGUAGES.map((language) => ({
+    path: language,
     canActivate: [localizedPublicLocaleGuard],
-    runGuardsAndResolvers: 'pathParamsChange',
+    runGuardsAndResolvers: 'pathParamsChange' as const,
     loadChildren: () =>
       import('./modules/public/public.routes').then(({ PUBLIC_ROUTES }) => PUBLIC_ROUTES),
-  },
+  })),
   // Compatibilité SPA transitoire. Les redirects HTTP définitifs relèveront de SEO-01/Nginx.
   { path: 'contact', pathMatch: 'full', redirectTo: 'fr/contact' },
-  { path: '', pathMatch: 'full', redirectTo: 'fr/' },
+  { path: '', pathMatch: 'full', redirectTo: 'fr' },
   // Toujours garder la wildcard en dernier : elle capture toute URL racine non reconnue.
   { path: '**', component: NotFoundPage },
 ];

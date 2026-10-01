@@ -3,6 +3,7 @@ import { DefaultUrlSerializer, UrlSegment } from '@angular/router';
 import {
   localizedPublicCommands,
   localizedPublicLanguageMatcher,
+  LocalizedPublicUrlSerializer,
   localizedPublicRouteFromUrlTree,
   localizedPublicUrl,
 } from './localized-public-routing';
@@ -56,5 +57,24 @@ describe('localized public routing', () => {
     expect(localizedPublicCommands('en', 'home')).toEqual(['/', 'en']);
     expect(localizedPublicUrl('fr', 'home')).toBe('/fr/');
     expect(localizedPublicUrl('it', 'contact')).toBe('/it/contact');
+  });
+});
+
+describe('LocalizedPublicUrlSerializer', () => {
+  const serializer = new LocalizedPublicUrlSerializer();
+
+  it('round-trips localized Home URLs with their canonical trailing slash', () => {
+    for (const language of ['fr', 'de', 'it', 'en']) {
+      expect(serializer.serialize(serializer.parse(`/${language}/`))).toBe(`/${language}/`);
+      expect(serializer.serialize(serializer.parse(`/${language}/?source=test#hero`))).toBe(
+        `/${language}/?source=test#hero`,
+      );
+    }
+  });
+
+  it('leaves localized child routes and private routes unchanged', () => {
+    for (const url of ['/fr/contact', '/login', '/shop', '/admin']) {
+      expect(serializer.serialize(serializer.parse(url))).toBe(url);
+    }
   });
 });

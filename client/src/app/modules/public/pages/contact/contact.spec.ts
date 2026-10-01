@@ -57,6 +57,22 @@ describe('ContactPage', () => {
     expect(root.textContent).toContain("La casse n'est pas prise en compte");
   });
 
+  it('keeps the prerender state neutral until the first browser render', () => {
+    const fixture = TestBed.createComponent(ContactPage);
+    const page = fixture.componentInstance;
+
+    expect(api.loadCaptcha).not.toHaveBeenCalled();
+    expect(page.captchaId()).toBe('');
+    expect(page.captchaImageSrc()).toBe('');
+    expect(page.captchaLoading()).toBeFalse();
+
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(api.loadCaptcha).toHaveBeenCalledOnceWith();
+    fixture.destroy();
+  });
+
   it('validates the required six-character alphabet case-insensitively', () => {
     const answer = createFixture().componentInstance.form.controls.captchaAnswer;
     for (const invalid of ['', '2A7KQ', '2A7KQZ9', '2A7 QZ', '2A7KQO', '2A7KQI']) {
@@ -388,6 +404,8 @@ describe('ContactPage', () => {
 
 function createFixture() {
   const fixture = TestBed.createComponent(ContactPage);
+  fixture.detectChanges();
+  TestBed.tick();
   fixture.detectChanges();
   return fixture;
 }

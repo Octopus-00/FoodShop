@@ -93,6 +93,8 @@ export class SeoService {
     if (hreflang !== undefined) {
       link.hreflang = hreflang;
     }
-    this.document.head.append(link);
+    // appendChild est pris en charge à la fois par le DOM navigateur et par le DOM serveur
+    // utilisé pendant le prerender Angular.
+    this.document.head.appendChild(link);
   }
 }

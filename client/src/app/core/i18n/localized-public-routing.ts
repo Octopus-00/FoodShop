@@ -1,7 +1,9 @@
 import { inject } from '@angular/core';
 import {
   CanActivateFn,
+  DefaultUrlSerializer,
   PRIMARY_OUTLET,
+  UrlSerializer,
   UrlMatcher,
   UrlSegment,
   UrlTree,
@@ -15,6 +17,21 @@ export type LocalizedPublicPage = 'home' | 'contact';
 export interface LocalizedPublicRoute {
   readonly language: SupportedLanguage;
   readonly page: LocalizedPublicPage;
+}
+
+/**
+ * Angular's prerenderer requires literal client routes and cannot analyze an UrlMatcher.
+ * Normalize only localized Home URLs while preserving their public trailing-slash form.
+ */
+export class LocalizedPublicUrlSerializer extends DefaultUrlSerializer implements UrlSerializer {
+  override parse(url: string): UrlTree {
+    return super.parse(url.replace(/^\/(fr|de|it|en)\/(?=([?#]|$))/, '/$1'));
+  }
+
+  override serialize(tree: UrlTree): string {
+    const serialized = super.serialize(tree);
+    return serialized.replace(/^\/(fr|de|it|en)(?=([?#]|$))/, '/$1/');
+  }
 }
 
 /** Match exactly one supported language segment without consuming private route roots. */
@@ -33,7 +50,9 @@ export const localizedPublicLanguageMatcher: UrlMatcher = (segments) => {
 
 /** The URL language is authoritative and an explicit visit persists the user's choice. */
 export const localizedPublicLocaleGuard: CanActivateFn = async (route) => {
-  const language = route.paramMap.get('lang');
+  // Les routes publiques sont littérales pour être compatibles avec le prerender Angular.
+  // Le fallback paramMap conserve l'utilité du guard dans les tests et compositions typées.
+  const language = route.paramMap.get('lang') ?? route.routeConfig?.path;
   if (!isSupportedLanguage(language)) {
     return false;
   }

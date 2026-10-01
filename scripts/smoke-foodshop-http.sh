@@ -53,13 +53,27 @@ request() {
 header() {
   local name=$1
   awk -v wanted="$name" '
-    BEGIN { IGNORECASE = 1 }
-    $0 ~ "^" wanted ":" {
-      sub(/^[^:]+:[[:space:]]*/, "")
-      sub(/\r$/, "")
-      value = $0
+    BEGIN {
+      # POSIX tolower() works with mawk; avoid gawk-only case-folding flags.
+      wanted = tolower(wanted)
     }
-    END { print value }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+
+      colon = index(line, ":")
+      if (colon == 0) {
+        next
+      }
+
+      key = substr(line, 1, colon - 1)
+      if (tolower(key) == wanted) {
+        value = substr(line, colon + 1)
+        sub(/^[[:space:]]+/, "", value)
+        print value
+        exit
+      }
+    }
   ' "$headers"
 }
 
@@ -69,9 +83,11 @@ expect_status() {
 }
 
 expect_header_contains() {
-  local name=$1 expected=$2 actual
+  local name=$1 expected=$2 actual actual_lower expected_lower
   actual=$(header "$name")
-  [[ ${actual,,} == *"${expected,,}"* ]] || fail "$name does not contain '$expected' (got '$actual')"
+  actual_lower=$(printf '%s' "$actual" | tr '[:upper:]' '[:lower:]')
+  expected_lower=$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')
+  [[ $actual_lower == *"$expected_lower"* ]] || fail "$name does not contain '$expected' (got '$actual')"
 }
 
 expect_body_contains() {
@@ -183,7 +199,8 @@ fi
 request GET "$canonical_origin/api/contact/captcha"
 expect_status 200
 expect_header_contains Content-Type image/png
-[[ -n $(header X-FoodShop-Captcha-ID) ]] || fail "CAPTCHA response has no opaque ID"
+captcha_id=$(header X-FoodShop-Captcha-ID)
+[[ $captcha_id =~ ^[A-Za-z0-9_-]{43}$ ]] || fail "CAPTCHA response has no valid opaque ID"
 
 request POST "$canonical_origin/contact"
 [[ $status != 3* ]] || fail "POST /contact was redirected"

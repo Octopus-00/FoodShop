@@ -86,6 +86,27 @@ class NginxCandidateTest(unittest.TestCase):
         self.assertNotIn("Content-Security-Policy", CONFIG)
         self.assertNotIn("Strict-Transport-Security", CONFIG)
 
+    def test_fingerprinted_asset_regex_is_quoted_and_keeps_its_scope(self):
+        match = re.search(
+            r'location\s+~\*\s+"([^"\n]*\{8,\}[^"\n]*)"\s*\{',
+            CONFIG,
+        )
+        self.assertIsNotNone(match, "fingerprinted asset regex must be quoted")
+
+        # Python can check the route semantics, but only nginx -t can validate
+        # that the production Nginx parser accepts the configuration syntax.
+        pattern = re.compile(match.group(1))
+        for path in ("/main-3KXQU2TN.js", "/styles-NNLVLSZR.css"):
+            self.assertIsNotNone(pattern.fullmatch(path), path)
+        for path in (
+            "/main.js",
+            "/styles.css",
+            "/fr/index.html",
+            "/robots.txt",
+            "/sitemap.xml",
+        ):
+            self.assertIsNone(pattern.fullmatch(path), path)
+
     def test_operational_endpoints_remain_public(self):
         for path in ("/health", "/ready", "/metrics/runtime"):
             self.assertIn(f"location = {path}", CONFIG)

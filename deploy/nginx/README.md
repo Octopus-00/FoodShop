@@ -43,6 +43,8 @@ sudo nginx -t
 
 Le test doit utiliser les chemins Let's Encrypt déjà présents dans le fichier
 actif. Aucun reload ne doit être tenté si `nginx -t` échoue.
+Les tests structurels ne remplacent pas ce contrôle : une expression régulière
+plausible peut encore être rejetée par le parseur de la version Nginx déployée.
 
 Le smoke test accepte l'origine canonique et, facultativement, une IP avant
 bascule DNS :

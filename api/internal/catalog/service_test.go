@@ -23,11 +23,12 @@ type serviceRepositoryDouble struct {
 	listContext    context.Context
 	imageContext   context.Context
 	filter         ProductFilter
+	language       Language
 	imageProductID int64
 }
 
-func (r *serviceRepositoryDouble) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
-	r.listContext = ctx
+func (r *serviceRepositoryDouble) ListCategories(ctx context.Context, audience catalogaudience.Audience, language Language) ([]Category, error) {
+	r.listContext, r.language = ctx, language
 	return r.categories, r.err
 }
 
@@ -47,14 +48,14 @@ func TestServiceListCategoriesDelegatesContextAndErrors(t *testing.T) {
 	ctx := context.WithValue(context.Background(), struct{}{}, "value")
 	want := []Category{{ID: 1, Name: "A", Subcategories: []Subcategory{}}}
 	repository := &serviceRepositoryDouble{categories: want}
-	got, err := NewService(repository, nil).ListCategories(ctx, catalogaudience.Individual)
-	if err != nil || repository.listContext != ctx || len(got) != 1 || got[0].ID != 1 {
+	got, err := NewService(repository, nil).ListCategories(ctx, catalogaudience.Individual, LanguageDE)
+	if err != nil || repository.listContext != ctx || repository.language != LanguageDE || len(got) != 1 || got[0].ID != 1 {
 		t.Fatalf("categories=%+v context=%v error=%v", got, repository.listContext == ctx, err)
 	}
 
 	sentinel := errors.New("repository failed")
 	repository.err = sentinel
-	got, err = NewService(repository, nil).ListCategories(ctx, catalogaudience.Individual)
+	got, err = NewService(repository, nil).ListCategories(ctx, catalogaudience.Individual, LanguageEN)
 	if got != nil || !errors.Is(err, sentinel) {
 		t.Fatalf("failure categories=%+v error=%v", got, err)
 	}
@@ -287,7 +288,7 @@ func TestServiceImageDelegation(t *testing.T) {
 
 type concurrentServiceRepository struct{ product Product }
 
-func (r concurrentServiceRepository) ListCategories(context.Context, catalogaudience.Audience) ([]Category, error) {
+func (r concurrentServiceRepository) ListCategories(context.Context, catalogaudience.Audience, Language) ([]Category, error) {
 	return []Category{}, nil
 }
 func (r concurrentServiceRepository) ListProducts(context.Context, catalogaudience.Audience, ProductFilter) (ProductPage, error) {

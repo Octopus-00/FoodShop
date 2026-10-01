@@ -87,6 +87,22 @@ func TestListProductsProjectsImagePresenceWithoutAnAdditionalQuery(t *testing.T)
 	}
 }
 
+func TestListCategoriesLocalizesOnlyTaxonomyProjection(t *testing.T) {
+	for _, fragment := range []string{
+		"COALESCE(ct.name, c.name)", "c.icon_key", "COALESCE(sct.name, sc.name)",
+		"ct.language = $2", "sct.language = $2", "c.customer_type = $1",
+		"c.display_order ASC", "sc.display_order ASC",
+	} {
+		if !strings.Contains(listCategoriesSQL, fragment) {
+			t.Fatalf("localized Category SQL missing %q:\n%s", fragment, listCategoriesSQL)
+		}
+	}
+	if strings.Contains(countProductsBaseSQL+listProductsBaseSQL, "category_translations") ||
+		strings.Contains(countProductsBaseSQL+listProductsBaseSQL, "subcategory_translations") {
+		t.Fatal("Product search SQL must not use taxonomy translations")
+	}
+}
+
 func TestEscapeLikePattern(t *testing.T) {
 	tests := map[string]string{
 		"plain": `plain`,

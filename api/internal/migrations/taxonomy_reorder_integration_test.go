@@ -60,7 +60,7 @@ func TestTaxonomyReorderRepositoriesPostgreSQL(t *testing.T) {
 		t.Fatalf("Company sequence changed: before=%v after=%v err=%v", categoryIDs(companyBefore), categoryIDs(companyAfter), listErr)
 	}
 
-	shop, err := catalog.NewRepository(conn).ListCategories(ctx, catalogaudience.Individual)
+	shop, err := legacyCatalogCategoriesThrough070(ctx, conn, catalogaudience.Individual)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestTaxonomyReorderRepositoriesPostgreSQL(t *testing.T) {
 	if got, listErr := subcategoryRepository.Reorder(ctx, catalogaudience.Individual, parent.ID, subOrder); listErr != nil || !reflect.DeepEqual(subcategoryIDs(got), subOrder) {
 		t.Fatalf("subcategory rollback/order=%v err=%v", subcategoryIDs(got), listErr)
 	}
-	shop, err = catalog.NewRepository(conn).ListCategories(ctx, catalogaudience.Individual)
+	shop, err = legacyCatalogCategoriesThrough070(ctx, conn, catalogaudience.Individual)
 	if err != nil {
 		t.Fatal(err)
 	}

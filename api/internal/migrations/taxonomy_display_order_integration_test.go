@@ -188,7 +188,7 @@ func assertAdminAndCatalogOrder(t *testing.T, conn *pgx.Conn, categoryIDs, subca
 	if err != nil {
 		t.Fatal(err)
 	}
-	shopCategories, err := catalog.NewRepository(conn).ListCategories(ctx, catalogaudience.Individual)
+	shopCategories, err := legacyCatalogCategoriesThrough070(ctx, conn, catalogaudience.Individual)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,6 +221,39 @@ func assertAdminAndCatalogOrder(t *testing.T, conn *pgx.Conn, categoryIDs, subca
 	if !reflect.DeepEqual(gotSubcategories, visibleSubcategoryIDs) {
 		t.Fatalf("Shop Subcategory order=%v want=%v", gotSubcategories, visibleSubcategoryIDs)
 	}
+}
+
+// legacyCatalogCategoriesThrough070 vérifie l'ordre public produit par 070 sans
+// appeler le Repository courant, qui suppose contractuellement le schéma 077.
+func legacyCatalogCategoriesThrough070(ctx context.Context, conn *pgx.Conn, audience catalogaudience.Audience) ([]catalog.Category, error) {
+	rows, err := conn.Query(ctx, `SELECT c.id,c.name,sc.id,sc.name
+		FROM categories AS c
+		LEFT JOIN subcategories AS sc ON sc.category_id=c.id
+		 AND sc.customer_type=c.customer_type AND sc.active=TRUE
+		WHERE c.customer_type=$1 AND c.active=TRUE
+		ORDER BY c.display_order,c.id,sc.display_order NULLS LAST,sc.id NULLS LAST`, audience)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := make([]catalog.Category, 0)
+	for rows.Next() {
+		var categoryID int64
+		var categoryName string
+		var subcategoryID *int64
+		var subcategoryName *string
+		if err := rows.Scan(&categoryID, &categoryName, &subcategoryID, &subcategoryName); err != nil {
+			return nil, err
+		}
+		if len(values) == 0 || values[len(values)-1].ID != categoryID {
+			values = append(values, catalog.Category{ID: categoryID, Name: categoryName, Subcategories: []catalog.Subcategory{}})
+		}
+		if subcategoryID != nil && subcategoryName != nil {
+			last := &values[len(values)-1]
+			last.Subcategories = append(last.Subcategories, catalog.Subcategory{ID: *subcategoryID, Name: *subcategoryName})
+		}
+	}
+	return values, rows.Err()
 }
 
 func selectedCategoryIDs(values []categories.Category, selected []int64) []int64 {

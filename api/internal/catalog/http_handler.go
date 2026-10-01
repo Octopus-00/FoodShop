@@ -16,7 +16,7 @@ import (
 )
 
 type CatalogProcessor interface {
-	ListCategories(context.Context, catalogaudience.Audience) ([]Category, error)
+	ListCategories(context.Context, catalogaudience.Audience, Language) ([]Category, error)
 	ListProducts(context.Context, catalogaudience.Audience, ProductFilter) (CatalogProductPage, error)
 }
 
@@ -45,6 +45,7 @@ func NewHandler(service CatalogProcessor, images CatalogImageProcessor) *Handler
 type categoryDTO struct {
 	ID            string           `json:"id"`
 	Name          string           `json:"name"`
+	IconKey       string           `json:"icon_key"`
 	Subcategories []subcategoryDTO `json:"subcategories"`
 }
 
@@ -110,8 +111,8 @@ type catalogErrorEnvelope struct {
 
 func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 	setCatalogJSONHeaders(w)
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || !onlyOptionalCompanyContext(query) {
+	language, ok := parseCatalogCategoriesQuery(r.URL.RawQuery)
+	if !ok {
 		writeCatalogInvalidRequest(w)
 		return
 	}
@@ -120,7 +121,7 @@ func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 		writeCatalogInternalError(w)
 		return
 	}
-	categories, err := h.service.ListCategories(r.Context(), audience)
+	categories, err := h.service.ListCategories(r.Context(), audience, language)
 	if err != nil {
 		writeCatalogInternalError(w)
 		return
@@ -131,7 +132,7 @@ func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 		for j, subcategory := range category.Subcategories {
 			subcategories[j] = subcategoryDTO{ID: strconv.FormatInt(subcategory.ID, 10), Name: subcategory.Name}
 		}
-		dtos[i] = categoryDTO{ID: strconv.FormatInt(category.ID, 10), Name: category.Name, Subcategories: subcategories}
+		dtos[i] = categoryDTO{ID: strconv.FormatInt(category.ID, 10), Name: category.Name, IconKey: category.IconKey, Subcategories: subcategories}
 	}
 	writeCatalogJSON(w, http.StatusOK, categoriesEnvelope{Categories: dtos})
 }
@@ -270,6 +271,27 @@ func onlyOptionalCompanyContext(query url.Values) bool {
 		}
 	}
 	return true
+}
+
+func parseCatalogCategoriesQuery(rawQuery string) (Language, bool) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "", false
+	}
+	for key, values := range query {
+		if (key != "company_id" && key != "lang") || len(values) != 1 {
+			return "", false
+		}
+	}
+	if values, present := query["company_id"]; present {
+		if _, ok := parseCatalogID(values[0]); !ok {
+			return "", false
+		}
+	}
+	if values, present := query["lang"]; present {
+		return ParseLanguage(values[0])
+	}
+	return LanguageFR, true
 }
 
 func parseCatalogID(value string) (int64, bool) {

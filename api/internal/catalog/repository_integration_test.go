@@ -40,12 +40,12 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("category hierarchy and visibility", func(t *testing.T) {
-		categories, err := repository.ListCategories(ctx, catalogaudience.Individual)
+		categories, err := repository.ListCategories(ctx, catalogaudience.Individual, LanguageFR)
 		if err != nil {
 			t.Fatal(err)
 		}
 		active := categoryByID(categories, fixture.activeCategory)
-		if active == nil || len(active.Subcategories) != 2 {
+		if active == nil || active.IconKey != "grocery" || len(active.Subcategories) != 2 {
 			t.Fatalf("active category hierarchy=%+v", active)
 		}
 		if active.Subcategories[0].ID != fixture.activeSubcategory || active.Subcategories[1].ID != fixture.secondSubcategory {
@@ -64,6 +64,80 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		for _, subcategory := range active.Subcategories {
 			if subcategory.ID == fixture.inactiveSubcategory {
 				t.Fatal("inactive subcategory leaked")
+			}
+		}
+	})
+
+	t.Run("localized taxonomy fallback identifiers order and icons", func(t *testing.T) {
+		wantNames := map[Language]struct {
+			category, firstSubcategory, secondSubcategory string
+		}{
+			LanguageFR: {fixture.marker + " zeta", fixture.marker + " zeta sub", fixture.marker + " alpha sub"},
+			LanguageDE: {"DE " + fixture.marker, "DE sub " + fixture.marker, fixture.marker + " alpha sub"},
+			LanguageIT: {"IT " + fixture.marker, "IT sub " + fixture.marker, "IT second " + fixture.marker},
+			LanguageEN: {"EN " + fixture.marker, "EN sub " + fixture.marker, "EN second " + fixture.marker},
+		}
+		var baselineIDs []int64
+		for _, language := range []Language{LanguageFR, LanguageDE, LanguageIT, LanguageEN} {
+			categories, err := repository.ListCategories(ctx, catalogaudience.Individual, language)
+			if err != nil {
+				t.Fatal(err)
+			}
+			active := categoryByID(categories, fixture.activeCategory)
+			empty := categoryByID(categories, fixture.emptyCategory)
+			want := wantNames[language]
+			if active == nil || active.Name != want.category || active.IconKey != "grocery" || len(active.Subcategories) != 2 ||
+				active.Subcategories[0].ID != fixture.activeSubcategory || active.Subcategories[0].Name != want.firstSubcategory ||
+				active.Subcategories[1].ID != fixture.secondSubcategory || active.Subcategories[1].Name != want.secondSubcategory {
+				t.Fatalf("language %s active=%+v", language, active)
+			}
+			// La catégorie vide n'a volontairement aucune traduction : elle vérifie
+			// simultanément le fallback FR et la conservation du LEFT JOIN.
+			if empty == nil || empty.Name != fixture.marker+" alpha empty" || empty.IconKey != "generic-category" || len(empty.Subcategories) != 0 {
+				t.Fatalf("language %s empty fallback=%+v", language, empty)
+			}
+			ids := make([]int64, len(categories))
+			for i := range categories {
+				ids[i] = categories[i].ID
+			}
+			if language == LanguageFR {
+				baselineIDs = ids
+			} else if fmt.Sprint(ids) != fmt.Sprint(baselineIDs) {
+				t.Fatalf("language %s changed Category IDs/order: %v want %v", language, ids, baselineIDs)
+			}
+		}
+	})
+
+	t.Run("concurrent localized category reads remain request scoped", func(t *testing.T) {
+		want := map[Language]string{
+			LanguageFR: fixture.marker + " zeta",
+			LanguageDE: "DE " + fixture.marker,
+			LanguageIT: "IT " + fixture.marker,
+			LanguageEN: "EN " + fixture.marker,
+		}
+		var wait sync.WaitGroup
+		errorsFound := make(chan error, len(want)*4)
+		for range 4 {
+			for language, expected := range want {
+				wait.Add(1)
+				go func() {
+					defer wait.Done()
+					categories, err := repository.ListCategories(ctx, catalogaudience.Individual, language)
+					if err == nil {
+						category := categoryByID(categories, fixture.activeCategory)
+						if category == nil || category.Name != expected {
+							err = fmt.Errorf("language %s category=%+v want=%q", language, category, expected)
+						}
+					}
+					errorsFound <- err
+				}()
+			}
+		}
+		wait.Wait()
+		close(errorsFound)
+		for err := range errorsFound {
+			if err != nil {
+				t.Fatal(err)
 			}
 		}
 	})
@@ -227,7 +301,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	})
 
 	t.Run("audiences isolate taxonomy products prices promotions and images", func(t *testing.T) {
-		companyCategories, err := repository.ListCategories(ctx, catalogaudience.Company)
+		companyCategories, err := repository.ListCategories(ctx, catalogaudience.Company, LanguageFR)
 		if err != nil || categoryByID(companyCategories, fixture.companyCategory) == nil || categoryByID(companyCategories, fixture.activeCategory) != nil {
 			t.Fatalf("company taxonomy=%+v err=%v", companyCategories, err)
 		}
@@ -373,6 +447,15 @@ func newCatalogFixture(t *testing.T) catalogFixture {
 	f.hiddenSubcategory = insertSubcategory(f.inactiveCategory, marker+" active child", true)
 	catalogScan(t, pool, `INSERT INTO categories(customer_type,name,active) VALUES('COMPANY',$1,TRUE) RETURNING id`, &f.companyCategory, marker+" company")
 	catalogScan(t, pool, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES('COMPANY',$1,$2,TRUE) RETURNING id`, &f.companySubcategory, f.companyCategory, marker+" company sub")
+	catalogExec(t, pool, `UPDATE categories SET icon_key='grocery' WHERE id=$1`, f.activeCategory)
+	catalogExec(t, pool, `INSERT INTO category_translations(category_id,language,name) VALUES
+		($1,'de',$2),($1,'it',$3),($1,'en',$4)`, f.activeCategory,
+		"DE "+marker, "IT "+marker, "EN "+marker)
+	catalogExec(t, pool, `INSERT INTO subcategory_translations(subcategory_id,language,name) VALUES
+		($1,'de',$3),($1,'it',$4),($1,'en',$5),
+		($2,'it',$6),($2,'en',$7)`, f.activeSubcategory, f.secondSubcategory,
+		"DE sub "+marker, "IT sub "+marker, "EN sub "+marker,
+		"IT second "+marker, "EN second "+marker)
 
 	var taxID int64
 	catalogScan(t, pool, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, &taxID, marker+" tax")

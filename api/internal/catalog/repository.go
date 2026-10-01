@@ -30,21 +30,29 @@ type Repository struct{ db DB }
 func NewRepository(db DB) *Repository { return &Repository{db: db} }
 
 const listCategoriesSQL = `SELECT
-    c.id, c.name, sc.id, sc.name
+    c.id, COALESCE(ct.name, c.name), c.icon_key,
+    sc.id, COALESCE(sct.name, sc.name)
 FROM categories AS c
+LEFT JOIN category_translations AS ct
+    ON ct.category_id = c.id
+   AND ct.language = $2
 LEFT JOIN subcategories AS sc
     ON sc.category_id = c.id
    AND sc.customer_type = c.customer_type
    AND sc.active = TRUE
+LEFT JOIN subcategory_translations AS sct
+    ON sct.subcategory_id = sc.id
+   AND sct.language = $2
 WHERE c.customer_type = $1
   AND c.active = TRUE
 ORDER BY c.display_order ASC, c.id ASC,
          sc.display_order ASC NULLS LAST, sc.id ASC NULLS LAST;`
 
-// ListCategories utilise un JOIN unique : une catégorie active sans enfant reste
-// présente, puis le regroupement Go élimine la répétition produite par le JOIN.
-func (r *Repository) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
-	rows, err := r.db.Query(ctx, listCategoriesSQL, audience)
+// ListCategories conserve les traductions en LEFT JOIN : une traduction absente
+// retombe sur le nom FR et une catégorie active sans enfant reste présente. Les
+// clés primaires des traductions empêchent toute multiplication de ligne.
+func (r *Repository) ListCategories(ctx context.Context, audience catalogaudience.Audience, language Language) ([]Category, error) {
+	rows, err := r.db.Query(ctx, listCategoriesSQL, audience, string(language))
 	if err != nil {
 		return nil, repositoryError("list categories", err)
 	}
@@ -54,13 +62,14 @@ func (r *Repository) ListCategories(ctx context.Context, audience catalogaudienc
 	for rows.Next() {
 		var categoryID int64
 		var categoryName string
+		var iconKey string
 		var subcategoryID *int64
 		var subcategoryName *string
-		if err := rows.Scan(&categoryID, &categoryName, &subcategoryID, &subcategoryName); err != nil {
+		if err := rows.Scan(&categoryID, &categoryName, &iconKey, &subcategoryID, &subcategoryName); err != nil {
 			return nil, repositoryError("scan category", err)
 		}
 		if len(categories) == 0 || categories[len(categories)-1].ID != categoryID {
-			categories = append(categories, Category{ID: categoryID, Name: categoryName, Subcategories: make([]Subcategory, 0)})
+			categories = append(categories, Category{ID: categoryID, Name: categoryName, IconKey: iconKey, Subcategories: make([]Subcategory, 0)})
 		}
 		if subcategoryID != nil && subcategoryName != nil {
 			last := &categories[len(categories)-1]

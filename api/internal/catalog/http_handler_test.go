@@ -26,11 +26,12 @@ type catalogHTTPServiceDouble struct {
 	ctx        context.Context
 	filter     ProductFilter
 	audience   catalogaudience.Audience
+	language   Language
 	calls      int
 }
 
-func (s *catalogHTTPServiceDouble) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
-	s.ctx, s.audience, s.calls = ctx, audience, s.calls+1
+func (s *catalogHTTPServiceDouble) ListCategories(ctx context.Context, audience catalogaudience.Audience, language Language) ([]Category, error) {
+	s.ctx, s.audience, s.language, s.calls = ctx, audience, language, s.calls+1
 	return s.categories, s.err
 }
 
@@ -59,7 +60,7 @@ func catalogTestRequest(method, target string, body io.Reader) *http.Request {
 }
 
 func TestCatalogCategoriesHandler(t *testing.T) {
-	service := &catalogHTTPServiceDouble{categories: []Category{{ID: 9007199254740993, Name: "Légumes <frais>", Subcategories: []Subcategory{{ID: math.MaxInt64, Name: "Tomates\nrouges"}}}}}
+	service := &catalogHTTPServiceDouble{categories: []Category{{ID: 9007199254740993, Name: "Légumes <frais>", IconKey: "produce", Subcategories: []Subcategory{{ID: math.MaxInt64, Name: "Tomates\nrouges"}}}}}
 	ctx := catalogaudience.WithContext(context.WithValue(context.Background(), struct{}{}, "value"), catalogaudience.Individual)
 	request := catalogTestRequest(http.MethodGet, "/catalog/categories", nil).WithContext(ctx)
 	response := httptest.NewRecorder()
@@ -71,6 +72,7 @@ func TestCatalogCategoriesHandler(t *testing.T) {
 		Categories []struct {
 			ID            string `json:"id"`
 			Name          string `json:"name"`
+			IconKey       string `json:"icon_key"`
 			Subcategories []struct {
 				ID   string `json:"id"`
 				Name string `json:"name"`
@@ -79,8 +81,45 @@ func TestCatalogCategoriesHandler(t *testing.T) {
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Categories) != 1 ||
 		body.Categories[0].ID != "9007199254740993" || body.Categories[0].Subcategories[0].ID != "9223372036854775807" ||
-		body.Categories[0].Name != "Légumes <frais>" || body.Categories[0].Subcategories[0].Name != "Tomates\nrouges" {
+		body.Categories[0].Name != "Légumes <frais>" || body.Categories[0].IconKey != "produce" ||
+		body.Categories[0].Subcategories[0].Name != "Tomates\nrouges" || service.language != LanguageFR {
 		t.Fatalf("categories body=%s error=%v", response.Body.String(), err)
+	}
+}
+
+func TestCatalogCategoriesLanguageQuery(t *testing.T) {
+	for _, test := range []struct {
+		name, target string
+		language     Language
+		status       int
+	}{
+		{"default", "/catalog/categories", LanguageFR, 200},
+		{"fr", "/catalog/categories?lang=fr", LanguageFR, 200},
+		{"de", "/catalog/categories?lang=de", LanguageDE, 200},
+		{"it", "/catalog/categories?lang=it", LanguageIT, 200},
+		{"en", "/catalog/categories?lang=en", LanguageEN, 200},
+		{"company before language", "/catalog/categories?company_id=42&lang=de", LanguageDE, 200},
+		{"language before company", "/catalog/categories?lang=it&company_id=42", LanguageIT, 200},
+		{"empty", "/catalog/categories?lang=", "", 400},
+		{"unknown", "/catalog/categories?lang=es", "", 400},
+		{"regional", "/catalog/categories?lang=de-CH", "", 400},
+		{"repeated", "/catalog/categories?lang=de&lang=en", "", 400},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &catalogHTTPServiceDouble{categories: []Category{}}
+			response := httptest.NewRecorder()
+			NewHandler(service, nil).ListCategories(response, catalogTestRequest(http.MethodGet, test.target, nil))
+			if response.Code != test.status {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if test.status == http.StatusOK {
+				if service.calls != 1 || service.language != test.language {
+					t.Fatalf("calls=%d language=%q", service.calls, service.language)
+				}
+			} else if service.calls != 0 || !strings.Contains(response.Body.String(), `"code":"invalid_request"`) {
+				t.Fatalf("calls=%d body=%s", service.calls, response.Body.String())
+			}
+		})
 	}
 }
 

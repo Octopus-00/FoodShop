@@ -90,13 +90,26 @@ func TestCatalogHTTPE2E(t *testing.T) {
 		var body struct {
 			Categories []struct {
 				ID, Name      string
+				IconKey       string `json:"icon_key"`
 				Subcategories []struct{ ID, Name string }
 			} `json:"categories"`
 		}
 		decodeCatalogE2E(t, response, &body)
 		encoded := response.Body.String()
-		if !strings.Contains(encoded, strconv.FormatInt(f.category, 10)) || strings.Contains(encoded, f.marker+" hidden") || body.Categories == nil {
+		if !strings.Contains(encoded, strconv.FormatInt(f.category, 10)) || strings.Contains(encoded, f.marker+" hidden") || body.Categories == nil ||
+			body.Categories[0].IconKey == "" {
 			t.Fatalf("visibility/categories=%s", encoded)
+		}
+		localized := f.get("individual", "/catalog/categories?lang=de", "")
+		if localized.Code != 200 || !strings.Contains(localized.Body.String(), `"name":"DE `+f.marker+`"`) ||
+			!strings.Contains(localized.Body.String(), `"name":"DE sub `+f.marker+`"`) {
+			t.Fatalf("localized categories=%d %s", localized.Code, localized.Body.String())
+		}
+		for _, target := range []string{"/catalog/categories?lang=", "/catalog/categories?lang=es", "/catalog/categories?lang=de-CH", "/catalog/categories?lang=de&lang=en"} {
+			invalid := f.get("individual", target, "")
+			if invalid.Code != 400 || !strings.Contains(invalid.Body.String(), `"code":"invalid_request"`) {
+				t.Fatalf("target=%s status=%d body=%s", target, invalid.Code, invalid.Body.String())
+			}
 		}
 		for profile, status := range map[string]int{"company": 200, "employee": 403, "admin": 403, "anonymous": 401} {
 			if got := f.get(profile, "/catalog/categories", ""); got.Code != status {
@@ -308,6 +321,9 @@ func newCatalogE2EFixture(t *testing.T) *catalogE2EFixture {
 	hiddenParentSub := insertSub(hiddenCategory, f.marker+" hidden parent sub", true)
 	f.scan(t, `INSERT INTO categories(customer_type,name,active) VALUES('COMPANY',$1,TRUE) RETURNING id`, &f.companyCategory, f.marker+" company active")
 	f.scan(t, `INSERT INTO subcategories(customer_type,category_id,name,active) VALUES('COMPANY',$1,$2,TRUE) RETURNING id`, &f.companySubcategory, f.companyCategory, f.marker+" company sub")
+	f.exec(t, `UPDATE categories SET icon_key='grocery' WHERE id=$1`, f.category)
+	f.exec(t, `INSERT INTO category_translations(category_id,language,name) VALUES($1,'de',$2)`, f.category, "DE "+f.marker)
+	f.exec(t, `INSERT INTO subcategory_translations(subcategory_id,language,name) VALUES($1,'de',$2)`, f.subcategory, "DE sub "+f.marker)
 	var tax int64
 	f.scan(t, `INSERT INTO tax_categories(name,rate,active) VALUES($1,8.10,TRUE) RETURNING id`, &tax, f.marker+" tax")
 	insertProduct := func(ref, name string, cat, sub int64, active bool, detail, origin *string) int64 {

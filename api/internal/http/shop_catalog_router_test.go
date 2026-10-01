@@ -95,7 +95,7 @@ func TestAuthoritativeEmployeeCatalogContext(t *testing.T) {
 	}{
 		{"missing", "", orders.ErrCompanyContextRequired, 400, 0},
 		{"unauthorized", "?company_id=9", orders.ErrCompanyShopAccessDenied, 403, 0},
-		{"open", "?company_id=9", nil, 200, 1},
+		{"open", "?company_id=9&lang=de", nil, 200, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service := &catalogRouterService{}
@@ -103,7 +103,8 @@ func TestAuthoritativeEmployeeCatalogContext(t *testing.T) {
 			response := httptest.NewRecorder()
 			newAuthoritativeCatalogRouter(service, access, identity).ServeHTTP(response,
 				catalogRouterRequest(http.MethodGet, "/catalog/categories"+test.query))
-			if response.Code != test.status || service.categoriesCalls != test.calls {
+			if response.Code != test.status || service.categoriesCalls != test.calls ||
+				(test.name == "open" && service.categoriesLang != catalog.LanguageDE) {
 				t.Fatalf("status/calls=%d/%d", response.Code, service.categoriesCalls)
 			}
 		})

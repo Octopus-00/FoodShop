@@ -13,7 +13,7 @@ import (
 // CatalogRepository décrit seulement les trois lectures dont le Service a
 // besoin. *Repository satisfait implicitement cette interface.
 type CatalogRepository interface {
-	ListCategories(context.Context, catalogaudience.Audience) ([]Category, error)
+	ListCategories(context.Context, catalogaudience.Audience, Language) ([]Category, error)
 	ListProducts(context.Context, catalogaudience.Audience, ProductFilter) (ProductPage, error)
 	FindVisibleProductImagePath(context.Context, catalogaudience.Audience, int64) (*string, error)
 }
@@ -80,10 +80,10 @@ type CatalogProductPage struct {
 	Total int64
 }
 
-// ListCategories maintient une frontière Service cohérente sans ajouter de
-// transformation : la visibilité et la hiérarchie sont des faits de lecture.
-func (s *Service) ListCategories(ctx context.Context, audience catalogaudience.Audience) ([]Category, error) {
-	categories, err := s.repository.ListCategories(ctx, audience)
+// ListCategories transmet explicitement la langue de la requête : aucune
+// préférence mutable n'est partagée entre les lectures concurrentes.
+func (s *Service) ListCategories(ctx context.Context, audience catalogaudience.Audience, language Language) ([]Category, error) {
+	categories, err := s.repository.ListCategories(ctx, audience, language)
 	if err != nil {
 		return nil, serviceError("list categories", err)
 	}

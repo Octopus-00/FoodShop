@@ -21,13 +21,15 @@ import (
 
 type catalogRouterService struct {
 	categoriesCalls int
+	categoriesLang  catalog.Language
 	productsCalls   int
 	imageCalls      int
 	validationCalls int
 }
 
-func (s *catalogRouterService) ListCategories(context.Context, catalogaudience.Audience) ([]catalog.Category, error) {
+func (s *catalogRouterService) ListCategories(_ context.Context, _ catalogaudience.Audience, language catalog.Language) ([]catalog.Category, error) {
 	s.categoriesCalls++
+	s.categoriesLang = language
 	return []catalog.Category{}, nil
 }
 

@@ -11,6 +11,7 @@ import (
 type Category struct {
 	ID            int64
 	Name          string
+	IconKey       string
 	Subcategories []Subcategory
 }
 

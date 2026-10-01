@@ -7,6 +7,36 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = (ROOT / "deploy" / "nginx" / "foodshop.conf").read_text(encoding="utf-8")
 SMOKE = (ROOT / "scripts" / "smoke-foodshop-http.sh").read_text(encoding="utf-8")
 
+PERMISSIONS_POLICY = (
+    "geolocation=(), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), "
+    "accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), "
+    "clipboard-read=(), clipboard-write=()"
+)
+COMMON_SECURITY_HEADERS = (
+    'add_header X-Content-Type-Options "nosniff" always;',
+    'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
+    f'add_header Permissions-Policy "{PERMISSIONS_POLICY}" always;',
+    'add_header X-Frame-Options "DENY" always;',
+)
+HSTS_HEADER = 'add_header Strict-Transport-Security "max-age=604800" always;'
+
+
+def directive_blocks(directive: str) -> list[str]:
+    """Return balanced Nginx blocks beginning with a line-level directive."""
+    pattern = re.compile(rf"^\s*{re.escape(directive)}\b[^{{]*\{{", re.MULTILINE)
+    blocks = []
+    for match in pattern.finditer(CONFIG):
+        depth = 0
+        for index in range(CONFIG.find("{", match.start()), len(CONFIG)):
+            if CONFIG[index] == "{":
+                depth += 1
+            elif CONFIG[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append(CONFIG[match.start() : index + 1])
+                    break
+    return blocks
+
 
 def route(method: str, path: str) -> str:
     if path == "/":
@@ -83,8 +113,46 @@ class NginxCandidateTest(unittest.TestCase):
         self.assertIn('Cache-Control "no-cache, must-revalidate"', CONFIG)
         self.assertIn('Cache-Control "public, max-age=31536000, immutable"', CONFIG)
         self.assertIn('Cache-Control "public, max-age=3600, must-revalidate"', CONFIG)
+
+    def test_low_risk_security_headers_cover_http_and_https(self):
+        servers = directive_blocks("server")
+        self.assertEqual(len(servers), 3)
+        http_server = next(block for block in servers if "listen 80;" in block)
+        https_servers = [block for block in servers if "listen 443 ssl;" in block]
+        self.assertEqual(len(https_servers), 2)
+
+        for header in COMMON_SECURITY_HEADERS:
+            self.assertEqual(http_server.count(header), 1)
+            for server in https_servers:
+                server_scope = server.split("\n    location", 1)[0]
+                self.assertEqual(server_scope.count(header), 1)
+        self.assertNotIn(HSTS_HEADER, http_server)
+        for server in https_servers:
+            server_scope = server.split("\n    location", 1)[0]
+            self.assertEqual(server_scope.count(HSTS_HEADER), 1)
+
+    def test_location_add_header_inheritance_is_repeated_explicitly(self):
+        local_header_blocks = [
+            block for block in directive_blocks("location") if "add_header " in block
+        ]
+        self.assertGreater(len(local_header_blocks), 0)
+        for block in local_header_blocks:
+            for header in (*COMMON_SECURITY_HEADERS, HSTS_HEADER):
+                self.assertEqual(block.count(header), 1)
+
+    def test_hsts_is_short_lived_and_csp_remains_absent(self):
+        self.assertIn(HSTS_HEADER, CONFIG)
+        self.assertNotRegex(CONFIG.lower(), r"includesubdomains|\bpreload\b")
         self.assertNotIn("Content-Security-Policy", CONFIG)
-        self.assertNotIn("Strict-Transport-Security", CONFIG)
+        self.assertNotIn("Content-Security-Policy-Report-Only", CONFIG)
+
+    def test_nginx_owns_one_browser_facing_nosniff_header(self):
+        canonical = next(
+            block
+            for block in directive_blocks("server")
+            if "listen 443 ssl;" in block and "server_name zozan-shop.ch;" in block
+        )
+        self.assertIn("proxy_hide_header X-Content-Type-Options;", canonical)
 
     def test_fingerprinted_asset_regex_is_quoted_and_keeps_its_scope(self):
         match = re.search(
@@ -123,6 +191,11 @@ class NginxCandidateTest(unittest.TestCase):
             "X-Robots-Tag",
             "no-cache, must-revalidate",
             "max-age=31536000, immutable",
+            "X-Content-Type-Options",
+            "Referrer-Policy",
+            "Permissions-Policy",
+            "X-Frame-Options",
+            "Strict-Transport-Security",
         ):
             self.assertIn(value, SMOKE)
 

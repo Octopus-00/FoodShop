@@ -30,6 +30,7 @@ headers="$work/headers"
 body="$work/body"
 status=
 checks=0
+permissions_policy='geolocation=(), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), clipboard-read=(), clipboard-write=()'
 
 fail() {
   echo "FAIL: $*" >&2
@@ -77,6 +78,22 @@ header() {
   ' "$headers"
 }
 
+header_count() {
+  local name=$1
+  awk -v wanted="$name" '
+    BEGIN { wanted = tolower(wanted); count = 0 }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      colon = index(line, ":")
+      if (colon > 0 && tolower(substr(line, 1, colon - 1)) == wanted) {
+        count++
+      }
+    }
+    END { print count }
+  ' "$headers"
+}
+
 expect_status() {
   local expected=$1
   [[ $status == "$expected" ]] || fail "expected HTTP $expected, got $status"
@@ -88,6 +105,32 @@ expect_header_contains() {
   actual_lower=$(printf '%s' "$actual" | tr '[:upper:]' '[:lower:]')
   expected_lower=$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')
   [[ $actual_lower == *"$expected_lower"* ]] || fail "$name does not contain '$expected' (got '$actual')"
+}
+
+expect_single_header_exact() {
+  local name=$1 expected=$2 actual
+  [[ $(header_count "$name") == 1 ]] || fail "$name must occur exactly once"
+  actual=$(header "$name")
+  [[ $actual == "$expected" ]] || fail "$name is '$actual', expected '$expected'"
+}
+
+expect_header_absent() {
+  local name=$1
+  [[ $(header_count "$name") == 0 ]] || fail "$name must be absent"
+}
+
+expect_common_security_headers() {
+  expect_single_header_exact X-Content-Type-Options nosniff
+  expect_single_header_exact Referrer-Policy strict-origin-when-cross-origin
+  expect_single_header_exact Permissions-Policy "$permissions_policy"
+  expect_single_header_exact X-Frame-Options DENY
+  expect_header_absent Content-Security-Policy
+  expect_header_absent Content-Security-Policy-Report-Only
+}
+
+expect_https_security_headers() {
+  expect_common_security_headers
+  expect_single_header_exact Strict-Transport-Security max-age=604800
 }
 
 expect_body_contains() {
@@ -108,18 +151,29 @@ expect_redirect_method() {
 }
 
 expect_redirect "http://$canonical_host/test?source=smoke" "$canonical_origin/test?source=smoke"
+expect_common_security_headers
+expect_header_absent Strict-Transport-Security
 expect_redirect "http://$www_host/test?source=smoke" "$canonical_origin/test?source=smoke"
+expect_common_security_headers
+expect_header_absent Strict-Transport-Security
 expect_redirect "https://$www_host/test?source=smoke" "$canonical_origin/test?source=smoke"
+expect_https_security_headers
 expect_redirect "$canonical_origin/?source=smoke" "$canonical_origin/fr/?source=smoke"
+expect_https_security_headers
 expect_redirect "$canonical_origin/contact?source=smoke" "$canonical_origin/fr/contact?source=smoke"
+expect_https_security_headers
 expect_redirect_method HEAD "$canonical_origin/?source=smoke" "$canonical_origin/fr/?source=smoke"
+expect_https_security_headers
 expect_redirect_method HEAD "$canonical_origin/contact?source=smoke" "$canonical_origin/fr/contact?source=smoke"
+expect_https_security_headers
 
 request POST "$canonical_origin/"
 expect_status 405
+expect_https_security_headers
 
 request PUT "$canonical_origin/contact"
 expect_status 405
+expect_https_security_headers
 expect_header_contains Allow POST
 
 for language in fr de it en; do
@@ -132,6 +186,7 @@ for language in fr de it en; do
     path="/$language$suffix"
     request GET "$canonical_origin$path"
     expect_status 200
+    expect_https_security_headers
     expect_header_contains Content-Type text/html
     expect_header_contains Cache-Control 'no-cache, must-revalidate'
     expect_body_contains "<link rel=\"canonical\" href=\"$canonical_origin$path\""
@@ -145,6 +200,7 @@ done
 for path in /login /forgot-password /set-password /reset-password /shop /shop/cart /admin /admin/orders; do
   request GET "$canonical_origin$path"
   expect_status 200
+  expect_https_security_headers
   expect_header_contains Content-Type text/html
   expect_header_contains Cache-Control 'no-cache, must-revalidate'
   expect_header_contains X-Robots-Tag 'noindex, nofollow'
@@ -154,6 +210,7 @@ done
 for path in /es/ /tr/contact /does-not-exist /contact/captcha /shopfoo /adminfoo /404.html; do
   request GET "$canonical_origin$path"
   expect_status 404
+  expect_https_security_headers
   expect_header_contains Content-Type text/html
   expect_header_contains Cache-Control 'no-cache, must-revalidate'
   expect_header_contains X-Robots-Tag 'noindex, nofollow'
@@ -163,6 +220,7 @@ done
 
 request GET "$canonical_origin/robots.txt"
 expect_status 200
+expect_https_security_headers
 expect_header_contains Content-Type text/plain
 expect_header_contains Cache-Control 'max-age=3600'
 expect_body_contains 'Disallow: /api/'
@@ -170,6 +228,7 @@ expect_body_contains "Sitemap: $canonical_origin/sitemap.xml"
 
 request GET "$canonical_origin/sitemap.xml"
 expect_status 200
+expect_https_security_headers
 expect_header_contains Content-Type xml
 expect_header_contains Cache-Control 'max-age=3600'
 [[ $(grep -o '<url>' "$body" | wc -l | tr -d ' ') == 8 ]] || fail "sitemap does not contain eight URLs"
@@ -180,35 +239,42 @@ hashed_asset=$(grep -Eo '(src|href)="[^"/]+-[A-Z0-9]{8,}\.(js|css)"' "$body" | h
 [[ -n $hashed_asset ]] || fail "could not discover a hashed frontend asset"
 request GET "$canonical_origin/$hashed_asset"
 expect_status 200
+expect_https_security_headers
 expect_header_contains Cache-Control 'max-age=31536000, immutable'
 
 request GET "$canonical_origin/favicon.ico"
 expect_status 200
+expect_https_security_headers
 expect_header_contains Cache-Control 'max-age=3600'
 
 request GET "$canonical_origin/api/auth/me"
 expect_status 401
+expect_https_security_headers
 expect_header_contains Content-Type application/json
 
 request GET "$canonical_origin/api/does-not-exist"
 expect_status 404
+expect_https_security_headers
 if grep -Fq '<app-root' "$body"; then
   fail "unknown API route fell through to Angular"
 fi
 
 request GET "$canonical_origin/api/contact/captcha"
 expect_status 200
+expect_https_security_headers
 expect_header_contains Content-Type image/png
 captcha_id=$(header X-FoodShop-Captcha-ID)
 [[ $captcha_id =~ ^[A-Za-z0-9_-]{43}$ ]] || fail "CAPTCHA response has no valid opaque ID"
 
 request POST "$canonical_origin/contact"
 [[ $status != 3* ]] || fail "POST /contact was redirected"
+expect_https_security_headers
 expect_header_contains Content-Type application/json
 
 for path in /health /ready /metrics/runtime; do
   request GET "$canonical_origin$path"
   expect_status 200
+  expect_https_security_headers
 done
 
 echo "PASS FoodShop HTTP smoke ($checks requests against $canonical_origin)"

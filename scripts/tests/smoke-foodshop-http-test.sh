@@ -13,6 +13,7 @@ trap 'rm -f -- "$headers"' EXIT
 # Exercise the helper defined by the production smoke script without executing
 # the HTTP matrix. These fixtures use CRLF exactly like curl -D output.
 eval "$(sed -n '/^header() {/,/^}/p' "$script")"
+eval "$(sed -n '/^header_count() {/,/^}/p' "$script")"
 
 for captcha_header in \
   X-FoodShop-Captcha-ID \
@@ -38,6 +39,12 @@ done
 [[ $(header X-Robots-Tag) == 'noindex, nofollow' ]]
 [[ $(header Allow) == POST ]]
 
+{
+  printf 'X-Content-Type-Options: nosniff\r\n'
+  printf 'x-content-type-options: nosniff\r\n'
+} >"$headers"
+[[ $(header_count X-Content-Type-Options) == 2 ]]
+
 grep -Fq 'BASE_URL' "$script"
 grep -Fq 'SMOKE_RESOLVE_IP' "$script"
 grep -Fq 'method_options=(--head)' "$script"
@@ -47,6 +54,13 @@ grep -Fq '/shopfoo' "$script"
 grep -Fq '/adminfoo' "$script"
 grep -Fq 'max-age=31536000, immutable' "$script"
 grep -Fq 'X-Robots-Tag' "$script"
+grep -Fq 'expect_single_header_exact X-Content-Type-Options nosniff' "$script"
+grep -Fq 'expect_single_header_exact Referrer-Policy strict-origin-when-cross-origin' "$script"
+grep -Fq 'expect_single_header_exact Permissions-Policy "$permissions_policy"' "$script"
+grep -Fq 'expect_single_header_exact X-Frame-Options DENY' "$script"
+grep -Fq 'expect_single_header_exact Strict-Transport-Security max-age=604800' "$script"
+grep -Fq 'expect_header_absent Content-Security-Policy' "$script"
+grep -Fq 'expect_header_absent Content-Security-Policy-Report-Only' "$script"
 grep -Fq '[[ $captcha_id =~ ^[A-Za-z0-9_-]{43}$ ]]' "$script"
 if grep -Fq 'IGNORECASE' "$script"; then
   echo 'non-portable awk IGNORECASE dependency in smoke script' >&2
@@ -60,9 +74,19 @@ fi
 grep -Fq 'root /srv/foodshop/client/current;' "$config"
 grep -Fq 'error_page 404 =404 /__foodshop_404;' "$config"
 grep -Fq 'proxy_pass http://127.0.0.1:8080/;' "$config"
+grep -Fq 'proxy_hide_header X-Content-Type-Options;' "$config"
+grep -Fq 'add_header X-Content-Type-Options "nosniff" always;' "$config"
+grep -Fq 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;' "$config"
+grep -Fq 'add_header Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), clipboard-read=(), clipboard-write=()" always;' "$config"
+grep -Fq 'add_header X-Frame-Options "DENY" always;' "$config"
+grep -Fq 'add_header Strict-Transport-Security "max-age=604800" always;' "$config"
 
-if grep -Eq 'Content-Security-Policy|Strict-Transport-Security' "$config"; then
-  echo 'unexpected security hardening in SEO-01F-B2 candidate' >&2
+if grep -Eq 'Content-Security-Policy' "$config"; then
+  echo 'CSP must remain absent from SEC-HTTP-01B' >&2
+  exit 1
+fi
+if grep -Eiq 'includeSubDomains|\bpreload\b' "$config"; then
+  echo 'HSTS includeSubDomains/preload must remain absent from SEC-HTTP-01B' >&2
   exit 1
 fi
 

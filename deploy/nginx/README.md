@@ -99,5 +99,17 @@ restaurer l'ensemble depuis la sauvegarde selon une procédure dédiée.
 
 Les endpoints `/health`, `/ready` et `/metrics/runtime` restent publics dans ce
 lot, comme dans la configuration auditée. Leur restriction appartient à un
-chantier séparé. Aucune CSP, HSTS ou autre politique générale de sécurité n'est
-ajoutée par SEO-01F-B2.
+chantier séparé.
+
+## Headers SEC-HTTP-01B
+
+La configuration versionnée ajoute `nosniff`, une politique de référent,
+une politique de permissions et `X-Frame-Options` sur toutes les réponses.
+HSTS est limité aux serveurs HTTPS, avec une durée initiale de sept jours et
+sans `includeSubDomains` ni `preload`. Aucune CSP n'est encore configurée.
+
+Nginx 1.26.3 n'hérite pas des `add_header` du serveur lorsqu'une `location`
+déclare déjà un header de cache ou d'indexation. Les locations concernées
+répètent donc explicitement les headers de sécurité ; les tests structurels
+contrôlent ce contrat. Le vrai `nginx -t` sur la version de production reste
+obligatoire avant toute activation.

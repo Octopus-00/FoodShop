@@ -1,5 +1,13 @@
 # Déploiement de production FoodShop
 
+La production actuelle utilise **Nginx 1.26.3**. Sa configuration candidate,
+ses tests et la procédure de bascule atomique sont documentés dans
+[`deploy/nginx/README.md`](nginx/README.md). Le `Caddyfile` ci-dessous est
+conservé comme architecture historique et référence alternative ; il ne doit
+pas être installé à la place du site Nginx pendant SEO-01F-B2/B3.
+
+## Référence historique Caddy
+
 La première topologie de production utilise un seul Caddy devant un seul
 processus Go et une base PostgreSQL privée. Angular et l'API partagent la même
 origine. Caddy doit être en version 2.10.0 ou ultérieure, car `request_body

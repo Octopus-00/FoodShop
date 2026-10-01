@@ -1,0 +1,197 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+base_url=${BASE_URL:-https://zozan-shop.ch}
+curl_bin=${CURL_BIN:-curl}
+resolve_ip=${SMOKE_RESOLVE_IP:-}
+
+if [[ ! $base_url =~ ^https://([^/:]+)$ ]]; then
+  echo "BASE_URL must be an HTTPS origin without a path: $base_url" >&2
+  exit 64
+fi
+
+canonical_host=${BASH_REMATCH[1]}
+canonical_origin="https://$canonical_host"
+www_host="www.$canonical_host"
+work=$(mktemp -d "${TMPDIR:-/tmp}/foodshop-http-smoke.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+curl_options=(--silent --show-error --connect-timeout 5 --max-time 20)
+if [[ -n $resolve_ip ]]; then
+  curl_options+=(
+    --resolve "$canonical_host:80:$resolve_ip"
+    --resolve "$canonical_host:443:$resolve_ip"
+    --resolve "$www_host:80:$resolve_ip"
+    --resolve "$www_host:443:$resolve_ip"
+  )
+fi
+
+headers="$work/headers"
+body="$work/body"
+status=
+checks=0
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+request() {
+  local method=$1 url=$2
+  local method_options=(-X "$method")
+  if [[ $method == HEAD ]]; then
+    method_options=(--head)
+  fi
+  : >"$headers"
+  : >"$body"
+  status=$(
+    "$curl_bin" "${curl_options[@]}" "${method_options[@]}" -D "$headers" -o "$body" -w '%{http_code}' "$url"
+  )
+  checks=$((checks + 1))
+}
+
+header() {
+  local name=$1
+  awk -v wanted="$name" '
+    BEGIN { IGNORECASE = 1 }
+    $0 ~ "^" wanted ":" {
+      sub(/^[^:]+:[[:space:]]*/, "")
+      sub(/\r$/, "")
+      value = $0
+    }
+    END { print value }
+  ' "$headers"
+}
+
+expect_status() {
+  local expected=$1
+  [[ $status == "$expected" ]] || fail "expected HTTP $expected, got $status"
+}
+
+expect_header_contains() {
+  local name=$1 expected=$2 actual
+  actual=$(header "$name")
+  [[ ${actual,,} == *"${expected,,}"* ]] || fail "$name does not contain '$expected' (got '$actual')"
+}
+
+expect_body_contains() {
+  local expected=$1
+  grep -Fq -- "$expected" "$body" || fail "response body does not contain '$expected'"
+}
+
+expect_redirect() {
+  local url=$1 destination=$2
+  expect_redirect_method GET "$url" "$destination"
+}
+
+expect_redirect_method() {
+  local method=$1 url=$2 destination=$3
+  request "$method" "$url"
+  expect_status 308
+  [[ $(header Location) == "$destination" ]] || fail "$url redirects to '$(header Location)', expected '$destination'"
+}
+
+expect_redirect "http://$canonical_host/test?source=smoke" "$canonical_origin/test?source=smoke"
+expect_redirect "http://$www_host/test?source=smoke" "$canonical_origin/test?source=smoke"
+expect_redirect "https://$www_host/test?source=smoke" "$canonical_origin/test?source=smoke"
+expect_redirect "$canonical_origin/?source=smoke" "$canonical_origin/fr/?source=smoke"
+expect_redirect "$canonical_origin/contact?source=smoke" "$canonical_origin/fr/contact?source=smoke"
+expect_redirect_method HEAD "$canonical_origin/?source=smoke" "$canonical_origin/fr/?source=smoke"
+expect_redirect_method HEAD "$canonical_origin/contact?source=smoke" "$canonical_origin/fr/contact?source=smoke"
+
+request POST "$canonical_origin/"
+expect_status 405
+
+request PUT "$canonical_origin/contact"
+expect_status 405
+expect_header_contains Allow POST
+
+for language in fr de it en; do
+  expect_redirect "$canonical_origin/$language?source=smoke" "$canonical_origin/$language/?source=smoke"
+  expect_redirect "$canonical_origin/$language/contact/?source=smoke" "$canonical_origin/$language/contact?source=smoke"
+done
+
+for language in fr de it en; do
+  for suffix in / /contact; do
+    path="/$language$suffix"
+    request GET "$canonical_origin$path"
+    expect_status 200
+    expect_header_contains Content-Type text/html
+    expect_header_contains Cache-Control 'no-cache, must-revalidate'
+    expect_body_contains "<link rel=\"canonical\" href=\"$canonical_origin$path\""
+    expect_body_contains '<meta name="robots" content="index,follow">'
+    expect_body_contains 'hreflang="x-default"'
+    [[ $(grep -o 'hreflang=' "$body" | wc -l | tr -d ' ') == 5 ]] || fail "$path does not contain five alternates"
+    expect_body_contains 'type="application/ld+json"'
+  done
+done
+
+for path in /login /forgot-password /set-password /reset-password /shop /shop/cart /admin /admin/orders; do
+  request GET "$canonical_origin$path"
+  expect_status 200
+  expect_header_contains Content-Type text/html
+  expect_header_contains Cache-Control 'no-cache, must-revalidate'
+  expect_header_contains X-Robots-Tag 'noindex, nofollow'
+  expect_body_contains '<app-root'
+done
+
+for path in /es/ /tr/contact /does-not-exist /contact/captcha /shopfoo /adminfoo /404.html; do
+  request GET "$canonical_origin$path"
+  expect_status 404
+  expect_header_contains Content-Type text/html
+  expect_header_contains Cache-Control 'no-cache, must-revalidate'
+  expect_header_contains X-Robots-Tag 'noindex, nofollow'
+  expect_body_contains FoodShop
+  expect_body_contains '<meta name="robots" content="noindex,nofollow">'
+done
+
+request GET "$canonical_origin/robots.txt"
+expect_status 200
+expect_header_contains Content-Type text/plain
+expect_header_contains Cache-Control 'max-age=3600'
+expect_body_contains 'Disallow: /api/'
+expect_body_contains "Sitemap: $canonical_origin/sitemap.xml"
+
+request GET "$canonical_origin/sitemap.xml"
+expect_status 200
+expect_header_contains Content-Type xml
+expect_header_contains Cache-Control 'max-age=3600'
+[[ $(grep -o '<url>' "$body" | wc -l | tr -d ' ') == 8 ]] || fail "sitemap does not contain eight URLs"
+[[ $(grep -o '<xhtml:link ' "$body" | wc -l | tr -d ' ') == 40 ]] || fail "sitemap does not contain forty alternates"
+
+request GET "$canonical_origin/fr/"
+hashed_asset=$(grep -Eo '(src|href)="[^"/]+-[A-Z0-9]{8,}\.(js|css)"' "$body" | head -n 1 | cut -d '"' -f 2)
+[[ -n $hashed_asset ]] || fail "could not discover a hashed frontend asset"
+request GET "$canonical_origin/$hashed_asset"
+expect_status 200
+expect_header_contains Cache-Control 'max-age=31536000, immutable'
+
+request GET "$canonical_origin/favicon.ico"
+expect_status 200
+expect_header_contains Cache-Control 'max-age=3600'
+
+request GET "$canonical_origin/api/auth/me"
+expect_status 401
+expect_header_contains Content-Type application/json
+
+request GET "$canonical_origin/api/does-not-exist"
+expect_status 404
+if grep -Fq '<app-root' "$body"; then
+  fail "unknown API route fell through to Angular"
+fi
+
+request GET "$canonical_origin/api/contact/captcha"
+expect_status 200
+expect_header_contains Content-Type image/png
+[[ -n $(header X-FoodShop-Captcha-ID) ]] || fail "CAPTCHA response has no opaque ID"
+
+request POST "$canonical_origin/contact"
+[[ $status != 3* ]] || fail "POST /contact was redirected"
+expect_header_contains Content-Type application/json
+
+for path in /health /ready /metrics/runtime; do
+  request GET "$canonical_origin$path"
+  expect_status 200
+done
+
+echo "PASS FoodShop HTTP smoke ($checks requests against $canonical_origin)"

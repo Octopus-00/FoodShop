@@ -1,0 +1,101 @@
+# Nginx de production FoodShop
+
+La production réelle utilise Nginx 1.26.3. Le fichier
+[`foodshop.conf`](foodshop.conf) est la configuration candidate préparée pour
+SEO-01F-B3 ; il n'est pas installé automatiquement. Le `deploy/Caddyfile`
+historique reste une référence distincte et ne décrit pas le proxy actif du
+VPS.
+
+## Artefact frontend
+
+`client/dist/foodshop-client/browser` doit être copié sans modification dans
+une release immuable :
+
+```text
+/srv/foodshop/client/releases/<release-id>/browser
+```
+
+Le lien suivant est le document root Nginx :
+
+```text
+/srv/foodshop/client/current -> releases/<release-id>/browser
+```
+
+La release doit contenir les huit HTML prerendered, `index.csr.html`,
+`404.html`, `robots.txt`, `sitemap.xml`, les bundles et les assets. Elle ne
+dépend d'aucun `index.html` racine.
+
+## Validation candidate
+
+Les tests sans réseau sont exécutables depuis la racine du dépôt :
+
+```sh
+python3 -m unittest deploy/nginx/nginx_config_test.py
+bash scripts/tests/smoke-foodshop-http-test.sh
+```
+
+Nginx n'est pas installé par le projet. Sur le VPS, B3 devra sauvegarder le
+site actif, préparer le candidat sans remplacer le fichier actif, puis lancer :
+
+```sh
+sudo nginx -t
+```
+
+Le test doit utiliser les chemins Let's Encrypt déjà présents dans le fichier
+actif. Aucun reload ne doit être tenté si `nginx -t` échoue.
+
+Le smoke test accepte l'origine canonique et, facultativement, une IP avant
+bascule DNS :
+
+```sh
+BASE_URL=https://zozan-shop.ch \
+SMOKE_RESOLVE_IP=179.237.106.135 \
+bash scripts/smoke-foodshop-http.sh
+```
+
+`SMOKE_RESOLVE_IP` produit les options `curl --resolve` pour les variantes
+domaine nu et `www`, sur les ports 80 et 443. Le certificat doit rester valide
+pour ces noms.
+
+## Bascule coordonnée SEO-01F-B3
+
+Cette release ne peut pas être traitée comme un simple remplacement frontend.
+L'ordre de préparation est :
+
+1. vérifier l'identité Git et prendre une sauvegarde complète testée ;
+2. sauvegarder le site Nginx actif et noter les symlinks frontend/backend ;
+3. préparer les migrations `077` puis `078` et le nouveau binaire Go dans une
+   release backend immuable ;
+4. préparer la release frontend et vérifier checksums, permissions, huit pages,
+   CSR, 404, robots et sitemap ;
+5. vérifier que le nouveau backend fournit la taxonomie multilingue et
+   `GET /contact/captcha` avant d'exposer le nouveau frontend ;
+6. préparer le site Nginx candidat et exécuter `nginx -t` ;
+7. pendant la fenêtre contrôlée, appliquer 077 puis 078, basculer le backend,
+   le frontend et la configuration Nginx de façon coordonnée ;
+8. recharger Nginx une seule fois après validation de la syntaxe ;
+9. exécuter le smoke test complet et la revue navigateur ;
+10. conserver toutes les versions précédentes jusqu'à validation finale.
+
+Le frontend CONTACT-SEC exige le CAPTCHA et le nouveau backend impose le
+CAPTCHA sur `POST /contact`. Déployer l'un sans l'autre casserait le formulaire.
+
+## Rollback
+
+- **Frontend** : repointer atomiquement `current` vers la release précédente.
+- **Nginx** : restaurer la sauvegarde du site précédent, exécuter `nginx -t`,
+  puis recharger seulement si le test passe.
+- **Backend** : repointer `/opt/foodshop/current` vers le binaire précédent et
+  redémarrer le service uniquement après avoir prouvé sa compatibilité avec les
+  migrations additives 077/078.
+- **Base** : ne jamais modifier manuellement `schema_migrations` et ne pas
+  tenter de supprimer 077/078 pendant un rollback applicatif.
+
+La compatibilité du backend précédent avec le schéma 077/078 reste une gate
+humaine obligatoire avant B3. Si elle n'est pas démontrée, le rollback doit
+restaurer l'ensemble depuis la sauvegarde selon une procédure dédiée.
+
+Les endpoints `/health`, `/ready` et `/metrics/runtime` restent publics dans ce
+lot, comme dans la configuration auditée. Leur restriction appartient à un
+chantier séparé. Aucune CSP, HSTS ou autre politique générale de sécurité n'est
+ajoutée par SEO-01F-B2.

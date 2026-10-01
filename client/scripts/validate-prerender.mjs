@@ -388,6 +388,20 @@ assert(
   'CSR shell contains page-specific FoodShop JSON-LD',
 );
 
+const notFoundHtml = readFileSync(join(browserRoot, '404.html'), 'utf8');
+assert(/^<!doctype html>/i.test(notFoundHtml), '404.html is not a complete HTML document');
+assert(/<html\b[^>]*lang="fr-CH"/i.test(notFoundHtml), '404.html has the wrong language');
+assert(/<title>[^<]*404|<title>Page introuvable \| FoodShop<\/title>/i.test(notFoundHtml), '404.html has no suitable title');
+assert(metaContent(notFoundHtml, 'robots') === 'noindex,nofollow', '404.html has the wrong robots directive');
+assert(visibleText(notFoundHtml).includes('FoodShop'), '404.html does not identify FoodShop');
+assert(visibleText(notFoundHtml).includes('404'), '404.html has no visible 404 message');
+assert(/<a\b[^>]*href="\/fr\/"/i.test(notFoundHtml), '404.html has no real French Home link');
+assert(links(notFoundHtml, 'canonical').length === 0, '404.html contains a canonical link');
+assert(links(notFoundHtml, 'alternate').length === 0, '404.html contains alternate links');
+assert(!/application\/ld\+json|data-foodshop-structured-data/i.test(notFoundHtml), '404.html contains FoodShop JSON-LD');
+assert(!/(?:foodshop_session|csrf[_-]?token|captcha_id|captcha_answer|active_company|idempotency-key)/i.test(notFoundHtml), '404.html contains private or CAPTCHA data');
+assert(!/(?:notFound|home|contact|public)\.[A-Za-z][\w.]*/.test(visibleText(notFoundHtml)), '404.html contains a raw Transloco key');
+
 const prerenderSeo = collectPrerenderSeo(outputRoot);
 assert(prerenderSeo.length === expectedRoutes.length, 'SEO file source does not contain eight pages');
 const origins = new Set(prerenderSeo.map(({ canonical }) => new URL(canonical).origin));
@@ -401,4 +415,4 @@ assert(
   'sitemap.xml differs from prerendered canonical/hreflang metadata',
 );
 
-console.log(`Validated ${expectedRoutes.length} prerendered routes, robots.txt, sitemap.xml and the CSR shell.`);
+console.log(`Validated ${expectedRoutes.length} prerendered routes, 404.html, robots.txt, sitemap.xml and the CSR shell.`);

@@ -4,7 +4,9 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build && npm run validate:prerender",
+    "build": "ng build && npm run generate:seo-files && npm run validate:prerender",
+    "generate:seo-files": "node scripts/generate-seo-files.mjs",
+    "test:seo-files": "node --test scripts/generate-seo-files.test.mjs",
     "validate:prerender": "node scripts/validate-prerender.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"

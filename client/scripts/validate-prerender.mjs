@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import {
+  collectPrerenderSeo,
+  renderRobots,
+  renderSitemap,
+} from './generate-seo-files.mjs';
+
 const outputRoot = join(process.cwd(), 'dist', 'foodshop-client');
 const browserRoot = join(outputRoot, 'browser');
 const origin = 'https://zozan-shop.ch';
@@ -213,4 +219,17 @@ assert(
 );
 assert(readFileSync(join(browserRoot, 'index.csr.html'), 'utf8').includes('<app-root'), 'missing CSR shell');
 
-console.log(`Validated ${expectedRoutes.length} prerendered FoodShop routes and the CSR shell.`);
+const prerenderSeo = collectPrerenderSeo(outputRoot);
+assert(prerenderSeo.length === expectedRoutes.length, 'SEO file source does not contain eight pages');
+const origins = new Set(prerenderSeo.map(({ canonical }) => new URL(canonical).origin));
+assert(origins.size === 1 && origins.has(origin), 'SEO files use the wrong canonical origin');
+assert(
+  readFileSync(join(browserRoot, 'robots.txt'), 'utf8') === renderRobots(origin),
+  'robots.txt differs from the canonical SEO origin',
+);
+assert(
+  readFileSync(join(browserRoot, 'sitemap.xml'), 'utf8') === renderSitemap(prerenderSeo),
+  'sitemap.xml differs from prerendered canonical/hreflang metadata',
+);
+
+console.log(`Validated ${expectedRoutes.length} prerendered routes, robots.txt, sitemap.xml and the CSR shell.`);

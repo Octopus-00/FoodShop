@@ -20,11 +20,17 @@ function scriptKind(attrs, content) {
   const type = attrs.get('type')?.toLowerCase();
   const id = attrs.get('id')?.toLowerCase();
   if (type === 'application/ld+json') return 'json-ld';
-  if (id === 'ng-state' || /\bng-state\b/i.test(content)) return 'angular-state';
-  if (id === 'ng-event-dispatch-contract' || /eventContract|event-replay|earlyeventcontract/i.test(content)) {
+  if (id === 'ng-state' && type === 'application/json') return 'angular-state';
+  if (id === 'ng-event-dispatch-contract' && (type === undefined || type === 'text/javascript')) {
     return 'angular-event-replay';
   }
-  if (/jsaction|bootstrap/i.test(content)) return 'angular-bootstrap';
+  if (
+    id === undefined &&
+    type === undefined &&
+    /^window\.__jsaction_bootstrap\(document\.body,[\s\S]*\);$/.test(content)
+  ) {
+    return 'angular-bootstrap';
+  }
   return 'other';
 }
 
@@ -42,6 +48,8 @@ function inlineElements(html, tagName) {
 export function auditHtml(html, file = '<memory>') {
   const inlineScripts = inlineElements(html, 'script').map(({ attrs, content, offset }) => ({
     kind: scriptKind(attrs, content),
+    id: attrs.get('id') ?? null,
+    type: attrs.get('type')?.toLowerCase() ?? null,
     hash: cspHash(content),
     bytes: Buffer.byteLength(content, 'utf8'),
     offset,

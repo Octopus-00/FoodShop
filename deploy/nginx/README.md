@@ -169,3 +169,46 @@ autorise provisoirement `https://fonts.gstatic.com` pour les polices seulement.
 Le rollback de 01C consiste à retirer les huit directives Report-Only des
 locations HTML. Il ne doit supprimer ni HSTS, ni `nosniff`, ni la politique de
 référent, ni la politique de permissions, ni `X-Frame-Options`.
+
+## CSP enforcement par release immuable
+
+Le build production désactive uniquement l'inlining des styles critiques afin
+que les handlers `onload` générés pour leur chargement ne soient pas nécessaires.
+Après le prerender et la génération SEO, `generate-csp.mjs` analyse exclusivement
+`client/dist/foodshop-client/browser`. Il refuse tout script exécutable inconnu,
+handler HTML ou attribut `style`, puis écrit dans `dist/foodshop-client/csp` :
+
+- `csp-manifest.json`, avec l'inventaire et l'empreinte des HTML ainsi que les
+  hashes des scripts Angular exécutables ;
+- `csp-enforcement.conf`, l'unique directive `add_header` à inclure dans les
+  locations qui servent des documents HTML.
+
+`style-src-elem 'self' 'unsafe-inline'` autorise les éléments `<style>` créés par
+Angular Material/CDK. Cette exception ne s'applique ni aux scripts, protégés par
+des hashes, ni aux attributs HTML, maintenus à `style-src-attr 'none'`.
+
+Une release à activer doit contenir côte à côte `browser/` et `csp/`. Les deux
+configurations Nginx liées à son SHA complet se génèrent sans modifier la
+candidate Report-Only du dépôt :
+
+```sh
+python3 deploy/nginx/render_release_config.py \
+  --release-id <sha-git-complet> \
+  --release-dir /srv/foodshop/client/releases/<sha-git-complet> \
+  --output-dir /tmp/foodshop-nginx-release
+```
+
+Le renderer revalide l'empreinte de chaque HTML et la politique avant de créer
+une variante enforcement et une variante Report-Only. Chacune référence
+explicitement `/srv/foodshop/client/releases/<sha>/browser`; la variante
+enforcement inclut le fichier CSP du même SHA. L'activation remplace le site
+Nginx complet puis exécute `nginx -t` avant un unique reload. Les anciens workers
+conservent ainsi l'ancien root et l'ancienne CSP, tandis que les nouveaux workers
+reçoivent ensemble le nouveau root et les nouveaux hashes.
+
+Le rollback CSP rapide utilise la variante Report-Only générée pour le même SHA :
+le frontend ne change pas, les headers 01B restent identiques et seul
+l'enforcement disparaît. Aucun fichier `current` n'intervient dans cette paire.
+Le vrai `nginx -t` et des parcours Chrome, Safari et Firefox restent obligatoires
+avant la production. Le header Report-Only parallèle n'est pas conservé avec
+l'enforcement : il doublerait le bruit sans tester une politique différente.

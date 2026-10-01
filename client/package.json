@@ -4,11 +4,14 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build && npm run generate:seo-files && npm run validate:prerender",
+    "build": "ng build && npm run generate:seo-files && npm run validate:prerender && npm run generate:csp && npm run validate:csp",
     "generate:seo-files": "node scripts/generate-seo-files.mjs",
     "test:seo-files": "node --test scripts/generate-seo-files.test.mjs",
     "audit:csp-inline": "node scripts/audit-csp-inline.mjs",
     "test:csp-inline": "node --test scripts/audit-csp-inline.test.mjs",
+    "generate:csp": "node scripts/generate-csp.mjs",
+    "test:csp": "node --test scripts/generate-csp.test.mjs",
+    "validate:csp": "node scripts/generate-csp.mjs --validate",
     "validate:prerender": "node scripts/validate-prerender.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"

@@ -100,6 +100,7 @@ function assertProductDto(
     !nullableString(value['origin']) ||
     typeof value['available'] !== 'boolean' ||
     typeof value['image_url'] !== 'string' ||
+    !(!('thumbnail_url' in value) || nullableString(value['thumbnail_url'])) ||
     typeof value['has_image'] !== 'boolean'
   ) {
     throw new TypeError('Invalid cart product fields');
@@ -126,7 +127,7 @@ function hasOnlyProductShape(value: Record<string, unknown>): boolean {
     'image_url',
     'has_image',
   ];
-  if (!hasOnlyFields(value, fields)) return false;
+  if (!hasOnlyFields(value, fields, ['thumbnail_url'])) return false;
 	const offer = value['promotion_offer'];
 	return offer === null || (
 		isRecord(offer) &&
@@ -138,8 +139,13 @@ function hasOnlyProductShape(value: Record<string, unknown>): boolean {
 	);
 }
 
-function hasOnlyFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
-  return fields.every((field) => field in value) && Object.keys(value).every((field) => fields.includes(field));
+function hasOnlyFields(
+  value: Record<string, unknown>,
+  fields: readonly string[],
+  optionalFields: readonly string[] = [],
+): boolean {
+  return fields.every((field) => field in value) &&
+    Object.keys(value).every((field) => fields.includes(field) || optionalFields.includes(field));
 }
 
 function safeCents(value: unknown): value is number {

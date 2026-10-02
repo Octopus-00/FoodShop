@@ -254,6 +254,15 @@ class NginxCandidateTest(unittest.TestCase):
         )
         self.assertIsNotNone(match, "fingerprinted asset regex must be quoted")
 
+        range_guard_end = CONFIG.index("try_files $uri =404;", match.end())
+        range_guard = CONFIG[match.end() : range_guard_end]
+        self.assertEqual(CONFIG.count("if ($http_range)"), 1)
+        self.assertEqual(CONFIG.count("gzip off;"), 1)
+        self.assertRegex(
+            range_guard,
+            r"if \(\$http_range\)\s*\{\s*gzip off;\s*\}",
+        )
+
         # Python can check the route semantics, but only nginx -t can validate
         # that the production Nginx parser accepts the configuration syntax.
         pattern = re.compile(match.group(1))

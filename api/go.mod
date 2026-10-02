@@ -26,6 +26,8 @@ require (
 require (
 	// Dépendance directe : Argon2id pour le hachage des mots de passe.
 	golang.org/x/crypto v0.54.0
+	// Redimensionnement haute qualité des miniatures d'images produit.
+	golang.org/x/image v0.44.0
 	// Dépendance transitive de x/crypto pour les capacités du système.
 	golang.org/x/sys v0.47.0 // indirect
 )

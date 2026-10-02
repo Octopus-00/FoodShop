@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -30,6 +31,18 @@ type ImageStore interface {
 	Open(context.Context, string) (OpenedImage, error)
 	Remove(context.Context, string) error
 }
+
+// ProductImageFamilyStore ajoute les primitives déterministes nécessaires aux
+// dérivés d'une image Product sans élargir le contrat ImageStore historique.
+type ProductImageFamilyStore interface {
+	ImageStore
+	SaveProductThumbnail(context.Context, string, io.Reader) (string, error)
+	OpenProductThumbnail(context.Context, string) (OpenedImage, error)
+	RemoveProductThumbnail(context.Context, string) error
+	RemoveProductImageFamily(context.Context, string) error
+}
+
+var _ ProductImageFamilyStore = (*LocalImageStore)(nil)
 
 type ReadSeekCloser interface {
 	io.Reader
@@ -115,17 +128,83 @@ func (s *LocalImageStore) saveAsset(ctx context.Context, directoryKey, extension
 		return "", errors.New("generate image key")
 	}
 	key := fmt.Sprintf("%s/%s%s", directoryKey, hex.EncodeToString(random), extension)
-	destination, err := s.resolve(key)
+	if err := s.writeAtomically(ctx, key, source); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// ProductThumbnailKey dérive la variante 320 d'une clé originale canonique.
+// La variante conserve Product et token de révision, sans extension de format.
+func ProductThumbnailKey(originalKey string) (string, error) {
+	productID, token, err := parseProductOriginalKey(originalKey)
 	if err != nil {
 		return "", err
 	}
+	return fmt.Sprintf("products/%d/%s.thumb-320", productID, token), nil
+}
+
+// SaveProductThumbnail remplace atomiquement la variante déterministe. Une
+// publication répétée est donc idempotente : après succès, le fichier contient
+// entièrement la dernière version ; après échec, l'ancienne reste intacte.
+func (s *LocalImageStore) SaveProductThumbnail(ctx context.Context, originalKey string, source io.Reader) (string, error) {
+	if source == nil {
+		return "", errors.New("invalid product thumbnail input")
+	}
+	key, err := ProductThumbnailKey(originalKey)
+	if err != nil {
+		return "", err
+	}
+	if err := s.writeAtomically(ctx, key, source); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// OpenProductThumbnail ouvre uniquement la variante dérivée de l'original.
+func (s *LocalImageStore) OpenProductThumbnail(ctx context.Context, originalKey string) (OpenedImage, error) {
+	key, err := ProductThumbnailKey(originalKey)
+	if err != nil {
+		return OpenedImage{}, err
+	}
+	return s.Open(ctx, key)
+}
+
+// RemoveProductThumbnail supprime la variante dérivée de façon idempotente.
+func (s *LocalImageStore) RemoveProductThumbnail(ctx context.Context, originalKey string) error {
+	key, err := ProductThumbnailKey(originalKey)
+	if err != nil {
+		return err
+	}
+	return s.Remove(ctx, key)
+}
+
+// RemoveProductImageFamily supprime seulement l'original indiqué et sa variante
+// de même Product et révision. Les deux suppressions restent tentées afin de
+// permettre la compensation d'un état partiel.
+func (s *LocalImageStore) RemoveProductImageFamily(ctx context.Context, originalKey string) error {
+	key, err := ProductThumbnailKey(originalKey)
+	if err != nil {
+		return err
+	}
+	return errors.Join(s.Remove(ctx, originalKey), s.Remove(ctx, key))
+}
+
+func (s *LocalImageStore) writeAtomically(ctx context.Context, key string, source io.Reader) error {
+	if source == nil {
+		return errors.New("invalid image source")
+	}
+	destination, err := s.resolve(key)
+	if err != nil {
+		return err
+	}
 	directory := filepath.Dir(destination)
 	if err := os.MkdirAll(directory, 0o750); err != nil {
-		return "", errors.New("create image directory")
+		return errors.New("create image directory")
 	}
 	temporary, err := os.CreateTemp(directory, ".upload-*")
 	if err != nil {
-		return "", errors.New("create temporary image")
+		return errors.New("create temporary image")
 	}
 	temporaryName := temporary.Name()
 	committed := false
@@ -136,22 +215,22 @@ func (s *LocalImageStore) saveAsset(ctx context.Context, directoryKey, extension
 		}
 	}()
 	if _, err := io.Copy(temporary, contextReader{ctx: ctx, source: source}); err != nil {
-		return "", errors.New("write image")
+		return errors.New("write image")
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return err
 	}
 	if err := temporary.Sync(); err != nil {
-		return "", errors.New("sync image")
+		return errors.New("sync image")
 	}
 	if err := temporary.Close(); err != nil {
-		return "", errors.New("close image")
+		return errors.New("close image")
 	}
 	if err := os.Rename(temporaryName, destination); err != nil {
-		return "", errors.New("publish image")
+		return errors.New("publish image")
 	}
 	committed = true
-	return key, nil
+	return nil
 }
 
 // Remove est idempotent : un fichier déjà absent représente l'état souhaité.
@@ -210,6 +289,34 @@ func (s *LocalImageStore) resolve(storageKey string) (string, error) {
 		return "", errors.New("storage key escapes root")
 	}
 	return destination, nil
+}
+
+func parseProductOriginalKey(key string) (int64, string, error) {
+	if key == "" || strings.Contains(key, `\`) || strings.ContainsRune(key, '\x00') {
+		return 0, "", errors.New("invalid product image key")
+	}
+	segments := strings.Split(key, "/")
+	if len(segments) != 3 || segments[0] != "products" {
+		return 0, "", errors.New("invalid product image key")
+	}
+	productID, err := strconv.ParseInt(segments[1], 10, 64)
+	if err != nil || productID <= 0 || segments[1] != strconv.FormatInt(productID, 10) {
+		return 0, "", errors.New("invalid product image key")
+	}
+	name := segments[2]
+	extension := filepath.Ext(name)
+	if extension != ".jpg" && extension != ".png" {
+		return 0, "", errors.New("invalid product image key")
+	}
+	name = strings.TrimSuffix(name, extension)
+	if len(name) != 32 {
+		return 0, "", errors.New("invalid product image key")
+	}
+	decoded, err := hex.DecodeString(name)
+	if err != nil || hex.EncodeToString(decoded) != name {
+		return 0, "", errors.New("invalid product image key")
+	}
+	return productID, name, nil
 }
 
 type contextReader struct {

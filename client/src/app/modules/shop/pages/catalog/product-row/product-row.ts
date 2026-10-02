@@ -24,6 +24,12 @@ interface CatalogPromotionOfferView {
   readonly accessibleLabel: string;
 }
 
+interface ProductImageRequest {
+  readonly key: string;
+  readonly productId: string;
+  readonly imageUrl: string;
+}
+
 /**
  * Ligne de présentation enrichie d'un produit : elle dérive libellés, prix,
  * commandabilité et image, puis réémet la quantité sans devenir propriétaire du panier.
@@ -63,6 +69,16 @@ export class CatalogProductRow {
       ? state.status
       : 'loading';
   });
+  readonly imageRequests = computed<readonly ProductImageRequest[]>(() => {
+    const product = this.product();
+    return [
+      {
+        key: JSON.stringify([product.id, product.imageUrl]),
+        productId: product.id,
+        imageUrl: product.imageUrl,
+      },
+    ];
+  });
 
   readonly normalNet = computed(() => this.format.formatCurrency(this.product().price.normalNetCents));
   readonly effectiveNet = computed(() => this.format.formatCurrency(this.product().price.effectiveNetCents));
@@ -91,12 +107,12 @@ export class CatalogProductRow {
     enabled: this.orderable(),
   }));
 
-  markImageLoaded(): void {
-    this.setThumbnailStatus('loaded');
+  markImageLoaded(productId: string, imageUrl: string): void {
+    this.setThumbnailStatus('loaded', productId, imageUrl);
   }
 
-  markImageError(): void {
-    this.setThumbnailStatus('error');
+  markImageError(productId: string, imageUrl: string): void {
+    this.setThumbnailStatus('error', productId, imageUrl);
   }
 
   openImage(): void {
@@ -130,9 +146,10 @@ export class CatalogProductRow {
     });
   }
 
-  private setThumbnailStatus(status: 'loaded' | 'error'): void {
+  private setThumbnailStatus(status: 'loaded' | 'error', productId: string, imageUrl: string): void {
     const product = this.product();
-    this.thumbnailState.set({ productId: product.id, imageUrl: product.imageUrl, status });
+    if (product.id !== productId || product.imageUrl !== imageUrl) return;
+    this.thumbnailState.set({ productId, imageUrl, status });
   }
 }
 

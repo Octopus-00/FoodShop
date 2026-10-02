@@ -161,12 +161,30 @@ describe('CatalogProductRow', () => {
     expect(image.getAttribute('src')).toBe('/catalog/products/1/image');
     expect(image.getAttribute('alt')).toBe('');
     expect(image.getAttribute('loading')).toBe('lazy');
+    expect(image.getAttribute('decoding')).toBe('async');
+    expect(image.getAttribute('width')).toBe('56');
+    expect(image.getAttribute('height')).toBe('56');
+    expect(fixture.nativeElement.querySelectorAll('.product-image img').length).toBe(1);
     expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
     image.dispatchEvent(new Event('error'));
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('img')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.product-image')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('img')).toBe(image);
+    expect(fixture.nativeElement.querySelector('.product-image-error')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
+  });
+
+  it('keeps the exact same image node when loading succeeds', () => {
+    const fixture = createRow(product());
+    const beforeImage = fixture.nativeElement.querySelector('.product-image img') as HTMLImageElement;
+
+    beforeImage.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+
+    const afterImage = fixture.nativeElement.querySelector('.product-image img') as HTMLImageElement;
+    expect(afterImage).toBe(beforeImage);
+    expect(fixture.nativeElement.querySelectorAll('.product-image img').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('.product-image-loaded')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeTruthy();
   });
 
   it('keeps the official placeholder decorative and non-interactive', () => {
@@ -195,10 +213,12 @@ describe('CatalogProductRow', () => {
     thumbnail.dispatchEvent(new Event('load'));
     fixture.detectChanges();
     const trigger = fixture.nativeElement.querySelector('.product-image-trigger') as HTMLButtonElement;
+    const loadedThumbnail = fixture.nativeElement.querySelector('.product-image img') as HTMLImageElement;
     expect(trigger.tagName).toBe('BUTTON');
     expect(trigger.type).toBe('button');
     expect(trigger.getAttribute('aria-label')).toBe('Agrandir l’image de Ail AGLIONE');
-    expect(trigger.querySelector('img')?.getAttribute('alt')).toBe('');
+    expect(loadedThumbnail).toBe(thumbnail);
+    expect(loadedThumbnail.getAttribute('alt')).toBe('');
 
     trigger.click();
     trigger.click();
@@ -227,7 +247,7 @@ describe('CatalogProductRow', () => {
     const fixture = createRow(product({ id: '1' }));
     (fixture.nativeElement.querySelector('img') as HTMLImageElement).dispatchEvent(new Event('error'));
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('img')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.product-image-error')).toBeTruthy();
 
     fixture.componentRef.setInput('product', product({ id: '2' }));
     fixture.detectChanges();
@@ -235,6 +255,26 @@ describe('CatalogProductRow', () => {
       '/catalog/products/2/image',
     );
     expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
+  });
+
+  it('ignores a late image event after the product input changes', () => {
+    const fixture = createRow(product({ id: '1' }));
+    const previousImage = fixture.nativeElement.querySelector('img') as HTMLImageElement;
+
+    fixture.componentRef.setInput('product', product({ id: '2' }));
+    fixture.detectChanges();
+    const currentImage = fixture.nativeElement.querySelector('img') as HTMLImageElement;
+    expect(currentImage).not.toBe(previousImage);
+
+    previousImage.dispatchEvent(new Event('load'));
+    previousImage.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.product-image-error')).toBeNull();
+
+    currentImage.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeTruthy();
   });
 
   it('uses the current fallback for absent optional product data', () => {

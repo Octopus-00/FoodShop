@@ -7,38 +7,33 @@
   />
 </div>
 <div class="article-cell">
-  @if (product().hasImage && imageStatus() === 'loaded') {
-    <button
-      class="product-image product-image-trigger"
-      type="button"
-      [attr.aria-label]="'shop.catalog.product.enlargeImage' | transloco: { product: product().name }"
-      (click)="openImage()"
-    >
+  <div
+    class="product-image"
+    [class.product-image-loaded]="imageStatus() === 'loaded'"
+    [class.product-image-error]="imageStatus() === 'error'"
+    [attr.aria-hidden]="product().hasImage && imageStatus() === 'loaded' ? null : 'true'"
+  >
+    @for (request of imageRequests(); track request.key) {
       <img
-        [src]="product().imageUrl"
+        [src]="request.imageUrl"
         alt=""
         width="56"
         height="56"
         loading="lazy"
-        (load)="markImageLoaded()"
-        (error)="markImageError()"
+        decoding="async"
+        (load)="markImageLoaded(request.productId, request.imageUrl)"
+        (error)="markImageError(request.productId, request.imageUrl)"
       />
-    </button>
-  } @else {
-    <div class="product-image" aria-hidden="true">
-      @if (imageStatus() !== 'error') {
-        <img
-          [src]="product().imageUrl"
-          alt=""
-          width="56"
-          height="56"
-          loading="lazy"
-          (load)="markImageLoaded()"
-          (error)="markImageError()"
-        />
-      }
-    </div>
-  }
+    }
+    @if (product().hasImage && imageStatus() === 'loaded') {
+      <button
+        class="product-image-trigger"
+        type="button"
+        [attr.aria-label]="'shop.catalog.product.enlargeImage' | transloco: { product: product().name }"
+        (click)="openImage()"
+      ></button>
+    }
+  </div>
   <div class="product-identity">
     <h3>{{ product().name }}</h3>
     <p class="product-reference">{{ product().reference }}</p>

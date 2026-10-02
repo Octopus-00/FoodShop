@@ -57,6 +57,9 @@ export interface CatalogProduct {
   readonly origin: string | null;
   readonly available: boolean;
   readonly imageUrl: string;
+  // Optional keeps manually-built legacy products compatible; API-mapped products
+  // always expose the field, with null meaning that the original is the display fallback.
+  readonly thumbnailUrl?: string | null;
   readonly hasImage: boolean;
 }
 

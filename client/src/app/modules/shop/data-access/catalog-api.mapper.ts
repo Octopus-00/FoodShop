@@ -60,6 +60,9 @@ export function catalogProductFromDto(product: CatalogProductDto): CatalogProduc
     origin: product.origin,
     available: product.available,
     imageUrl: apiUrl(product.image_url),
+    // Cart validation reuses this mapper with its historical product shape, which has no
+    // thumbnail_url. Treat both an explicit null and an absent field as the original fallback.
+    thumbnailUrl: product.thumbnail_url == null ? null : apiUrl(product.thumbnail_url),
     hasImage: product.has_image,
   };
 }

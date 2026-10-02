@@ -15,14 +15,14 @@
   >
     @for (request of imageRequests(); track request.key) {
       <img
-        [src]="request.imageUrl"
+        [src]="request.displayUrl"
         alt=""
         width="56"
         height="56"
         loading="lazy"
         decoding="async"
-        (load)="markImageLoaded(request.productId, request.imageUrl)"
-        (error)="markImageError(request.productId, request.imageUrl)"
+        (load)="markImageLoaded(request.productId, request.displayUrl)"
+        (error)="markImageError(request.productId, request.displayUrl)"
       />
     }
     @if (product().hasImage && imageStatus() === 'loaded') {

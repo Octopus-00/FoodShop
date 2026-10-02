@@ -60,7 +60,8 @@ describe('Catalog API mapper', () => {
           weight_kg: '2.125',
           origin: 'Suisse',
           available: true,
-          image_url: '/catalog/products/9007199254740993/image',
+          image_url: '/catalog/products/9007199254740993/image?v=Original_A-1',
+          thumbnail_url: '/catalog/products/9007199254740993/image/320?v=Thumb_B-2',
           has_image: true,
         }),
       ]),
@@ -96,7 +97,8 @@ describe('Catalog API mapper', () => {
           weightKg: '2.125',
           origin: 'Suisse',
           available: true,
-          imageUrl: '/api/catalog/products/9007199254740993/image',
+          imageUrl: '/api/catalog/products/9007199254740993/image?v=Original_A-1',
+          thumbnailUrl: '/api/catalog/products/9007199254740993/image/320?v=Thumb_B-2',
           hasImage: true,
         },
       ],
@@ -123,6 +125,7 @@ describe('Catalog API mapper', () => {
           unit: 'PIECE', unit_quantity: null, unit_content_value: null,
           unit_content_unit: null, weight_kg: null, origin: null, available: false,
           image_url: '/catalog/products/1/image',
+          thumbnail_url: null,
           has_image: false,
         },
       ],
@@ -136,6 +139,7 @@ describe('Catalog API mapper', () => {
     expect(result.items[0].unitQuantity).toBeNull();
     expect(result.items[0].unitContentUnit).toBeNull();
     expect(result.items[0].origin).toBeNull();
+    expect(result.items[0].thumbnailUrl).toBeNull();
     expect(result.items[0].hasImage).toBeFalse();
   });
 
@@ -184,6 +188,7 @@ function productDto(overrides: Partial<CatalogProductsResponseDto['items'][numbe
 			effective_gross_cents: 3784, vat_rate: '8.10', is_promotional: false },
 		promotion_offer: null, unit: 'KG', unit_quantity: null, unit_content_value: null,
 		unit_content_unit: null, weight_kg: '1.500', origin: null, available: true,
-		image_url: '/catalog/products/1/image', has_image: true, ...overrides,
+		image_url: '/catalog/products/1/image', thumbnail_url: '/catalog/products/1/image/320',
+		has_image: true, ...overrides,
 	};
 }

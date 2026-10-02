@@ -678,7 +678,7 @@ describe('CatalogPage', () => {
       'Affiché 1 sur 1 produit',
     );
     expect(element.querySelector('.product-list .product-image img')?.getAttribute('src')).toBe(
-      '/catalog/products/1/image',
+      '/catalog/products/1/image/320?v=thumb-1',
     );
     expect(element.querySelector('.product-list .product-image img')?.getAttribute('loading')).toBe(
       'lazy',
@@ -932,6 +932,7 @@ function product(options: {
     origin: options.origin === undefined ? 'Suisse' : options.origin,
     available: options.available ?? true,
     imageUrl: `/catalog/products/${id}/image`,
+    thumbnailUrl: `/catalog/products/${id}/image/320?v=thumb-${id}`,
     hasImage: true,
     price: {
       normalNetCents: options.normalNetCents ?? 546,

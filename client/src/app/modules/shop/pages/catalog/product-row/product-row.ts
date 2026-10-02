@@ -27,7 +27,7 @@ interface CatalogPromotionOfferView {
 interface ProductImageRequest {
   readonly key: string;
   readonly productId: string;
-  readonly imageUrl: string;
+  readonly displayUrl: string;
 }
 
 /**
@@ -56,7 +56,7 @@ export class CatalogProductRow {
   readonly quantityChanged = output<string>();
   private readonly thumbnailState = signal<{
     readonly productId: string;
-    readonly imageUrl: string;
+    readonly displayUrl: string;
     readonly status: 'loaded' | 'error';
   } | null>(null);
 
@@ -64,18 +64,22 @@ export class CatalogProductRow {
     // Associer l'état à l'ID et à l'URL empêche une erreur d'une ancienne input
     // de contaminer le produit suivant lorsque Angular réutilise le composant.
     const product = this.product();
+    const displayUrl = product.thumbnailUrl ?? product.imageUrl;
     const state = this.thumbnailState();
-    return state?.productId === product.id && state.imageUrl === product.imageUrl
+    return state?.productId === product.id && state.displayUrl === displayUrl
       ? state.status
       : 'loading';
   });
   readonly imageRequests = computed<readonly ProductImageRequest[]>(() => {
     const product = this.product();
+    // Une miniature absente dans un ancien état API retombe une seule fois sur
+    // l'original. Une erreur réseau ne déclenche pas de nouvelle requête en boucle.
+    const displayUrl = product.thumbnailUrl ?? product.imageUrl;
     return [
       {
-        key: JSON.stringify([product.id, product.imageUrl]),
+        key: JSON.stringify([product.id, displayUrl]),
         productId: product.id,
-        imageUrl: product.imageUrl,
+        displayUrl,
       },
     ];
   });
@@ -107,12 +111,12 @@ export class CatalogProductRow {
     enabled: this.orderable(),
   }));
 
-  markImageLoaded(productId: string, imageUrl: string): void {
-    this.setThumbnailStatus('loaded', productId, imageUrl);
+  markImageLoaded(productId: string, displayUrl: string): void {
+    this.setThumbnailStatus('loaded', productId, displayUrl);
   }
 
-  markImageError(productId: string, imageUrl: string): void {
-    this.setThumbnailStatus('error', productId, imageUrl);
+  markImageError(productId: string, displayUrl: string): void {
+    this.setThumbnailStatus('error', productId, displayUrl);
   }
 
   openImage(): void {
@@ -146,10 +150,10 @@ export class CatalogProductRow {
     });
   }
 
-  private setThumbnailStatus(status: 'loaded' | 'error', productId: string, imageUrl: string): void {
+  private setThumbnailStatus(status: 'loaded' | 'error', productId: string, displayUrl: string): void {
     const product = this.product();
-    if (product.id !== productId || product.imageUrl !== imageUrl) return;
-    this.thumbnailState.set({ productId, imageUrl, status });
+    if (product.id !== productId || (product.thumbnailUrl ?? product.imageUrl) !== displayUrl) return;
+    this.thumbnailState.set({ productId, displayUrl, status });
   }
 }
 

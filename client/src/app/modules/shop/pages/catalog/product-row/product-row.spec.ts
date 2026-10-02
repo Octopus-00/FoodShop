@@ -158,12 +158,13 @@ describe('CatalogProductRow', () => {
     const placeholder = fixture.nativeElement.querySelector('.product-image') as HTMLElement;
 
     expect(placeholder.getAttribute('aria-hidden')).toBe('true');
-    expect(image.getAttribute('src')).toBe('/catalog/products/1/image');
+    expect(image.getAttribute('src')).toBe('/catalog/products/1/image/320?v=thumb-1');
     expect(image.getAttribute('alt')).toBe('');
     expect(image.getAttribute('loading')).toBe('lazy');
     expect(image.getAttribute('decoding')).toBe('async');
     expect(image.getAttribute('width')).toBe('56');
     expect(image.getAttribute('height')).toBe('56');
+    expect(image.hasAttribute('fetchpriority')).toBeFalse();
     expect(fixture.nativeElement.querySelectorAll('.product-image img').length).toBe(1);
     expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
     image.dispatchEvent(new Event('error'));
@@ -226,7 +227,7 @@ describe('CatalogProductRow', () => {
     expect(open.calls.mostRecent().args[0]).toBe(ProductImageViewer);
     expect(open.calls.mostRecent().args[1]).toEqual(
       jasmine.objectContaining({
-        data: { imageUrl: '/catalog/products/1/image', productName: 'Ail AGLIONE' },
+        data: { imageUrl: '/catalog/products/1/image?v=original-1', productName: 'Ail AGLIONE' },
         role: 'dialog',
         ariaModal: true,
         ariaLabelledBy: 'product-image-viewer-title',
@@ -243,6 +244,30 @@ describe('CatalogProductRow', () => {
     expect(open).toHaveBeenCalledTimes(2);
   });
 
+  it('falls back to the original for display when the thumbnail URL is null', () => {
+    const dialog = TestBed.inject(Dialog);
+    const open = spyOn(dialog, 'open').and.returnValue({
+      closed: new Subject<void>().asObservable(),
+    } as unknown as DialogRef<unknown, unknown>);
+    const fixture = createRow(product({ thumbnailUrl: null }));
+    const image = fixture.nativeElement.querySelector('img') as HTMLImageElement;
+
+    expect(image.getAttribute('src')).toBe('/catalog/products/1/image?v=original-1');
+    image.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.product-image-trigger') as HTMLButtonElement).click();
+
+    expect(open).toHaveBeenCalledWith(
+      ProductImageViewer,
+      jasmine.objectContaining({
+        data: {
+          imageUrl: '/catalog/products/1/image?v=original-1',
+          productName: 'Tomates de test',
+        },
+      }),
+    );
+  });
+
   it('does not retain a previous image error when the product input changes', () => {
     const fixture = createRow(product({ id: '1' }));
     (fixture.nativeElement.querySelector('img') as HTMLImageElement).dispatchEvent(new Event('error'));
@@ -252,7 +277,7 @@ describe('CatalogProductRow', () => {
     fixture.componentRef.setInput('product', product({ id: '2' }));
     fixture.detectChanges();
     expect((fixture.nativeElement.querySelector('img') as HTMLImageElement).src).toContain(
-      '/catalog/products/2/image',
+      '/catalog/products/2/image/320?v=thumb-2',
     );
     expect(fixture.nativeElement.querySelector('.product-image-trigger')).toBeNull();
   });
@@ -372,6 +397,7 @@ function product(options: {
   normalNetCents?: number;
   promotionOffer?: CatalogProduct['promotionOffer'];
   hasImage?: boolean;
+  thumbnailUrl?: string | null;
 } = {}): CatalogProduct {
   const id = options.id ?? '1';
   return {
@@ -388,7 +414,11 @@ function product(options: {
     weightKg: options.weightKg === undefined ? '1.250' : options.weightKg,
     origin: options.origin === undefined ? 'Suisse' : options.origin,
     available: options.available ?? true,
-    imageUrl: `/catalog/products/${id}/image`,
+    imageUrl: `/catalog/products/${id}/image?v=original-${id}`,
+    thumbnailUrl:
+      options.thumbnailUrl === undefined
+        ? `/catalog/products/${id}/image/320?v=thumb-${id}`
+        : options.thumbnailUrl,
     hasImage: options.hasImage ?? true,
     price: {
       normalNetCents: options.normalNetCents ?? 546,

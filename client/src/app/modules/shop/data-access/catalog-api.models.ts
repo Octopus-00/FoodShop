@@ -50,6 +50,7 @@ export interface CatalogProductDto {
   readonly origin: string | null;
   readonly available: boolean;
   readonly image_url: string;
+  readonly thumbnail_url: string | null;
   readonly has_image: boolean;
 }
 

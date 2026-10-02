@@ -90,6 +90,36 @@ class NginxCandidateTest(unittest.TestCase):
             r"server_name www\.zozan-shop\.ch;[\s\S]*?return 308 https://zozan-shop\.ch\$request_uri;",
         )
 
+    def test_http2_is_enabled_only_on_the_canonical_https_server(self):
+        servers = directive_blocks("server")
+        http_server = next(block for block in servers if "listen 80;" in block)
+        www_server = next(
+            block for block in servers if "server_name www.zozan-shop.ch;" in block
+        )
+        canonical = next(
+            block
+            for block in servers
+            if "listen 443 ssl;" in block and "server_name zozan-shop.ch;" in block
+        )
+
+        self.assertEqual(CONFIG.count("http2 on;"), 1)
+        self.assertEqual(canonical.count("http2 on;"), 1)
+        self.assertNotIn("http2 on;", http_server)
+        self.assertNotIn("http2 on;", www_server)
+        self.assertEqual(canonical.count("listen 443 ssl;"), 1)
+        self.assertEqual(canonical.count("listen [::]:443 ssl;"), 1)
+        self.assertNotRegex(CONFIG, r"(?m)^\s*listen\s+[^;]*\bhttp2\b[^;]*;")
+        self.assertNotRegex(CONFIG, r"(?m)^\s*h2c\b")
+        self.assertNotRegex(CONFIG, r"(?m)^\s*http3\b")
+        self.assertNotRegex(CONFIG, r"(?m)^\s*listen\s+[^;]*\bquic\b[^;]*;")
+        self.assertNotRegex(CONFIG, r"(?m)^\s*listen\s+[^;]*\breuseport\b[^;]*;")
+
+        locations = directive_blocks("location")
+        api = next(
+            block for block in locations if block.lstrip().startswith("location /api/")
+        )
+        self.assertEqual(api.count("proxy_http_version 1.1;"), 1)
+
     def test_route_matrix_and_segment_boundaries(self):
         cases = {
             ("GET", "/"): "redirect-home",
@@ -296,6 +326,7 @@ class NginxCandidateTest(unittest.TestCase):
         self.assertEqual(image_blocks[0].count("client_max_body_size 6m;"), 1)
         self.assertIn("rewrite ^/api/(.*)$ /$1 break;", image_blocks[0])
         self.assertIn("proxy_pass http://127.0.0.1:8080;", image_blocks[0])
+        self.assertEqual(image_blocks[0].count("proxy_http_version 1.1;"), 1)
 
         pattern = re.compile(r"^/api/admin/products/[0-9]+/image$")
         for path in ("/api/admin/products/1/image", "/api/admin/products/9223372036854775807/image"):

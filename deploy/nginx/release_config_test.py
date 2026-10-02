@@ -5,6 +5,7 @@ import unittest
 
 from deploy.nginx.render_release_config import (
     CURRENT_ROOT,
+    DEFAULT_TEMPLATE,
     load_and_validate_artifacts,
     render_configs,
     validate_rendered_config,
@@ -88,6 +89,45 @@ class ReleaseConfigTest(unittest.TestCase):
         self.assertEqual(rollback.count("Content-Security-Policy-Report-Only"), 8)
         self.assertNotIn(immutable_include, rollback)
         self.assertNotIn(CURRENT_ROOT, enforced + rollback)
+        validate_rendered_config(enforcement, RELEASE_A, manifest, enforcement=True)
+        validate_rendered_config(report_only, RELEASE_A, manifest, enforcement=False)
+
+    def test_real_template_preserves_http2_gzip_range_and_release_contract(self):
+        release, manifest = self.release()
+        enforcement, report_only = render_configs(
+            RELEASE_A, release, self.root / "real-rendered", DEFAULT_TEMPLATE
+        )
+        immutable_root = f"root /srv/foodshop/client/releases/{RELEASE_A}/browser;"
+        immutable_include = (
+            f"include /srv/foodshop/client/releases/{RELEASE_A}/csp/csp-enforcement.conf;"
+        )
+
+        for rendered in (enforcement, report_only):
+            config = rendered.read_text(encoding="utf-8")
+            self.assertEqual(config.count("http2 on;"), 1)
+            self.assertEqual(config.count(immutable_root), 1)
+            self.assertEqual(config.count("gzip on;"), 1)
+            self.assertEqual(config.count("gzip_vary on;"), 1)
+            self.assertEqual(config.count("gzip_min_length 1024;"), 1)
+            self.assertEqual(config.count("gzip_comp_level 5;"), 1)
+            self.assertEqual(
+                config.count("gzip_proxied expired no-cache no-store private auth;"),
+                1,
+            )
+            self.assertIn("application/javascript", config)
+            self.assertIn("application/json", config)
+            self.assertIn("image/svg+xml", config)
+            self.assertEqual(config.count("if ($http_range)"), 1)
+            self.assertEqual(config.count("gzip off;"), 1)
+            self.assertEqual(config.count("client_max_body_size 6m;"), 1)
+            self.assertGreaterEqual(config.count("proxy_http_version 1.1;"), 2)
+
+        enforced = enforcement.read_text(encoding="utf-8")
+        rollback = report_only.read_text(encoding="utf-8")
+        self.assertEqual(enforced.count(immutable_include), 8)
+        self.assertNotIn("Content-Security-Policy-Report-Only", enforced)
+        self.assertEqual(rollback.count("Content-Security-Policy-Report-Only"), 8)
+        self.assertNotIn(immutable_include, rollback)
         validate_rendered_config(enforcement, RELEASE_A, manifest, enforcement=True)
         validate_rendered_config(report_only, RELEASE_A, manifest, enforcement=False)
 

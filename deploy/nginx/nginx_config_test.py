@@ -203,6 +203,50 @@ class NginxCandidateTest(unittest.TestCase):
         )
         self.assertIn("proxy_hide_header X-Content-Type-Options;", canonical)
 
+    def test_gzip_is_scoped_to_the_canonical_https_server(self):
+        servers = directive_blocks("server")
+        canonical = next(
+            block
+            for block in servers
+            if "listen 443 ssl;" in block and "server_name zozan-shop.ch;" in block
+        )
+        other_servers = [block for block in servers if block != canonical]
+
+        self.assertEqual(canonical.count("gzip on;"), 1)
+        self.assertEqual(canonical.count("gzip_vary on;"), 1)
+        self.assertEqual(canonical.count("gzip_min_length 1024;"), 1)
+        self.assertEqual(canonical.count("gzip_comp_level 5;"), 1)
+        self.assertEqual(
+            canonical.count("gzip_proxied expired no-cache no-store private auth;"),
+            1,
+        )
+
+        gzip_types = re.findall(r"\bgzip_types\s+([^;]+);", canonical)
+        self.assertEqual(len(gzip_types), 1)
+        self.assertEqual(
+            gzip_types[0].split(),
+            [
+                "text/css",
+                "text/plain",
+                "text/xml",
+                "application/javascript",
+                "application/json",
+                "image/svg+xml",
+            ],
+        )
+        for forbidden in (
+            "text/html",
+            "image/jpeg",
+            "image/png",
+            "image/x-icon",
+            "font/woff",
+            "font/woff2",
+        ):
+            self.assertNotIn(forbidden, gzip_types[0].split())
+
+        for server in other_servers:
+            self.assertNotRegex(server, r"\bgzip(?:_|\s)")
+
     def test_fingerprinted_asset_regex_is_quoted_and_keeps_its_scope(self):
         match = re.search(
             r'location\s+~\*\s+"([^"\n]*\{8,\}[^"\n]*)"\s*\{',

@@ -53,7 +53,7 @@ func TestAuthoritativeShopStatusRoute(t *testing.T) {
 }
 
 func TestAuthoritativeShopBlocksEveryCatalogSurfaceWithoutDataLeak(t *testing.T) {
-	for _, path := range []string{"/catalog/categories", "/catalog/products", "/catalog/products/1/image", "/catalog/cart/validate"} {
+	for _, path := range []string{"/catalog/categories", "/catalog/products", "/catalog/products/1/image", "/catalog/products/1/image/320", "/catalog/cart/validate"} {
 		t.Run(path, func(t *testing.T) {
 			catalogService := &catalogRouterService{}
 			access := &shopAccessRouterDouble{err: orders.ErrCompanyShopClosed}
@@ -117,6 +117,7 @@ func TestAuthoritativeEmployeeReachesEveryCatalogSurfaceWithCompanyContext(t *te
 		"/catalog/categories?company_id=9",
 		"/catalog/products?company_id=9",
 		"/catalog/products/1/image?company_id=9",
+		"/catalog/products/1/image/320?company_id=9",
 	} {
 		t.Run(path, func(t *testing.T) {
 			service := &catalogRouterService{}

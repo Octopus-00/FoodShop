@@ -71,6 +71,7 @@ type catalogE2EProducts struct {
 		Origin           *string `json:"origin"`
 		Available        bool    `json:"available"`
 		ImageURL         string  `json:"image_url"`
+		ThumbnailURL     string  `json:"thumbnail_url"`
 		HasImage         bool    `json:"has_image"`
 	} `json:"items"`
 	Page  int    `json:"page"`
@@ -134,8 +135,19 @@ func TestCatalogHTTPE2E(t *testing.T) {
 				available, promoted bool
 				normal, effective   int64
 			}{item.Available, item.Price.IsPromotional, item.Price.NormalNet, item.Price.EffectiveNet}
-			if item.CategoryID == "" || item.SubcategoryID == "" || item.Price.VATRate != "8.10" || item.ImageURL != "/catalog/products/"+item.ID+"/image" {
+			if item.CategoryID == "" || item.SubcategoryID == "" || item.Price.VATRate != "8.10" {
 				t.Fatalf("DTO incorrect: %+v", item)
+			}
+			if item.ID == idCatalogE2E(f.literal) {
+				originalURL, originalErr := url.Parse(item.ImageURL)
+				thumbnailURL, thumbnailErr := url.Parse(item.ThumbnailURL)
+				if originalErr != nil || thumbnailErr != nil || originalURL.Path != "/catalog/products/"+item.ID+"/image" ||
+					thumbnailURL.Path != "/catalog/products/"+item.ID+"/image/320" || len(originalURL.Query().Get("v")) != 16 ||
+					originalURL.Query().Get("v") != thumbnailURL.Query().Get("v") || strings.Contains(item.ImageURL+item.ThumbnailURL, f.customImage) {
+					t.Fatalf("versioned image URLs incorrect: %+v", item)
+				}
+			} else if item.ImageURL != "/catalog/products/"+item.ID+"/image" || item.ThumbnailURL != "/catalog/products/"+item.ID+"/image/320" {
+				t.Fatalf("default image URLs incorrect: %+v", item)
 			}
 		}
 		if got := byID[idCatalogE2E(f.visible)]; !got.available || got.normal != 1200 || got.effective != 1200 || got.promoted {
@@ -237,14 +249,25 @@ func TestCatalogHTTPE2E(t *testing.T) {
 		if custom.Code != 200 || custom.Header().Get("Content-Type") != "image/png" || !bytes.Equal(custom.Body.Bytes(), []byte("\x89PNG\r\n\x1a\nG7F")) {
 			t.Fatal("custom image incorrect")
 		}
+		thumbnail := f.get("individual", f.customImageProduct+"/320?v=AAAAAAAAAAAAAAAA", "")
+		if thumbnail.Code != 200 || thumbnail.Header().Get("Content-Type") != "image/png" ||
+			!bytes.Equal(thumbnail.Body.Bytes(), custom.Body.Bytes()) || thumbnail.Header().Get("ETag") == custom.Header().Get("ETag") {
+			t.Fatalf("pre-backfill thumbnail fallback incorrect: status=%d headers=%v", thumbnail.Code, thumbnail.Header())
+		}
 		for _, id := range []int64{f.hiddenProduct, f.hiddenCategoryProduct, f.hiddenSubcategoryProduct} {
 			if got := f.get("individual", "/catalog/products/"+idCatalogE2E(id)+"/image", ""); got.Code != 404 {
 				t.Fatalf("invisible=%d status=%d", id, got.Code)
+			}
+			if got := f.get("individual", "/catalog/products/"+idCatalogE2E(id)+"/image/320", ""); got.Code != 404 {
+				t.Fatalf("invisible thumbnail=%d status=%d", id, got.Code)
 			}
 		}
 		for profile, status := range map[string]int{"anonymous": 401, "employee": 403, "admin": 403} {
 			if got := f.get(profile, path, ""); got.Code != status {
 				t.Fatalf("image profile=%s status=%d", profile, got.Code)
+			}
+			if got := f.get(profile, path+"/320", ""); got.Code != status {
+				t.Fatalf("thumbnail profile=%s status=%d", profile, got.Code)
 			}
 		}
 	})

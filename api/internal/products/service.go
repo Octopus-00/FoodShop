@@ -331,13 +331,45 @@ func OpenProductImage(ctx context.Context, imageStore storage.ImageStore, imageP
 	if err != nil {
 		return ProductImage{}, err
 	}
+	return productImageFromOpened(opened, "custom", *imagePath)
+}
+
+// OpenProductThumbnail ouvre uniquement la variante 320 déjà publiée. Son ETag
+// possède un namespace distinct de l'original même lorsque les octets encodés
+// auraient fortuitement le même hash ou la même taille.
+func OpenProductThumbnail(ctx context.Context, imageStore storage.ProductImageFamilyStore, originalPath string) (ProductImage, error) {
+	if imageStore == nil {
+		return ProductImage{}, errors.New("product image family store unavailable")
+	}
+	opened, err := imageStore.OpenProductThumbnail(ctx, originalPath)
+	if err != nil {
+		return ProductImage{}, err
+	}
+	return productImageFromOpened(opened, "thumbnail", originalPath)
+}
+
+// OpenProductThumbnailFallback sert temporairement l'original sous l'identité
+// cache de la ressource thumbnail. Le contenu peut être identique, mais son
+// ETag reste distinct de celui de l'endpoint original.
+func OpenProductThumbnailFallback(ctx context.Context, imageStore storage.ImageStore, originalPath string) (ProductImage, error) {
+	if imageStore == nil {
+		return ProductImage{}, errors.New("image store unavailable")
+	}
+	opened, err := imageStore.Open(ctx, originalPath)
+	if err != nil {
+		return ProductImage{}, err
+	}
+	return productImageFromOpened(opened, "thumbnail-fallback", originalPath)
+}
+
+func productImageFromOpened(opened storage.OpenedImage, etagNamespace, identity string) (ProductImage, error) {
 	contentType, err := detectStoredImageType(opened.Content)
 	if err != nil {
 		_ = opened.Content.Close()
 		return ProductImage{}, err
 	}
 	return ProductImage{ContentType: contentType, Content: opened.Content, Size: opened.Size,
-		ETag: imageETag("custom", *imagePath), Close: opened.Content.Close}, nil
+		ETag: imageETag(etagNamespace, identity), Close: opened.Content.Close}, nil
 }
 
 func detectStoredImageType(content io.ReadSeeker) (string, error) {

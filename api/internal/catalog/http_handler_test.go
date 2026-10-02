@@ -41,12 +41,17 @@ func (s *catalogHTTPServiceDouble) ListProducts(ctx context.Context, audience ca
 }
 
 type catalogHTTPImageDouble struct {
-	image    products.ProductImage
-	err      error
-	ctx      context.Context
-	id       int64
-	audience catalogaudience.Audience
-	calls    int
+	image, thumbnail      products.ProductImage
+	err, thumbnailErr     error
+	ctx                   context.Context
+	id                    int64
+	audience              catalogaudience.Audience
+	calls, thumbnailCalls int
+}
+
+func (s *catalogHTTPImageDouble) GetThumbnail(ctx context.Context, audience catalogaudience.Audience, id int64) (products.ProductImage, error) {
+	s.ctx, s.audience, s.id, s.thumbnailCalls = ctx, audience, id, s.thumbnailCalls+1
+	return s.thumbnail, s.thumbnailErr
 }
 
 func (s *catalogHTTPImageDouble) GetImage(ctx context.Context, audience catalogaudience.Audience, id int64) (products.ProductImage, error) {
@@ -225,6 +230,8 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 	product := catalogHTTPProduct(t, 9007199254740993)
 	name, detail := `Crème "spéciale" </script>`, "ligne\nsuivante"
 	product.Name, product.Detail = name, &detail
+	revision := "AAAAAAAAAAAAAAAA"
+	product.ImageRevision = &revision
 	service := &catalogHTTPServiceDouble{page: CatalogProductPage{Items: []CatalogProduct{product}, Page: 10, Limit: 2, Total: math.MaxInt64}}
 	response := httptest.NewRecorder()
 	NewHandler(service, nil).ListProducts(response, catalogTestRequest(http.MethodGet, "/catalog/products?page=10&limit=2", nil))
@@ -237,6 +244,7 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 			Reference        string  `json:"reference"`
 			Name             string  `json:"name"`
 			ImageURL         string  `json:"image_url"`
+			ThumbnailURL     string  `json:"thumbnail_url"`
 			HasImage         bool    `json:"has_image"`
 			Detail           *string `json:"detail"`
 			UnitQuantity     *string `json:"unit_quantity"`
@@ -271,8 +279,40 @@ func TestCatalogProductsExactDTOAndEscaping(t *testing.T) {
 	if item.ID != "9007199254740993" || item.CategoryID != "9223372036854775806" || item.SubcategoryID != "9223372036854775807" ||
 		item.Name != name || value(item.Detail) != detail || item.UnitQuantity != nil || item.UnitContentValue != nil || item.UnitContentUnit != nil || item.WeightKg != nil || item.Origin != nil ||
 		item.Price.NormalNet != 450 || item.Price.EffectiveNet != 400 || item.Price.NormalGross != 462 || item.Price.EffectiveGross != 410 || item.Price.VATRate != "2.60" || !item.Price.Promotional ||
-		item.PromotionOffer != nil || item.Unit != "KG" || !item.Available || !item.HasImage || item.ImageURL != "/catalog/products/9007199254740993/image" || body.Total != "9223372036854775807" {
+		item.PromotionOffer != nil || item.Unit != "KG" || !item.Available || !item.HasImage ||
+		item.ImageURL != "/catalog/products/9007199254740993/image?v=AAAAAAAAAAAAAAAA" ||
+		item.ThumbnailURL != "/catalog/products/9007199254740993/image/320?v=AAAAAAAAAAAAAAAA" || body.Total != "9223372036854775807" {
 		t.Fatalf("decoded DTO=%+v body=%s", item, response.Body.String())
+	}
+}
+
+func TestCatalogProductDTOImageURLsVersioningAndFallbackContract(t *testing.T) {
+	pathA := "products/42/0123456789abcdef0123456789abcdef.png"
+	pathB := "products/42/fedcba9876543210fedcba9876543210.jpg"
+	revisionA, revisionB := imageRevision(&pathA), imageRevision(&pathB)
+	if revisionA == nil || revisionB == nil || *revisionA == *revisionB {
+		t.Fatal("fixture revisions invalid")
+	}
+	product := catalogHTTPProduct(t, 42)
+	product.ImageRevision = revisionA
+	dto, err := toCatalogProductDTO(product, "9")
+	if err != nil || dto.ImageURL != "/catalog/products/42/image?v="+*revisionA+"&company_id=9" ||
+		dto.ThumbnailURL != "/catalog/products/42/image/320?v="+*revisionA+"&company_id=9" {
+		t.Fatalf("dto=%+v err=%v", dto, err)
+	}
+	if strings.Contains(dto.ImageURL+dto.ThumbnailURL, "0123456789abcdef") || strings.Contains(dto.ImageURL+dto.ThumbnailURL, ".png") {
+		t.Fatal("storage key leaked in DTO URLs")
+	}
+	product.ImageRevision = revisionB
+	replaced, _ := toCatalogProductDTO(product, "")
+	if replaced.ImageURL == dto.ImageURL || replaced.ThumbnailURL == dto.ThumbnailURL {
+		t.Fatal("image replacement did not change versioned URLs")
+	}
+
+	product.HasImage, product.ImageRevision = false, nil
+	withoutImage, err := toCatalogProductDTO(product, "")
+	if err != nil || withoutImage.HasImage || withoutImage.ImageURL != "/catalog/products/42/image" || withoutImage.ThumbnailURL != "/catalog/products/42/image/320" {
+		t.Fatalf("no-image DTO=%+v err=%v", withoutImage, err)
 	}
 }
 
@@ -363,7 +403,7 @@ func TestCatalogImageHandler(t *testing.T) {
 	content := []byte("image-content")
 	closed := 0
 	images := &catalogHTTPImageDouble{image: products.ProductImage{ContentType: "image/png", Content: bytes.NewReader(content), Size: int64(len(content)), ETag: `"etag"`, Close: func() error { closed++; return nil }}}
-	request := catalogTestRequest(http.MethodGet, "/", nil)
+	request := catalogTestRequest(http.MethodGet, "/?v=AAAAAAAAAAAAAAAA", nil)
 	request.SetPathValue("id", "9007199254740993")
 	response := httptest.NewRecorder()
 	NewHandler(nil, images).GetProductImage(response, request)
@@ -380,6 +420,98 @@ func TestCatalogImageHandler(t *testing.T) {
 	NewHandler(nil, images).GetProductImage(response, request)
 	if response.Code != 304 || response.Body.Len() != 0 || response.Header().Get("Cache-Control") != "private, no-cache" || closed != 1 {
 		t.Fatal("image 304 contract incorrect")
+	}
+}
+
+func TestCatalogThumbnailHandlerErrorsAreNeutral(t *testing.T) {
+	for _, test := range []struct {
+		name, id      string
+		err           error
+		status, calls int
+		code          string
+	}{
+		{"invalid", "01", nil, 400, 0, "invalid_request"},
+		{"not found", "1", ErrVisibleProductNotFound, 404, 1, "not_found"},
+		{"storage", "1", errors.New("SECRET STORAGE PATH"), 500, 1, "internal_error"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			images := &catalogHTTPImageDouble{thumbnailErr: test.err}
+			request := catalogTestRequest(http.MethodGet, "/", nil)
+			request.SetPathValue("id", test.id)
+			response := httptest.NewRecorder()
+			NewHandler(nil, images).GetProductThumbnail(response, request)
+			if response.Code != test.status || images.thumbnailCalls != test.calls || images.calls != 0 ||
+				response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) ||
+				strings.Contains(response.Body.String(), "SECRET STORAGE PATH") {
+				t.Fatalf("response=%d calls=%d body=%s", response.Code, images.thumbnailCalls, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestCatalogThumbnailHandlerQueryCacheAndRanges(t *testing.T) {
+	content := []byte("0123456789")
+	newImages := func() *catalogHTTPImageDouble {
+		return &catalogHTTPImageDouble{thumbnail: products.ProductImage{ContentType: "image/jpeg", Content: bytes.NewReader(content), Size: int64(len(content)), ETag: `"thumb-etag"`, Close: func() error { return nil }}}
+	}
+	for _, test := range []struct {
+		name, query string
+		status      int
+		calls       int
+	}{
+		{"absent", "", 200, 1},
+		{"correct-shaped", "?v=AAAAAAAAAAAAAAAA", 200, 1},
+		{"stale-shaped", "?v=AQIDBAUGBwgJCgsM", 200, 1},
+		{"company-and-version", "?company_id=9&v=AAAAAAAAAAAAAAAA", 200, 1},
+		{"empty", "?v=", 400, 0},
+		{"malformed", "?v=not-a-revision", 400, 0},
+		{"padded", "?v=AAAAAAAAAAAAAAAA%3D", 400, 0},
+		{"repeated", "?v=AAAAAAAAAAAAAAAA&v=AQIDBAUGBwgJCgsM", 400, 0},
+		{"unknown", "?size=320", 400, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			images := newImages()
+			request := catalogTestRequest(http.MethodGet, "/"+test.query, nil)
+			request.SetPathValue("id", "42")
+			response := httptest.NewRecorder()
+			NewHandler(nil, images).GetProductThumbnail(response, request)
+			if response.Code != test.status || images.thumbnailCalls != test.calls || images.calls != 0 {
+				t.Fatalf("status=%d thumbnailCalls=%d imageCalls=%d body=%s", response.Code, images.thumbnailCalls, images.calls, response.Body.String())
+			}
+			if test.status == 200 && (response.Header().Get("Content-Type") != "image/jpeg" || response.Header().Get("Cache-Control") != "private, no-cache" || response.Header().Get("ETag") != `"thumb-etag"`) {
+				t.Fatalf("headers=%v", response.Header())
+			}
+		})
+	}
+
+	images := newImages()
+	request := catalogTestRequest(http.MethodGet, "/?v=AAAAAAAAAAAAAAAA", nil)
+	request.SetPathValue("id", "42")
+	request.Header.Set("If-None-Match", `"thumb-etag"`)
+	response := httptest.NewRecorder()
+	NewHandler(nil, images).GetProductThumbnail(response, request)
+	if response.Code != http.StatusNotModified || response.Body.Len() != 0 {
+		t.Fatalf("304 status=%d body=%q", response.Code, response.Body.String())
+	}
+
+	images = newImages()
+	request = catalogTestRequest(http.MethodGet, "/?v=AAAAAAAAAAAAAAAA", nil)
+	request.SetPathValue("id", "42")
+	request.Header.Set("Range", "bytes=2-5")
+	response = httptest.NewRecorder()
+	NewHandler(nil, images).GetProductThumbnail(response, request)
+	if response.Code != http.StatusPartialContent || response.Body.String() != "2345" || response.Header().Get("Content-Range") != "bytes 2-5/10" {
+		t.Fatalf("range status=%d headers=%v body=%q", response.Code, response.Header(), response.Body.String())
+	}
+
+	images = newImages()
+	request = catalogTestRequest(http.MethodGet, "/", nil)
+	request.SetPathValue("id", "42")
+	request.Header.Set("Range", "bytes=20-30")
+	response = httptest.NewRecorder()
+	NewHandler(nil, images).GetProductThumbnail(response, request)
+	if response.Code != http.StatusRequestedRangeNotSatisfiable || response.Header().Get("Content-Range") != "bytes */10" {
+		t.Fatalf("invalid range status=%d headers=%v", response.Code, response.Header())
 	}
 }
 

@@ -40,6 +40,7 @@ type Product struct {
 	TaxRate          orders.VATRate
 	HasPositiveStock bool
 	HasImage         bool
+	ImagePath        *string
 	Promotion        *promotions.Promotion
 }
 

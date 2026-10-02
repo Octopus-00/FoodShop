@@ -71,6 +71,7 @@ type CatalogProduct struct {
 	Origin           *string
 	Available        bool
 	HasImage         bool
+	ImageRevision    *string
 }
 
 type CatalogProductPage struct {
@@ -166,6 +167,7 @@ func projectProductWithEffectivePrice(product Product, effective promotions.Effe
 		UnitContentUnit:  cloneString(product.UnitContentUnit),
 		WeightKg:         cloneString(product.WeightKg), Origin: cloneString(product.Origin),
 		Available: product.HasPositiveStock, HasImage: product.HasImage,
+		ImageRevision: imageRevision(product.ImagePath),
 	}, nil
 }
 

@@ -44,6 +44,12 @@ func (s *catalogRouterService) GetImage(context.Context, catalogaudience.Audienc
 		ETag: `"etag"`, Close: func() error { return nil }}, nil
 }
 
+func (s *catalogRouterService) GetThumbnail(context.Context, catalogaudience.Audience, int64) (products.ProductImage, error) {
+	s.imageCalls++
+	return products.ProductImage{ContentType: "image/jpeg", Content: bytes.NewReader([]byte("jpg")), Size: 3,
+		ETag: `"thumbnail-etag"`, Close: func() error { return nil }}, nil
+}
+
 func (s *catalogRouterService) ValidateCart(context.Context, catalogaudience.Audience, []catalog.CartValidationItem) (catalog.CartValidationResult, error) {
 	s.validationCalls++
 	return catalog.CartValidationResult{Items: []catalog.CatalogProduct{}, UnavailableProductIDs: []int64{}}, nil
@@ -105,7 +111,7 @@ func TestCatalogRouterProfileAuthorization(t *testing.T) {
 	routes := []struct {
 		path string
 		kind string
-	}{{"/catalog/categories", "categories"}, {"/catalog/products", "products"}, {"/catalog/products/1/image", "image"}}
+	}{{"/catalog/categories", "categories"}, {"/catalog/products", "products"}, {"/catalog/products/1/image", "image"}, {"/catalog/products/1/image/320", "thumbnail"}}
 	profiles := []struct {
 		name, role, customerType string
 		status                   int
@@ -165,9 +171,11 @@ func TestCatalogRouterMethodsHEADAndPaths(t *testing.T) {
 		{"head categories", "HEAD", "/catalog/categories", 200, 1},
 		{"head products", "HEAD", "/catalog/products", 200, 1},
 		{"head image", "HEAD", "/catalog/products/1/image", 200, 1},
+		{"head thumbnail", "HEAD", "/catalog/products/1/image/320", 200, 1},
 		{"post products", "POST", "/catalog/products", 405, 0},
 		{"put categories", "PUT", "/catalog/categories", 405, 0},
 		{"delete image", "DELETE", "/catalog/products/1/image", 405, 0},
+		{"delete thumbnail", "DELETE", "/catalog/products/1/image/320", 405, 0},
 		{"categories slash", "GET", "/catalog/categories/", 404, 0},
 		{"products slash", "GET", "/catalog/products/", 404, 0},
 		{"no product detail", "GET", "/catalog/products/1", 404, 0},

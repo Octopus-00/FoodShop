@@ -102,7 +102,7 @@ const listProductsBaseSQL = `SELECT
     publication.price_cents, p.unit::text, p.unit_quantity::text,
     p.unit_content_value::text, p.unit_content_unit::text,
     p.weight_kg::text, p.origin, tc.rate::text,
-    COALESCE(st.quantity > 0, FALSE), p.image_path IS NOT NULL,
+    COALESCE(st.quantity > 0, FALSE), p.image_path,
     pp.id, pp.promotional_price_cents, pp.minimum_quantity, pp.starts_at, pp.ends_at, pp.active,
     pp.created_at, pp.updated_at
 FROM products AS p
@@ -196,7 +196,7 @@ func (r *Repository) ListProducts(ctx context.Context, audience catalogaudience.
 
 	items := make([]Product, 0)
 	for rows.Next() {
-		product, err := scanProduct(rows)
+		product, err := scanProductWithImagePath(rows)
 		if err != nil {
 			return ProductPage{}, repositoryError("scan product", err)
 		}
@@ -235,7 +235,19 @@ WHERE p.id = $1 AND publication.customer_type = $2
 type scanner interface{ Scan(...any) error }
 
 func scanProduct(row scanner) (Product, error) {
+	return scanProductProjection(row, false)
+}
+
+func scanProductWithImagePath(row scanner) (Product, error) {
+	return scanProductProjection(row, true)
+}
+
+func scanProductProjection(row scanner, withImagePath bool) (Product, error) {
 	var product Product
+	imageProjection := any(&product.HasImage)
+	if withImagePath {
+		imageProjection = &product.ImagePath
+	}
 	var taxRate string
 	var promotionID *int64
 	var promotionPrice *int32
@@ -247,7 +259,7 @@ func scanProduct(row scanner) (Product, error) {
 		&product.CategoryID, &product.SubcategoryID, &product.PriceCents,
 		&product.Unit, &product.UnitQuantity, &product.UnitContentValue,
 		&product.UnitContentUnit, &product.WeightKg, &product.Origin, &taxRate,
-		&product.HasPositiveStock, &product.HasImage, &promotionID, &promotionPrice, &promotionMinimumQuantity,
+		&product.HasPositiveStock, imageProjection, &promotionID, &promotionPrice, &promotionMinimumQuantity,
 		&promotionStarts, &promotionEnds, &promotionActive,
 		&promotionCreated, &promotionUpdated,
 	); err != nil {
@@ -258,6 +270,9 @@ func scanProduct(row scanner) (Product, error) {
 		return Product{}, fmt.Errorf("invalid persisted VAT rate: %w", err)
 	}
 	product.TaxRate = rate
+	if withImagePath {
+		product.HasImage = product.ImagePath != nil
+	}
 	if promotionID != nil {
 		if promotionPrice == nil || promotionActive == nil || promotionCreated == nil || promotionUpdated == nil {
 			return Product{}, errors.New("incomplete persisted promotion")

@@ -25,6 +25,8 @@ const (
 	MaxImagePixels = 16_000_000
 )
 
+var ErrImageNotFound = errors.New("image not found")
+
 // ImageStore sépare l'orchestration métier du filesystem concret.
 type ImageStore interface {
 	Save(context.Context, int64, string, io.Reader) (string, error)
@@ -260,6 +262,9 @@ func (s *LocalImageStore) Open(ctx context.Context, storageKey string) (OpenedIm
 	}
 	file, err := os.Open(path)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return OpenedImage{}, ErrImageNotFound
+		}
 		return OpenedImage{}, errors.New("open image")
 	}
 	info, err := file.Stat()

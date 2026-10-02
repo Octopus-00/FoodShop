@@ -290,6 +290,8 @@ func NewRouter(
 		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.ListProducts))))
 	mux.Handle("GET /catalog/products/{id}/image",
 		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.GetProductImage))))
+	mux.Handle("GET /catalog/products/{id}/image/320",
+		requireAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.GetProductThumbnail))))
 	mux.Handle("POST /catalog/cart/validate",
 		requireMutationAuthentication(catalogAccess(http.HandlerFunc(catalogHandler.ValidateCart))))
 

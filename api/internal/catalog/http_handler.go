@@ -22,6 +22,7 @@ type CatalogProcessor interface {
 
 type CatalogImageProcessor interface {
 	GetImage(context.Context, catalogaudience.Audience, int64) (products.ProductImage, error)
+	GetThumbnail(context.Context, catalogaudience.Audience, int64) (products.ProductImage, error)
 }
 
 type CartValidationProcessor interface {
@@ -90,6 +91,7 @@ type catalogProductDTO struct {
 	Origin           *string                   `json:"origin"`
 	Available        bool                      `json:"available"`
 	ImageURL         string                    `json:"image_url"`
+	ThumbnailURL     string                    `json:"thumbnail_url"`
 	HasImage         bool                      `json:"has_image"`
 }
 
@@ -171,8 +173,16 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetProductImage(w http.ResponseWriter, r *http.Request) {
+	h.serveProductImage(w, r, false)
+}
+
+func (h *Handler) GetProductThumbnail(w http.ResponseWriter, r *http.Request) {
+	h.serveProductImage(w, r, true)
+}
+
+func (h *Handler) serveProductImage(w http.ResponseWriter, r *http.Request, thumbnail bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || !onlyOptionalCompanyContext(query) {
+	if err != nil || !validCatalogImageQuery(query) {
 		writeCatalogInvalidRequest(w)
 		return
 	}
@@ -188,7 +198,12 @@ func (h *Handler) GetProductImage(w http.ResponseWriter, r *http.Request) {
 	}
 	// GetImage réapplique la visibilité Catalogue avant d'ouvrir le fichier :
 	// connaître un ID ou une ancienne URL ne contourne pas l'audience courante.
-	image, err := h.images.GetImage(r.Context(), audience, id)
+	var image products.ProductImage
+	if thumbnail {
+		image, err = h.images.GetThumbnail(r.Context(), audience, id)
+	} else {
+		image, err = h.images.GetImage(r.Context(), audience, id)
+	}
 	if errors.Is(err, ErrVisibleProductNotFound) {
 		writeCatalogError(w, http.StatusNotFound, "not_found", "Ressource introuvable.")
 		return
@@ -206,6 +221,26 @@ func (h *Handler) GetProductImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.ServeContent(w, r, "", time.Time{}, image.Content)
+}
+
+func validCatalogImageQuery(query url.Values) bool {
+	for key, values := range query {
+		if (key != "company_id" && key != "v") || len(values) != 1 {
+			return false
+		}
+		if key == "company_id" {
+			if _, ok := parseCatalogID(values[0]); !ok {
+				return false
+			}
+		}
+		// v est un indice de cache, jamais une preuve d'accès. Une ancienne
+		// révision canonique reste donc acceptée et sert l'image actuellement
+		// visible après les contrôles Auth/audience habituels.
+		if key == "v" && !validImageRevision(values[0]) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseCatalogProductQuery(rawQuery string) (ProductFilter, bool) {
@@ -339,7 +374,10 @@ func toCatalogProductDTO(product CatalogProduct, companyID string) (catalogProdu
 		PromotionOffer: offer,
 		Unit:           product.Unit, UnitQuantity: product.UnitQuantity, UnitContentValue: product.UnitContentValue,
 		UnitContentUnit: product.UnitContentUnit, WeightKg: product.WeightKg, Origin: product.Origin,
-		Available: product.Available, ImageURL: catalogImageURL(id, companyID), HasImage: product.HasImage,
+		Available:    product.Available,
+		ImageURL:     catalogImageURL(id, "image", product.ImageRevision, companyID),
+		ThumbnailURL: catalogImageURL(id, "image/320", product.ImageRevision, companyID),
+		HasImage:     product.HasImage,
 	}, nil
 }
 
@@ -351,12 +389,19 @@ func queryCompanyID(query url.Values) string {
 	return ""
 }
 
-func catalogImageURL(productID, companyID string) string {
-	path := "/catalog/products/" + productID + "/image"
-	if companyID != "" {
-		return path + "?company_id=" + url.QueryEscape(companyID)
+func catalogImageURL(productID, suffix string, revision *string, companyID string) string {
+	path := "/catalog/products/" + productID + "/" + suffix
+	query := make([]string, 0, 2)
+	if revision != nil {
+		query = append(query, "v="+url.QueryEscape(*revision))
 	}
-	return path
+	if companyID != "" {
+		query = append(query, "company_id="+url.QueryEscape(companyID))
+	}
+	if len(query) == 0 {
+		return path
+	}
+	return path + "?" + strings.Join(query, "&")
 }
 
 func setCatalogJSONHeaders(w http.ResponseWriter) {

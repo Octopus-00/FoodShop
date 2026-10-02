@@ -246,7 +246,7 @@ func run() error {
 	// partage aucun DTO ni aucune route avec l'administration Products.
 	catalogRepository := catalog.NewRepository(pool)
 	catalogService := catalog.NewService(catalogRepository, nil)
-	catalogImageService := catalog.NewImageService(catalogService, imageStore)
+	catalogImageService := catalog.NewImageService(catalogService, imageStore, log.Default())
 	catalogHandler := catalog.NewHandler(catalogService, catalogImageService)
 	// Promotions partage le pool HTTP et réutilise le Product Repository déjà
 	// construit comme lecteur : aucun second pool ni accès Product dupliqué.

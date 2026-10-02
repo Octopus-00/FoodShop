@@ -213,13 +213,17 @@ func TestServicePreservesFieldsNullabilityExactStringsAndIDs(t *testing.T) {
 	product.Detail = nil
 	product.HasPositiveStock = true
 	product.HasImage = true
+	imagePath := "products/42/0123456789abcdef0123456789abcdef.png"
+	product.ImagePath = &imagePath
 	repository := &serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}
 	page, err := NewService(repository, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := page.Items[0]
+	wantRevision := imageRevision(&imagePath)
 	if got.ID != math.MaxInt64 || got.Detail != nil || !got.Available || !got.HasImage ||
+		got.ImageRevision == nil || wantRevision == nil || *got.ImageRevision != *wantRevision ||
 		value(got.UnitQuantity) != "1.250" || value(got.UnitContentValue) != "0.330" ||
 		value(got.UnitContentUnit) != "ML" || value(got.WeightKg) != "2.125" || value(got.Origin) != "Suisse" {
 		t.Fatalf("projection=%+v", got)
@@ -228,6 +232,16 @@ func TestServicePreservesFieldsNullabilityExactStringsAndIDs(t *testing.T) {
 	*got.Origin = "modifié"
 	if *product.Origin != "Suisse" {
 		t.Fatal("projection aliases repository pointer")
+	}
+}
+
+func TestServiceOmitsImageRevisionWithoutCustomImage(t *testing.T) {
+	product := serviceProduct(t, 1, nil)
+	product.HasImage = false
+	product.ImagePath = nil
+	page, err := NewService(&serviceRepositoryDouble{products: ProductPage{Items: []Product{product}, Total: 1}}, func() time.Time { return time.Time{} }).ListProducts(context.Background(), catalogaudience.Individual, ProductFilter{Page: 1, Limit: 40})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ImageRevision != nil {
+		t.Fatalf("page=%+v err=%v", page, err)
 	}
 }
 

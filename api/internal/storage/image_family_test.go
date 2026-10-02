@@ -224,6 +224,17 @@ func TestLocalImageStoreProductThumbnailRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestLocalImageStoreDistinguishesMissingImageFromOtherOpenErrors(t *testing.T) {
+	store := newImageFamilyStore(t)
+	original := "products/42/" + productTokenA + ".png"
+	if _, err := store.OpenProductThumbnail(context.Background(), original); !errors.Is(err, ErrImageNotFound) {
+		t.Fatalf("missing thumbnail error=%v", err)
+	}
+	if _, err := store.Open(context.Background(), "../invalid"); err == nil || errors.Is(err, ErrImageNotFound) {
+		t.Fatalf("invalid key was confused with absence: %v", err)
+	}
+}
+
 type failingImageReader struct{ read bool }
 
 func (reader *failingImageReader) Read(destination []byte) (int, error) {

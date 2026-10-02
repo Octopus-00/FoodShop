@@ -41,14 +41,15 @@ func (r *imageRepositoryDouble) RemoveImage(_ context.Context, id int64) error {
 }
 
 type imageStoreDouble struct {
-	key, extension         string
-	data                   []byte
-	saveErr, removeErr     error
-	saveCalls, removeCalls int
-	openData               []byte
-	openErr                error
-	openKey                string
-	openCalls, closeCalls  int
+	key, extension                   string
+	data, thumbnailData              []byte
+	saveErr, thumbnailErr, removeErr error
+	saveCalls, thumbnailCalls        int
+	removeCalls, familyRemoveCalls   int
+	openData                         []byte
+	openErr                          error
+	openKey                          string
+	openCalls, closeCalls            int
 }
 
 func (s *imageStoreDouble) Open(_ context.Context, key string) (storage.OpenedImage, error) {
@@ -76,6 +77,26 @@ func (s *imageStoreDouble) Save(_ context.Context, _ int64, extension string, so
 }
 func (s *imageStoreDouble) Remove(_ context.Context, key string) error {
 	s.removeCalls++
+	s.key = key
+	return s.removeErr
+}
+func (s *imageStoreDouble) SaveProductThumbnail(_ context.Context, key string, source io.Reader) (string, error) {
+	s.thumbnailCalls++
+	s.thumbnailData, _ = io.ReadAll(source)
+	thumbnailKey, err := storage.ProductThumbnailKey(key)
+	if err != nil {
+		return "", err
+	}
+	return thumbnailKey, s.thumbnailErr
+}
+func (s *imageStoreDouble) OpenProductThumbnail(context.Context, string) (storage.OpenedImage, error) {
+	return storage.OpenedImage{}, errors.New("not implemented")
+}
+func (s *imageStoreDouble) RemoveProductThumbnail(context.Context, string) error {
+	return errors.New("not implemented")
+}
+func (s *imageStoreDouble) RemoveProductImageFamily(_ context.Context, key string) error {
+	s.familyRemoveCalls++
 	s.key = key
 	return s.removeErr
 }
@@ -113,10 +134,98 @@ func TestServiceReplaceImageJPEGAndPNG(t *testing.T) {
 				extension = ".jpg"
 			}
 			repo := &imageRepositoryDouble{replaceOut: products.AdminProduct{Product: products.Product{ID: 7, Active: format == "jpeg"}}}
-			store := &imageStoreDouble{key: "products/7/random" + extension}
+			store := &imageStoreDouble{key: "products/7/0123456789abcdef0123456789abcdef" + extension}
 			got, err := imageService(repo, store).ReplaceImage(context.Background(), 7, bytes.NewReader(data))
-			if err != nil || got.ID != 7 || store.saveCalls != 1 || store.extension != extension || !bytes.Equal(store.data, data) || repo.replaceKey != store.key || repo.replaceCalls != 1 || store.removeCalls != 0 {
+			if err != nil || got.ID != 7 || store.saveCalls != 1 || store.thumbnailCalls != 1 || len(store.thumbnailData) == 0 ||
+				store.extension != extension || !bytes.Equal(store.data, data) || repo.replaceKey != store.key || repo.replaceCalls != 1 || store.familyRemoveCalls != 0 {
 				t.Fatal("ReplaceImage valide incorrect")
+			}
+			_, thumbnailFormat, decodeErr := image.Decode(bytes.NewReader(store.thumbnailData))
+			if decodeErr != nil || thumbnailFormat != format {
+				t.Fatalf("thumbnail %s invalide: format=%q err=%v", format, thumbnailFormat, decodeErr)
+			}
+		})
+	}
+}
+
+func TestServiceReplaceImageOpaquePNGCreatesJPEGThumbnail(t *testing.T) {
+	value := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	for y := range 2 {
+		for x := range 3 {
+			value.SetNRGBA(x, y, color.NRGBA{R: 20, G: 80, B: 140, A: 255})
+		}
+	}
+	var source bytes.Buffer
+	if err := png.Encode(&source, value); err != nil {
+		t.Fatal(err)
+	}
+	repo := &imageRepositoryDouble{replaceOut: products.AdminProduct{Product: products.Product{ID: 7}}}
+	store := &imageStoreDouble{key: "products/7/0123456789abcdef0123456789abcdef.png"}
+	if _, err := imageService(repo, store).ReplaceImage(context.Background(), 7, bytes.NewReader(source.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	_, format, err := image.Decode(bytes.NewReader(store.thumbnailData))
+	if err != nil || format != "jpeg" {
+		t.Fatalf("PNG opaque non converti en JPEG: format=%q err=%v", format, err)
+	}
+}
+
+func TestServiceReplaceImagePersistsOriginalAndExpectedThumbnailFormat(t *testing.T) {
+	opaque := image.NewNRGBA(image.Rect(0, 0, 4, 3))
+	for y := range 3 {
+		for x := range 4 {
+			opaque.SetNRGBA(x, y, color.NRGBA{R: 20, G: 80, B: 140, A: 255})
+		}
+	}
+	alpha := image.NewNRGBA(image.Rect(0, 0, 4, 3))
+	for y := range 3 {
+		for x := range 4 {
+			alpha.SetNRGBA(x, y, color.NRGBA{R: 20, G: 80, B: 140, A: 255})
+		}
+	}
+	alpha.SetNRGBA(0, 0, color.NRGBA{R: 20, G: 80, B: 140, A: 100})
+	encode := func(value image.Image) []byte {
+		var output bytes.Buffer
+		if err := png.Encode(&output, value); err != nil {
+			t.Fatal(err)
+		}
+		return output.Bytes()
+	}
+	for _, tc := range []struct {
+		name, thumbnailFormat string
+		data                  []byte
+	}{
+		{"jpeg", "jpeg", encodedImage(t, "jpeg")},
+		{"opaque_png", "jpeg", encode(opaque)},
+		{"alpha_png", "png", encode(alpha)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := storage.NewLocalImageStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo := &imageRepositoryDouble{replaceOut: products.AdminProduct{Product: products.Product{ID: 7}}}
+			if _, err = products.NewProductService(repo, categoryReader{}, subcategoryReader{}, store).
+				ReplaceImage(context.Background(), 7, bytes.NewReader(tc.data)); err != nil {
+				t.Fatal(err)
+			}
+			original, err := store.Open(context.Background(), repo.replaceKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			originalData, readErr := io.ReadAll(original.Content)
+			closeErr := original.Content.Close()
+			if readErr != nil || closeErr != nil || !bytes.Equal(originalData, tc.data) {
+				t.Fatal("original non conservé exactement")
+			}
+			thumbnail, err := store.OpenProductThumbnail(context.Background(), repo.replaceKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, format, decodeErr := image.Decode(thumbnail.Content)
+			closeErr = thumbnail.Content.Close()
+			if decodeErr != nil || closeErr != nil || format != tc.thumbnailFormat {
+				t.Fatalf("thumbnail stocké invalide: format=%q err=%v close=%v", format, decodeErr, closeErr)
 			}
 		})
 	}
@@ -157,9 +266,9 @@ func TestServiceReplaceImageCompensation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &imageRepositoryDouble{replaceErr: tc.repositoryErr}
-			store := &imageStoreDouble{key: "products/7/new.jpg", removeErr: tc.removeErr}
+			store := &imageStoreDouble{key: "products/7/0123456789abcdef0123456789abcdef.jpg", removeErr: tc.removeErr}
 			_, err := imageService(repo, store).ReplaceImage(context.Background(), 7, bytes.NewReader(encodedImage(t, "jpeg")))
-			if err == nil || store.removeCalls != 1 || store.key != "products/7/new.jpg" {
+			if err == nil || store.familyRemoveCalls != 1 || store.key != "products/7/0123456789abcdef0123456789abcdef.jpg" {
 				t.Fatal("compensation absente")
 			}
 			if errors.Is(tc.repositoryErr, notFound) && !errors.Is(err, notFound) {
@@ -172,11 +281,64 @@ func TestServiceReplaceImageCompensation(t *testing.T) {
 	}
 }
 
+func TestServiceReplaceImageDatabaseFailureLeavesNoNewFamilyAndPreservesOld(t *testing.T) {
+	store, err := storage.NewLocalImageStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldKey, err := store.Save(context.Background(), 7, ".jpg", bytes.NewReader(encodedImage(t, "jpeg")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.SaveProductThumbnail(context.Background(), oldKey, bytes.NewReader(encodedImage(t, "jpeg"))); err != nil {
+		t.Fatal(err)
+	}
+	repo := &imageRepositoryDouble{replaceErr: errors.New("database unavailable")}
+	service := products.NewProductService(repo, categoryReader{}, subcategoryReader{}, store)
+	if _, err = service.ReplaceImage(context.Background(), 7, bytes.NewReader(encodedImage(t, "png"))); err == nil {
+		t.Fatal("échec DB attendu")
+	}
+	if repo.replaceKey == "" || repo.replaceKey == oldKey {
+		t.Fatal("nouvelle révision non créée")
+	}
+	if opened, openErr := store.Open(context.Background(), repo.replaceKey); openErr == nil {
+		_ = opened.Content.Close()
+		t.Fatal("original orphelin après échec DB")
+	}
+	if opened, openErr := store.OpenProductThumbnail(context.Background(), repo.replaceKey); openErr == nil {
+		_ = opened.Content.Close()
+		t.Fatal("thumbnail orphelin après échec DB")
+	}
+	oldOriginal, err := store.Open(context.Background(), oldKey)
+	if err != nil {
+		t.Fatal("ancien original supprimé")
+	}
+	_ = oldOriginal.Content.Close()
+	oldThumbnail, err := store.OpenProductThumbnail(context.Background(), oldKey)
+	if err != nil {
+		t.Fatal("ancien thumbnail supprimé")
+	}
+	_ = oldThumbnail.Content.Close()
+}
+
+func TestServiceReplaceImageThumbnailFailureCompensatesFamily(t *testing.T) {
+	repo := &imageRepositoryDouble{}
+	store := &imageStoreDouble{
+		key:          "products/7/0123456789abcdef0123456789abcdef.png",
+		thumbnailErr: errors.New("THUMBNAIL_PATH_SECRET"),
+	}
+	_, err := imageService(repo, store).ReplaceImage(context.Background(), 7, bytes.NewReader(encodedImage(t, "png")))
+	if err == nil || store.saveCalls != 1 || store.thumbnailCalls != 1 || store.familyRemoveCalls != 1 || repo.replaceCalls != 0 ||
+		strings.Contains(err.Error(), "THUMBNAIL_PATH_SECRET") {
+		t.Fatal("échec thumbnail non compensé ou détail interne exposé")
+	}
+}
+
 func TestServiceReplaceImageStorageFailure(t *testing.T) {
 	repo := &imageRepositoryDouble{}
 	store := &imageStoreDouble{saveErr: errors.New("PATH_SECRET")}
 	_, err := imageService(repo, store).ReplaceImage(context.Background(), 7, bytes.NewReader(encodedImage(t, "png")))
-	if err == nil || repo.replaceCalls != 0 || strings.Contains(err.Error(), "PATH_SECRET") {
+	if err == nil || repo.replaceCalls != 0 || store.thumbnailCalls != 0 || store.familyRemoveCalls != 0 || strings.Contains(err.Error(), "PATH_SECRET") {
 		t.Fatal("erreur Storage mal traitée")
 	}
 }

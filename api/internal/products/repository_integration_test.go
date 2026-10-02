@@ -488,6 +488,43 @@ func TestRepositoryIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("concurrent image replacements never enqueue winner", func(t *testing.T) {
+		item := createProduct(t, ctx, repository, fixture.params("E2E45I-IMAGE-RACE", "Image Race", "0", true))
+		keys := []string{"products/e2e45i/race-first.jpg", "products/e2e45i/race-second.png"}
+		errorsChannel := make(chan error, len(keys))
+		start := make(chan struct{})
+		var ready sync.WaitGroup
+		ready.Add(len(keys))
+		for _, key := range keys {
+			key := key
+			go func() {
+				ready.Done()
+				<-start
+				_, replaceErr := repository.ReplaceImage(ctx, item.ID, key)
+				errorsChannel <- replaceErr
+			}()
+		}
+		ready.Wait()
+		close(start)
+		for range keys {
+			if err := <-errorsChannel; err != nil {
+				t.Fatalf("remplacement concurrent refusé: %v", err)
+			}
+		}
+		var winner string
+		if err := pool.QueryRow(ctx, "SELECT image_path FROM products WHERE id=$1", item.ID).Scan(&winner); err != nil {
+			t.Fatal(err)
+		}
+		loser := keys[0]
+		if winner == keys[0] {
+			loser = keys[1]
+		} else if winner != keys[1] {
+			t.Fatalf("clé gagnante inattendue: %q", winner)
+		}
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM file_deletion_outbox WHERE storage_key=$1", int64Arg(loser), 1)
+		assertCount(t, ctx, pool, "SELECT COUNT(*) FROM file_deletion_outbox WHERE storage_key=$1", int64Arg(winner), 0)
+	})
+
 	t.Run("admin list preserves operational projections and filters", func(t *testing.T) {
 		missing := createProduct(t, ctx, repository, fixture.params("E2E45I-ADMIN-NULL", "Admin Éclair %_\\", "0", true))
 		zero := createProduct(t, ctx, repository, fixture.params("E2E45I-ADMIN-ZERO", "Admin Zero", "0", false))

@@ -90,14 +90,20 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 	}
 	keyB := productImageKey(t, ctx, pool, product.ID)
 	cleanupKeys = append(cleanupKeys, keyB)
+	thumbnailA, _ := storage.ProductThumbnailKey(keyA)
+	thumbnailB, _ := storage.ProductThumbnailKey(keyB)
 	forceOutboxFirst(t, ctx, pool, keyA, -4500103)
 	assertFileExists(t, storageRoot, keyA, true)
+	assertFileExists(t, storageRoot, thumbnailA, true)
 	assertFileExists(t, storageRoot, keyB, true)
+	assertFileExists(t, storageRoot, thumbnailB, true)
 	if processed, err := worker.ProcessOne(ctx); err != nil || !processed {
 		t.Fatal("worker remplacement en échec")
 	}
 	assertFileExists(t, storageRoot, keyA, false)
+	assertFileExists(t, storageRoot, thumbnailA, false)
 	assertFileExists(t, storageRoot, keyB, true)
+	assertFileExists(t, storageRoot, thumbnailB, true)
 	assertOutboxProcessed(t, ctx, pool, keyA)
 	response := e2eReadImage(t, router, product.ID)
 	if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), imageB) {
@@ -112,6 +118,7 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 		t.Fatal("worker DELETE image en échec")
 	}
 	assertFileExists(t, storageRoot, keyB, false)
+	assertFileExists(t, storageRoot, thumbnailB, false)
 	assertOutboxProcessed(t, ctx, pool, keyB)
 	response = e2eReadImage(t, router, product.ID)
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/png" || bytes.Equal(response.Body.Bytes(), imageB) {
@@ -123,7 +130,9 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 		t.Fatal("image produit à supprimer refusée")
 	}
 	deletedKey := productImageKey(t, ctx, pool, deleted.ID)
+	deletedThumbnail, _ := storage.ProductThumbnailKey(deletedKey)
 	cleanupKeys = append(cleanupKeys, deletedKey)
+	assertFileExists(t, storageRoot, deletedThumbnail, true)
 	if response = e2eRequest(t, router, http.MethodDelete, "/admin/products/"+fmt.Sprint(deleted.ID), "", true); response.Code != http.StatusNoContent {
 		t.Fatal("DELETE produit refusé")
 	}
@@ -132,6 +141,7 @@ func TestFileDeletionWorkerHTTPIntegration(t *testing.T) {
 		t.Fatal("worker DELETE produit en échec")
 	}
 	assertFileExists(t, storageRoot, deletedKey, false)
+	assertFileExists(t, storageRoot, deletedThumbnail, false)
 	assertOutboxProcessed(t, ctx, pool, deletedKey)
 	assertCount(t, ctx, pool, "SELECT COUNT(*) FROM stock_movements WHERE product_reference=$1 AND product_id IS NULL", int64Arg(deleted.Reference), 0)
 }

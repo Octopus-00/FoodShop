@@ -3,6 +3,8 @@ package filedeletion
 import (
 	"context"
 	"time"
+
+	"foodshop/api/internal/storage"
 )
 
 const (
@@ -20,6 +22,10 @@ type Outbox interface {
 
 type ImageRemover interface {
 	Remove(context.Context, string) error
+}
+
+type productImageFamilyRemover interface {
+	RemoveProductImageFamily(context.Context, string) error
 }
 
 type Logger interface {
@@ -69,7 +75,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (bool, error) {
 	if err != nil || task == nil {
 		return false, err
 	}
-	if err := w.storage.Remove(ctx, task.StorageKey); err != nil {
+	if err := w.remove(ctx, task.StorageKey); err != nil {
 		nextAttempt := w.now().Add(RetryDelay(task.AttemptCount + 1))
 		if markErr := w.outbox.MarkFailed(ctx, task.ID, nextAttempt, safeRemovalError); markErr != nil {
 			return true, markErr
@@ -81,6 +87,18 @@ func (w *Worker) ProcessOne(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	return true, nil
+}
+
+// Les tâches historiques contiennent la clé originale. Lorsqu'elle décrit une
+// image Product canonique, le même événement supprime aussi sa variante 320.
+// Les autres namespaces (logos, documents) conservent la suppression unitaire.
+func (w *Worker) remove(ctx context.Context, key string) error {
+	if familyStore, ok := w.storage.(productImageFamilyRemover); ok {
+		if _, err := storage.ProductThumbnailKey(key); err == nil {
+			return familyStore.RemoveProductImageFamily(ctx, key)
+		}
+	}
+	return w.storage.Remove(ctx, key)
 }
 
 func (w *Worker) processCycle(ctx context.Context) error {

@@ -14,6 +14,7 @@ import (
 
 	"foodshop/api/internal/catalogaudience"
 	"foodshop/api/internal/categories"
+	"foodshop/api/internal/productimage"
 	"foodshop/api/internal/storage"
 	"foodshop/api/internal/subcategories"
 )
@@ -53,21 +54,25 @@ type ProductImageRepository interface {
 }
 
 type Service struct {
-	repository    ProductRepository
-	categories    CategoryReader
-	subcategories SubcategoryReader
-	images        ProductImageRepository
-	imageStore    storage.ImageStore
+	repository      ProductRepository
+	categories      CategoryReader
+	subcategories   SubcategoryReader
+	images          ProductImageRepository
+	imageStore      storage.ImageStore
+	imageFamilies   storage.ProductImageFamilyStore
+	renderThumbnail func([]byte) (productimage.Thumbnail, error)
 }
 
 // imageStore reste optionnel tant que le wiring HTTP image n'existe pas. Le
 // repository concret satisfait ProductImageRepository ; les anciens doubles de
 // tests CRUD n'ont pas besoin d'implémenter des méthodes qu'ils n'utilisent pas.
 func NewProductService(repository ProductRepository, categories CategoryReader, subcategories SubcategoryReader, imageStore ...storage.ImageStore) *Service {
-	service := &Service{repository: repository, categories: categories, subcategories: subcategories}
+	service := &Service{repository: repository, categories: categories, subcategories: subcategories,
+		renderThumbnail: productimage.RenderThumbnail}
 	service.images, _ = repository.(ProductImageRepository)
 	if len(imageStore) > 0 {
 		service.imageStore = imageStore[0]
+		service.imageFamilies, _ = imageStore[0].(storage.ProductImageFamilyStore)
 	}
 	return service
 }
@@ -245,12 +250,19 @@ func (s *Service) ReplaceImage(ctx context.Context, productID int64, source io.R
 	if err != nil {
 		return AdminProduct{}, err
 	}
-	if s.imageStore == nil || s.images == nil {
+	if s.imageFamilies == nil || s.images == nil || s.renderThumbnail == nil {
 		return AdminProduct{}, serviceError("replace image dependencies", errors.New("image dependencies unavailable"))
 	}
-	newKey, err := s.imageStore.Save(ctx, productID, extension, bytes.NewReader(data))
+	thumbnail, err := s.renderThumbnail(data)
+	if err != nil {
+		return AdminProduct{}, serviceError("render image thumbnail", err)
+	}
+	newKey, err := s.imageFamilies.Save(ctx, productID, extension, bytes.NewReader(data))
 	if err != nil {
 		return AdminProduct{}, serviceError("save image", err)
+	}
+	if _, err = s.imageFamilies.SaveProductThumbnail(ctx, newKey, bytes.NewReader(thumbnail.Data)); err != nil {
+		return AdminProduct{}, s.compensateImageFamily(ctx, newKey, "save image thumbnail", err)
 	}
 	product, repositoryErr := s.images.ReplaceImage(ctx, productID, newKey)
 	if repositoryErr == nil {
@@ -258,10 +270,17 @@ func (s *Service) ReplaceImage(ctx context.Context, productID int64, source io.R
 	}
 	// Le nouveau fichier n'est référencé par aucun commit si PostgreSQL échoue.
 	// Sa suppression est donc une compensation, sans toucher à l'ancienne image.
-	if compensationErr := s.imageStore.Remove(ctx, newKey); compensationErr != nil {
+	if compensationErr := s.imageFamilies.RemoveProductImageFamily(context.WithoutCancel(ctx), newKey); compensationErr != nil {
 		return AdminProduct{}, serviceError("replace image compensation", imageCompensationCause{primary: repositoryErr, compensation: compensationErr})
 	}
 	return AdminProduct{}, mapServiceError("replace image", repositoryErr)
+}
+
+func (s *Service) compensateImageFamily(ctx context.Context, key, operation string, primary error) error {
+	if compensationErr := s.imageFamilies.RemoveProductImageFamily(context.WithoutCancel(ctx), key); compensationErr != nil {
+		return serviceError(operation+" compensation", imageCompensationCause{primary: primary, compensation: compensationErr})
+	}
+	return serviceError(operation, primary)
 }
 
 // RemoveImage ne supprime pas le fichier physique : le Repository met la clé

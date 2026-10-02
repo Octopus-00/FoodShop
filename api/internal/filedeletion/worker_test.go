@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,8 +46,16 @@ func (o *outboxDouble) MarkFailed(_ context.Context, id int64, at time.Time, mes
 }
 
 type removerDouble struct {
-	keys []string
-	err  error
+	keys       []string
+	familyKeys []string
+	err        error
+}
+
+type familyRemoverDouble struct{ removerDouble }
+
+func (s *familyRemoverDouble) RemoveProductImageFamily(_ context.Context, key string) error {
+	s.familyKeys = append(s.familyKeys, key)
+	return s.err
 }
 
 func (s *removerDouble) Remove(_ context.Context, key string) error {
@@ -81,6 +90,27 @@ func TestProcessOneSuccessAndEmpty(t *testing.T) {
 	processed, err = worker.ProcessOne(context.Background())
 	if err != nil || processed {
 		t.Fatal("queue vide incorrecte")
+	}
+}
+
+func TestProcessOneRemovesCanonicalProductImageFamily(t *testing.T) {
+	key := "products/12/0123456789abcdef0123456789abcdef.jpg"
+	outbox := &outboxDouble{tasks: []*Task{{ID: 12, StorageKey: key}}}
+	remover := &familyRemoverDouble{}
+	processed, err := NewWorker(outbox, remover, nil).ProcessOne(context.Background())
+	if err != nil || !processed || len(remover.familyKeys) != 1 || remover.familyKeys[0] != key || len(remover.keys) != 0 || len(outbox.processedIDs) != 1 {
+		t.Fatal("famille Product non supprimée")
+	}
+}
+
+func TestProcessOneKeepsSingleRemovalForOtherOrLegacyKeys(t *testing.T) {
+	for _, key := range []string{"seller/logo.jpg", "products/12/legacy.jpg"} {
+		outbox := &outboxDouble{tasks: []*Task{{ID: 12, StorageKey: key}}}
+		remover := &familyRemoverDouble{}
+		processed, err := NewWorker(outbox, remover, nil).ProcessOne(context.Background())
+		if err != nil || !processed || len(remover.keys) != 1 || remover.keys[0] != key || len(remover.familyKeys) != 0 {
+			t.Fatalf("suppression unitaire incorrecte pour %q", key)
+		}
 	}
 }
 
@@ -127,6 +157,25 @@ func TestProcessOneAlreadyAbsent(t *testing.T) {
 	processed, err := NewWorker(outbox, store, nil).ProcessOne(context.Background())
 	if err != nil || !processed || len(outbox.processedIDs) != 1 {
 		t.Fatal("fichier déjà absent non terminé")
+	}
+}
+
+func TestProcessOneHistoricalOriginalWithoutThumbnail(t *testing.T) {
+	store, err := storage.NewLocalImageStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := store.Save(context.Background(), 19, ".jpg", strings.NewReader("historical original"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outbox := &outboxDouble{tasks: []*Task{{ID: 20, StorageKey: key}}}
+	processed, err := NewWorker(outbox, store, nil).ProcessOne(context.Background())
+	if err != nil || !processed || len(outbox.processedIDs) != 1 {
+		t.Fatal("famille historique sans thumbnail non terminée")
+	}
+	if _, err = store.Open(context.Background(), key); err == nil {
+		t.Fatal("original historique non supprimé")
 	}
 }
 

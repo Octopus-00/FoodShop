@@ -117,6 +117,11 @@ class ReleaseConfigTest(unittest.TestCase):
             self.assertIn("application/javascript", config)
             self.assertIn("application/json", config)
             self.assertIn("image/svg+xml", config)
+            self.assertEqual(
+                config.count("default_type application/manifest+json;"),
+                1,
+            )
+            self.assertEqual(config.count("location = /manifest.webmanifest"), 1)
             self.assertEqual(config.count("if ($http_range)"), 1)
             self.assertEqual(config.count("gzip off;"), 1)
             self.assertEqual(config.count("client_max_body_size 6m;"), 1)

@@ -157,6 +157,28 @@ class NginxCandidateTest(unittest.TestCase):
         self.assertIn('Cache-Control "public, max-age=31536000, immutable"', CONFIG)
         self.assertIn('Cache-Control "public, max-age=3600, must-revalidate"', CONFIG)
 
+    def test_webmanifest_has_an_exact_mime_override_without_replacing_global_types(self):
+        manifest_blocks = [
+            block
+            for block in directive_blocks("location")
+            if block.lstrip().startswith("location = /manifest.webmanifest")
+        ]
+        self.assertEqual(len(manifest_blocks), 1)
+        manifest = manifest_blocks[0]
+        self.assertIn("try_files /manifest.webmanifest =404;", manifest)
+        self.assertEqual(manifest.count("default_type application/manifest+json;"), 1)
+        self.assertEqual(
+            manifest.count('add_header Cache-Control "no-cache, must-revalidate" always;'),
+            1,
+        )
+        for header in (*COMMON_SECURITY_HEADERS, HSTS_HEADER):
+            self.assertEqual(manifest.count(header), 1)
+
+        # A local `types` block would replace the inherited mime.types mapping
+        # and could regress HTML, JS, CSS, SVG, PNG, JSON or XML responses.
+        self.assertNotRegex(CONFIG, r"(?m)^\s*types\s*\{")
+        self.assertEqual(CONFIG.count("default_type application/manifest+json;"), 1)
+
     def test_low_risk_security_headers_cover_http_and_https(self):
         servers = directive_blocks("server")
         self.assertEqual(len(servers), 3)

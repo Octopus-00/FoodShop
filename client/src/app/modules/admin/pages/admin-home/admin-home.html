@@ -17,7 +17,7 @@
       <div class="summary">
         <article class="metric priority">
           <span>Commandes à traiter</span><strong>{{ current.summary.pendingOrders }}</strong>
-          <a routerLink="/admin/orders">Voir les commandes à traiter</a>
+          <a routerLink="/admin/orders" [queryParams]="{ view: 'pending' }">Voir les commandes à traiter</a>
         </article>
         <article class="metric">
           <span>Produits actifs</span><strong>{{ current.summary.activeProducts }}</strong>
@@ -25,7 +25,7 @@
         </article>
         <article class="metric warning">
           <span>Stock critique</span><strong>{{ current.summary.criticalStockProducts }}</strong>
-          <small>Produits actifs à surveiller</small>
+          <small>Produits publiés à surveiller</small>
           <a routerLink="/admin/stock" [queryParams]="{ critical: 'true' }">Voir le stock</a>
         </article>
         <article class="metric">

@@ -1,10 +1,32 @@
 package stock
 
-import "context"
+import (
+	"context"
 
-// ActiveCriticalPredicateSQL est l'unique définition partagée par le Dashboard
-// et la liste Stock. Les alias p (products) et s (stocks) sont conventionnels.
-const ActiveCriticalPredicateSQL = `p.active=TRUE AND (s.product_id IS NULL OR s.quantity <= p.minimum_stock)`
+	"github.com/jackc/pgx/v5"
+)
+
+// VisibleProductPredicateSQL est la visibilité Catalogue autoritaire utilisée
+// par Stock. EXISTS évite de compter deux fois un Product publié pour plusieurs
+// audiences. Les alias p (products) et s (stocks) sont conventionnels.
+const VisibleProductPredicateSQL = `EXISTS (
+ SELECT 1 FROM catalog_product_publications publication
+ JOIN categories category ON category.id=publication.category_id AND category.customer_type=publication.customer_type
+ JOIN subcategories subcategory ON subcategory.id=publication.subcategory_id AND subcategory.customer_type=publication.customer_type
+ WHERE publication.product_id=p.id
+   AND publication.active=TRUE
+   AND category.active=TRUE
+   AND subcategory.active=TRUE
+)`
+
+// CriticalPredicateSQL est l'unique définition partagée par le Dashboard et
+// la page Stock : visibilité réelle et stock absent ou inférieur/égal au seuil.
+const CriticalPredicateSQL = `(` + VisibleProductPredicateSQL + `)
+AND (s.product_id IS NULL OR s.quantity <= p.minimum_stock)`
+
+type CounterDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
 
 type Item struct {
 	ProductID             int64

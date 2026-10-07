@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"foodshop/api/internal/catalogaudience"
+	"foodshop/api/internal/products"
+	"foodshop/api/internal/promotions"
 	"foodshop/api/internal/stock"
 	"github.com/jackc/pgx/v5"
 )
@@ -20,13 +23,6 @@ func NewRepository(db dashboardDB) *Repository { return &Repository{db: db} }
 
 const summarySQL = `SELECT
     (SELECT COUNT(*) FROM orders WHERE status='PENDING'),
-    (SELECT COUNT(*) FROM products WHERE active=TRUE),
-    (SELECT COUNT(*) FROM products p LEFT JOIN stocks s ON s.product_id=p.id
-       WHERE ` + stock.ActiveCriticalPredicateSQL + `),
-    (SELECT COUNT(*) FROM product_promotions pp JOIN products p ON p.id=pp.product_id
-       WHERE p.active=TRUE AND pp.active=TRUE
-         AND (pp.starts_at IS NULL OR pp.starts_at <= $1)
-         AND (pp.ends_at IS NULL OR $1 < pp.ends_at)),
     (SELECT COUNT(*) FROM users WHERE active=TRUE);`
 
 const recentOrdersSQL = `SELECT id,order_number,COALESCE(customer_name,''),
@@ -43,15 +39,26 @@ GROUP BY statuses.status,statuses.position ORDER BY statuses.position;`
 
 const criticalStockSQL = `SELECT p.id,p.reference,p.name,p.unit::text,s.quantity::text,p.minimum_stock::text
 FROM products p LEFT JOIN stocks s ON s.product_id=p.id
-WHERE ` + stock.ActiveCriticalPredicateSQL + `
+WHERE ` + stock.CriticalPredicateSQL + `
 ORDER BY (s.product_id IS NOT NULL),COALESCE(s.quantity,0),p.id LIMIT 5;`
 
 // Load produit une photographie READ COMMITTED. Une erreur dans n'importe quel
 // bloc refuse le Dashboard entier plutôt que d'inventer des zéros.
 func (repository *Repository) Load(ctx context.Context, now time.Time) (Dashboard, error) {
 	var result Dashboard
-	if err := repository.db.QueryRow(ctx, summarySQL, now).Scan(&result.Summary.PendingOrders, &result.Summary.ActiveProducts, &result.Summary.CriticalStockProducts, &result.Summary.ActivePromotions, &result.Summary.ActiveUsers); err != nil {
+	if err := repository.db.QueryRow(ctx, summarySQL).Scan(&result.Summary.PendingOrders, &result.Summary.ActiveUsers); err != nil {
 		return Dashboard{}, failure("summary", err)
+	}
+	active := true
+	var err error
+	if result.Summary.ActiveProducts, err = products.CountAdminProducts(ctx, repository.db, products.AdminListInput{Audience: catalogaudience.Individual, Active: &active}); err != nil {
+		return Dashboard{}, failure("active products", err)
+	}
+	if result.Summary.CriticalStockProducts, err = stock.Count(ctx, repository.db, stock.Query{CriticalOnly: true}); err != nil {
+		return Dashboard{}, failure("critical stock count", err)
+	}
+	if result.Summary.ActivePromotions, err = promotions.CountAdminPromotions(ctx, repository.db, promotions.AdminListInput{Audience: catalogaudience.Individual, Status: promotions.PromotionStatusEffective, Now: now}); err != nil {
+		return Dashboard{}, failure("active promotions", err)
 	}
 	rows, err := repository.db.Query(ctx, recentOrdersSQL)
 	if err != nil {

@@ -2,28 +2,14 @@ package stock
 
 import (
 	"context"
-	"os"
 	"testing"
 
-	"foodshop/api/internal/config"
-	"foodshop/api/internal/database"
-	"github.com/joho/godotenv"
+	"foodshop/api/internal/testdb"
 )
 
 func TestRepositoryPostgreSQLFiltersAndDashboardCount(t *testing.T) {
-	if os.Getenv("FOODSHOP_RUN_DB_TESTS") != "1" {
-		t.Skip("PostgreSQL disabled")
-	}
-	_ = godotenv.Load("../../.env")
-	cfg := config.Load()
-	if cfg.DBName != "foodshop" {
-		t.Fatalf("base interdite")
-	}
-	pool, err := database.ConnectPool(context.Background(), cfg)
-	if err != nil {
-		t.Fatal("connexion PostgreSQL impossible")
-	}
-	defer pool.Close()
+	database := testdb.Create(t, "stocksummary", "../../migrations")
+	pool := database.Pool
 	repo := NewRepository(pool)
 	all, err := repo.List(context.Background(), Query{Page: 1, Limit: 40})
 	if err != nil {
@@ -33,8 +19,8 @@ func TestRepositoryPostgreSQLFiltersAndDashboardCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var dashboardCount int64
-	if err := pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM products p LEFT JOIN stocks s ON s.product_id=p.id WHERE `+ActiveCriticalPredicateSQL).Scan(&dashboardCount); err != nil {
+	dashboardCount, err := Count(context.Background(), pool, Query{CriticalOnly: true})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if critical.Total != dashboardCount || all.Total < critical.Total {

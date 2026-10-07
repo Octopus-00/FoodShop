@@ -10,6 +10,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// AdminAudienceCounterDB est la frontière SQL minimale du compteur partagé par
+// la page Promotions et la synthèse opérationnelle Admin.
+type AdminAudienceCounterDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 // Le statut Admin est une projection de la configuration et de l'instant fourni ;
 // EFFECTIVE, SCHEDULED ou EXPIRED ne sont jamais persistés dans la Promotion.
 const audiencePromotionStatus = `CASE WHEN promotion.id IS NULL THEN 'NONE'
@@ -18,13 +24,7 @@ const audiencePromotionStatus = `CASE WHEN promotion.id IS NULL THEN 'NONE'
  WHEN promotion.starts_at IS NOT NULL AND $3 < promotion.starts_at THEN 'SCHEDULED'
  ELSE 'EFFECTIVE' END`
 
-func (r *Repository) ListAdminForAudience(ctx context.Context, input AdminListInput) (AdminListResult, error) {
-	queryDB, ok := r.db.(rowsDB)
-	if !ok {
-		return AdminListResult{}, repositoryError("audience list", errors.New("query unsupported"))
-	}
-	search := escapePromotionLike(strings.TrimSpace(input.Search))
-	where := ` FROM catalog_product_publications publication
+const adminAudiencePromotionWhere = ` FROM catalog_product_publications publication
 JOIN products product ON product.id=publication.product_id
 JOIN categories category ON category.id=publication.category_id AND category.customer_type=publication.customer_type
 JOIN subcategories subcategory ON subcategory.id=publication.subcategory_id AND subcategory.customer_type=publication.customer_type
@@ -32,13 +32,32 @@ LEFT JOIN catalog_product_promotions promotion ON promotion.publication_id=publi
 WHERE publication.customer_type=$1
 AND ($2='' OR product.reference ILIKE '%'||$2||'%' ESCAPE '\' OR product.name ILIKE '%'||$2||'%' ESCAPE '\')
 AND ($4='' OR ` + audiencePromotionStatus + `=$4)`
+
+// CountAdminPromotions applique exactement le statut temporel et l'audience de
+// la page Promotions, avec le même instant logique fourni par l'appelant.
+func CountAdminPromotions(ctx context.Context, db AdminAudienceCounterDB, input AdminListInput) (int64, error) {
+	search := escapePromotionLike(strings.TrimSpace(input.Search))
+	var total int64
+	if err := db.QueryRow(ctx, `SELECT COUNT(*)`+adminAudiencePromotionWhere, input.Audience, search, input.Now, input.Status).Scan(&total); err != nil {
+		return 0, repositoryError("audience list count", err)
+	}
+	return total, nil
+}
+
+func (r *Repository) ListAdminForAudience(ctx context.Context, input AdminListInput) (AdminListResult, error) {
+	queryDB, ok := r.db.(rowsDB)
+	if !ok {
+		return AdminListResult{}, repositoryError("audience list", errors.New("query unsupported"))
+	}
+	search := escapePromotionLike(strings.TrimSpace(input.Search))
 	var result AdminListResult
-	if err := r.db.QueryRow(ctx, `SELECT COUNT(*)`+where, input.Audience, search, input.Now, input.Status).Scan(&result.Total); err != nil {
-		return result, repositoryError("audience list count", err)
+	var err error
+	if result.Total, err = CountAdminPromotions(ctx, r.db, input); err != nil {
+		return result, err
 	}
 	rows, err := queryDB.Query(ctx, `SELECT publication.product_id,product.reference,product.name,
 category.name,subcategory.name,publication.price_cents,promotion.id,promotion.promotional_price_cents,
-promotion.minimum_quantity,promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,`+audiencePromotionStatus+where+`
+promotion.minimum_quantity,promotion.starts_at,promotion.ends_at,promotion.active,promotion.created_at,promotion.updated_at,`+audiencePromotionStatus+adminAudiencePromotionWhere+`
 ORDER BY COALESCE(promotion.updated_at,publication.updated_at) DESC,publication.id DESC LIMIT $5 OFFSET $6`, input.Audience, search, input.Now, input.Status, input.Limit, (input.Page-1)*input.Limit)
 	if err != nil {
 		return result, repositoryError("audience list rows", err)

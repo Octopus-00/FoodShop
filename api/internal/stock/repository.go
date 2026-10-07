@@ -21,17 +21,30 @@ type Repository struct{ db stockDB }
 
 func NewRepository(db stockDB) *Repository { return &Repository{db: db} }
 
-const filteredStockWhere = `p.active=TRUE
+const filteredStockWhere = `(` + VisibleProductPredicateSQL + `)
 AND ($1='' OR p.reference ILIKE $1 ESCAPE '\' OR p.name ILIKE $1 ESCAPE '\')
-AND ($2=FALSE OR (` + ActiveCriticalPredicateSQL + `))`
-const countSQL = `SELECT COUNT(*) FROM products p LEFT JOIN stocks s ON s.product_id=p.id WHERE ` + filteredStockWhere + `;`
+AND ($2=FALSE OR (` + CriticalPredicateSQL + `))`
+const countSQL = `SELECT COUNT(DISTINCT p.id) FROM products p LEFT JOIN stocks s ON s.product_id=p.id WHERE ` + filteredStockWhere + `;`
 const listSQL = `SELECT p.id,p.reference,p.name,p.unit::text,s.quantity::text,p.minimum_stock::text,
- (` + ActiveCriticalPredicateSQL + `) AS critical
+ (` + CriticalPredicateSQL + `) AS critical
 FROM products p LEFT JOIN stocks s ON s.product_id=p.id WHERE ` + filteredStockWhere + `
-ORDER BY (` + ActiveCriticalPredicateSQL + `) DESC,
- CASE WHEN (` + ActiveCriticalPredicateSQL + `) THEN (s.product_id IS NOT NULL) ELSE TRUE END,
- CASE WHEN (` + ActiveCriticalPredicateSQL + `) THEN COALESCE(s.quantity,0) END,
+ORDER BY (` + CriticalPredicateSQL + `) DESC,
+ CASE WHEN (` + CriticalPredicateSQL + `) THEN (s.product_id IS NOT NULL) ELSE TRUE END,
+ CASE WHEN (` + CriticalPredicateSQL + `) THEN COALESCE(s.quantity,0) END,
  LOWER(p.name),p.id OFFSET $3 LIMIT $4;`
+
+// Count applique les mêmes filtres que List sans charger une page de lignes.
+func Count(ctx context.Context, db CounterDB, query Query) (int64, error) {
+	pattern := ""
+	if query.Search != "" {
+		pattern = "%" + escapeLike(query.Search) + "%"
+	}
+	var total int64
+	if err := db.QueryRow(ctx, countSQL, pattern, query.CriticalOnly).Scan(&total); err != nil {
+		return 0, failure("count", err)
+	}
+	return total, nil
+}
 
 func (repository *Repository) List(ctx context.Context, query Query) (Page, error) {
 	offset, err := offset(query.Page, query.Limit)
@@ -42,9 +55,9 @@ func (repository *Repository) List(ctx context.Context, query Query) (Page, erro
 	if query.Search != "" {
 		pattern = "%" + escapeLike(query.Search) + "%"
 	}
-	var total int64
-	if err := repository.db.QueryRow(ctx, countSQL, pattern, query.CriticalOnly).Scan(&total); err != nil {
-		return Page{}, failure("count", err)
+	total, err := Count(ctx, repository.db, query)
+	if err != nil {
+		return Page{}, err
 	}
 	rows, err := repository.db.Query(ctx, listSQL, pattern, query.CriticalOnly, offset, query.Limit)
 	if err != nil {
@@ -91,8 +104,8 @@ func (f repositoryFailure) Error() string {
 func (f repositoryFailure) Unwrap() error         { return f.cause }
 func failure(operation string, cause error) error { return repositoryFailure{operation, cause} }
 
-const lockProductForAdjustmentSQL = `SELECT reference,name,unit::text,minimum_stock::text
-FROM products WHERE id=$1 AND active=TRUE FOR UPDATE;`
+const lockProductForAdjustmentSQL = `SELECT p.reference,p.name,p.unit::text,p.minimum_stock::text
+FROM products p WHERE p.id=$1 AND (` + VisibleProductPredicateSQL + `) FOR UPDATE;`
 const lockStockForAdjustmentSQL = `SELECT quantity::text FROM stocks WHERE product_id=$1 FOR UPDATE;`
 const insertAdjustmentStockSQL = `INSERT INTO stocks(product_id,quantity) VALUES($1,$2::numeric);`
 const updateAdjustmentStockSQL = `UPDATE stocks SET quantity=$2::numeric,updated_at=NOW() WHERE product_id=$1;`
@@ -100,7 +113,7 @@ const insertAdjustmentMovementSQL = `INSERT INTO stock_movements(
  product_id,movement_type,quantity,quantity_before,quantity_after,created_by,product_reference,product_name
 ) VALUES($1,$2::stock_movement_type,$3::numeric,$4::numeric,$5::numeric,$6,$7,$8);`
 const readAdjustedStockSQL = `SELECT p.id,p.reference,p.name,p.unit::text,s.quantity::text,p.minimum_stock::text,
- (` + ActiveCriticalPredicateSQL + `) AS critical
+ (` + CriticalPredicateSQL + `) AS critical
 FROM products p JOIN stocks s ON s.product_id=p.id WHERE p.id=$1;`
 
 func (repository *Repository) Adjust(ctx context.Context, command AdjustmentCommand) (Item, error) {

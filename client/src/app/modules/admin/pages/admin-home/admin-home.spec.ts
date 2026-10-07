@@ -24,6 +24,7 @@ describe('AdminHomePage', () => {
     expect(fixture.nativeElement.querySelector('td[data-label="Client"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.actions')).toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/orders/42"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/admin/orders?view=pending"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/stock?critical=true"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/admin/users?active=true"]')).not.toBeNull();
   });

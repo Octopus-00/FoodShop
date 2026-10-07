@@ -5,7 +5,14 @@ import (
 	"time"
 
 	"foodshop/api/internal/catalogaudience"
+	"github.com/jackc/pgx/v5"
 )
+
+// AdminProductCounterDB est la frontière SQL minimale du compteur partagé par
+// la liste Products et la synthèse opérationnelle Admin.
+type AdminProductCounterDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
 
 const adminListWhere = `
 WHERE publication.customer_type = $1
@@ -35,15 +42,29 @@ LEFT JOIN stocks s ON s.product_id=p.id
 LEFT JOIN catalog_product_promotions promotion ON promotion.publication_id=publication.id ` + adminListWhere + `
 ORDER BY LOWER(p.name),p.id OFFSET $7 LIMIT $8`
 
+// CountAdminProducts applique exactement les filtres de la page Products. En
+// particulier, active désigne publication.active et jamais products.active.
+func CountAdminProducts(ctx context.Context, db AdminProductCounterDB, input AdminListInput) (int64, error) {
+	if input.Audience == "" {
+		input.Audience = catalogaudience.Individual
+	}
+	search := escapeLikePattern(input.Search)
+	var total int64
+	if err := db.QueryRow(ctx, adminListCountSQL, input.Audience, search, input.Active, input.CategoryID, input.SubcategoryID).Scan(&total); err != nil {
+		return 0, repositoryError("admin products count", err)
+	}
+	return total, nil
+}
+
 func (r *Repository) ListAdmin(ctx context.Context, input AdminListInput, now time.Time) (AdminProductPage, error) {
 	if input.Audience == "" {
 		input.Audience = catalogaudience.Individual
 	}
 	search := escapeLikePattern(input.Search)
-	args := []any{input.Audience, search, input.Active, input.CategoryID, input.SubcategoryID}
 	var result AdminProductPage
-	if err := r.db.QueryRow(ctx, adminListCountSQL, args...).Scan(&result.Total); err != nil {
-		return AdminProductPage{}, repositoryError("admin products count", err)
+	var err error
+	if result.Total, err = CountAdminProducts(ctx, r.db, input); err != nil {
+		return AdminProductPage{}, err
 	}
 	rows, err := r.db.Query(ctx, adminListSQL, input.Audience, search, input.Active, input.CategoryID, input.SubcategoryID, now, (input.Page-1)*input.Limit, input.Limit)
 	if err != nil {

@@ -129,7 +129,12 @@ export class CatalogProductRow {
     const ref = this.dialog.open<void, ProductImageViewerData, ProductImageViewer>(
       ProductImageViewer,
       {
-        data: { imageUrl: product.imageUrl, productName: product.name },
+        data: {
+          productId: product.id,
+          name: product.name,
+          thumbnailUrl: product.thumbnailUrl ?? null,
+          imageUrl: product.imageUrl || null,
+        },
         role: 'dialog',
         ariaModal: true,
         ariaLabelledBy: 'product-image-viewer-title',

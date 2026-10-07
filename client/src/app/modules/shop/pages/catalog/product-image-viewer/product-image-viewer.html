@@ -1,17 +1,30 @@
 <section class="viewer-shell">
   <header>
-    <h2 id="product-image-viewer-title">{{ data.productName }}</h2>
+    <h2 id="product-image-viewer-title">{{ data.name }}</h2>
     <button type="button" [attr.aria-label]="'shop.catalog.image.close' | transloco" (click)="close()">×</button>
   </header>
-  <div class="image-surface">
-    @if (imageFailed()) {
-      <p role="status">{{ 'shop.catalog.image.loadError' | transloco }}</p>
-    } @else {
+  <div class="image-surface" [class.original-loaded]="originalLoaded()">
+    @if (previewUrl(); as thumbnailUrl) {
       <img
-        [src]="data.imageUrl"
-        [alt]="'shop.catalog.image.alt' | transloco: { product: data.productName }"
-        (error)="imageFailed.set(true)"
+        class="viewer-image thumbnail-image"
+        [src]="thumbnailUrl"
+        [alt]="originalLoaded() ? '' : ('shop.catalog.image.alt' | transloco: { product: data.name })"
+        [attr.aria-hidden]="originalLoaded() ? 'true' : null"
       />
+    }
+    @if (data.imageUrl; as imageUrl) {
+      <img
+        class="viewer-image original-image"
+        [class.visible]="originalLoaded()"
+        [src]="imageUrl"
+        [alt]="originalLoaded() ? ('shop.catalog.image.alt' | transloco: { product: data.name }) : ''"
+        [attr.aria-hidden]="originalLoaded() ? null : 'true'"
+        (load)="markOriginalLoaded(data.productId, imageUrl)"
+        (error)="markOriginalError(data.productId, imageUrl)"
+      />
+    }
+    @if (originalFailed() || noImage()) {
+      <p role="status">{{ 'shop.catalog.image.loadError' | transloco }}</p>
     }
   </div>
 </section>

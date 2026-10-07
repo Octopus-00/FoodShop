@@ -55,17 +55,17 @@ button:focus-visible {
 }
 
 .image-surface {
-  display: flex;
+  display: grid;
   min-width: 0;
   min-height: 8rem;
-  align-items: center;
-  justify-content: center;
+  place-items: center;
   overflow: hidden;
   border-radius: 0.4rem;
   background: #edf0eb;
 }
 
-img {
+.viewer-image {
+  grid-area: 1 / 1;
   display: block;
   width: auto;
   height: auto;
@@ -75,10 +75,36 @@ img {
   object-fit: contain;
 }
 
+.original-image {
+  opacity: 0;
+  transition: opacity 125ms ease-out;
+}
+
+.thumbnail-image {
+  transition: opacity 125ms ease-out;
+}
+
+.original-image.visible {
+  opacity: 1;
+}
+
+.original-loaded .thumbnail-image {
+  opacity: 0;
+}
+
 p {
+  z-index: 1;
+  grid-area: 1 / 1;
   margin: 2rem;
   color: #6d2925;
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .original-image,
+  .thumbnail-image {
+    transition: none;
+  }
 }
 
 @media (hover: hover) {

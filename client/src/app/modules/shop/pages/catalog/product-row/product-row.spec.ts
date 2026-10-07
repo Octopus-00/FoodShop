@@ -227,7 +227,12 @@ describe('CatalogProductRow', () => {
     expect(open.calls.mostRecent().args[0]).toBe(ProductImageViewer);
     expect(open.calls.mostRecent().args[1]).toEqual(
       jasmine.objectContaining({
-        data: { imageUrl: '/catalog/products/1/image?v=original-1', productName: 'Ail AGLIONE' },
+        data: {
+          productId: '1',
+          name: 'Ail AGLIONE',
+          thumbnailUrl: '/catalog/products/1/image/320?v=thumb-1',
+          imageUrl: '/catalog/products/1/image?v=original-1',
+        },
         role: 'dialog',
         ariaModal: true,
         ariaLabelledBy: 'product-image-viewer-title',
@@ -261,8 +266,10 @@ describe('CatalogProductRow', () => {
       ProductImageViewer,
       jasmine.objectContaining({
         data: {
+          productId: '1',
+          name: 'Tomates de test',
+          thumbnailUrl: null,
           imageUrl: '/catalog/products/1/image?v=original-1',
-          productName: 'Tomates de test',
         },
       }),
     );

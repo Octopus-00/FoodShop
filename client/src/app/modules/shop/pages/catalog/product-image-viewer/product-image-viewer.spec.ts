@@ -13,69 +13,166 @@ import {
 
 // The overlay fixture models focus trapping, keyboard closure, scroll locking and restoration around a real rendered dialog.
 describe('ProductImageViewer', () => {
-  const imageDataUrl =
-    'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  const thumbnailUrl = '/catalog/products/1/image/320?v=thumbnail';
+  const imageUrl = '/catalog/products/1/image?v=original';
 
-  it('renders the product context and closes from the visible button', async () => {
+  it('shows the thumbnail immediately and reveals the same original node after load', async () => {
     const close = jasmine.createSpy('close');
-    TestBed.configureTestingModule({
-      imports: [ProductImageViewer],
-      providers: [
-        ...catalogI18nProviders(),
-        {
-          provide: DIALOG_DATA,
-          useValue: {
-            imageUrl: imageDataUrl,
-            productName: 'Ail AGLIONE',
-          } satisfies ProductImageViewerData,
-        },
-        { provide: DialogRef, useValue: { close } },
-      ],
-    });
-    await TestBed.inject(LocaleService).setLanguage('fr');
-    const fixture = TestBed.createComponent(ProductImageViewer);
-    fixture.detectChanges();
+    const fixture = await createViewer(
+      { productId: '1', name: 'Ail AGLIONE', thumbnailUrl, imageUrl },
+      close,
+    );
     const element: HTMLElement = fixture.nativeElement;
-    const image = element.querySelector('img') as HTMLImageElement;
+    const thumbnail = element.querySelector('.thumbnail-image') as HTMLImageElement;
+    const beforeOriginal = element.querySelector('.original-image') as HTMLImageElement;
     const button = element.querySelector('button') as HTMLButtonElement;
 
     expect(element.querySelector('h2')?.textContent).toBe('Ail AGLIONE');
-    expect(image.getAttribute('src')).toBe(imageDataUrl);
-    expect(image.getAttribute('alt')).toBe('Image de Ail AGLIONE');
+    expect(thumbnail.getAttribute('src')).toBe(thumbnailUrl);
+    expect(thumbnail.getAttribute('alt')).toBe('Image de Ail AGLIONE');
+    expect(beforeOriginal.getAttribute('src')).toBe(imageUrl);
+    expect(beforeOriginal.classList).not.toContain('visible');
+    expect(beforeOriginal.getAttribute('aria-hidden')).toBe('true');
+    expect(element.querySelectorAll(`img[src="${imageUrl}"]`)).toHaveSize(1);
+
+    beforeOriginal.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+    const afterOriginal = element.querySelector('.original-image') as HTMLImageElement;
+
+    expect(afterOriginal).toBe(beforeOriginal);
+    expect(afterOriginal.classList).toContain('visible');
+    expect(afterOriginal.getAttribute('alt')).toBe('Image de Ail AGLIONE');
+    expect(thumbnail.getAttribute('aria-hidden')).toBe('true');
+    expect(element.querySelectorAll(`img[src="${imageUrl}"]`)).toHaveSize(1);
     expect(button.getAttribute('aria-label')).toBe('Fermer l’image');
     button.click();
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('replaces a broken large image with a neutral error and stays closable', async () => {
-    TestBed.configureTestingModule({
-      imports: [ProductImageViewer],
-      providers: [
-        ...catalogI18nProviders(),
-        {
-          provide: DIALOG_DATA,
-          useValue: {
-            imageUrl: imageDataUrl,
-            productName: 'Produit cassé',
-          } satisfies ProductImageViewerData,
-        },
-        { provide: DialogRef, useValue: { close: jasmine.createSpy('close') } },
-      ],
+  it('keeps the thumbnail and reports a non-blocking original error', async () => {
+    const fixture = await createViewer({
+      productId: '1',
+      name: 'Produit cassé',
+      thumbnailUrl,
+      imageUrl,
     });
-    await TestBed.inject(LocaleService).setLanguage('fr');
-    const fixture = TestBed.createComponent(ProductImageViewer);
-    fixture.detectChanges();
+    const thumbnail = fixture.nativeElement.querySelector('.thumbnail-image') as HTMLImageElement;
 
-    (fixture.nativeElement.querySelector('img') as HTMLImageElement).dispatchEvent(
+    (fixture.nativeElement.querySelector('.original-image') as HTMLImageElement).dispatchEvent(
       new Event('error'),
     );
     fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.thumbnail-image')).toBe(thumbnail);
+    expect(thumbnail.getAttribute('src')).toBe(thumbnailUrl);
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain(
+      'Impossible de charger l’image.',
+    );
+    expect(fixture.nativeElement.querySelector('button')).toBeTruthy();
+  });
+
+  it('uses one original image and a neutral error when there is no thumbnail', async () => {
+    const fixture = await createViewer({
+      productId: '1',
+      name: 'Sans miniature',
+      thumbnailUrl: null,
+      imageUrl,
+    });
+    const original = fixture.nativeElement.querySelector('.original-image') as HTMLImageElement;
+
+    expect(fixture.nativeElement.querySelector('.thumbnail-image')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll(`img[src="${imageUrl}"]`)).toHaveSize(1);
+    original.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain(
+      'Impossible de charger l’image.',
+    );
+  });
+
+  it('renders a thumbnail alone when the original is absent', async () => {
+    const fixture = await createViewer({
+      productId: '1',
+      name: 'Miniature seule',
+      thumbnailUrl,
+      imageUrl: null,
+    });
+    const thumbnail = fixture.nativeElement.querySelector('.thumbnail-image') as HTMLImageElement;
+
+    expect(thumbnail.getAttribute('src')).toBe(thumbnailUrl);
+    expect(thumbnail.getAttribute('alt')).toBe('Image de Miniature seule');
+    expect(fixture.nativeElement.querySelector('.original-image')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('renders the neutral error when neither image is available', async () => {
+    const fixture = await createViewer({
+      productId: '1',
+      name: 'Sans image',
+      thumbnailUrl: null,
+      imageUrl: null,
+    });
 
     expect(fixture.nativeElement.querySelector('img')).toBeNull();
     expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain(
       'Impossible de charger l’image.',
     );
-    expect(fixture.nativeElement.querySelector('button')).toBeTruthy();
+  });
+
+  it('does not duplicate a URL shared by the thumbnail and original', async () => {
+    const fixture = await createViewer({
+      productId: '1',
+      name: 'Même URL',
+      thumbnailUrl: imageUrl,
+      imageUrl,
+    });
+
+    expect(fixture.nativeElement.querySelector('.thumbnail-image')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll(`img[src="${imageUrl}"]`)).toHaveSize(1);
+  });
+
+  it('ignores callbacks for another product or original URL', async () => {
+    const fixture = await createViewer({
+      productId: 'current',
+      name: 'Courant',
+      thumbnailUrl,
+      imageUrl,
+    });
+    const original = fixture.nativeElement.querySelector('.original-image') as HTMLImageElement;
+
+    fixture.componentInstance.markOriginalLoaded('previous', imageUrl);
+    fixture.componentInstance.markOriginalError('current', `${imageUrl}-previous`);
+    fixture.detectChanges();
+
+    expect(original.classList).not.toContain('visible');
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('ignores late events after closing and destroying viewer A before viewer B opens', async () => {
+    const viewerA = await createViewer({
+      productId: 'a',
+      name: 'A',
+      thumbnailUrl,
+      imageUrl: `${imageUrl}-a`,
+    });
+    const lateOriginalA = viewerA.nativeElement.querySelector('.original-image') as HTMLImageElement;
+    viewerA.destroy();
+
+    TestBed.resetTestingModule();
+    const viewerB = await createViewer({
+      productId: 'b',
+      name: 'B',
+      thumbnailUrl,
+      imageUrl: `${imageUrl}-b`,
+    });
+    const originalB = viewerB.nativeElement.querySelector('.original-image') as HTMLImageElement;
+
+    lateOriginalA.dispatchEvent(new Event('load'));
+    lateOriginalA.dispatchEvent(new Event('error'));
+    viewerB.detectChanges();
+
+    expect(originalB.classList).not.toContain('visible');
+    expect(viewerB.nativeElement.querySelector('[role="status"]')).toBeNull();
   });
 });
 
@@ -140,8 +237,10 @@ class ViewerHost {
   open(): void {
     this.dialog.open<void, ProductImageViewerData, ProductImageViewer>(ProductImageViewer, {
       data: {
+        productId: '1',
+        name: 'Tomates',
+        thumbnailUrl: '/catalog/products/1/image/320?v=thumbnail',
         imageUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
-        productName: 'Tomates',
       },
       role: 'dialog',
       ariaModal: true,
@@ -152,6 +251,24 @@ class ViewerHost {
       restoreFocus: true,
     });
   }
+}
+
+async function createViewer(
+  data: ProductImageViewerData,
+  close = jasmine.createSpy('close'),
+): Promise<ComponentFixture<ProductImageViewer>> {
+  TestBed.configureTestingModule({
+    imports: [ProductImageViewer],
+    providers: [
+      ...catalogI18nProviders(),
+      { provide: DIALOG_DATA, useValue: data },
+      { provide: DialogRef, useValue: { close } },
+    ],
+  });
+  await TestBed.inject(LocaleService).setLanguage('fr');
+  const fixture = TestBed.createComponent(ProductImageViewer);
+  fixture.detectChanges();
+  return fixture;
 }
 
 function keyboardEvent(key: string, keyCode: number): KeyboardEvent {

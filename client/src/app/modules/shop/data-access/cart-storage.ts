@@ -125,6 +125,11 @@ function parseStoredLine(value: unknown): CartLine | null {
       value['weightKg'] === undefined
     ) ||
     typeof value['imageUrl'] !== 'string' ||
+    !(
+      typeof value['thumbnailUrl'] === 'string' ||
+      value['thumbnailUrl'] === null ||
+      value['thumbnailUrl'] === undefined
+    ) ||
     !isValidCents(value['effectiveNetCents']) ||
     !isValidCents(value['effectiveGrossCents']) ||
     typeof value['isPromotional'] !== 'boolean'
@@ -151,6 +156,8 @@ function parseStoredLine(value: unknown): CartLine | null {
     weightKg,
     quantity: value['quantity'],
     imageUrl: apiUrl(value['imageUrl']),
+    thumbnailUrl:
+      typeof value['thumbnailUrl'] === 'string' ? apiUrl(value['thumbnailUrl']) : null,
     effectiveNetCents: value['effectiveNetCents'],
     effectiveGrossCents: value['effectiveGrossCents'],
     isPromotional: value['isPromotional'],

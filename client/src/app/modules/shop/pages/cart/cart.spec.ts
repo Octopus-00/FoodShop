@@ -205,7 +205,13 @@ describe('CartPage', () => {
       'Sous-total HT 9.00 CHF',
     );
     expect((lines[0].querySelector('img') as HTMLImageElement).src).toContain(
-      '/catalog/products/1/image',
+      '/catalog/products/1/image/320',
+    );
+    expect((lines[0].querySelector('img') as HTMLImageElement).src).not.toContain(
+      '/catalog/products/1/image?',
+    );
+    expect((lines[0].querySelector('img') as HTMLImageElement).getAttribute('decoding')).toBe(
+      'async',
     );
     expect((lines[0].querySelector('input') as HTMLInputElement).value).toBe('2');
     expect(lines[1].textContent).toContain('Produit 2');
@@ -338,6 +344,59 @@ describe('CartPage', () => {
     expect(cart.lineFor('1')?.weightKg).toBe('1.500');
     expect(fixture.nativeElement.textContent).toContain('1,5 kg/cond.');
     expect(fixture.nativeElement.textContent).toContain('Poids total 3 kg');
+  });
+
+  it('uses the authoritative thumbnail after cart validation without losing the original', () => {
+    cart.setQuantity(product('1'), '2');
+    cartValidationApi.validate.and.returnValue(
+      of({
+        products: [
+          {
+            ...product('1'),
+            imageUrl: '/catalog/products/1/image?v=original-current',
+            thumbnailUrl: '/catalog/products/1/image/320?v=thumbnail-current',
+          },
+        ],
+        unavailableProductIds: [],
+      }),
+    );
+
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const image = fixture.nativeElement.querySelector('.cart-line img') as HTMLImageElement;
+
+    expect(cart.lineFor('1')?.imageUrl).toBe(
+      '/catalog/products/1/image?v=original-current',
+    );
+    expect(cart.lineFor('1')?.thumbnailUrl).toBe(
+      '/catalog/products/1/image/320?v=thumbnail-current',
+    );
+    expect(image.getAttribute('src')).toBe(
+      '/catalog/products/1/image/320?v=thumbnail-current',
+    );
+  });
+
+  it('falls back to a historical original and hides a broken image without retrying', () => {
+    const historical = { ...product('1'), thumbnailUrl: null };
+    cart.setQuantity(historical, '1');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+    const image = fixture.nativeElement.querySelector('.cart-line img') as HTMLImageElement;
+
+    expect(image.getAttribute('src')).toBe('/api/catalog/products/1/image');
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+
+    expect(image.hidden).toBeTrue();
+    expect(image.getAttribute('src')).toBe('/api/catalog/products/1/image');
+  });
+
+  it('does not create an image request when both cart image URLs are absent', () => {
+    cart.setQuantity({ ...product('1'), imageUrl: '', thumbnailUrl: null }, '1');
+    const fixture = TestBed.createComponent(CartPage);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.cart-line img')).toBeNull();
   });
 
   it('replaces a stored price with the current promotional price on entry', () => {
@@ -1075,8 +1134,9 @@ function product(
     origin: null,
     available: true,
     imageUrl: `/catalog/products/${id}/image`,
-		hasImage: false,
-		promotionOffer: null,
+    thumbnailUrl: `/catalog/products/${id}/image/320`,
+    hasImage: false,
+    promotionOffer: null,
   };
 }
 
@@ -1104,8 +1164,9 @@ function productFromLine(line: import('../../models/cart.models').CartLine): Cat
     origin: null,
     available: true,
     imageUrl: line.imageUrl,
-		hasImage: false,
-		promotionOffer: null,
+    thumbnailUrl: line.thumbnailUrl ?? null,
+    hasImage: false,
+    promotionOffer: null,
   };
 }
 

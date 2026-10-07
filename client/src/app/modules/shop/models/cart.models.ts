@@ -10,6 +10,7 @@ export interface CartLine {
   readonly weightKg: string | null;
   readonly quantity: string;
   readonly imageUrl: string;
+  readonly thumbnailUrl?: string | null;
   readonly effectiveNetCents: number;
   readonly effectiveGrossCents: number;
   readonly isPromotional: boolean;

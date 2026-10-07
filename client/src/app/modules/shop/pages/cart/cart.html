@@ -39,14 +39,17 @@
             <article class="cart-line">
               <div class="article-cell">
                 <div class="product-image" aria-hidden="true">
-                  <img
-                    [src]="view.line.imageUrl"
-                    alt=""
-                    width="64"
-                    height="64"
-                    loading="lazy"
-                    (error)="hideBrokenImage($event)"
-                  />
+                  @if (view.line.thumbnailUrl ?? view.line.imageUrl; as imageUrl) {
+                    <img
+                      [src]="imageUrl"
+                      alt=""
+                      width="64"
+                      height="64"
+                      loading="lazy"
+                      decoding="async"
+                      (error)="hideBrokenImage($event)"
+                    />
+                  }
                 </div>
                 <div>
                   <h2>{{ view.line.name }}</h2>

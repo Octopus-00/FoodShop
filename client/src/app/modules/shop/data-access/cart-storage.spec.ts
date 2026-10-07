@@ -57,6 +57,32 @@ describe('CartStorage', () => {
     expect(storage.load('42')[0].imageUrl).toBe('/api/catalog/products/7/image');
   });
 
+  it('loads a historical line without thumbnailUrl and keeps the original fallback', () => {
+    const key = 'foodshop_cart:v1:42';
+    const { thumbnailUrl: _thumbnailUrl, ...historicalLine } = line('7', '3');
+    browserStorage.setItem(key, JSON.stringify({ lines: [historicalLine] }));
+
+    expect(storage.load('42')).toEqual([
+      jasmine.objectContaining({
+        productId: '7',
+        imageUrl: '/api/catalog/products/7/image',
+        thumbnailUrl: null,
+      }),
+    ]);
+  });
+
+  it('persists and restores the thumbnail URL without rebuilding its revision', () => {
+    const source = {
+      ...line('7', '3'),
+      imageUrl: '/api/catalog/products/7/image?v=Original_A-1',
+      thumbnailUrl: '/api/catalog/products/7/image/320?v=Thumbnail_B-2',
+    };
+
+    storage.save('42', null, [source]);
+
+    expect(storage.load('42')[0]).toEqual(source);
+  });
+
   it('fails closed and removes invalid JSON or schema', () => {
     const key = 'foodshop_cart:v1:42';
     for (const value of ['{', '[]', '{"lines":"wrong"}']) {
@@ -81,6 +107,7 @@ describe('CartStorage', () => {
       { ...line('7', '3'), effectiveNetCents: -1 },
       { ...line('7', '3'), effectiveGrossCents: 1.5 },
       { ...line('7', '3'), isPromotional: 'yes' },
+      { ...line('7', '3'), thumbnailUrl: 42 },
       { ...line('1', '1') },
     ];
 
@@ -148,6 +175,7 @@ function line(productId: string, quantity: string): CartLine {
     weightKg: '1.000',
     quantity,
     imageUrl: `/api/catalog/products/${productId}/image`,
+    thumbnailUrl: `/api/catalog/products/${productId}/image/320`,
     effectiveNetCents: 450,
     effectiveGrossCents: 486,
     isPromotional: true,

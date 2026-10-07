@@ -75,6 +75,7 @@ describe('CartState', () => {
         weightKg: '1.000',
         quantity: '12',
         imageUrl: '/catalog/products/9007199254740993/image',
+        thumbnailUrl: '/catalog/products/9007199254740993/image/320',
         effectiveNetCents: 450,
         effectiveGrossCents: 486,
         isPromotional: true,
@@ -237,6 +238,34 @@ describe('CartState', () => {
     expect(cart.applyValidation([{ ...stale, weightKg: '1.500' }], fingerprint)).toBeTrue();
     expect(cart.lineFor('1')?.weightKg).toBe('1.500');
     expect(cart.totalNetCents()).toBe(1350n);
+  });
+
+  it('stores both image URLs and refreshes them from authoritative validation', () => {
+    const source = product('1');
+    cart.setQuantity(source, '2');
+
+    expect(cart.lineFor('1')?.imageUrl).toBe('/catalog/products/1/image');
+    expect(cart.lineFor('1')?.thumbnailUrl).toBe('/catalog/products/1/image/320');
+    const fingerprint = cart.validationFingerprint();
+
+    expect(
+      cart.applyValidation(
+        [
+          {
+            ...source,
+            imageUrl: '/catalog/products/1/image?v=original-current',
+            thumbnailUrl: '/catalog/products/1/image/320?v=thumbnail-current',
+          },
+        ],
+        fingerprint,
+      ),
+    ).toBeTrue();
+    expect(cart.lineFor('1')?.imageUrl).toBe(
+      '/catalog/products/1/image?v=original-current',
+    );
+    expect(cart.lineFor('1')?.thumbnailUrl).toBe(
+      '/catalog/products/1/image/320?v=thumbnail-current',
+    );
   });
 
   it('keeps a snapshot independent from later source-object mutations', () => {
@@ -430,6 +459,7 @@ function product(
     origin: null,
     available,
     imageUrl: `/catalog/products/${id}/image`,
+    thumbnailUrl: `/catalog/products/${id}/image/320`,
     hasImage: false,
   };
 }

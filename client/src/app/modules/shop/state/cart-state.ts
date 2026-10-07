@@ -181,6 +181,7 @@ function snapshotLine(product: CatalogProduct, quantity: string): CartLine {
     weightKg: product.weightKg,
     quantity,
     imageUrl: product.imageUrl,
+    thumbnailUrl: product.thumbnailUrl ?? null,
     effectiveNetCents: product.price.effectiveNetCents,
     effectiveGrossCents: product.price.effectiveGrossCents,
     isPromotional: product.price.isPromotional,
